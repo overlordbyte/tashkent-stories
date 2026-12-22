@@ -1,1 +1,1 @@
-["traffic/plugin.js", "police/police.js", "multiplayer/multiplayer.js"]
+["character/respawn.js", "car/parked.js", "traffic/plugin.js", "missions/missions.js", "combat/combat.js", "police/police.js", "multiplayer/multiplayer.js"]

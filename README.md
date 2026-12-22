@@ -51,4 +51,4 @@ Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayl
 - Birga oʻynash uchun proksi `/live` ni 3001-portga WebSocket sifatida uzatsin (Host oʻzgarmasin), `.env` da `LIVE_URL=wss://SAYT/live` va `TRUST_PROXY=1` boʻlsin. Oʻyin sahifasi xizmatdan boshqa domenda boʻlsa, `LIVE_ORIGINS=https://SAYT` ham kerak.
 - `.env` da `PGPASSWORD` ni almashtiring. Baza birinchi marta yaratilgandan keyin parol oʻzi almashmaydi.
 - Oʻyin oldiga HTTPS beradigan proksi qoʻying va u `X-Forwarded-Proto` yuborsin.
-- Pulni brauzer hisoblaydi, server faqat shaklini tekshiradi, yaʼni uni soxtalashtirish mumkin. Koʻp kishilik oʻyindan oldin mukofotni server hisoblashi kerak.
+- Mukofotni brauzer hisoblaydi. Server (`lib/rewards.js`) missiya toʻlaydiganidan ortigʻini kesadi, lekin missiya haqiqatan bajarilganini tekshirmaydi, yaʼni soxtalashtirish hali mumkin.

@@ -12,6 +12,7 @@ const STEP = 2.5; // spacing of the points a driver looks at along the path
 
 export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, base, carBase, count = 34, shadows = true, reach = 230, types, onHit = null }) {
   const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, skip: null, stats: { crashes: 0, runs: 0 } };
+  const SOOT = new THREE.Color('#0b0a09');
   let clock = (Date.now() / 1000) % 86400, frame = 0, spawnT = 0, fresh = 0, ids = 0, nearby = [], nearbyT = 0, centre = { x: 1e9, z: 1e9 }, sirens = []; const lines = new WeakMap();
   const net = createNetwork({ base, now: () => clock }), fleet = createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows, types }), lights = createLights({ THREE, scene, net, shadows }), sound = createTrafficSound();
   Object.defineProperty(me, 'demand', { get: () => nearby.sum || 0 }); Object.assign(me, { net, fleet, lights, sound }); const o5 = [0, 0, 0, 0, 0], M = new THREE.Matrix4(), Qa = new THREE.Quaternion(), Eu = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -39,7 +40,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, b
     const v = { id: ++ids, traffic: true, locked: true, type, spec, bus: !!T.bus, name: type, object, position: object.position, velocity: new V3(), heading: 0, speed, accel: 0, size: spec.size, mass: spec.mass, centre: mid, seat: new V3(...T.seat), wb, nose: spec.size.length / 2 + mid - wb / 2,
       paint: new THREE.Color(T.paints[(Math.random() * T.paints.length) | 0]), color: '', lamp: [0, 0, 0, 0], chassis: new THREE.Matrix4(), roll: Math.random() * 6, wheelTurn: 0, drop: [0, 0, 0, 0], path: [l], s, next: null, side: { from: 0, to: 0, len: 1, hold: null, done: 0 }, front: [0, 0, 0], rear: [0, 0, 0],
       temper: T.bus ? rnd(0.72, 0.86) : rnd(0.8, 1.12), pull: T.bus ? 1.1 : rnd(1.5, 2.3), headway: T.bus ? 1.7 : rnd(1, 1.6), ahead: [], think: Math.random() * 0.1, lead: null, stop: 1e9, hold: '', wait: 0, stuck: 0, limit: 99, ignore: null, ignoreT: 0, honkT: rnd(2.5, 5), dwell: 0, served: -1, pitch: 0, lean: 0, spin: 0,
-      onRails: true, stalled: false, health: 100, rest: 0, seen: false, eyeDist: 99, own: null, struck: (...a) => struck(v, ...a), shove: (x, z) => shove(v, x, z), applyImpulse: (j, p) => { const dv = Math.hypot(j.x, j.z) / v.mass; if (dv > 0.35) struck(v, j.x, j.z, p?.x ?? v.position.x, p?.z ?? v.position.z, j.x / dv / v.mass, j.z / dv / v.mass, dv); }, damage: (sev) => hurt(v, sev) };
+      onRails: true, stalled: false, health: 100, blow: new specs.Blow(), burning: false, wrecked: false, burn: 0, rest: 0, seen: false, eyeDist: 99, own: null, struck: (...a) => struck(v, ...a), shove: (x, z) => shove(v, x, z), applyImpulse: (j, p) => { const dv = Math.hypot(j.x, j.z) / v.mass; if (dv > 0.35) struck(v, j.x, j.z, p?.x ?? v.position.x, p?.z ?? v.position.z, j.x / dv / v.mass, j.z / dv / v.mass, dv); }, damage: (sev) => wear(v, 69 * sev) };
     v.color = '#' + v.paint.getHexString(); extend(v); pathAt(v, 0, o5); v.front = [o5[0], o5[1], o5[2]]; v.rear = [o5[0] - o5[3] * wb, o5[1] - o5[4] * wb, o5[2]]; pose(v, 0); list.push(v); return v;
   }
   function remove(v) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); fleet.free(v); v.gone = true; }
@@ -165,14 +166,30 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, b
   function loosen(v) { if (!v.onRails) return; v.onRails = false; v.rest = 0; v.spin = clamp(v.spin, -3, 3); v.accel = 0; v.dwell = 0; v.off = 0; }
   function struck(v, jx, jz, x, z, nx, nz, speed) {
     const s = Math.sin(v.heading), k = Math.cos(v.heading), l = v.size.length, w = v.size.width, I = (v.mass * (l * l + w * w)) / 12, rx = x - v.position.x - s * v.centre, rz = z - v.position.z - k * v.centre, dv = Math.hypot(jx, jz) / v.mass; if (v.onRails && dv < 0.25) return; loosen(v); v.velocity.x += jx / v.mass; v.velocity.z += jz / v.mass; v.spin = clamp(v.spin + (rz * jx - rx * jz) / I, -7, 7); v.rest = 0;
-    const sev = clamp((dv - 0.7) / 12, 0, 1.2); if (sev > 0.03 && speed > 1) { const p = [rx * k - rz * s, 0.62, rx * s + rz * k + v.centre], d = [nx * k - nz * s, 0, nx * s + nz * k]; fleet.dent(v, p, d, sev); hurt(v, sev); }
+    const sev = clamp((dv - 0.7) / 12, 0, 1.2); if (sev > 0.03 && speed > 1) { const p = [rx * k - rz * s, 0.62, rx * s + rz * k + v.centre], d = [nx * k - nz * s, 0, nx * s + nz * k]; fleet.dent(v, p, d, sev); hurt(v, dv, p[2]); }
   }
-  function hurt(v, sev) { v.health = Math.max(0, v.health - 75 * sev ** 1.2); me.stats.crashes++; if (v.health < 45) v.stalled = true; }
+  // Same rule as the full cars (car/physics.js): the engine suffers from the change of speed in one blow, so ordinary knocks never add up to a fire.
+  const engineAt = (v) => (v.bus ? -1 : 1) * (v.size.length / 2 - 0.6) + v.centre;
+  function hurt(v, dv, z) { // dv in m/s, z: where along the vehicle
+    const bay = Math.abs(z - engineAt(v)) < v.size.length * 0.3 ? 1.1 : 0.7, was = v.health; me.stats.crashes++; wear(v, v.blow.hit(dv, clock) * bay, 1);
+    const hard = v.blow.dv * Math.sqrt(bay); if (hard > specs.FIRE_BLOW || (was < 15 && hard > 18)) ignite(v);
+  }
+  function wear(v, loss, least = 0) { if (v.wrecked) return; v.health = Math.max(Math.min(least, v.health), v.health - loss); if (v.health < 45) { v.stalled = true; loosen(v); } if (v.health <= 0) ignite(v); }
+  function ignite(v) { if (v.burning || v.wrecked) return; v.burning = v.stalled = true; v.burn = 0; loosen(v); }
+  const often = (rate, dt) => Math.random() < rate * dt;
+  function smoulder(v, dt, fx) { // steam below 45, dark smoke below 25, flames only once alight; a burnt-out car stays black
+    if (v.burning) { v.burn += dt; v.health = Math.max(0, v.health - dt * 1.5); if (v.burn > 6) v.paint.lerp(SOOT, 1 - Math.exp(-dt * 0.25)); if (v.burn > 16) { v.wrecked = true; v.health = 0; } if (v.burn > 34) v.burning = false; }
+    if (!fx || v.eyeDist > 90 || (v.health >= 45 && !v.burning)) return;
+    const hp = v.health, s = Math.sin(v.heading), k = Math.cos(v.heading), W = v.size.width, V = [v.velocity.x, 0, v.velocity.z], spot = (wide, long, y) => { const a = (Math.random() - 0.5) * wide * W, b = engineAt(v) - Math.sign(engineAt(v) - v.centre) * Math.random() * long; return [v.position.x + s * b + k * a, v.position.y + y, v.position.z + k * b - s * a]; };
+    if (v.burning) { const f = v.wrecked ? clamp((34 - v.burn) / 12, 0, 1) : clamp(0.15 + v.burn / 12, 0, 1), long = v.wrecked ? v.size.length * 0.7 : 0.4 + f * 0.5; if (often(f * 45, dt)) fx.emit('fire', spot(0.7, long, 0.85), V, 0.75 + f * 0.7); if (often(8 + f * 8, dt)) fx.emit('smoke', spot(0.5, long, 1.3), V, 1); return; }
+    if (v.wrecked) { if (often(3, dt)) fx.emit('smoke', spot(0.5, 1, 1), V, 0.5); return; }
+    if (often(hp > 22 ? 2 + (45 - hp) * 0.5 : 5, dt)) fx.emit('steam', spot(0.4, 0.4, 0.95), V, clamp((45 - hp) / 22, 0.25, 1)); if (hp < 25 && often(4 + (25 - hp) * 0.6, dt)) fx.emit('smoke', spot(0.4, 0.4, 0.95), V, clamp((27 - hp) / 24, 0.1, 1));
+  }
   function shove(v, x, z) { if (v.onRails) { if (Math.hypot(x, z) < 0.002) return; loosen(v); } v.position.x += x; v.position.z += z; }
   function slide(v, dt) {
     const s = Math.sin(v.heading), k = Math.cos(v.heading), V = v.velocity; let f = V.x * s + V.z * k, r = V.x * k - V.z * s; const g = 7.2 * dt, b = (v.stalled ? 2.6 : 4.6) * dt, skid = Math.abs(r) > 1.2 ? 0.75 : 1; r -= clamp(r, -g * skid, g * skid); f -= clamp(f, -b, b); V.x = s * f + k * r; V.z = k * f - s * r; v.spin *= Math.exp(-dt * (Math.abs(r) > 1.5 ? 1.6 : 4.5)); v.speed = f;
     v.position.x += V.x * dt; v.position.z += V.z * dt; v.heading = wrap(v.heading + v.spin * dt); v.roll += (f * dt) / v.spec.wheel.radius;
-    for (const d of [v.size.length / 2 - v.size.width / 2, 0, v.size.width / 2 - v.size.length / 2]) { const px = v.position.x + Math.sin(v.heading) * (d + v.centre), pz = v.position.z + Math.cos(v.heading) * (d + v.centre), h = city.collide(px, pz, v.size.width / 2, v.position.y); if (!h) continue; v.position.x += h.x - px; v.position.z += h.z - pz; const vn = V.x * h.nx + V.z * h.nz; if (vn < 0) { V.x -= h.nx * vn * 1.15; V.z -= h.nz * vn * 1.15; v.spin += clamp((d * (Math.cos(v.heading) * h.nx - Math.sin(v.heading) * h.nz) * -vn) / 6, -2, 2) * 0.5; if (vn < -3) { fleet.dent(v, [0, 0.6, d + v.centre + Math.sign(d) * v.size.width / 2], [0, 0, -Math.sign(d) || 0], (-vn - 2) / 14); hurt(v, (-vn - 2) / 14); } } }
+    for (const d of [v.size.length / 2 - v.size.width / 2, 0, v.size.width / 2 - v.size.length / 2]) { const px = v.position.x + Math.sin(v.heading) * (d + v.centre), pz = v.position.z + Math.cos(v.heading) * (d + v.centre), h = city.collide(px, pz, v.size.width / 2, v.position.y); if (!h) continue; v.position.x += h.x - px; v.position.z += h.z - pz; const vn = V.x * h.nx + V.z * h.nz; if (vn < 0) { V.x -= h.nx * vn * 1.15; V.z -= h.nz * vn * 1.15; v.spin += clamp((d * (Math.cos(v.heading) * h.nx - Math.sin(v.heading) * h.nz) * -vn) / 6, -2, 2) * 0.5; if (vn < -3) { fleet.dent(v, [0, 0.6, d + v.centre + Math.sign(d) * v.size.width / 2], [0, 0, -Math.sign(d) || 0], (-vn - 2) / 14); hurt(v, -vn, d + v.centre); } } }
     v.position.y += (city.heightAt(v.position.x, v.position.z, v.position.y + 0.3) - v.position.y) * Math.min(1, dt * 9); const S = Math.sin(v.heading) * v.wb / 2, C = Math.cos(v.heading) * v.wb / 2; v.front = [v.position.x + S, v.position.z + C, v.position.y]; v.rear = [v.position.x - S, v.position.z - C, v.position.y]; seat(v, dt, 0, 0, r * 2);
     if (Math.hypot(V.x, V.z) < 0.25 && Math.abs(v.spin) < 0.1) { V.set(0, 0, 0); v.spin = 0; v.speed = 0; v.rest += dt; if (v.rest > 2.6 && !v.stalled) rejoin(v); } else v.rest = Math.min(v.rest, 1);
   }
@@ -191,8 +208,8 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, b
     const target = Math.min(me.count, Math.ceil(nearby.sum / 85)); if (nearby.length && fresh < 1.5) { fresh += dt; for (let i = 0; i < 6 && list.length < target; i++) spawn(center, true); } else if ((spawnT -= dt) <= 0) { spawnT = 0.12; if (list.length < target) spawn(center, false); }
     for (const v of [...list]) {
       v.onRails ? drive(v, dt) : slide(v, dt); if (v.gone) continue; const d = Math.hypot(v.position.x - center.x, v.position.z - center.z); if (d > reach + 90 || (d > reach * 1.06 && !v.seen) || (v.stalled && !v.seen && d > 90) || (v.end && !v.seen && v.speed < 1)) { remove(v); continue; }
-      const on = clock % 0.76 < 0.4 ? 1 : 0, hazard = v.stalled || !v.onRails; v.lamp[0] = night > 0.2 && !(v.health < 15) ? 1 : 0; v.lamp[1] = v.onRails && !v.stalled && (v.accel < -0.7 || v.speed < 0.25) ? 1 : 0; v.lamp[2] = on && (hazard || v.blink < 0) ? 1 : 0; v.lamp[3] = on && (hazard || v.blink > 0) ? 1 : 0;
-      if (v.stalled && fx && v.eyeDist < 90 && Math.random() < dt * (v.health < 15 ? 16 : 6)) { const k = v.size.length / 2 + v.centre - 0.6, p = [v.position.x + Math.sin(v.heading) * k, v.position.y + 0.95, v.position.z + Math.cos(v.heading) * k]; fx.emit(v.health < 15 ? 'smoke' : 'steam', p, [0, 0, 0], 0.7); }
+      const on = clock % 0.76 < 0.4 && !v.burning && !v.wrecked ? 1 : 0, hazard = v.stalled || !v.onRails; v.lamp[0] = night > 0.2 && !(v.health < 15) && !v.burning ? 1 : 0; v.lamp[1] = v.onRails && !v.stalled && (v.accel < -0.7 || v.speed < 0.25) ? 1 : 0; v.lamp[2] = on && (hazard || v.blink < 0) ? 1 : 0; v.lamp[3] = on && (hazard || v.blink > 0) ? 1 : 0;
+      smoulder(v, dt, fx);
     }
     collideCars([...cars, ...list], dt, (h) => { const T = [h.a, h.b].find((c) => c.traffic); if (T && fx && h.speed > 3) for (let i = 0; i < Math.min(14, h.speed); i++) fx.emit(i % 2 ? 'spark' : 'shard', [h.x, T.position.y + 0.6, h.z], [0, 0, 0], [0, 0, 0]); if (T) { const c = h.a === T ? h.b : h.a; if (!c.traffic) (me.onHit || onHit)?.({ car: c, vehicle: T, speed: h.speed }); } }, me.skip);
     if (me.onRedLight) for (const c of cars) runs(c);

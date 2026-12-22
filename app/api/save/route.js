@@ -2,6 +2,7 @@ import { body, fail, readSave, reply, route } from '../../../lib/api.js';
 import { currentPlayer } from '../../../lib/auth.js';
 import { query } from '../../../lib/db.js';
 import { cleanProgress, earned } from '../../../lib/progress.js';
+import { capProgress } from '../../../lib/rewards.js';
 
 const CITY = 40000; // metres from Amir Temur square
 
@@ -9,7 +10,7 @@ const CITY = 40000; // metres from Amir Temur square
 export const PUT = route(async (request) => {
   const player = await currentPlayer();
   if (!player) return fail(401, 'Avval kiring.');
-  const data = await body(request), p = data?.place ?? null, missions = data?.missions == null ? null : cleanProgress(data.missions);
+  const data = await body(request), p = data?.place ?? null, clean = data?.missions == null ? null : cleanProgress(data.missions), missions = clean && capProgress(clean);
   if (!Number.isSafeInteger(data?.rev) || (data.missions != null && !missions)) return fail(400, 'Saqlash maʼlumoti notoʻgʻri.');
   if (p && !(Math.abs(p.x) <= CITY && Math.abs(p.z) <= CITY)) return fail(400, 'Saqlash maʼlumoti notoʻgʻri.');
   const { rows } = await query(

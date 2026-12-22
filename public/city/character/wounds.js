@@ -1,14 +1,15 @@
 // Blood, dirt, soot and sweat painted in the materials, in bind space, so they stick to skin and clothes as they move.
 export function woundable(T, meshes) {
-  const MAX = 10, u = { uW: { value: Array.from({ length: MAX }, () => new T.Vector4(0, -9, 0, 0)) }, uDirt: { value: 0 }, uSoot: { value: 0 }, uSweat: { value: 0 }, uUnit: { value: 1 } };
+  const MAX = 10, u = { uW: { value: Array.from({ length: MAX }, () => new T.Vector4(0, -9, 0, 0)) }, uDirt: { value: 0 }, uSoot: { value: 0 }, uSweat: { value: 0 }, uUnit: { value: 1 }, uHat: { value: new T.Vector4(0, 0, 0, -1) } };
   const add = (list) => list.forEach((m) => [].concat(m.material).forEach((mat) => { if (mat.userData.wound) return; mat.userData.wound = true;
     mat.onBeforeCompile = (s) => { Object.assign(s.uniforms, u);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBind;uniform float uUnit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBind=position*uUnit;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vBind;uniform vec4 uW[${MAX}];uniform float uDirt,uSoot,uSweat;float gBlood;
+varying vec3 vBind;uniform vec4 uW[${MAX}],uHat;uniform float uDirt,uSoot,uSweat;float gBlood;
 float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
-        .replace('#include <map_fragment>', `#include <map_fragment>
+        .replace('#include <map_fragment>', `if(dot(vec4(vBind,1.),uHat)>0.)discard; // hidden under a cap
+#include <map_fragment>
 {float a=n3(vBind*22.)*.6+n3(vBind*57.)*.4,b=0.;
 for(int i=0;i<${MAX};i++){if(uW[i].w<=0.)continue;vec3 d=vBind-uW[i].xyz;d.y*=d.y<0.?.62:1.15;float r=length(d)/uW[i].w;b=max(b,smoothstep(1.,.45,r+(a-.5)*1.1));}
 gBlood=b;vec3 bl=mix(vec3(.16,.008,.006),vec3(.05,.003,.003),smoothstep(.4,1.,b)*a);diffuseColor.rgb=mix(diffuseColor.rgb,bl,b*.93);

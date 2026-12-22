@@ -2,7 +2,7 @@
 //   const nav = await loadRoads(base + 'roads.bin');   const r = nav.route({ x, z, heading }, { x, z });
 //   r.locate(x, z) -> { s, off, left }   r.at(s) -> { x, z, heading, y }   r.turn(s) -> { dir, dist, name } | null
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const KMH = { 2: 26, 3: 38, 4: 48, 5: 58, 6: 68 };
+const KMH = { 2: 19, 3: 38, 4: 48, 5: 58, 6: 68 };
 
 export async function loadRoads(url) { const r = await fetch(url); if (!r.ok) throw new Error('roads ' + r.status); return createNav(await r.arrayBuffer()); }
 
@@ -10,7 +10,7 @@ export function createNav(buf) {
   const n0 = new DataView(buf).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n0))), N = H.nodes, E = H.edges;
   const at = 4 + n0, xy = new Int32Array(buf, at, N * 2), ab = new Int32Array(buf, at + N * 8, E * 2), info = new Int16Array(buf, at + N * 8 + E * 8, E * 3), pts = new Int16Array(buf, at + N * 8 + E * 14, H.points * 2);
   const X = (i) => xy[i * 2] / 10, Z = (i) => xy[i * 2 + 1] / 10, start = new Int32Array(E + 1), len = new Float32Array(E), G = 250, grid = new Map(), first = new Int32Array(N + 1), out = new Int32Array(E * 2);
-  const rank = (e) => info[e * 3 + 1] & 7, oneway = (e) => !!(info[e * 3 + 1] & 8), width = (e) => ((info[e * 3 + 1] & 0xfff0) >> 4) / 10, name = (e) => (info[e * 3] >= 0 ? H.names[info[e * 3]] : '');
+  const rank = (e) => info[e * 3 + 1] & 7, oneway = (e) => !!(info[e * 3 + 1] & 8), width = (e) => ((info[e * 3 + 1] & 0x3ff0) >> 4) / 10, name = (e) => (info[e * 3] >= 0 ? H.names[info[e * 3]] : '');
   const shape = (e) => { let x = xy[ab[e * 2] * 2], z = xy[ab[e * 2] * 2 + 1]; const P = [[x / 10, z / 10]]; for (let i = start[e]; i < start[e + 1]; i++) { x += pts[i * 2]; z += pts[i * 2 + 1]; P.push([x / 10, z / 10]); } return P; };
   for (let e = 0; e < E; e++) start[e + 1] = start[e] + info[e * 3 + 2];
   for (let e = 0; e < E; e++) { const P = shape(e); for (let i = 1; i < P.length; i++) { len[e] += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); const a = P[i - 1], b = P[i]; for (let x = Math.floor(Math.min(a[0], b[0]) / G); x <= Math.floor(Math.max(a[0], b[0]) / G); x++) for (let z = Math.floor(Math.min(a[1], b[1]) / G); z <= Math.floor(Math.max(a[1], b[1]) / G); z++) { const k = x * 4096 + z, g = grid.get(k); if (!g) grid.set(k, [e]); else if (g[g.length - 1] !== e) g.push(e); } } }
@@ -27,7 +27,7 @@ export function createNav(buf) {
   }
   function heap() { const a = []; return { get size() { return a.length; }, push(c, v) { let i = a.length; a.push([c, v]); while (i) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }, pop() { const t = a[0], l = a.pop(); if (a.length) { a[0] = l; let i = 0; for (;;) { let m = i * 2 + 1; if (m >= a.length) break; if (m + 1 < a.length && a[m + 1][0] < a[m][0]) m++; if (a[i][0] <= a[m][0]) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return t; } }; }
   const dirAt = (e, fwd, end) => { const P = shape(e), n = P.length; const [a, b] = fwd ? (end ? [P[n - 2], P[n - 1]] : [P[0], P[1]]) : end ? [P[1], P[0]] : [P[n - 1], P[n - 2]]; return Math.atan2(b[0] - a[0], b[1] - a[1]); };
-  const cost = (e, l) => (l / KMH[rank(e)]) * 3.6;
+  const cost = (e, l) => (l / KMH[rank(e)]) * (info[e * 3 + 1] & 0x4000 ? 12 : 3.6); // a building in the lane: go round if possible
 
   // from: { x, z, heading? }, to: { x, z }. avoid: optional (half-edge) => extra seconds
   function route(from, to, { min = 2, turnBack = 14 } = {}) {
@@ -56,12 +56,12 @@ export function createNav(buf) {
       const m = { rank: rank(e), width: width(e), oneway: oneway(e), name: name(e) || prevName }; part.forEach((p, i) => { if (i === 0 && P.length) return; if (P.length) s += Math.hypot(p[0] - P[P.length - 1][0], p[1] - P[P.length - 1][1]); P.push(p); S.push(s); meta.push(m); });
       prevDir = Math.atan2(part.at(-1)[0] - part.at(-2)[0], part.at(-1)[1] - part.at(-2)[1]); prevName = name(e); });
     if (P.length < 2) { P.push([P[0]?.[0] ?? 0, (P[0]?.[1] ?? 0) + 0.1]); S.push(0.1); meta.push(meta[0] || { rank: 2, width: 5, oneway: false, name: '' }); }
-    let hint = 1; const idx = (d) => { let a = 1, b = S.length - 1; while (a < b) { const m = (a + b) >> 1; if (S[m] < d) a = m + 1; else b = m; } return a; };
+    let last = 0; const idx = (d) => { let a = 1, b = S.length - 1; while (a < b) { const m = (a + b) >> 1; if (S[m] < d) a = m + 1; else b = m; } return a; };
     return { points: P, dist: S, turns, seconds, length: S.at(-1), end: { x: P.at(-1)[0], z: P.at(-1)[1] },
       // where on the route a position is; looks only a little back and further ahead, so crossings do not confuse it
-      locate(x, z, s = null) { let b = null, bd = 1e9; const i0 = s === null ? Math.max(1, hint - 4) : Math.max(1, idx(Math.max(0, s - 60))), from = S[i0 - 1];
-        for (let i = i0; i < P.length && (S[i - 1] < from + 420 || !b); i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / q)), d = Math.hypot(ax + dx * u - x, az + dz * u - z); if (d < bd - 0.01) { bd = d; b = { i, s: S[i - 1] + (S[i] - S[i - 1]) * u }; } }
-        if (s === null) hint = b.i; return { s: b.s, off: bd, left: S.at(-1) - b.s }; },
+      locate(x, z, s = null) { let b = null, bd = 1e9; const s0 = s ?? last;
+        for (let i = Math.max(1, idx(Math.max(0, s0 - 60))); i < P.length && (S[i - 1] < s0 + 420 || !b); i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / q)), d = Math.hypot(ax + dx * u - x, az + dz * u - z); if (d < bd - 0.01) { bd = d; b = { i, s: S[i - 1] + (S[i] - S[i - 1]) * u }; } }
+        if (s === null) last = b.s; return { s: b.s, off: bd, left: S.at(-1) - b.s }; },
       at(d, side = 0) { d = Math.min(S.at(-1), Math.max(0, d)); const i = idx(d), a = P[i - 1], b = P[i], l = S[i] - S[i - 1] || 1, u = (d - S[i - 1]) / l, tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l; return { x: a[0] + tx * l * u - tz * side, z: a[1] + tz * l * u + tx * side, heading: Math.atan2(tx, tz), ...meta[i] }; },
       turn(d) { const t = turns.find((q) => q.s > d + 4); return t ? { ...t, dist: t.s - d } : null; },
     };

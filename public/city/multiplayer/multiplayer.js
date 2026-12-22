@@ -24,6 +24,8 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     else if (d.t === 'c') panel.said(d.id === me?.id ? me.name : names.get(d.id) || '?', d.m, d.id === me?.id);
     else if (d.t === 'shot') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playShot?.(g.person, d); }
     else if (d.t === 'hit') struck(d);
+    else if (d.t === 'dent') dented(d);
+    else if (d.t === 'punch') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playPunch?.(g.person); }
     else if (d.t === 'bump') { if (game.started && game.car) takeBlow(game.car, ghosts.list.get(d.id)?.car, d); }
     else if (d.t === 'slow') panel.note('Juda tez yozyapsiz, biroz kuting');
     else if (d.t === 'off') { me = null; clear(); panel.offline(d.full); }
@@ -31,16 +33,27 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   function clear() { for (const id of [...ghosts.list.keys()]) ghosts.remove(id); names.clear(); where.clear(); }
 
   // ---------- weapons, when the combat plugin is there. The one who is hit decides what it does to them.
-  let fights = null, safe = 0;
+  let fights = null, safe = 0, pellets = null; const PUSH = { fists: 72, bat: 190 };
   function arms() {
-    if (fights || !game.combat?.on) return; fights = game.combat;
-    fights.on('shot', (e) => line.send({ t: 'shot', weapon: e.weapon, origin: [...e.origin].map(r2), direction: [...e.direction].map(r4), seed: e.seed | 0 }));
-    fights.on('hit', (e) => { if (e.target?.remote) line.send({ t: 'hit', to: e.target.playerId, region: e.region, damage: Math.min(100, Math.max(0, e.damage)), weapon: e.weapon }); });
+    const c = game.combat; if (fights || !c?.on || !c.player) return; fights = c; const mine = (e) => e.by === game.hero, punch = c.player.punch;
+    c.player.punch = (...a) => { const ok = punch(...a); if (ok) line.send({ t: 'punch' }); return ok; };
+    c.on('shot', (e) => mine(e) && line.send({ t: 'shot', weapon: e.weapon, origin: [...e.origin].map(r2), direction: [...e.direction].map(r4), seed: e.seed | 0 }));
+    c.on('hit', (e) => mine(e) && landed(e)); c.on('melee', (e) => mine(e) && landed(e));
+  }
+  function landed(e) { // all pellets of one shotgun blast travel as one message for each target
+    const t = e.target; if (!t?.remote) return; if (!pellets) { pellets = new Map(); queueMicrotask(() => { for (const m of pellets.values()) line.send(m); pellets = null; }); }
+    if (e.kind === 'person') { const m = pellets.get(t); if (m) m.damage = Math.min(100, m.damage + e.damage); else pellets.set(t, { t: 'hit', to: t.playerId, region: e.region, damage: Math.min(100, Math.max(0, e.damage)), weapon: e.weapon }); }
+    else if (e.position) { const m = pellets.get(t); if (m) m.n++; else { t.object.updateMatrixWorld(); pellets.set(t, { t: 'dent', to: t.playerId, weapon: e.weapon, at: t.object.worldToLocal(e.position.clone()).toArray().map(r2), n: 1 }); } }
   }
   function struck(d) {
-    const h = game.hero; if (!h?.alive || h.car || performance.now() < safe) return; const dir = new THREE.Vector3(...d.dir), y = { head: 1.65, torso: 1.2 }[d.region] ?? 0.6;
-    h.hit({ impulse: dir.clone().multiplyScalar(60 + d.damage * 2), point: h.position.clone().add(new THREE.Vector3(0, y, 0)), damage: d.damage });
+    const h = game.hero, w = game.combat?.WEAPONS?.[d.weapon]; if (!h?.alive || h.car || performance.now() < safe) return; const dir = new THREE.Vector3(...d.dir), y = { head: 1.65, torso: 1.2 }[d.region] ?? 0.6, weak = w?.melee && h.health < 45 && Math.random() < 0.45;
+    h.hit({ impulse: dir.clone().multiplyScalar(weak ? 185 : PUSH[d.weapon] ?? w?.push ?? 40), point: h.position.clone().add(new THREE.Vector3(0, y, 0)), damage: d.damage });
+    if (h.alive && !w?.melee && h.mode === 'move' && h.health < 22) h.knockDown(dir.multiplyScalar(1.2));
     if (!h.alive) panel.note(`${names.get(d.id) || 'Kimdir'} sizni yiqitdi`);
+  }
+  function dented(d) { // on my own car, wherever it stands
+    const c = game.car, w = game.combat?.WEAPONS?.[d.weapon]; if (!c?.object || performance.now() < safe) return; c.object.updateMatrixWorld(); const point = c.object.localToWorld(new THREE.Vector3(...d.at));
+    if (w?.melee) c.damage?.(0.05); else for (let i = 0; i < d.n; i++) if (c.shot) c.shot({ point, joules: w?.joules || 500 }); else c.damage?.(0.04);
   }
 
   // ---------- what I am doing
@@ -60,11 +73,27 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   }, 1000 / 15);
 
   // ---------- everybody starts at the same spot, and "go to" lands next to somebody: move to a free place along the street
+  let rest = null; // where I was put, until I move or some seconds pass: { t, x, z, next }
+  function put(x, z, heading) {
+    const car = game.car, hero = game.hero, s = Math.sin(heading), c = Math.cos(heading); car.reset(x, z, heading); car.lights?.(game.time !== 'day'); if (!hero) return;
+    const [X, Z] = beside(x, z, s, c); hero.position.set(X, game.city.heightAt(X, Z, 1) || 0, Z); hero.heading = heading;
+  }
+  const beside = (x, z, s, c) => [x - c * 2.4 - s * 1.6, z + s * 2.4 - c * 1.6]; // the driver's side of a car
   function spread() {
-    const car = game.car, hero = game.hero; if (!car?.reset || (hero && hero.car)) return; const others = [...where.values(), ...[...ghosts.list.values()].flatMap((g) => (g.car ? [g.car.position, g] : [g]))], free = (x, z) => others.every((o) => Math.hypot(o.x - x, o.z - z) > 7.5);
-    if (free(car.position.x, car.position.z)) return; const h = car.heading, x0 = car.position.x, z0 = car.position.z, first = Math.floor(Math.random() * 3);
-    for (let i = 1; i < 26; i++) { const n = i + first, d = 8 * Math.ceil(n / 2) * (n % 2 ? 1 : -1), r = game.city.nearestRoad(x0 + Math.sin(h) * d, z0 + Math.cos(h) * d, 1); if (!r || r.dist > 12 || !free(r.x, r.z)) continue;
-      car.reset(r.x, r.z, r.heading); car.lights?.(game.time !== 'day'); if (hero) { const s = Math.sin(r.heading), c = Math.cos(r.heading), x = r.x - c * 2.4 - s * 1.6, z = r.z + s * 2.4 - c * 1.6; hero.position.set(x, game.city.heightAt(x, z, 1) || 0, z); hero.heading = r.heading; } return; }
+    const car = game.car, hero = game.hero, city = game.city; if (!car?.reset || (hero && hero.car)) return;
+    const others = [...where.values(), ...[...ghosts.list.values()].flatMap((g) => (g.car ? [g.car.position, g] : [g]))], free = (x, z) => others.every((o) => Math.hypot(o.x - x, o.z - z) > 7.5);
+    const h = car.heading, S = Math.sin(h), C = Math.cos(h), x0 = car.position.x, z0 = car.position.z, first = Math.floor(Math.random() * 3); if (free(x0, z0)) return;
+    for (let i = 1; i < 26; i++) { const n = i + first, d = 8 * Math.ceil(n / 2) * (n % 2 ? 1 : -1), r = city.nearestRoad(x0 + S * d, z0 + C * d, 1); if (r && r.dist < 12 && free(r.x, r.z)) return put(r.x, r.z, r.heading); }
+    // no street close by, for example in a car park: any open ground around, not behind a wall and not on a road
+    const open = (x, z) => { const road = city.roadAt(x, z); if (road && road.dist < road.width / 2 + 1.5) return false; for (const d of [-1.6, 0, 1.6]) if (city.collide(x + S * d, z + C * d, 1.3)) return false; if (city.collide(...beside(x, z, S, C), 0.4)) return false;
+      const n = Math.ceil(Math.hypot(x - x0, z - z0)); for (let i = 1; i < n; i++) if (city.collide(x0 + (x - x0) * i / n, z0 + (z - z0) * i / n, 0.3)) return false; return game.cars.every((o) => o === car || Math.hypot(o.position.x - x, o.position.z - z) > 4.5); };
+    const spots = []; for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) if (a || b) spots.push([a * 4, b * 8, Math.hypot(a * 4, b * 8) + Math.random() * 6]);
+    for (const [a, b] of spots.sort((p, q) => p[2] - q[2])) { const x = x0 + C * a + S * b, z = z0 - S * a + C * b; if (free(x, z) && open(x, z)) return put(x, z, h); }
+  }
+  // two people who start in the same second do not know about each other yet: the later one moves again
+  function settle(now) {
+    const p = game.hero?.position, c = game.car?.position; if (!rest || !p || !c) return; if (now > rest.t + 12000 || game.hero.mode !== 'move' || Math.hypot(p.x - rest.x, p.z - rest.z) > 1.5) { rest = null; return; }
+    if (now < rest.next || !me) return; for (const g of ghosts.list.values()) if (g.id < me.id && [p, c].some((m) => Math.hypot(g.x - m.x, g.z - m.z) < 5 || (g.car && Math.hypot(g.car.position.x - m.x, g.car.position.z - m.z) < 5))) { spread(); Object.assign(rest, { x: p.x, z: p.z, next: now + 500 }); return; }
   }
   function visit(id) { const p = where.get(id); if (!p) return; if (game.plugins.some((q) => q.canTravel?.() === false)) return game.say('Avval missiyani tugating'); if (game.hero && !game.hero.alive) return; game.travel(p.x, p.z); }
 
@@ -73,9 +102,9 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   return {
     ghosts, get me() { return me; }, names, where, line,
     step(dt) {
-      arms(); if (!placed) { placed = true; safe = performance.now() + 5000; spread(); } ghosts.step(dt, performance.now()); const car = game.car, hero = game.hero;
+      arms(); if (!placed) { placed = true; const now = performance.now(); safe = now + 5000; spread(); const p = game.hero?.position; rest = p && !game.hero.car ? { t: now, x: p.x, z: p.z, next: now + 300 } : null; } settle(performance.now()); ghosts.step(dt, performance.now()); const car = game.car, hero = game.hero;
       for (const g of ghosts.list.values()) {
-        if (g.car && car.physics) { const blow = touch(car, g.car, dt); if (blow) line.send({ t: 'bump', to: g.id, ...blow }); }
+        if (g.car && car.physics && !rest) { const blow = touch(car, g.car, dt, me?.id < g.id); if (blow) line.send({ t: 'bump', to: g.id, ...blow }); }
         if (hero && hero.mode === 'move' && g.person.mode === 'move') { const dx = hero.position.x - g.person.position.x, dz = hero.position.z - g.person.position.z, d = Math.hypot(dx, dz); if (d < 0.5 && d > 0.01 && Math.abs(hero.position.y - g.person.position.y) < 1.5) { hero.position.x += dx / d * (0.5 - d); hero.position.z += dz / d * (0.5 - d); } }
       }
     },

@@ -39,7 +39,7 @@ const all = (list, from, to, a, b) => { for (let i = from; i < to; i++) if (!num
 function cleanState(d) {
   const p = d.p, c = d.c ?? null, w = d.w ?? 0;
   if (!num(d.k, 0, 1e12) || !num(w, 0, 5) || !Array.isArray(p) || p.length !== 8) return null;
-  if (!num(p[0], -CITY, CITY) || !num(p[1], -100, 1000) || !num(p[2], -CITY, CITY) || !all(p, 3, 5, -100, 100) || !Number.isInteger(p[5]) || !num(p[5], 0, 6) || !num(p[6], 0, 100) || !Number.isInteger(p[7]) || !num(p[7], 0, 255)) return null;
+  if (!num(p[0], -CITY, CITY) || !num(p[1], -100, 1000) || !num(p[2], -CITY, CITY) || !all(p, 3, 5, -100, 100) || !Number.isInteger(p[5]) || !num(p[5], 0, 7) || !num(p[6], 0, 100) || !Number.isInteger(p[7]) || !num(p[7], 0, 255)) return null;
   // [model, colour, x, y, z, quaternion x4, velocity x3, steer, health, bits]
   if (c !== null) {
     if (!Array.isArray(c) || c.length !== 15 || typeof c[0] !== 'string' || !/^[a-z][a-z0-9-]{0,19}$/.test(c[0]) || (c[1] !== null && !(typeof c[1] === 'string' && /^#[0-9a-f]{6}$/.test(c[1])))) return null;
@@ -49,7 +49,7 @@ function cleanState(d) {
 }
 // Weapons (the combat plugin): what is in the hand, a shot others should see, a hit the shooter claims
 const word = (s) => typeof s === 'string' && /^[a-z][a-z0-9-]{0,19}$/i.test(s), vec = (v, m) => Array.isArray(v) && v.length === 3 && all(v, 0, 3, -m, m);
-const cleanHand = (b) => (Array.isArray(b) && b.length <= 8 && b.every((v) => v === null || typeof v === 'boolean' || num(v, -1e4, 1e4) || word(v)) ? b : null);
+const cleanHand = (b) => (Array.isArray(b) && b.length <= 8 && b.every((v) => v === null || typeof v === 'boolean' || num(v, -CITY, CITY) || word(v)) ? b : null);
 const REGIONS = ['head', 'torso', 'armL', 'armR', 'legL', 'legR'], REACH = 300;
 const cleanText = (t) => (typeof t === 'string' ? t.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '');
 
@@ -82,6 +82,12 @@ function join(ws, name, address) {
       const v = players.get(d.to); if (!me.packed || !v?.packed || v === me || me.shots < 0.5 || !word(d.weapon) || !REGIONS.includes(d.region) || !num(d.damage, 0, 100)) return;
       const dx = v.x - me.x, dz = v.z - me.z, far = Math.hypot(dx, dz); if (far > REACH) return;
       me.shots -= 0.5; send(v, { t: 'hit', id: me.id, weapon: d.weapon, region: d.region, damage: d.damage, dir: far ? [dx / far, 0, dz / far] : [0, 0, 1] });
+    } else if (d?.t === 'punch') {
+      if (!me.packed || me.shots < 1) return; me.shots--; const s = JSON.stringify({ t: 'punch', id: me.id });
+      for (const p of players.values()) if (p !== me && p.packed && Math.hypot(p.x - me.x, p.z - me.z) < 60) send(p, s);
+    } else if (d?.t === 'dent') { // a bullet or a bat on the other player's car; `at` is a place on that car
+      const v = players.get(d.to); if (!me.packed || !v?.packed || v === me || me.shots < 0.5 || !word(d.weapon) || !vec(d.at, 9) || Math.hypot(v.cx - me.x, v.cz - me.z) > REACH) return;
+      me.shots -= 0.5; send(v, { t: 'dent', id: me.id, weapon: d.weapon, at: d.at, n: num(d.n, 1, 12) ? Math.round(d.n) : 1 });
     } else if (d?.t === 'bump') { // half of a crash between two cars; `at` is a place on the other car
       const v = players.get(d.to), pair = (a, m) => Array.isArray(a) && a.length === 2 && all(a, 0, 2, -m, m); if (!me.packed || !v?.packed || v === me || me.shots < 2) return;
       if (!num(d.impulse, 0, 4e5) || !num(d.speed, 0, 100) || !pair(d.dir, 1.01) || !pair(d.at, 8) || Math.hypot(v.cx - me.cx, v.cz - me.cz) > 40) return;

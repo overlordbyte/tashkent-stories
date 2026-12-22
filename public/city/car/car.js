@@ -1,4 +1,4 @@
-import { CarPhysics, COBALT, TICO, NEXIA, CHAZOR, BUS } from './physics.js';
+import { CarPhysics, COBALT, TICO, NEXIA, CHAZOR, BUS, Blow, FIRE_BLOW } from './physics.js';
 import { CarAudio } from './audio.js';
 import { createEffects } from './effects.js';
 import { createBike, BIKES } from './bike.js';
@@ -155,27 +155,30 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
   const toWorld = (p) => new V3(...p).applyMatrix4(object.matrixWorld);
   function smash(m) { if (broken.has(m.userData.pane)) return; broken.add(m.userData.pane); for (const q of panes) if (q.userData.pane === m.userData.pane) q.visible = false; const c = toWorld(m.userData.center.toArray()); for (let i = 0; i < 45; i++) fx.emit('shard', c.toArray(), me.velocity.toArray()); return true; }
 
-  // sev: 0.15 a scratch, 0.5 about 30 km/h into a wall, 1 about 55 km/h
-  function hurt(sev, p, dir) {
+  // Bodywork follows sev (0.15 a scratch, 0.5 about 30 km/h into a wall, 1 about 55 km/h); the engine follows dv, the change of speed.
+  const blow = new Blow(); let fierce = 0;
+  function hurt(sev, p, dir, dv = .7 + 13.5 * sev) {
     if (sev < .05) return; const front = p[2] - mid > half - 1, rear = p[2] - mid < 1 - half, d = { p: [clamp(p[0], -S.width / 2, S.width / 2), clamp(p[1], .35, 1.3 * tall), clamp(p[2], mid - half, mid + half)], d: dir, depth: (.03 + .33 * Math.min(1.15, sev)) * (front || rear ? 1 : .55), r: .42 + .85 * Math.min(1, sev), s: Math.random() * 9 };
     const near = dents.find((q) => Math.hypot(q.p[0] - d.p[0], q.p[2] - d.p[2]) < .4 && q.depth > d.depth * 1.6); if (!near || sev > .3) { dents.push(d); if (dents.length > 40) dents.shift(); bend(d); }
-    me.health = Math.max(me.burning && !me.wrecked ? 1 : 0, me.health - 44 * sev ** 1.35 * (front ? 1.15 : .8)); tire(sev);
-    if (sev > .32) { let any = false; for (const m of [...panes]) { const c = m.userData.center, l = Math.hypot(c.x - d.p[0], (c.y - d.p[1]) * .6, c.z - d.p[2]); if (l < .35 + sev * 1.25) any = smash(m) || any; } if (any) audio?.play('glass', .5 + .4 * sev); }
+    const was = me.health, bay = front === (fireAt[2] > mid) ? 1.1 : .7, loss = blow.hit(dv, clock) * bay; me.health = Math.max(me.wrecked ? 0 : 1, was - loss);
+    // Fire takes one very hard blow, or a hard one on a car that is already finished. Small knocks never light it.
+    const hard = blow.dv * Math.sqrt(bay); if (hard > FIRE_BLOW || (was < 15 && hard > 18)) ignite(clamp((hard - 16) / 24, 0, 1)); tire();
+    if (sev > .42) { let any = false; for (const m of [...panes]) { const c = m.userData.center, l = Math.hypot(c.x - d.p[0], (c.y - d.p[1]) * .6, c.z - d.p[2]); if (l < .35 + sev * 1.25) any = smash(m) || any; } if (any) audio?.play('glass', .5 + .4 * sev); }
     if (front) { loose.bonnet = Math.max(loose.bonnet, clamp((sev - .3) * 1.5, 0, 1)); loose.bumpF += sev * .8; } if (rear) { loose.boot = Math.max(loose.boot, clamp((sev - .3) * 1.4, 0, 1)); loose.bumpR += sev * .8; }
     for (const k of ['bumpF', 'bumpR']) if (loose[k] > .95 && parts[k]?.visible) shed(k);
     phys.wheels.forEach((w) => { const l = Math.hypot(w.x - d.p[0], w.z + phys.cg[2] - d.p[2]); if (l < 1.0 && sev > .4) { w.toe = clamp(w.toe + R(.07) * sev, -.09, .09); w.drag = Math.min(1, w.drag + sev * .25); if (Math.random() < sev - .35) phys.puncture(phys.wheels.indexOf(w), .2); } });
   }
-  function tire() { phys.enginePower = clamp(.35 + me.health / 90, .35, 1); phys.misfire = me.health < 40 ? (40 - me.health) / 130 : 0; if (me.health < 18 && !me.burning && !me.wrecked) ignite(); }
+  function tire() { phys.enginePower = clamp(.35 + me.health / 90, .35, 1); phys.misfire = me.health < 40 ? (40 - me.health) / 130 : 0; }
   /** A bullet: { point (world), joules, object: the mesh the ray hit }. Returns 'tyre', 'glass' or 'body'. About 32 pistol rounds in the body stop a car. */
   function shot({ point, joules = 500, object: hit = null }) {
     for (let i = 0; i < 4; i++) { const c = me.wheelAt(i); if (c.distanceTo(point) < spec.wheel.radius + .03) { phys.puncture(i, .8); return 'tyre'; } }
     if (hit?.userData?.k === 'glass') { if (smash(hit)) audio?.play('glass', .7); return 'glass'; }
-    const front = object.worldToLocal(point.clone()).z - mid > half - 1; me.health = Math.max(me.burning && !me.wrecked ? 1 : 0, me.health - 2.6 * joules / 500 / Math.sqrt(lk) * (front ? 1.6 : 1)); audio?.play('soft', .3, { rate: 1.7 }); tire(); return 'body';
+    const front = object.worldToLocal(point.clone()).z - mid > half - 1; me.health = Math.max(me.burning && !me.wrecked ? 1 : 0, me.health - 3.1 * joules / 500 / Math.sqrt(lk) * (front ? 1.6 : 1)); audio?.play('soft', .3, { rate: 1.7 }); tire(); if (me.health <= 0) ignite(.4); return 'body';
   }
   me.shot = shot; me.wheelAt = (i, out = new V3()) => { const w = phys.wheels[i]; return out.set(w.x, w.rest + w.y + phys.cg[1], w.z + phys.cg[2]).applyMatrix4(object.matrixWorld); }; me.wheelRadius = spec.wheel.radius;
   const loose = { bonnet: 0, boot: 0, bumpF: 0, bumpR: 0, angleB: 0, velB: 0, angleT: 0, velT: 0 };
   function shed(k) { const g = parts[k]; const w = new THREE.Group(); g.updateWorldMatrix(true, false); g.matrixWorld.decompose(w.position, w.quaternion, w.scale); for (const m of g.children) { const c = new THREE.Mesh(m.geometry.clone(), m.material); c.castShadow = true; w.add(c); } g.visible = false; scene.add(w); debris.push({ o: w, v: me.velocity.clone().multiplyScalar(.7).add(new V3(R(1.5), 2, R(1.5))), w: new V3(R(5), R(4), R(5)), k }); audio?.play('soft', .4, { delay: .5 }); }
-  function ignite() { me.burning = true; burn = 0; } let burn = 0;
+  function ignite(f = 0) { if (me.wrecked || me.burning) return; me.burning = true; burn = 0; fierce = f; } let burn = 0; // f 0..1: how fast the fire grows
   function explode() {
     if (me.wrecked) return; me.wrecked = true; me.burning = true; me.health = 0; burn = 0; phys.engineOn = false; const p = object.position, at = [p.x, p.y + .8, p.z];
     const hop = lk ** -.5; phys.kick([R(900) * lk * hop, spec.mass * 5.2 * hop, R(900) * lk * hop], phys.dir(R(.08), 0, .35)); audio?.play('boom', 1.5); for (let i = 0; i < 60; i++) { const b = toWorld([R(S.width * .5), .5 + Math.random() * S.height, mid + R(half * .5)]); fx.emit('fire', b.toArray(), [R(9), 0, R(9)], 3.4); if (i % 2) fx.emit('smoke', [p.x + R(1.2), p.y + 1, p.z + R(1.2)], [R(7), 0, R(7)], 1); fx.emit('spark', at, [R(6), 0, R(6)], [R(2), 0, R(2)]); }
@@ -188,7 +191,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
     for (const w of phys.wheels) Object.assign(w, { flat: 0, rim: 0, leak: 0, wear: 0, toe: 0, drag: 0 }); for (const d of debris) scene.remove(d.o); debris = [];
     for (const m of meshes) { m.geometry.attributes.position.array.set(m.userData.rest); m.geometry.attributes.normal.array.set(m.userData.rn); m.geometry.attributes.position.needsUpdate = m.geometry.attributes.normal.needsUpdate = true; } for (const m of panes) m.visible = true; for (const g of Object.values(parts)) g.visible = true; applyWreck();
   }
-  function applyImpulse(j, at) { const r = at ? [at.x - phys.p[0], at.y - phys.p[1], at.z - phys.p[2]] : [0, 0, 0], l = j.length(); phys.kick([j.x, j.y, j.z], r); if (l > 60) { const p = phys.local(r).map((a, i) => a + phys.cg[i]), d = phys.local([j.x / l, j.y / l, j.z / l]); audio?.play('thump', Math.min(1, l / 500)); if (l > 250) hurt(Math.min(.35, l / 2600), p, d); } }
+  function applyImpulse(j, at) { const r = at ? [at.x - phys.p[0], at.y - phys.p[1], at.z - phys.p[2]] : [0, 0, 0], l = j.length(); phys.kick([j.x, j.y, j.z], r); if (l > 60) { const p = phys.local(r).map((a, i) => a + phys.cg[i]), d = phys.local([j.x / l, j.y / l, j.z / l]); audio?.play('thump', Math.min(1, l / 500)); if (l > 250) hurt(Math.min(.35, l / 2600), p, d, l / spec.mass); } }
 
   // ------------------------------------------------------------------ frame
   const acc = {}; const every = (k, rate, dt, f) => { acc[k] = (acc[k] || 0) + rate * dt; while (acc[k] >= 1) { acc[k]--; f(); } };
@@ -197,7 +200,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
       if (e.type === 'impact') {
         const sev = e.ground ? clamp((e.speed - 4.5) / 13, 0, 1) : clamp((e.dv - .7) / 13.5, 0, 1.3), w = toWorld(e.point), v = me.velocity.toArray(), n = phys.dir(...e.dir);
         if (e.speed > 1 && clock - crashT > .09) { crashT = clock; audio?.crash(clamp(e.speed / 17, .03, 1), clamp(e.point[0], -1, 1) * .5); }
-        if (sev > .02) { hurt(sev, e.point, e.dir); for (let i = 0; i < Math.min(40, sev * 60); i++) { fx.emit('spark', w.toArray(), v, n); if (i % 2) fx.emit('chip', w.toArray(), v, i % 3 ? .8 : .03); } if (sev > .2) for (let i = 0; i < 6; i++) fx.emit('dust', w.toArray(), v, sev); }
+        if (sev > .02) { hurt(sev, e.point, e.dir, e.ground ? e.speed * .6 : e.dv); for (let i = 0; i < Math.min(40, sev * 60); i++) { fx.emit('spark', w.toArray(), v, n); if (i % 2) fx.emit('chip', w.toArray(), v, i % 3 ? .8 : .03); } if (sev > .2) for (let i = 0; i < 6; i++) fx.emit('dust', w.toArray(), v, sev); }
         if (sev > .05) me.onCrash?.(e.ground ? e.speed * .5 : e.dv, new V3(...e.dir)); lastBig = Math.max(lastBig, sev);
       } else if (e.type === 'puncture') { if (e.burst) { audio?.play('thump', 1.3, { rate: 1.9 }); audio?.play('soft', .5, { rate: 1.6 }); const q = phys.wheels[e.wheel]; for (let i = 0; i < 6; i++) fx.emit('dust', [q.px, q.py, q.pz], me.velocity.toArray(), 1); } }
       else if (e.type === 'pinch') phys.puncture(e.wheel, e.load > 25500 * lk ? .25 : 5);
@@ -244,10 +247,10 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
       if (!dirt && w.contact && !w.rim && !w.flat) { w.heat = Math.max(0, (w.heat || 0) + (w.power / lk * s - 9000) * dt); if (w.heat > 1.1e6) { w.heat = 0; phys.puncture(i, .3); } } // a tyre held in a long burnout lets go
     });
     // engine bay
-    const spot = (dx, y, dz) => toWorld([fireAt[0] + R(dx), fireAt[1] + y, fireAt[2] + R(dz)]).toArray(), nose = spot(.3, 0, 0), hp = me.health; if (!dead && hp < 62) every('s', hp > 38 ? (62 - hp) * .5 : 5, dt, () => fx.emit('steam', nose, va, clamp((62 - hp) / 25, .4, 1))); if (!dead && hp < 40) every('k', 5 + (40 - hp) * .4, dt, () => fx.emit('smoke', nose, va, clamp((44 - hp) / 26, .1, 1)));
+    const spot = (dx, y, dz) => toWorld([fireAt[0] + R(dx), fireAt[1] + y, fireAt[2] + R(dz)]).toArray(), nose = spot(.3, 0, 0), hp = me.health; if (!dead && hp < 45) every('s', hp > 22 ? 2 + (45 - hp) * .5 : 5, dt, () => fx.emit('steam', nose, va, clamp((45 - hp) / 22, .25, 1))); if (!dead && hp < 25) every('k', 4 + (25 - hp) * .6, dt, () => fx.emit('smoke', nose, va, clamp((27 - hp) / 24, .1, 1)));
     let fire = 0; if (me.burning) {
-      burn += dt; fire = dead ? clamp(1 - (burn - 16) / 9, 0, 1) : clamp(burn / 5, .25, 1); every('f', fire * 58, dt, () => { const a = dead ? toWorld([R(S.width * .36), (.5 + Math.random() * .26) * S.height, mid + R(half * .77)]).toArray() : spot(.5, 0, .4); fx.emit('fire', a, va, .75 + fire * .75); }); every('fs', 9 + fire * 9, dt, () => fx.emit('smoke', dead ? toWorld([R(S.width * .3), S.height * .92, mid + R(half * .6)]).toArray() : spot(.4, .32, .1), va, 1));
-      if (!dead) { me.health = Math.max(0, me.health - dt * 1.5); phys.enginePower = .3; if (burn > 11) explode(); } else if (fire === 0) me.burning = false;
+      burn += dt * (dead ? 1 : .7 + fierce * .9); fire = dead ? clamp(1 - (burn - 16) / 9, 0, 1) : clamp(.12 + burn / 14, .12, 1); every('f', fire * 58, dt, () => { const a = dead ? toWorld([R(S.width * .36), (.5 + Math.random() * .26) * S.height, mid + R(half * .77)]).toArray() : spot(.5, 0, .4); fx.emit('fire', a, va, .75 + fire * .75); }); every('fs', 9 + fire * 9, dt, () => fx.emit('smoke', dead ? toWorld([R(S.width * .3), S.height * .92, mid + R(half * .6)]).toArray() : spot(.4, .32, .1), va, 1));
+      if (!dead) { me.health = Math.max(0, me.health - dt * 1.5); phys.enginePower = .3; if (burn > 16) explode(); } else if (fire === 0) me.burning = false;
     }
 const near = me.camera ? me.camera.getWorldPosition(CP).distanceTo(object.position) : 6; rig.beam(me, lamps && !dead, near, object, [0, cfg.lampY || .72, mid + half - .115], [0, -.1, mid + half + 13.8], 240);
     rig.fire(me, fire, near, toWorld(dead ? [0, 0, mid] : [fireAt[0], fireAt[1], fireAt[2]]), dead ? S.height + .3 : .42, clock);

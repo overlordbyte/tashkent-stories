@@ -3,6 +3,14 @@
 // The body is a 6-DOF rigid body. Each wheel has its own vertical motion (tyre spring under a
 // suspension spring), spin, and a tyre that deflects before it slides (relaxation length + combined slip).
 
+// Health (of 100) a crash costs, from the change of speed it causes in m/s. Below 15 km/h only the bodywork suffers;
+// 30 km/h into a wall costs about 3, 50 about 14, 70 about 34, 100 about 75.
+export const crashLoss = (dv) => 0.11 * Math.max(0, dv - 4) ** 2;
+// One crash is many contacts in a row: they are added up as one blow instead of being charged separately.
+// hit(dv, now) returns the extra loss; .dv is the size of the blow so far.
+export class Blow { constructor() { this.t = -9; this.dv = 0; } hit(dv, now) { if (now - this.t > 0.7) this.dv = 0; const old = this.dv; this.t = now; this.dv = Math.hypot(old, dv); return crashLoss(this.dv) - crashLoss(old); } }
+export const FIRE_BLOW = 32; // m/s, a little over 100 km/h into a wall: hard enough to set an engine on fire at once
+
 export const G = 9.81, H = 1 / 480, SAMPLE = 4; // 480 Hz dynamics, ground and walls sampled at 120 Hz
 
 export const COBALT = {

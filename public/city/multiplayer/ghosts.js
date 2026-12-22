@@ -1,6 +1,6 @@
 // Other players in the city: their person, their car, the name above them.
 // Their own browser decides where they are; here the way between two messages is filled in, a little in the past.
-export const MODES = ['move', 'toCar', 'enter', 'seat', 'exit', 'ragdoll', 'getup'];
+export const MODES = ['move', 'toCar', 'enter', 'seat', 'exit', 'ragdoll', 'getup', 'sit'];
 const DELAY = 140, GONE = 3500; // ms behind the newest message; ms without a message before somebody disappears
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -29,7 +29,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     if (front) for (let i = 0; i < 4; i++) { const steer = new T.Group(), spin = new T.Group(), side = i % 2 ? -1 : 1, w = (i > 1 ? rear : front).clone(true); w.rotation.y = side > 0 ? Math.PI : 0; spin.add(w); steer.add(spin); steer.position.set(side * (i > 1 ? S.halfTrackRear || S.halfTrack : S.halfTrack), S.wheel.radius, (i > 1 ? -1 : 1) * S.wheelbase / 2); view.add(steer); wheels.push({ steer, spin, front: i < 2 }); }
     return { view, wheels, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } }; // geometry is shared by all copies
   }
-  function createGhostCar(model, color) {
+  function createGhostCar(id, model, color) {
     const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, dead = false, burnt = false, puff = 0, audio = null;
     const c = { object, position: object.position, velocity: new T.Vector3(), heading: 0, speed: 0, steer: 0, size: S.size, mass: S.mass, centre: S.bodyCentre || 0, seat: new T.Vector3(...cfg.seat), eye: new T.Vector3(...cfg.eye), wheel: cfg.wheel, health: 100, burning: false, wrecked: false, horn: false, braking: false, engine: false, remote: true, locked: true, onCrash: null, hitT: 0,
       setDoor() {}, applyImpulse() {}, shot: () => 'body', model, color, distance: 1e9 };
@@ -58,7 +58,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
       audio.update({ rpm, load: run ? 0.15 + pull * 0.7 : 0, throttle: pull, on: run ? 1 : 0, speed: v, gearHz: v * 24, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: 1, scrape: 0, inside: 0, fire: c.burning ? 0.6 : 0, steam: 0, horn: c.horn ? 1 : 0, misfire: 0, flat: 0, wheelHz: v / (6.283 * S.wheel.radius), rim: 0, hissAir: 0 }, c.distance, 0);
     }
     c.dispose = () => { dead = true; c.listen(false); scene.remove(object); for (const v of views) v?.free(); const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); };
-    game.cars.push(c); return c;
+    game.cars.push(c); c.playerId = id; return c;
   }
 
   // ---------- the name above the head or the roof
@@ -71,7 +71,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
   // ---------- one player
   function add(id, name) {
     const g = { id, name, buf: [], offset: Infinity, heard: 0, person: null, car: null, sign: tag(name), x: 0, z: 0, ok: false, stuck: 0 };
-    const c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base: root + 'character/', lods: [{ url: 'person.lod1.glb', distance: 0 }, { url: 'person.lod2.glb', distance: 40 }] });
+    const c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base: root + 'character/', wear: ['doppi'], lods: [{ url: 'person.lod1.glb', distance: 0 }, { url: 'person.lod2.glb', distance: 40 }] });
     c.object.visible = false; c.remote = true; c.playerId = id; g.person = c; people.push(c); c.ready.then(() => { g.ok = true; }, (e) => console.warn('multiplayer person', e)); list.set(id, g); return g;
   }
   function remove(id) { const g = list.get(id); if (!g) return; list.delete(id); people.splice(people.indexOf(g.person), 1); g.gone = true; g.person.ready.catch(() => {}).then(() => g.person.dispose()); g.car?.dispose(); scene.remove(g.sign); g.sign.material.map.dispose(); g.sign.material.dispose(); }
@@ -91,7 +91,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
 
   function stepCar(g, s, dt) {
     const A = s.a.c, B = s.b.c; if (!B) { g.car?.dispose(); g.car = null; return; }
-    if (g.car && (g.car.model !== B[0] || g.car.color !== B[1])) { if (g.person.car === g.car) g.person.car = null; g.car.dispose(); g.car = null; } g.car ??= createGhostCar(B[0], B[1]);
+    if (g.car && (g.car.model !== B[0] || g.car.color !== B[1])) { if (g.person.car === g.car) g.person.car = null; g.car.dispose(); g.car = null; } g.car ??= createGhostCar(g.id, B[0], B[1]);
     const c = g.car, from = A && A[0] === B[0] && Math.hypot(A[2] - B[2], A[4] - B[4]) < 40 ? A : B, u = s.u, o = c.object;
     qa.set(from[5], from[6], from[7], from[8]).normalize(); qb.set(B[5], B[6], B[7], B[8]).normalize(); o.quaternion.copy(qa).slerp(qb, u);
     c.velocity.set(lerp(from[9], B[9], u), lerp(from[10], B[10], u), lerp(from[11], B[11], u)); o.position.set(lerp(from[2], B[2], u) + c.velocity.x * s.on, lerp(from[3], B[3], u), lerp(from[4], B[4], u) + c.velocity.z * s.on); o.updateMatrixWorld();
@@ -100,6 +100,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
   }
 
   function stepPerson(g, s, dt) {
+    const aims = g.hand?.length > 4; // somebody aiming walks
     const c = g.person, a = s.a.p, b = s.b.p, u = s.u, mode = MODES[b[5]], alive = !!(b[7] & 1), h = a[3] + wrap(b[3] - a[3]) * u, sp = lerp(a[4], b[4], u); if (!g.ok) return;
     const x = lerp(a[0], b[0], u) + Math.sin(h) * sp * s.on, y = lerp(a[1], b[1], u), z = lerp(a[2], b[2], u) + Math.cos(h) * sp * s.on, set = () => { c.revive(x, z, h); c.position.y = y; };
     if (!c.object.visible) { c.object.visible = true; set(); }
@@ -109,13 +110,15 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     else if (mode === 'exit') { if (c.mode === 'seat') c.exit(); }
     else if (!inside && c.car && c.mode !== 'exit') set();
     if (mode === 'ragdoll' && c.mode === 'move' && c.alive) c.knockDown(new T.Vector3(Math.sin(h) * sp, 0.5, Math.cos(h) * sp)); if (!alive && c.alive) c.hurt(1000, 'torso');
+    if (mode === 'sit') { if (c.alive && !c.car && (c.mode !== 'sit' || Math.hypot(b[0] - c.position.x, b[2] - c.position.z) > 0.3)) c.sit?.({ x: b[0], y: b[1], z: b[2], heading: b[3], reach: 0.8 }); } // at the xontaxta after coming back to life
+    else if (c.mode === 'sit') { if (Math.hypot(x - c.position.x, z - c.position.z) > 3) set(); else c.rise(); }
     if (c.alive) c.health = Math.max(1, b[6]); c.stamina = 100;
     const ex = x - c.position.x, ez = z - c.position.z, walk = c.mode === 'move';
     if (walk && Math.hypot(ex, ez) > 3) { c.position.x = x; c.position.z = z; c.position.y = y; }
-    const vx = Math.sin(h) * sp + ex * 1.5, vz = Math.cos(h) * sp + ez * 1.5, v = Math.hypot(vx, vz), go = walk && v > 0.25 ? Math.min(1, v / 6) / v : 0;
+    const vx = Math.sin(h) * sp + ex * 1.5, vz = Math.cos(h) * sp + ez * 1.5, v = Math.hypot(vx, vz), go = walk && v > 0.25 ? Math.min(1, v / (aims ? 1.4 : 6)) / v : 0;
     if (g.hand) game.combat?.applyState?.(c, g.hand);
-    c.step(dt, { x: vx * go, z: vz * go, gait: 'sprint', jump: walk && !!(b[7] & 2) && c.grounded });
-    if (c.mode === 'move') { const k = Math.min(1, dt * 7); c.position.x += (x - c.position.x) * k; c.position.z += (z - c.position.z) * k; if (c.grounded && Math.abs(y - c.position.y) > 0.6) c.position.y = y; if (!go) c.heading += wrap(h - c.heading) * k; }
+    c.step(dt, { x: vx * go, z: vz * go, gait: aims ? 'walk' : 'sprint', jump: walk && !!(b[7] & 2) && c.grounded });
+    if (c.mode === 'move') { const k = Math.min(1, dt * 7); c.position.x += (x - c.position.x) * k; c.position.z += (z - c.position.z) * k; if (c.grounded && Math.abs(y - c.position.y) > 0.6) c.position.y = y; if (!go && !aims) c.heading += wrap(h - c.heading) * k; }
     c.updateDetail(game.camera);
   }
 

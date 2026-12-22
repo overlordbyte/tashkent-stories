@@ -15,10 +15,11 @@ export function overlap(a, b) {
   return { deep, nx: n[0], nz: n[1], x: m[0], z: m[1] };
 }
 
-/** Returns the other player's half of a new blow, or null. */
-export function touch(mine, other, dt) {
+/** Returns the other player's half of a new blow, or null. `stay`: when the cars stand inside each other I keep my place
+ *  and the other one moves out. If both moved, each would run from a late picture of the other, side by side, for ever. */
+export function touch(mine, other, dt, stay = false) {
   const P = mine.physics; if (!P || Math.abs(mine.position.y - other.position.y) > 1.6) return null; const o = overlap(mine, other); if (!o) return null;
-  const out = Math.min(o.deep * 0.5, 0.02 + 5 * dt); P.p[0] += o.nx * out; P.p[2] += o.nz * out;
+  const out = stay && o.deep > 0.5 ? 0 : Math.min(o.deep * 0.5, 0.02 + 5 * dt); P.p[0] += o.nx * out; P.p[2] += o.nz * out;
   const v = other.velocity, vn = (P.v[0] - v.x) * o.nx + (P.v[2] - v.z) * o.nz; if (vn >= 0) return null;
   if (other.hitT > 0) { const own = P.v[0] * o.nx + P.v[2] * o.nz; if (own < 0) { P.v[0] -= o.nx * own; P.v[2] -= o.nz * own; } return null; }
   const before = P.events.length, speed = P.bounce([o.nx, 0, o.nz], [o.x - P.p[0], 0, o.z - P.p[2]], 0.35, other.mass, [v.x, v.y, v.z]), e = P.events[before]; if (!e || speed < 1) return null;

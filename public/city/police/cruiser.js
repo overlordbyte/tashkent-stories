@@ -40,8 +40,9 @@ function wrapPaint(T, root, map) {
 
 export function createFleet({ THREE: T, GLTFLoader, scene, city, camera, createCar, carBase, effects = null }) {
   let template = null; const glowMap = glow(T), base = new T.BoxGeometry(1.06, 0.045, 0.2), half = new T.BoxGeometry(0.46, 0.085, 0.17), dark = new T.MeshStandardMaterial({ color: '#15181c', roughness: 0.5 }), quad = new T.PlaneGeometry(1, 1), flat = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  class Light { loadAsync(url) { // createCar asks for the light file, then the heavy one; the heavy one never comes
-    if (/lod0/.test(url)) return new Promise(() => {}); return (template ??= new GLTFLoader().loadAsync(url).then((g) => { wrapPaint(T, g.scene, paint(T)); return g; }).catch((e) => { template = null; throw e; })); } }
+  class Light { loadAsync(url) { // createCar asks for the light file, then the heavy one; the heavy one never comes.
+    // Tyres get another name, so createCar() keeps them rigid: bending them under load every frame was the largest cost of a chase
+    if (/lod0/.test(url)) return new Promise(() => {}); return (template ??= new GLTFLoader().loadAsync(url).then((g) => { wrapPaint(T, g.scene, paint(T)); g.scene.traverse((o) => { if (o.isMesh && o.material.name === 'rubber') { o.material = o.material.clone(); o.material.name = 'tyre'; } }); return g; }).catch((e) => { template = null; throw e; })); } }
   function make() {
     const car = createCar({ THREE: T, scene, city, GLTFLoader: Light, carBase, camera, sound: false, effects }); car.police = true; car.locked = true; car.siren = false; car.object.name = 'politsiya';
     car.object.children.filter((o) => o.isLight).forEach((l) => { l.visible = false; });

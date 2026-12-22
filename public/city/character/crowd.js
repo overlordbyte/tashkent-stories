@@ -8,6 +8,8 @@ const PEOPLE = ['m1', 'f1', 'm3', 'f2', 'm4', 'f4', 'm2', 'f3'];
 // natural walks with the speed they were recorded at: [slot, clip, m/s]
 const WALKS = { m: [[1, 'walk', 1.4], [1, 'walkN2', 1.35], [1, 'walkN3', 1.4], [1, 'walkCool', 1.05], [0, 'walkStroll', 0.69], [1, 'walkFast2', 2.0]], f: [[1, 'fWalk', 1.29], [1, 'fWalkN1', 1.21], [1, 'fWalkN2', 1.32], [1, 'fWalkCool', 0.95], [0, 'fWalkStroll', 0.85], [1, 'fWalkSure', 1.15]] };
 const ACTS = { m: { talk: ['talk', 'talk2'], listen: ['listen'], alone: ['phone', 'text', 'wait', 'wait', 'scratch', 'stretch', 'shakeLeg'] }, f: { talk: ['fTalk', 'fTalk2'], listen: ['fListen'], alone: ['fPhone', 'fText', 'fWait', 'fWait', 'fLook', 'fHair'] } }, ONCE = /scratch|stretch|shake|Look|Hair/;
+// most people wear ordinary city clothes; some have a doppi, a few older men a chopon, some women an atlas dress (f1 has her own headscarf)
+const outfit = (name) => { const r = Math.random(); if (name === 'f1') return []; if (name[0] === 'f') return r < 0.2 ? ['atlas'] : r < 0.26 ? ['atlas', 'iroqi'] : []; if (name === 'm1' || name === 'm4') return r < 0.22 ? ['chopon', 'doppi'] : r < 0.6 ? ['doppi'] : []; return r < 0.3 ? ['doppi'] : []; };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -27,7 +29,7 @@ export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = '
   function slope(x, z) { const h = 0.6, a = edge(x + h, z), b = edge(x - h, z), c = edge(x, z + h), d = edge(x, z - h); if (a === null || b === null || c === null || d === null) return null; const gx = a - b, gz = c - d, l = Math.hypot(gx, gz); return l < 0.15 ? null : [gx / l, gz / l]; }
 
   function add(center, first, at = null) { const s = at || place(center, first); if (!s) return false; const used = new Map(people.map((n) => [n, 0])); list.forEach((p) => used.set(p.name, used.get(p.name) + 1)); const min = Math.min(...used.values()), name = people.find((n) => used.get(n) === min), woman = name[0] === 'f';
-    const sex = woman ? 'f' : 'm', w = pick(WALKS[sex]), c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base, gait: woman ? 'f' : '', walks: clips ? [w] : null, height: woman ? rnd(1.6, 1.72) : rnd(1.7, 1.86), lods: [{ url: `people/${name}.lod1.glb`, distance: 0 }, { url: `people/${name}.lod2.glb`, distance: 16 }] });
+    const sex = woman ? 'f' : 'm', w = pick(WALKS[sex]), c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base, gait: woman ? 'f' : '', wear: outfit(name), walks: clips ? [w] : null, height: woman ? rnd(1.6, 1.72) : rnd(1.7, 1.86), lods: [{ url: `people/${name}.lod1.glb`, distance: 0 }, { url: `people/${name}.lod2.glb`, distance: 16 }] });
     const p = { c, name, side: s.side, dir: Math.random() < 0.5 ? 1 : -1, pace: (clips ? w[2] : 1.35) / 1.4 * rnd(0.93, 1.07), sex, pair: null, talk: 0, x: 0, z: 0, gait: 'walk', think: rnd(0, 0.3), stop: 0, flee: 0, fx: 0, fz: 0, stuck: 0, gone: 0, dt: 0, ok: false };
     if (clips) c.addClips(...clips); else more.then(() => clips && !p.dead && c.addClips(...clips));
     c.object.visible = false; c.ready.then(() => { if (p.dead) return; c.revive(s.x, s.z, s.face ?? rnd(-3, 3)); c.object.visible = true; p.ok = true; }).catch((e) => { console.warn('crowd', e); drop(p); }); c.onStruck = (e) => { scare(c.position, 16); me.onStruck?.({ ...e, person: c }); }; list.push(p);

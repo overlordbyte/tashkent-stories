@@ -15,7 +15,9 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.2l3 6.3 6.8.9-5 4.8 1.3 6.
 export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   const { createCar } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url(game.base + 'car/car.js')), { scene, city, camera, cars } = game;
   const fx = { emit: (...a) => game.car?.effects?.emit(...a), mark: (...a) => game.car?.effects?.mark(...a), update() {}, dispose() {} }; // smoke and skid marks go to the player's car, which draws them already
-  const fleet = createFleet({ THREE: T, GLTFLoader, scene, city, camera, createCar, carBase: game.base + 'car/', effects: fx }), siren = createSiren(game.touch ? 1 : 2), trail = createTrail();
+  // Most of the city is flat: squares of 8 m without a bridge are remembered, so wheels need no road search there
+  const flat = new Map(), level = { ...Object.fromEntries(['collide', 'roadAt'].map((k) => [k, (...a) => city[k](...a)])), heightAt(x, z, y) { const i = Math.floor(x / 8), j = Math.floor(z / 8), k = i * 100003 + j; let f = flat.get(k); if (f === undefined) { if (!city.loaded(x, z)) return city.heightAt(x, z, y); f = true; for (let a = 0; a <= 4 && f; a++) for (let b = 0; b <= 4; b++) if (city.heightAt(i * 8 + a * 2, j * 8 + b * 2) > 0.001) { f = false; break; } if (flat.size > 4000) flat.clear(); flat.set(k, f); } return f ? 0 : city.heightAt(x, z, y); } };
+  const fleet = createFleet({ THREE: T, GLTFLoader, scene, city: level, camera, createCar, carBase: game.base + 'car/', effects: fx }), siren = createSiren(game.touch ? 1 : 2), trail = createTrail();
   const units = [], pool = [], men = [], V = new T.Vector3(), M = new T.Matrix4(), fr = new T.Frustum(), ball = new T.Sphere(new T.Vector3(), 3), last = { x: 0, z: 0, heading: 0, v: 0 };
   let nav = null, navAsked = false, heat = 0, stars = 0, seen = false, hidden = 0, clock = 0, look = 0, turn = 0, wait = 6, blockT = 20, strip = null, bust = null, hold = 0, chase = 0, prev = null, dead = false, making = false, crowdOf = null, combatOf = null, redOf = null, enabled = true, hitT = -9, frame = 0, manBusy = false;
 
@@ -43,7 +45,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   const watched = () => units.some((u) => u.car.object.visible && sees(u, 90));
 
   // ---------- cars: at most a handful, made once and used again
-  async function build() { making = true; try { const n = scene.children.length, car = fleet.make(); car.extra = scene.children.slice(n).filter((o) => o !== car.object); show(car, false); await car.ready; if (dead) return car.dispose(); car.fine = []; car.object.traverse((o) => { if (o.isMesh && /^(trim|silver|seat|gloss|lens|plate|disc|chrome|orange)$/.test(o.material.name)) car.fine.push(o); }); pool.push(car); } catch (e) { console.warn('police car', e); wait = 20; } making = false; }
+  async function build() { making = true; try { const n = scene.children.length, car = fleet.make(); car.extra = scene.children.slice(n).filter((o) => o !== car.object); show(car, false); await car.ready; if (dead) return car.dispose(); car.fine = []; car.object.traverse((o) => { if (!o.isMesh) return; if (/^(trim|silver|seat|gloss|lens|plate|disc|chrome|orange)$/.test(o.material.name) || (o.material.name === 'black' && o.geometry.index?.count < 200)) car.fine.push(o); if (o.userData.k || o.parent?.parent?.parent?.userData.hub || o.parent?.parent?.userData.hub) { o.updateMatrix(); o.matrixAutoUpdate = false; } }); pool.push(car); } catch (e) { console.warn('police car', e); wait = 20; } making = false; }
   function show(car, on) { car.object.visible = on; for (const o of car.extra) o.visible = on; const i = cars.indexOf(car); if (on && i < 0) cars.push(car); if (!on && i >= 0) cars.splice(i, 1); }
   // a street spot around the player, out of sight, best with the nose towards him
   function spot(near, far, to = null) { const p = game.player.position; let best = null, bs = 1e9; for (let i = 0; i < 7; i++) { const a = to === null ? Math.random() * 6.283 : to + (Math.random() - 0.5) * 1.2, d = near + Math.random() * (far - near), x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; if (!city.loaded(x, z)) continue; const r = city.nearestRoad(x, z, i < 4 ? 3 : 2); if (!r || r.dist > 70) continue;
@@ -66,7 +68,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function plan(u, to, dt) { // streets, worked out again every few seconds, one car at a time
     u.routeT -= dt; if (!nav || u.routeT > 0 || turn > 0) return u.route; turn = 0.12; u.routeT = 2.2 + Math.random(); const c = u.car; let r = null; try { r = nav.route({ x: c.position.x, z: c.position.z, heading: c.heading }, to); } catch (e) { console.warn('police route', e); } u.route = r && r.length > 4 ? r : null; return u.route; }
   function along(u, path, s, side = 0) { const v = Math.abs(u.car.speed), q = path.at(s + 5 + v * 0.55, side); return { aim: q, want: bendSpeed(path, s, v, 9) }; }
-  const others = (u) => { const p = u.car.position, out = []; for (const c of cars) if (c !== u.car && gap(c.position, p) < 60) out.push(c); return out; };
+  const others = (u) => { if (u.near && (frame + u.slot) % 5) return u.near; const p = u.car.position, out = []; for (const c of cars) if (c !== u.car && gap(c.position, p) < 60) out.push(c); return (u.near = out); };
   function drive(u, dt) {
     const c = u.car, p = c.position, pl = game.player, on = game.hero && !game.hero.car, d = gap(p, pl.position), pv = Math.abs(pl.speed || 0); let aim, want, hit = null;
     c.physics.enginePower = c.wrecked ? 0 : clamp(0.35 + c.health / 90, 0.35, 1) * (u.job === 'chase' ? (d > 45 ? 1.4 : 1.15) : 1);

@@ -16,7 +16,7 @@ export function createDriver(car, { city }) {
     me.dodge += (off - me.dodge) * Math.min(1, dt * 5);
     const ax = aim.x + fz * me.dodge - p.x, az = aim.z - fx * me.dodge - p.z, a = wrap(Math.atan2(ax, az) - car.heading), dist = Math.hypot(ax, az);
     // a wall straight ahead: steer to the open side
-    let turn = a; if (v > 3 && city.collide?.(p.x + fx * (4 + v * 0.35), p.z + fz * (4 + v * 0.35), 0.8, p.y)) { const L = city.collide(p.x + Math.sin(car.heading + 0.5) * 8, p.z + Math.cos(car.heading + 0.5) * 8, 0.8, p.y), R = city.collide(p.x + Math.sin(car.heading - 0.5) * 8, p.z + Math.cos(car.heading - 0.5) * 8, 0.8, p.y); if (!L !== !R) turn = L ? Math.min(a, -0.35) : Math.max(a, 0.35); want = Math.min(want, Math.max(5, v * 0.8)); }
+    let turn = a; if (v > 3 && (me.tick = (me.tick || 0) + 1) % 3 === 0) me.wall = !!city.collide?.(p.x + fx * (4 + v * 0.35), p.z + fz * (4 + v * 0.35), 0.8, p.y); if (v > 3 && me.wall) { const L = city.collide(p.x + Math.sin(car.heading + 0.5) * 8, p.z + Math.cos(car.heading + 0.5) * 8, 0.8, p.y), R = city.collide(p.x + Math.sin(car.heading - 0.5) * 8, p.z + Math.cos(car.heading - 0.5) * 8, 0.8, p.y); if (!L !== !R) turn = L ? Math.min(a, -0.35) : Math.max(a, 0.35); want = Math.min(want, Math.max(5, v * 0.8)); }
     // pure pursuit: the wheel angle that brings the car through the aim point
     const angle = Math.atan2(2 * 2.62 * Math.sin(clamp(turn, -1.5, 1.5)), Math.max(4, dist)); i.steer = clamp(angle * (1.9 + Math.abs(v) * 0.05) * (Math.abs(turn) > 1.2 ? 2 : 1), -1, 1);
     if (Math.abs(a) > 1.8 && v > 6 && dist < 90) { i.steer = Math.sign(a); i.throttle = 0; i.brake = 0; i.handbrake = 1; car.step(dt, i); return; } // the target went past: swing the tail round
