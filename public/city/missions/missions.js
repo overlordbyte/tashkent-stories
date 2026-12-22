@@ -57,7 +57,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     if ((!way || offT > 1.6) && wayT <= 0) { wayT = 1.5; offT = 0; way = nav.route({ x: p.x, z: p.z, heading: h }, goal); } if (!way) { box.hidden = true; return; }
     const q = way.pos = way.locate(p.x, p.z); offT = q.off > (seated() ? 24 : 45) ? offT + dt : 0; if ((stepGuide.n = (stepGuide.n || 0) + 1) % 6) return;
     const t = way.turn(q.s), last = !t || t.s > way.length - 3, d = last ? q.left : t.dist, dir = last ? (q.left < 60 ? 'end' : 'on') : t.dir; box.hidden = q.left < 12; box.querySelector('path').setAttribute('d', ARROW[dir]); box.querySelector('b').textContent = meters(d);
-    box.querySelector('span').textContent = last ? 'Manzilgacha toʻgʻriga' : t.dir === 'back' ? 'Qayrilib oling' : (t.dir === 'left' ? 'Chapga' : 'Oʻngga') + (t.name ? ', ' + t.name : '');
+    box.querySelector('span').textContent = last ? 'Manzilgacha toʻgʻriga' : t.dir === 'back' ? 'Qayrilib oling' : (t.dir === 'left' ? 'Chapga' : 'Oʻngga') + (t.name ? ', ' + t.name.replace(/['`‘’]/g, 'ʻ') : '');
   }
   const line = (g, X, Y, w, lw) => { if (!way) return; const P = way.points, s = way.pos?.s || 0; g.beginPath(); const a = way.at(s); g.moveTo(X(a.x), Y(a.z)); for (let i = 0; i < P.length; i++) if (way.dist[i] > s) g.lineTo(X(P[i][0]), Y(P[i][1])); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = lw + w; g.stroke(); g.strokeStyle = PINK; g.lineWidth = lw; g.stroke(); };
   me.drawMini = (g, X, Y, k = 2) => line(g, X, Y, 2.5 / k, 7 / k); me.drawMap = (g, X, Y) => line(g, X, Y, 3, 5);

@@ -1,6 +1,6 @@
 // Tashkent city streamer. Metres, Y up, x = east, z = south, origin = Amir Temur square.
 // createCity({THREE, scene, base, quality, renderer, GLTFLoader}) -> see the returned object at the bottom.
-import { QUALITY, TIMES, SURF, patchHaze, createLook } from './look.js';
+import { QUALITY, HOURS, DAWN, DUSK, SURF, patchHaze, createLook } from './look.js';
 import { createTrees } from './trees.js';
 import { createDetail } from './detail.js';
 import { createMilliy, SORI } from './milliy.js';
@@ -26,7 +26,7 @@ const AREA = [[2, '#6d7a45'], [2, '#5f6d3b'], [2, '#5f8047'], [2, '#978a56'], [1
 const ORDER = [3, 7, 0, 8, 1, 9, 4, 5, 2];
 const ROAD = { '-1': '#6f665a', 0: '#a39a8b', 1: '#6b6862', 2: '#64615d', 3: '#5d5b59', 4: '#585756', 5: '#545454', 6: '#505051' };
 
-export { TIMES, QUALITY };
+export { HOURS, QUALITY };
 
 export function createCity({ THREE, scene, base = './', quality = 'medium', renderer = null, GLTFLoader = null }) {
   const q = QUALITY[quality] || QUALITY.medium, radius = q.radius, shadows = q.shadow > 0;
@@ -34,7 +34,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const col = {};
   const rgb = (h) => (col[h] ||= new THREE.Color(h).toArray().map((v) => Math.round(v * 255))); // linear
   const pick = (a, s) => a[s % a.length];
-  const uni = { night: { value: 0 }, time: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() } };
+  const uni = { night: { value: 0 }, time: { value: 0 }, wet: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() } };
   const root = new THREE.Group();
   scene.add(root);
 
@@ -59,7 +59,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mDeckLine = flat(5, { depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), mKerb = flat(6, { depthWrite: true });
   const mLamp = new THREE.MeshStandardMaterial({ color: '#7b8184', roughness: 0.55, metalness: 0.4 }), mPole = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.95 }), mWire = new THREE.LineBasicMaterial({ color: '#1d1d1f' });
   const mBulb = new THREE.MeshBasicMaterial({ color: '#fff' });
-  const mGlow = new THREE.MeshBasicMaterial({ color: '#ffb45e', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+  const mGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.12, 0.36), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
     map: new THREE.CanvasTexture(canvas(64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#999'); r.addColorStop(0.4, '#444'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); })) });
 
   // ---------- geometry buffer
@@ -215,7 +215,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const arm = (x0, y0, x1, y1, r) => { const L = Math.hypot(x1 - x0, y1 - y0); return new THREE.CylinderGeometry(r, r, L, 6, 1, true).translate(0, L / 2, 0).rotateZ(-Math.atan2(x1 - x0, y1 - y0)).translate(x0, y0, 0); };
   const poleGeo = merge([new THREE.CylinderGeometry(0.17, 0.2, 0.9, 8).translate(0, 0.45, 0), new THREE.CylinderGeometry(0.065, 0.12, 8, 8, 1, true).translate(0, 4.6, 0), arm(0, 8.5, 0.5, 9.1, 0.05), arm(0.5, 9.1, 1.4, 9.35, 0.045), arm(1.4, 9.35, 2.1, 9.35, 0.045), new THREE.BoxGeometry(0.75, 0.12, 0.3).translate(2.3, 9.36, 0)]), bulbGeo = new THREE.BoxGeometry(0.6, 0.03, 0.22).translate(2.3, 9.285, 0);
   const postGeo = merge([new THREE.CylinderGeometry(0.1, 0.17, 8.6, 7).translate(0, 4.3, 0), new THREE.BoxGeometry(0.09, 0.11, 1.8).translate(0, 8.1, 0), ...[-0.8, 0, 0.8].map((z) => new THREE.CylinderGeometry(0.04, 0.05, 0.18, 6).translate(0, z ? 8.24 : 8.7, z))]);
-  const glowGeo = new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2);
+  const glowGeo = new THREE.PlaneGeometry(28, 28).rotateX(-Math.PI / 2).translate(4, 0, 0);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), T = new THREE.Vector3(), C = new THREE.Color();
   function instances(geo, mat, pts, grp, fn) {
     if (!pts.length) return null;
@@ -267,7 +267,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     { const m = deck.mesh(mDeck, g); if (m) m.castShadow = shadows; } dl.mesh(mDeckLine, g); yield;
 
     // kerbs, irrigation ditches (ariq), street poles with wires: broken off where another road crosses
-    t.done = true; const kerb = new Buf(), kc = rgb('#b9b4a9'), posts = [], wires = [], free = (x, z, m) => { let ok = true; near(x + t.X, z + t.Z, (o, dd) => { if (o[7] > 0 && dd < o[6] / 2 + m) ok = false; }); return ok; };
+    t.done = true; const kerb = new Buf(), kc = rgb('#b9b4a9'), posts = [], wires = [], own = [], free = (x, z, m) => { let ok = true; near(x + t.X, z + t.Z, (o, dd) => { if (o[7] > 0 && dd < o[6] / 2 + m) ok = false; }); return ok; };
     let nk = 0;
     for (const { r, P, up } of R) {
       if (up || r[0] < 2) continue; const w = r[1] / 10, L = len(P), st = Math.max(2, L / Math.ceil(L / 5)); if (L < 8) continue;
@@ -278,6 +278,9 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       }
       if (r[0] < 3 && L > 70) { let last = null; for (let a = 12; a < L - 6; a += 36) { const c2 = cutLine(P, a, a + 1), [p, e] = [c2[0], c2[c2.length - 1]], l = Math.hypot(e[0] - p[0], e[1] - p[1]) || 1, tx = (e[0] - p[0]) / l, tz = (e[1] - p[1]) / l, x = p[0] - tz * (w / 2 + 0.75), z = p[1] + tx * (w / 2 + 0.75); if (!free(x, z, 0.4)) { last = null; continue; } posts.push([x, z, Math.atan2(-tz, tx)]);
         if (last) for (const o of [-0.8, 0, 0.8]) { let pr = null; for (let k = 0; k <= 6; k++) { const u = k / 6, X = last[0] + (x - last[0]) * u - tz * o, Z = last[1] + (z - last[1]) * u + tx * o, Y = (o ? 8.33 : 8.8) - Math.sin(u * Math.PI) * 0.75; if (pr) wires.push(...pr, X, Y, Z); pr = [X, Y, Z]; } } last = [x, z]; } }
+      if (r[0] > 2 && r[0] < 7 && L > 22) for (let a = Math.min(12, L / 2); a < L - 4; a += 30) for (const sd of r[2] ? [1] : [-1, 1]) { // street lamps where the map data has none
+        const c2 = cutLine(P, a, a + 1), [p, e] = [c2[0], c2[c2.length - 1]], l = Math.hypot(e[0] - p[0], e[1] - p[1]) || 1, tx = (e[0] - p[0]) / l, tz = (e[1] - p[1]) / l;
+        for (const off of [0.9, 1.8, 3.2, 5.6, 7.4]) { const o = sd * (w / 2 + off), x = p[0] - tz * o, z = p[1] + tx * o; if (!free(x, z, 0.4)) continue; if (!own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 20)) own.push([x, z, Math.atan2(tx * sd, tz * sd)]); break; } }
       if (++nk % 12 === 0) { t.done = false; yield; t.done = true; }
     }
     t.done = false; road.mesh(mRoad, g); yield; mark.mesh(mMark, g, false, { t, size: 250, far: q.fine }); yield; kerb.mesh(mKerb, g, false, { t, size: 250, far: q.fine * 0.8 }); yield;
@@ -294,6 +297,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       if (b.trees.length) { trees.block(b.trees, g); let x = 0, z = 0, m = 0; for (const p of b.trees) { x += p[0]; z += p[1]; } x /= b.trees.length; z /= b.trees.length; for (const p of b.trees) m = Math.max(m, Math.hypot(p[0] - x, p[1] - z)); t.trees.push({ x: x + t.X, z: z + t.Z, r: m, pts: b.trees, X: t.X, Z: t.Z }); } yield;
     }
     const L = []; for (let i = 0; i < d.l.length; i += 2) { const x = d.l[i] / 10, z = d.l[i + 1] / 10, a = facing(t, x, z); L.push([x, z, a]); }
+    const given = L.length; for (const [x, z, a] of own) { let ok = true; for (let i = 0; ok && i < given; i++) if (Math.hypot(L[i][0] - x, L[i][1] - z) < 30) ok = false; if (ok) L.push([x, z, a]); }
     const at = (y) => (o, i, [x, z, s]) => o.setMatrixAt(i, M.compose(T.set(x, y, z), Q.setFromAxisAngle(UP, s), S.setScalar(1)));
     t.lamps = L.map(([x, z, a]) => [x + t.X + Math.cos(a) * HEAD[0] + Math.sin(a) * HEAD[2], z + t.Z - Math.sin(a) * HEAD[0] + Math.cos(a) * HEAD[2], HEAD[1]]);
     for (const m of scatter(t, poleGeo, mLamp, L, q.poles, at(0))) m.castShadow = shadows; scatter(t, bulbGeo, mBulb, L, q.poles * 2, at(0));
@@ -374,14 +378,22 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const placeSun = () => { // move in whole shadow pixels, or edges would crawl
     const px = (q.reach * 2) / Math.max(1, q.shadow), r = T.set(0, 1, 0).cross(sunD).normalize(), a = Math.round((sunT.x * r.x + sunT.z * r.z) / px) * px, u = S.copy(sunD).cross(r), b = Math.round((sunT.x * u.x + sunT.z * u.z) / px) * px;
     sun.target.position.copy(r).multiplyScalar(a).addScaledVector(u, b).addScaledVector(sunD, sunT.dot(sunD)); /* the last term keeps the light at the player's distance; without it there were no shadows away from the city centre */ sun.position.copy(sun.target.position).addScaledVector(sunD, 500); };
-  let envRT = null;
+  let envRT = null, pm = null, envS = null;
   function light() { // what the sky throws on everything, and what glass and paint reflect
-    if (!renderer) return; const pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene(), m = sky.clone(); skyU.env.value = 1; sc.add(m); const n = pm.fromScene(sc, 0, 1, 5000); skyU.env.value = 0; pm.dispose(); envRT?.dispose(); envRT = n; scene.environment = n.texture; }
-  function setTime(name) {
-    const t = TIMES[name]; uni.night.value = t.night; skyU.top.value.set(t.top); skyU.low.value.set(t.low); skyU.cloud.value = t.cloud; sunD.fromArray(t.dir).normalize(); uni.sunDir.value.copy(sunD); uni.sunCol.value.set(t.sun).multiplyScalar(t.sunI);
-    scene.fog.color.set(t.low); hemi.color.set(t.low); hemi.groundColor.set('#6b5a44'); hemi.intensity = t.fill * (t.night > 0.9 ? 1.6 : 1); sun.color.set(t.sun); sun.intensity = t.sunI; scene.environmentIntensity = t.env; if (renderer) renderer.toneMappingExposure = t.exp; light();
-    mBulb.color.set(t.night > 0.2 ? '#ffd9a0' : '#d9dde0').multiplyScalar(t.night > 0.2 ? 5 : 1); mGlow.opacity = t.night * 0.75; for (const q of tiles.values()) if (q.glow) q.glow.visible = t.night > 0.2; placeSun();
+    if (!renderer) return; if (!pm) { pm = new THREE.PMREMGenerator(renderer); envS = new THREE.Scene(); envS.add(sky.clone()); } const e = renderer.toneMappingExposure; skyU.env.value = 1; envRT = pm.fromScene(envS, 0, 1, 5000, envRT ? { renderTarget: envRT } : {}); skyU.env.value = 0; renderer.toneMappingExposure = e; scene.environment = envRT.texture; }
+  // The clock. setClock(hour, rain 0..1, wet 0..1) may be called every second: colours follow at once, reflections a little later.
+  const CA = new THREE.Color(), CB = new THREE.Color(), GREY = new THREE.Color(), hourMix = (h, k, out) => { let i = 0; while (i < HOURS.length - 2 && HOURS[i + 1][0] <= h) i++; const [h0, a] = HOURS[i], [h1, b] = HOURS[i + 1], u = Math.min(1, Math.max(0, (h - h0) / (h1 - h0))); return out ? out.set(a[k]).lerp(CB.set(b[k]), u) : a[k] + (b[k] - a[k]) * u; };
+  let envH = -99, envRain = -1, hour = 12;
+  function setClock(h, rain = 0, wet = 0, force = false) {
+    h = hour = ((h % 24) + 24) % 24; const night = hourMix(h, 'night'), gloom = rain * 0.75, u = (h - DAWN) / (DUSK - DAWN), day = u > 0 && u < 1; uni.night.value = Math.min(1, night + rain * 0.12); uni.wet.value = wet;
+    if (day) sunD.set(Math.cos(Math.PI * u), Math.max(0.035, Math.sin(Math.PI * u) * 1.05), 0.2 + 0.34 * Math.sin(Math.PI * u)); else sunD.set(0.4, 0.7, -0.5); sunD.normalize(); uni.sunDir.value.copy(sunD);
+    const I = hourMix(h, 'sunI') * (1 - gloom), low = hourMix(h, 'low', skyU.low.value), top = hourMix(h, 'top', skyU.top.value); GREY.setScalar(0.30 * (1 - night) + 0.03); top.lerp(GREY, gloom); GREY.setRGB(0.42, 0.45, 0.5).multiplyScalar(1 - night * 0.88); low.lerp(GREY, gloom);
+    hourMix(h, 'sun', CA); sun.color.copy(CA); sun.intensity = I; uni.sunCol.value.copy(CA).multiplyScalar(I); skyU.cloud.value = hourMix(h, 'cloud') + rain * 0.42;
+    scene.fog.color.copy(low); scene.fog.near = radius * (0.3 - rain * 0.2); scene.fog.far = radius * (0.99 - rain * 0.28); hemi.color.copy(low); hemi.groundColor.set('#6b5a44'); hemi.intensity = hourMix(h, 'fill') * (1 + rain * 0.35); scene.environmentIntensity = hourMix(h, 'env'); if (renderer) renderer.toneMappingExposure = hourMix(h, 'exp');
+    const lit = Math.min(1, Math.max(0, (night - 0.2) / 0.35)); mBulb.color.set('#d9dde0').lerp(CB.set('#ffd9a0'), lit).multiplyScalar(1 + lit * 5); mGlow.opacity = lit * 0.8; for (const q of tiles.values()) if (q.glow) q.glow.visible = lit > 0;
+    if (force || Math.abs(h - envH) > 0.075 || Math.abs(rain - envRain) > 0.12) { envH = h; envRain = rain; light(); } placeSun();
   }
+  const setTime = (name) => setClock({ day: 13, evening: 17.9, night: 22 }[name], 0, uni.wet.value, true);
 
   // Landmarks ignore the fog limit and fade slowly with distance instead.
   const haze = { color: { value: new THREE.Color() }, night: uni.night };
@@ -448,7 +460,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, heightAt, roadAt, nearestRoad, collide, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, collide, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     get choyxona() { return tea; },
@@ -456,6 +468,6 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
     addModel(m) { models.push(m); },
-    dispose() { for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); look.dispose(); envRT?.dispose(); noise.dispose(); },
+    dispose() { for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }

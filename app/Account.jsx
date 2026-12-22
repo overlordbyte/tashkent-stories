@@ -34,7 +34,7 @@ export default function Account({ game }) {
     row.append(b); button.current = b;
     return () => { b.remove(); button.current = null; };
   }, [on, game]);
-  useEffect(() => { if (button.current) button.current.textContent = name ?? 'Kirish'; }, [name, on, game]);
+  useEffect(() => { if (button.current) button.current.textContent = name ? `Akkaunt: ${name}` : 'Akkauntga kirish'; }, [name, on, game]);
 
   // The game listens for keys on the window; typing here must not drive the car.
   useEffect(() => {

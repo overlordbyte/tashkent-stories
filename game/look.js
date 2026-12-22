@@ -7,11 +7,21 @@ export const QUALITY = {
 };
 
 // top, low: sky overhead and at the horizon; env: strength of sky light; exp: exposure
-export const TIMES = {
-  day: { top: '#2a68b8', low: '#c3d3df', sun: '#ffedd2', sunI: 4.6, env: 1.6, fill: 0.85, dir: [0.62, 0.6, 0.44], night: 0, exp: 1.18, cloud: 0.56 },
-  evening: { top: '#33508c', low: '#eeb287', sun: '#ffb070', sunI: 3.9, env: 1.25, fill: 0.45, dir: [-0.86, 0.17, 0.3], night: 0.35, exp: 1.0, cloud: 0.62 },
-  night: { top: '#040814', low: '#1b2440', sun: '#9db6f5', sunI: 0.9, env: 1.7, fill: 0.6, dir: [0.4, 0.7, -0.5], night: 1, exp: 1.6, cloud: 0.35 },
-};
+// The whole day, by the hour: colours are mixed between these lines. Night ends and starts with the sun just under the horizon.
+export const HOURS = [
+  [0, { top: '#080c1a', low: '#3f3a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
+  [4.6, { top: '#0a1022', low: '#3f3a4e', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.4 }],
+  [5.6, { top: '#26396f', low: '#c98a78', sun: '#ff9a62', sunI: 0, env: 1.5, fill: 0.7, night: 0.6, exp: 1.25, cloud: 0.5 }],
+  [6.7, { top: '#3f6fae', low: '#f0c39a', sun: '#ffb87c', sunI: 3.4, env: 1.9, fill: 0.85, night: 0.1, exp: 1.08, cloud: 0.55 }],
+  [8.8, { top: '#2766b8', low: '#c4d5e2', sun: '#ffe6c2', sunI: 4.8, env: 1.4, fill: 0.55, night: 0, exp: 1, cloud: 0.55 }],
+  [15.4, { top: '#235fb2', low: '#c6d3dc', sun: '#ffe9c8', sunI: 4.9, env: 1.4, fill: 0.55, night: 0, exp: 1, cloud: 0.55 }],
+  [17.2, { top: '#2f62a6', low: '#ecc592', sun: '#ffc683', sunI: 5, env: 2, fill: 0.95, night: 0.04, exp: 1.06, cloud: 0.58 }],
+  [18.3, { top: '#36508f', low: '#f0a070', sun: '#ff9550', sunI: 3.6, env: 2.1, fill: 1, night: 0.34, exp: 1.2, cloud: 0.62 }],
+  [19, { top: '#2b4274', low: '#bb8478', sun: '#ff7a4a', sunI: 0, env: 2.1, fill: 0.9, night: 0.75, exp: 1.5, cloud: 0.55 }],
+  [20.2, { top: '#0f1730', low: '#51465c', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.42 }],
+  [24, { top: '#080c1a', low: '#3f3a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
+];
+export const DAWN = 5.6, DUSK = 19; // the sun and the moon change places here, while neither gives light
 
 export const SURF = { asphalt: 0, paving: 1, grass: 2, soil: 3, concrete: 4, plaster: 5, roof: 6, bitumen: 7, bark: 8 };
 const METRES = [5, 2.2, 2.4, 4.4, 3, 2, 2, 3, 1];
@@ -51,7 +61,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
     let r = 0, g = 0, b = 0, k = 0; for (let i = 0; i < a.length; i += 4 * 37) { r += lin(a[i]); g += lin(a[i + 1]); b += lin(a[i + 2]); k++; } mean[l].set(r / k, g / k, b / k);
     if (q.relief) sN.image.data.set(px(await image(`${base}tex/${nm}_n.jpg`), 512), l * 512 * 512 * 4);
   })).then(() => { sC.needsUpdate = sN.needsUpdate = true; });
-  const U = { sC: { value: sC }, sN: { value: sN }, sMean: { value: mean }, sM: { value: METRES }, noi: { value: noise }, time: uni.time, night: uni.night, sunDir: uni.sunDir, sunCol: uni.sunCol };
+  const U = { sC: { value: sC }, sN: { value: sN }, sMean: { value: mean }, sM: { value: METRES }, noi: { value: noise }, time: uni.time, night: uni.night, sunDir: uni.sunDir, sunCol: uni.sunCol, wet: uni.wet };
   const GLSL = `precision highp sampler2DArray; uniform sampler2DArray sC, sN; uniform vec3 sMean[${names.length}]; uniform float sM[${names.length}]; uniform sampler2D noi; uniform float time, night; uniform vec3 sunDir, sunCol;
     float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     vec3 surfC(int l, vec2 p){ // colour relative to the average; a second, turned copy hides the repeats
@@ -165,7 +175,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, roughness: 1, metalness: 0, ...opt }); mat.userData.order = order; if (order < 4) Object.assign(mat, { stencilWrite: true, stencilFunc: THREE.GreaterEqualStencilFunc, stencilRef: Math.round(order * 2) + 1, stencilZPass: THREE.ReplaceStencilOp }); // drawn from the top layer down: a pixel painted by a higher layer is skipped
     const water = order === 2, all = !!opt.color;
     return patch(mat, 'flat' + water + all, (s) => swap(s, 'vertexShader', all ? [['#include <common>', '#include <common>\nvarying vec3 vT, vWp, vWn;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvT = vec3(0., 0., 3.); vWp = (modelMatrix * vec4(position, 1.)).xyz; vWn = normal;']] : VERT), (s) => swap(s, 'fragmentShader', [
-      ['#include <common>', `#include <common>\n${GLSL}\nvarying vec3 vT, vWp, vWn; float gR; vec3 gN;`],
+      ['#include <common>', `#include <common>\n${GLSL}\nvarying vec3 vT, vWp, vWn; float gR; vec3 gN; float gMir = 0.; uniform float wet;`],
       ['#include <map_fragment>', water ? `
         vec2 w = vWp.xz; vec2 r1 = texture2D(noi, w * .11 + time * vec2(.02, .013)).rg, r2 = texture2D(noi, w * .047 - time * vec2(.011, .017)).rg, e = vec2(texture2D(noi, w * .11 + vec2(.02, 0.) + time * vec2(.02, .013)).r - r1.r + texture2D(noi, w * .047 + vec2(.02, 0.) - time * vec2(.011, .017)).r - r2.r, texture2D(noi, w * .11 + vec2(0., .02) + time * vec2(.02, .013)).r - r1.r + texture2D(noi, w * .047 + vec2(0., .02) - time * vec2(.011, .017)).r - r2.r);
         gN = normalize(vec3(-e.x * .5, 1., -e.y * .5)); gR = .07;` : `
@@ -176,14 +186,18 @@ export function createLook({ THREE, base, q, noise, uni }) {
         if (l == 0 && vT.y > .5) { // wheel tracks, oil between them, dust at the edges
           float x = fract(vT.x * vT.y), tr = exp(-pow((abs(x - .5) - .26) * 11., 2.)), oil = exp(-pow((x - .5) * 9., 2.)) * smoothstep(.45, .7, texture2D(noi, p * .09).r); float ed = min(vT.x, 1. - vT.x) * vT.y; diffuseColor.rgb *= 1. - tr * .13 - oil * .28; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .2, .15), smoothstep(.22, .0, ed) * .35 * n1 * 2.); gR -= tr * .12 + oil * .2; }
         if (l == 2) { float dry = smoothstep(.5, .72, texture2D(noi, p * .017).r); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.12, .75), dry * .7); }
-        ${q.relief ? 'vec3 s3 = surfN(l, p); float fd = 1. - smoothstep(40., 140., vFogDepth); vec2 nn = (s3.xy * 2. - 1.) * fd; gN = abs(vWn.y) > .5 ? normalize(vec3(nn.x, 1., -nn.y)) : vWn; gR = mix(gR, gR * s3.z / .88, .8);' : 'gN = vWn;'}`],
+        ${q.relief ? 'vec3 s3 = surfN(l, p); float fd = 1. - smoothstep(40., 140., vFogDepth); vec2 nn = (s3.xy * 2. - 1.) * fd; gN = abs(vWn.y) > .5 ? normalize(vec3(nn.x, 1., -nn.y)) : vWn; gR = mix(gR, gR * s3.z / .88, .8);' : 'gN = vWn;'}
+        gMir = 0.; if (wet > .01 && vWn.y > .5) { // rain: dark stone, puddles in the hollows, a film of water on the road
+          float hard = l == 0 ? 1. : l == 1 || l == 4 ? .8 : .12, pud = smoothstep(.47, .6, texture2D(noi, p * .043).r * .75 + texture2D(noi, p * .31).r * .25) * hard;
+          diffuseColor.rgb *= 1. - wet * (.3 + .25 * hard); gR = mix(gR, mix(.34, .05, pud), wet * max(hard, .25)); gN = normalize(mix(gN, vWn, wet * (.35 * hard + .6 * pud))); gMir = wet * hard * mix(.42, 1., pud); }`],
+      ['#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1. - gMir;'], // post.js mirrors the street there
       ['#include <roughnessmap_fragment>', 'float roughnessFactor = gR;'],
       ['#include <normal_fragment_maps>', q.relief || water ? `{ vec3 wn = gN; ${VIEW} }` : ''],
     ]));
   };
 
   // ---------- sky
-  const skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: uni.sunCol, dir: uni.sunDir, night: uni.night, cloud: { value: 0.5 }, noi: { value: noise }, time: uni.time, env: { value: 0 } };
+  const skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: uni.sunCol, dir: uni.sunDir, night: uni.night, wet: uni.wet, cloud: { value: 0.5 }, noi: { value: noise }, time: uni.time, env: { value: 0 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: skyU,
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .9999999; }', // behind everything, so only the open sky is computed
     fragmentShader: `uniform vec3 top, low, sun, dir; uniform float night, cloud, time, env; uniform sampler2D noi; varying vec3 d;

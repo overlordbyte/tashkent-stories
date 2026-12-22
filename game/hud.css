@@ -1,0 +1,75 @@
+/* The screen while playing: the city is the picture. Comes after game.css; phones keep their own layout. */
+.vb{position:absolute;inset:0;pointer-events:none;z-index:2;font-family:"Oswald","Golos Text",system-ui,sans-serif;color:#fff}
+.vb-radio{position:absolute;top:26px;left:50%;transform:translate(-50%,-14px);text-align:center;opacity:0;transition:opacity .35s,transform .35s;text-shadow:0 1px 2px #000,0 0 18px rgba(0,0,0,.65)}.vb-radio.on{opacity:1;transform:translate(-50%,0)}
+.vb-radio small{display:block;font-size:14px;color:#ffc65c}.vb-radio b{display:block;font-size:30px;line-height:1.15;font-weight:600}.vb-radio span{font-size:16px;opacity:.9}
+.vb-car{position:absolute;right:26px;bottom:126px;font-size:25px;font-weight:500;font-style:italic;opacity:0;transition:opacity .5s;text-shadow:0 1px 2px #000,0 0 14px rgba(0,0,0,.6)}.vb-car.on{opacity:1}
+.vb-clock{position:absolute;right:26px;top:20px;font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000,0 0 10px rgba(0,0,0,.7)}
+.tg-coarse .vb-clock,.tg-coarse .vb-car{display:none}
+/* landing: the name of the place */
+.tg-land{position:absolute;left:0;right:0;top:50%;text-align:center;opacity:0;transform:translateY(-40%);transition:opacity .5s,transform 1.2s;text-shadow:0 2px 24px rgba(0,0,0,.7)}.tg-land.on{opacity:1;transform:translateY(-50%)}
+.tg-land b{display:block;font:700 clamp(40px,7vw,92px)/1 "Unbounded",sans-serif;letter-spacing:-.03em;color:#ffc65c}.tg-land span{font:500 24px/1.6 "Oswald","Golos Text",sans-serif}
+.tg-hud>*,.ms{transition:opacity .5s}.tg.tg-drop .tg-hud>*:not(.tg-land),.tg.tg-drop .ms,.tg.tg-drop .tg-credit{opacity:0}
+.tg.tg-lock .tg-view{cursor:none}
+/* pause */
+.tg .tg-tools h2{display:none}
+.tg .tg-tools.on{position:fixed;inset:0;z-index:9;max-width:none;display:flex;flex-flow:column nowrap;justify-content:safe center;align-items:flex-start;gap:2px;padding:24px max(32px,8vw);overflow:auto;background:linear-gradient(100deg,rgba(4,6,12,.9) 0,rgba(4,6,12,.62) 45%,rgba(4,6,12,.15) 80%);pointer-events:auto}
+.tg .tg-tools.on h2{display:block;order:-2;margin:0 0 18px;font:700 clamp(34px,5vw,64px)/1 "Unbounded",sans-serif;color:#ffc65c}
+.tg .tg-tools.on button{background:none;border-radius:2px;min-height:44px;padding:4px 16px 4px 14px;border-left:4px solid transparent;font:500 23px/1.2 "Oswald","Golos Text",sans-serif;text-align:left;color:#fff}
+.tg .tg-tools.on button:hover,.tg .tg-tools.on button:focus-visible{background:rgba(255,198,92,.16);border-left-color:#ffc65c;color:#ffc65c;outline:0}.tg .tg-tools.on #tg-more{order:-1}
+.tg-paused .ms,.tg-paused .tc,.tg-paused .vb,.tg-paused .tg-mini,.tg-paused .tg-life,.tg-paused .tg-sign,.tg-paused .tg-speed,.tg-paused .tg-mid,.tg-paused .tg-keys,.tg-paused .tg-touch,.tg-paused .tg-foot,.tg-paused .mp-chat,.tg-paused .tg-hurt,.tg-paused .tp-stars{visibility:hidden}
+@media(min-width:621px) and (min-height:481px){
+.tg:not(.tg-coarse).tg-lock .tg-tools:not(.on){display:none}
+.tg:not(.tg-coarse) .tg-tools:not(.on){top:14px;left:26px;right:auto}.tg:not(.tg-coarse) .tg-tools:not(.on) #tg-map{display:none}.tg:not(.tg-coarse) .tg-tools:not(.on) #tg-more{min-height:36px;font-size:14px}
+/* top right: clock, money, stars, weapon */
+.tg:not(.tg-coarse) .ms-money{left:auto;right:26px;top:46px;text-align:right;font:600 29px/1.1 "Oswald","Golos Text",sans-serif;color:#a5df95;text-shadow:0 1px 2px #000,0 0 10px rgba(0,0,0,.6)}.tg:not(.tg-coarse) .ms-money em{display:block;margin:0;color:#ffc65c}
+.tg:not(.tg-coarse) .tp-stars{top:84px;left:auto;right:24px;transform:none;align-items:flex-end}.tg:not(.tg-coarse) .tp-stars svg{width:27px;height:27px;fill:rgba(0,0,0,.4);stroke:rgba(0,0,0,.55)}.tg:not(.tg-coarse) .tp-stars svg.lit{fill:#fff;stroke:rgba(0,0,0,.7)}.tg:not(.tg-coarse) .tp-stars span{font:500 15px/1.3 "Oswald","Golos Text",sans-serif}
+.tg:not(.tg-coarse) .tc-w{top:146px;bottom:auto;right:26px;font:500 19px/1.3 "Oswald","Golos Text",sans-serif}.tg:not(.tg-coarse) .tc-w b{font-size:27px;font-weight:600}
+.tg:not(.tg-coarse) .tc-bar{opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}.tg:not(.tg-coarse) .tc-show .tc-bar{opacity:1;visibility:visible}.tg:not(.tg-coarse) .tc-bar button{background:rgba(0,0,0,.55);border:0;border-radius:3px}.tg:not(.tg-coarse) .tc-bar button.on{background:#fff;color:#111}
+/* bottom left: map with the bars under it */
+.tg:not(.tg-coarse) .tg-hud .tg-mini{left:26px;bottom:40px;width:270px;height:174px;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.6)}.tg:not(.tg-coarse) .tg-mini canvas{filter:none}
+.tg:not(.tg-coarse) .tg-life{left:26px;bottom:27px;width:270px;padding:0;gap:3px;border-radius:0;background:none}.tg:not(.tg-coarse) .tg-life i{height:9px;border-radius:0;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.tg:not(.tg-coarse) #tg-hp{--c:#63b35a}.tg:not(.tg-coarse) #tg-st{--c:#5fa8cf}.tg:not(.tg-coarse) #tg-cp{--c:#d9a441}
+.tg:not(.tg-coarse) .ms-nav{left:26px;bottom:224px;width:auto;max-width:270px;padding:0;background:none;text-shadow:0 1px 2px #000,0 0 10px rgba(0,0,0,.8)}.tg:not(.tg-coarse) .ms-nav svg{filter:drop-shadow(0 1px 1px #000)}.tg:not(.tg-coarse) .ms-nav span{color:#fff}
+/* bottom right: where you are, speed */
+.tg:not(.tg-coarse) .tg-sign{top:auto;left:auto;right:26px;bottom:30px;text-align:right;max-width:300px;z-index:3}.tg:not(.tg-coarse) .tg-sign b{font:500 25px/1.15 "Oswald","Golos Text",sans-serif}.tg:not(.tg-coarse) .tg-sign span{font:400 17px/1.3 "Oswald","Golos Text",sans-serif;color:#ffd998}
+.tg:not(.tg-coarse) .tg-speed{right:28px;bottom:92px;display:flex;gap:6px;align-items:baseline}.tg:not(.tg-coarse) .tg-speed b{font:600 28px/1 "Oswald","Golos Text",sans-serif}.tg:not(.tg-coarse) .tg-speed span{font:400 15px/1 "Oswald","Golos Text",sans-serif}
+/* what to do now: plain words at the bottom; keys to press: small dark boxes at the top left */
+.tg:not(.tg-coarse) .ms-top{top:auto;bottom:34px;left:330px;right:330px;width:auto;min-width:0;max-width:none;margin:0;transform:none}
+.tg:not(.tg-coarse) .ms-goal{display:block;padding:0;background:none;text-align:center;text-shadow:0 1px 2px #000,0 0 12px rgba(0,0,0,.85)}.tg:not(.tg-coarse) .ms-goal[hidden]{display:none}.tg:not(.tg-coarse) .ms-goal p{font-size:20px}.tg:not(.tg-coarse) .ms-goal small{font-size:15px;color:#ffc65c}.tg:not(.tg-coarse) .ms-row{margin-top:4px;justify-content:center}
+.tg:not(.tg-coarse) .tg-mid{bottom:146px;left:330px;right:330px}
+.tg:not(.tg-coarse) #tg-use{position:fixed;left:26px;top:64px}.tg:not(.tg-coarse) .ms-act{left:26px;right:auto;top:114px;bottom:auto;text-align:left}.tg:not(.tg-coarse) #tg-use,.tg:not(.tg-coarse) .ms-act button{background:rgba(0,0,0,.72);color:#fff;border-radius:3px;font-weight:400;font-size:17px;min-height:42px;padding:0 16px}
+.tg:not(.tg-coarse) .ms-sub{bottom:116px;background:none;font-size:20px;text-shadow:0 1px 2px #000,0 0 12px rgba(0,0,0,.9)}
+.tg:not(.tg-coarse) .tg-keys{display:grid;left:auto;right:26px;top:232px;bottom:auto;width:auto;grid-template-columns:auto auto;gap:4px 12px;align-items:center;padding:10px 14px;border-radius:3px;background:rgba(0,0,0,.66);text-align:left;font-size:15px;line-height:1.5;text-shadow:none;opacity:0;transition:opacity .6s}.tg:not(.tg-coarse):not(.tg-drop) .tg-keys.on{opacity:1}
+.tg:not(.tg-coarse) .mp-chat{top:auto;bottom:290px;left:26px;width:290px}.tg:not(.tg-coarse) .mp-log{max-height:clamp(60px,calc(100vh - 480px),190px)}
+}
+.tg-credit,.tg-credit:not(:hover):not(:focus-within){background:none;color:rgba(255,255,255,.85);font-size:11px;text-shadow:0 1px 2px #000}.tg-credit a,.tg-credit summary{color:#fff}.tg-credit details p{color:#1b2434;text-shadow:none;font-size:13px}.tg-credit details p a{color:#123c8c}.tg-credit details[open]{max-height:60vh;overflow:auto}
+/* the first screen */
+.tg-start{inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:0 max(24px,6vw) max(60px,9vh);background:linear-gradient(90deg,rgba(6,8,16,.72),rgba(6,8,16,.12) 60%,transparent),linear-gradient(transparent 55%,rgba(6,8,16,.7))}
+.tg-start h1{color:#ffc65c;font-size:clamp(46px,9.5vw,128px);line-height:.95;max-width:9ch;letter-spacing:-.045em;text-shadow:0 6px 50px rgba(0,0,0,.45)}.tg-start p{font-size:20px;margin-top:26px}
+.tg #tg-go{border-radius:3px;background:#ffc65c}
+@media(max-height:480px){.tg-start h1{font-size:44px;max-width:none}.tg-start{padding-bottom:36px}.tg-start p{margin:8px 0 12px}.tg:not(.tg-coarse) .tg-keys{display:none}}
+@media(prefers-reduced-motion:reduce){.vb-radio,.tg-land{transition:opacity .3s}}
+
+.tg-keys b{justify-self:start;padding:1px 7px;border-radius:3px;background:#fff;color:#11151d;font:500 14px/1.45 "Oswald","Golos Text",sans-serif;white-space:nowrap}.tg-paused .vb-clock{visibility:visible}
+/* one look for every panel: near black with a warm yellow */
+.tg .tg-big{background:#0a0d15}.tg-big .tg-list h2{color:#ffc65c}.tg-big .tg-list p{color:#c9ccd4;margin-bottom:28px}.tg #tg-places button{background:none;border-radius:2px;border-left:3px solid transparent;font:500 18px/1.25 "Oswald","Golos Text",sans-serif;min-height:40px}.tg #tg-places button:hover,.tg #tg-places button:focus-visible{background:rgba(255,198,92,.16);border-left-color:#ffc65c;color:#ffc65c;outline:0}
+.tg #tg-close,.tg .tg-mid button,.tg .ms-act button,.tg .mp-row button,.tg .ms-big button:first-child{background:#ffc65c;color:#14161c;border-radius:3px}.tg .mp-row button:disabled{background:#2b303c;color:#aeb4c0}.tg .ms-big button{border-radius:3px;background:rgba(9,13,21,.8)}
+.tg .mp-list{background:rgba(9,12,20,.95);border-radius:4px}.tg .mp-list h2{color:#ffc65c}.tg .mp-list p,.tg .mp-row span{color:#c9ccd4}.tg .mp-log p{background:rgba(9,13,21,.66);border-radius:3px}.tg .mp-log .mp-note{color:#d5d8de}.tg .mp-form input{border-color:#ffc65c;border-radius:3px}
+.tg.tg-coarse .tg-touch button,.tg.tg-coarse .tg-foot button{background:rgba(9,13,21,.55);border:1px solid rgba(255,255,255,.45)}.tg.tg-coarse #tg-stick{background:rgba(9,13,21,.4);border:1px solid rgba(255,255,255,.45)}#tg-stick i{background:rgba(255,255,255,.85)}
+.tg .ms-talk{background:linear-gradient(#000 0 9%,transparent 9% 80%,#000 80%)}.tg .ms-talk div{bottom:22px}.tg .ms-fade,.tg .tp-bust.dark{background:#000}.tg .ms-talk b,.tg .ms-sub b,.tg .ms-goal b,.tg .ms-goal small{color:#ffc65c}
+/* big words stand alone */
+.tg-hud>*,.ms>*{transition:opacity .4s}.tg-hud:has(>.tp-bust.on)>:not(.tp-bust),.tg-hud:has(>.tq.on)>:not(.tq),.tg:has(.tp-bust.on) .ms,.tg:has(.tq.on) .ms,.tg-coarse:has(.tg-land.on) .ms,.tg-coarse .tg-hud:has(>.tg-land.on)>:not(.tg-land):not(.tg-foot):not(.tg-touch):not(.tg-tools){opacity:0}
+/* short windows: the menu in two columns */
+@media(max-height:560px){.tg .tg-tools.on{display:grid;grid-template-columns:auto auto;gap:0 28px;justify-content:start;align-content:safe center;max-width:none}.tg .tg-tools.on h2{grid-column:1/-1;margin-bottom:8px;font-size:32px}.tg .tg-tools.on button{font-size:20px;min-height:42px}}
+/* narrow desktop windows */
+@media(min-width:621px) and (max-width:1000px) and (min-height:481px){.tg.tg:not(.tg-coarse) .ms-top{top:14px;bottom:auto;left:235px;right:200px;max-width:none}.tg.tg:not(.tg-coarse) .ms-goal{display:block;text-align:center}.tg.tg:not(.tg-coarse) .ms-goal p{font-size:17px}.tg.tg:not(.tg-coarse) .tg-mid{left:310px;right:20px;bottom:150px}.tg.tg:not(.tg-coarse) .ms-sub{left:310px;right:20px;bottom:150px;width:auto;transform:none}.vb-radio{top:110px}}
+@media(max-width:620px),(max-height:480px){.vb-clock,.vb-car{display:none}.vb-radio{top:64px}.vb-radio b{font-size:22px}}
+@media(max-width:620px){.tg:not(.tg-coarse) .tg-mid{left:215px;right:12px}.tg:not(.tg-coarse) .mp-chat{top:136px;width:min(300px,55vw)}.tg:not(.tg-coarse) .mp-log{max-height:130px}.tg.tg:not(.tg-coarse) .ms-act{left:215px;right:12px}
+.tg.tg-coarse .tg-mid{left:12px;right:170px;bottom:180px}.tg.tg-coarse .mp-chat{top:508px;left:12px;width:min(230px,56vw)}.tg.tg-coarse .mp-log{max-height:60px}}
+@media(min-width:621px) and (max-height:480px){.tg:not(.tg-coarse) .mp-chat{top:156px;left:176px;width:300px}.tg:not(.tg-coarse) .mp-log{max-height:62px}
+.tg.tg-coarse .mp-chat{top:auto;bottom:56px;left:184px;width:230px}.tg.tg-coarse .mp-log{max-height:58px}.tg.tg-coarse .tg-mid{left:335px;right:165px;bottom:150px}.tg.tg-coarse .ms-act{left:335px;right:165px}.tg.tg-coarse .tp-stars{top:62px;left:auto;right:16px;transform:none;align-items:flex-end}
+.tg.tg-coarse .ms-talk{background:linear-gradient(#000 0 9%,transparent 9% 66%,#000 66%)}.tg.tg-coarse .ms-talk div{top:66%}}
+@media(min-width:621px){.tg.tg-coarse .tc-w{right:140px}}
+@media(min-width:621px) and (min-height:481px) and (max-height:700px){.tg.tg:not(.tg-coarse) .tg-keys{top:150px}}
+@media(max-width:620px){.tg .tc-bar button.on span{display:none}.tg.tg .tp-stars{top:240px;left:auto;right:14px;transform:none;align-items:flex-end}.tg.tg-coarse .tp-stars{top:250px}.tg.tg-coarse .ms-money{top:306px}.tg.tg-coarse .mp-log{max-height:74px}}
+.mp-chat:not(.mp-open) .mp-log{display:flex;flex-direction:column;justify-content:flex-end}.mp-log p{flex:none}

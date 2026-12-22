@@ -1,13 +1,13 @@
 .ac{font:16px/1.45 "Golos Text",system-ui,sans-serif;color:#fff}
-.ac button{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border:0;border-radius:8px;color:#fff;background:#123c8c;cursor:pointer}
-.ac button:hover{background:#1b50b5}.ac button:disabled{opacity:.6;cursor:default}
-.ac button:focus-visible,.ac input:focus-visible{outline:3px solid #f5b83d;outline-offset:2px}
+.ac button{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border:0;border-radius:3px;color:#fff;background:rgba(9,13,21,.72);cursor:pointer}
+.ac button:hover{background:rgba(40,48,66,.95)}.ac button:disabled{opacity:.6;cursor:default}
+.ac button:focus-visible,.ac input:focus-visible{outline:3px solid #ffc65c;outline-offset:2px}
 .ac .ac-open{position:fixed;top:16px;right:16px;z-index:5}
 body:has(.tg-start[hidden]) .ac-open{display:none}
-.ac-panel{position:fixed;top:16px;right:16px;z-index:10;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;padding:20px;border:2px solid #fff;border-radius:10px;background:#0c2a66}
+.ac-panel{position:fixed;top:16px;right:16px;z-index:10;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;padding:20px;border-radius:4px;background:rgba(9,12,20,.95);box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .ac-panel h2{margin:0 0 14px;font-size:22px;line-height:1.2;overflow-wrap:anywhere}.ac-panel h3{margin:18px 0 6px;font-size:16px}.ac-panel p{margin:0 0 14px}
 .ac-panel form{display:grid;gap:12px}.ac-panel label{display:grid;gap:4px}
-.ac-panel input{font:inherit;min-height:44px;box-sizing:border-box;width:100%;padding:0 12px;border:0;border-radius:8px;color:#14213d;background:#fff}
-.ac .ac-panel [type=submit]{background:#f5b83d;color:#14213d}.ac .ac-link{background:none;text-decoration:underline;padding:0}
+.ac-panel input{font:inherit;min-height:44px;box-sizing:border-box;width:100%;padding:0 12px;border:0;border-radius:3px;color:#14213d;background:#fff}
+.ac .ac-panel [type=submit]{background:#ffc65c;color:#14213d}.ac .ac-link{background:none;text-decoration:underline;padding:0}
 .ac-panel .ac-note{margin:10px 0 0;color:#ffd58a}.ac-note:empty{display:none}
 .ac-panel ol{margin:0 0 10px;padding-left:24px}.ac-panel li span{overflow-wrap:anywhere}.ac-panel li b{float:right;font-variant-numeric:tabular-nums}
