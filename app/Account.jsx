@@ -4,6 +4,7 @@ import { call, createSync } from './sync.js';
 import './account.css';
 
 const som = new Intl.NumberFormat('ru-RU');
+const nameChanged = () => window.dispatchEvent(new Event('tg-account')); // the multiplayer line reconnects under the new name
 
 /** Sign-in, saving and the leaderboard. Shows nothing when the server has no database. */
 export default function Account({ game }) {
@@ -13,7 +14,7 @@ export default function Account({ game }) {
 
   useEffect(() => {
     let gone = false;
-    const s = (sync.current = createSync({ onSignedOut: () => { setName(null); setNote('Qaytadan kiring, oʻyin saqlanmayapti.'); setOpen(true); } }));
+    const s = (sync.current = createSync({ onSignedOut: () => { setName(null); nameChanged(); setNote('Qaytadan kiring, oʻyin saqlanmayapti.'); setOpen(true); } }));
     call('me').then((r) => {
       if (gone || !r.ok) return;
       setOn(true);
@@ -53,12 +54,12 @@ export default function Account({ game }) {
     try {
       const r = await call(create ? 'auth/register' : 'auth/login', 'POST', { name: f.get('name'), password: f.get('password') });
       if (!r.ok) return setNote(r.data.error ?? 'Xatolik yuz berdi. Qayta urinib koʻring.');
-      setName(r.data.name); setOpen(false); sync.current.signedIn(r.data);
+      setName(r.data.name); setOpen(false); sync.current.signedIn(r.data); nameChanged();
     } catch { setNote('Serverga ulanib boʻlmadi. Internetni tekshiring.'); } finally { setWait(false); }
   }
   async function leave() {
     setWait(true); setNote('');
-    try { if (await sync.current.signOut()) setName(null); else setNote('Chiqib boʻlmadi. Qayta urinib koʻring.'); }
+    try { if (await sync.current.signOut()) { setName(null); nameChanged(); } else setNote('Chiqib boʻlmadi. Qayta urinib koʻring.'); }
     catch { setNote('Serverga ulanib boʻlmadi. Internetni tekshiring.'); } finally { setWait(false); }
   }
 

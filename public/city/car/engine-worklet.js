@@ -19,9 +19,9 @@ class Pipe { // open-ended pipe: the wave travels, reflects inverted and loses i
 export const PARAMS = { rpm: 0, load: 0, throttle: 0, on: 0, crank: 0, speed: 0, gearHz: 0, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: 1, scrape: 0, inside: 0, fire: 0, steam: 0, horn: 0, misfire: 0, wind: 1, flat: 0, wheelHz: 0, rim: 0, hissAir: 0 };
 
 export class CarSynth {
-  // voice: tone (exhaust pitch), rough (unevenness), horn [Hz, Hz], whine (electric motor pitch); cylinders 0 means electric
-  constructor(sr, cylinders = 4, { tone = 1, rough = 1, horn = [418, 522], whine = 1 } = {}) {
-    this.sr = sr; this.nc = cylinders; this.tone = tone; this.rough = rough; this.hornHz = horn; this.whine = whine; this.motor = [0, 0, 0, 0, 0]; this.motorLow = new Low(sr, 1500); this.t = { ...PARAMS }; this.p = { ...PARAMS };
+  // voice: stroke 2 for a two-stroke, tone (exhaust pitch), rough (unevenness), horn [Hz, Hz], whine (electric motor pitch); cylinders 0 means electric
+  constructor(sr, cylinders = 4, { tone = 1, rough = 1, horn = [418, 522], whine = 1, stroke = 4 } = {}) {
+    this.sr = sr; this.nc = cylinders; this.tone = tone; this.two = stroke === 2; this.rough = rough; this.hornHz = horn; this.whine = whine; this.motor = [0, 0, 0, 0, 0]; this.motorLow = new Low(sr, 1500); this.t = { ...PARAMS }; this.p = { ...PARAMS };
     this.ph = 0; this.cyl = [0, 1, 2, 3].slice(0, cylinders).map((i) => ({ off: i / cylinders + [0, .0035, -.003, .002][i], gain: [1, .93, 1.05, .96][i], amp: 1, last: 0, fire: 0 }));
     const B = (f, q) => new Band(sr).set(f, q);
     this.header = [.0021, .0024, .0023, .0026].map((s) => new Pipe(sr, s / tone, -.42, 3500));
@@ -42,7 +42,7 @@ export class CarSynth {
   }
   rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0; return this.seed / 2147483648; }
 
-  heal() { const { sr, nc, t } = this, voice = { tone: this.tone, rough: this.rough, horn: this.hornHz, whine: this.whine }; Object.assign(this, new CarSynth(sr, nc, voice), { t }); }
+  heal() { const { sr, nc, t } = this, voice = { stroke: this.two ? 2 : 4, tone: this.tone, rough: this.rough, horn: this.hornHz, whine: this.whine }; Object.assign(this, new CarSynth(sr, nc, voice), { t }); }
 
   // Values from the game; anything that is not a finite number is ignored, because one NaN would silence the filters for good
   set(o) { for (const k in PARAMS) if (Number.isFinite(o[k])) this.t[k] = o[k]; }
@@ -68,7 +68,7 @@ export class CarSynth {
         const slow = clamp(1 - p.speed / 8.5, 0, 1) * Math.min(1, p.speed / .8) * p.on, hum = (tone(4, 196 + p.speed * 9) * .5 + Math.sin(TAU * m[4] * 2) * .28 + Math.sin(TAU * m[4] * 3) * .12) * .13 * slow;
         eng = whine * 2.2 + d * .003 * pull * turn + hum + this.motorLow.run(w2) * .012 * pull * turn; cab = whine * 1.7 + hum * .6;
       } else if (p.rpm > 20) {
-        this.ph += p.rpm / 120 / sr; if (this.ph >= 1) this.ph -= 1;
+        this.ph += p.rpm / (this.two ? 60 : 120) / sr; if (this.ph >= 1) this.ph -= 1;
         let col = 0, suck = 0, knock = 0; const live = p.on;
         for (let c = 0; c < this.nc; c++) {
           const y = this.cyl[c]; let a = this.ph - y.off; a -= Math.floor(a);
@@ -79,6 +79,9 @@ export class CarSynth {
           if (a < .33) { const rise = Math.min(1, a / .009); e = force * rise * Math.exp(-a / (.036 + .02 * high)) + .20 * force * Math.sin(Math.PI * a / .33) + w1 * .10 * force * p.load * Math.exp(-a / .08); }
           col += this.header[c].run(e);
           let v = a - .5; if (v < 0) v += 1; if (v < .27) suck -= Math.sin(Math.PI * v / .27) * (.25 + .75 * p.throttle) * y.amp;
+          if (this.two) { // the port opens abruptly every turn and the expansion chamber answers: ring, ding, ding
+            if (a < .4) { const q = force * Math.min(1, a / .012) * Math.exp(-a / .07); col += q * (.62 + .4 * high) + w1 * .22 * q * p.load; } if (p.load < .15 && this.rnd() > .99985) y.amp *= .15; continue;
+          }
           let f = a - .74; if (f < 0) f += 1; if (f < .02) knock += y.amp * (.25 + .75 * p.load) * live * Math.exp(-f / .004);
         }
         const g1 = this.pipe1.run(col), g2 = this.pipe2.run(g1 + w2 * .02 * p.load * high);

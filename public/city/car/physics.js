@@ -3,7 +3,7 @@
 // The body is a 6-DOF rigid body. Each wheel has its own vertical motion (tyre spring under a
 // suspension spring), spin, and a tyre that deflects before it slides (relaxation length + combined slip).
 
-const G = 9.81, H = 1 / 480, SAMPLE = 4; // 480 Hz dynamics, ground and walls sampled at 120 Hz
+export const G = 9.81, H = 1 / 480, SAMPLE = 4; // 480 Hz dynamics, ground and walls sampled at 120 Hz
 
 export const COBALT = {
   mass: 1180, // with driver
@@ -49,21 +49,21 @@ export const SURFACES = {
   grass: { mu: 0.56, rolling: 5, rough: 0.019, wave: 1.5 },
 };
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const approach = (v, to, d) => (v < to ? Math.min(to, v + d) : Math.max(to, v - d));
-const table = (c, x) => {
+export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const approach = (v, to, d) => (v < to ? Math.min(to, v + d) : Math.max(to, v - d));
+export const table = (c, x) => {
   if (x <= c[0][0]) return c[0][1];
   for (let i = 1; i < c.length; i++) if (x < c[i][0]) return lerp(c[i - 1][1], c[i][1], (x - c[i - 1][0]) / (c[i][0] - c[i - 1][0]));
   return c[c.length - 1][1];
 };
 const hash = (x, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const noise = (x, z) => {
+export const noise = (x, z) => {
   const i = Math.floor(x), j = Math.floor(z); let u = x - i, v = z - j; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v);
   return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v) * 2 - 1;
 };
 // Tyre curve: 1 at s = 1, falling to about 0.75 when sliding fast
-const grip = (s) => Math.sin(1.48 * Math.atan(1.786 * s));
+export const grip = (s) => Math.sin(1.48 * Math.atan(1.786 * s));
 
 // Curves are at the flywheel before the losses taken off in substep(), so they sit above the brochure torque.
 export const TICO = vehicle({
@@ -232,6 +232,33 @@ export class CarPhysics {
     if (g !== this.gear) { this.from = this.ratio; this.gear = g; this.shift = 0.28; this.sinceShift = 0; this.events.push({ type: 'shift', gear: g }); }
   }
 
+  // Torque at the driven axle for its present speed: engine, converter and gears, or an electric motor
+  engineTorque(wd, h) {
+    const s = this.spec, E = s.engine, base = Math.abs(wd) * s.finalDrive * (this.gear < 0 ? -Math.sign(wd) : Math.sign(wd));
+    if (s.electric) return this.motor(base, h);
+    if (this.tick % SAMPLE === 0) this.gearbox(Math.max(0, base), h * SAMPLE);
+    const k = Math.abs(this.ratio), wt = Math.max(0, base * k), rpm = this.we * 30 / Math.PI;
+    let te = 0;
+    this.air += (this.throttle - this.air) * h * 14; // manifold filling
+    this.cut = rpm > E.cut ? true : rpm < E.cut - 180 ? false : this.cut;
+    if (this.engineOn) {
+      const idle = clamp((E.idle - rpm) * .006 + .10, 0, .4), open = Math.max(this.air, idle);
+      const full = table(E.curve, rpm) * this.enginePower, part = 1 - (1 - open) ** (1 + 1600 / Math.max(rpm, 700) * 1.4);
+      te = this.cut ? 0 : full * part * (this.shift > 0 ? .55 : 1) * (this.misfire && Math.random() < this.misfire ? 0 : 1);
+      this.engineLoad = te / s.peakTorque;
+    } else this.engineLoad = 0;
+    te -= (9 + rpm * .0021 + (1 - this.air) * rpm * .0026) * s.peakTorque / 134 * Math.min(1, rpm / 200);
+    const sr = wt / Math.max(this.we, 20), cap = s.converter * (.35 + .65 * Math.min(1, this.we / 200));
+    let pump, turb;
+    if (sr <= 1) { pump = cap * this.we * this.we * Math.min(1, (1 - sr) / .2); turb = pump * Math.max(1, 1.95 - 1.1 * sr); }
+    else { pump = -cap * wt * wt * Math.min(1, (sr - 1) / .3) * .55; turb = pump; }
+    const lockable = this.gear >= 2 && this.shift <= 0 && wt > 125 && this.throttle < .92 && sr > .8;
+    this.lock = approach(this.lock, lockable ? 1 : 0, h * (lockable ? 2.2 : 10));
+    if (this.lock > 0) { const c = clamp((this.we - wt) * 9, -1.3 * s.peakTorque, 1.3 * s.peakTorque) * this.lock; pump = pump * (1 - this.lock) + c; turb = turb * (1 - this.lock) + c; }
+    this.we = Math.max(0, this.we + (te - pump) / E.inertia * h); this.rpm = this.we * 30 / Math.PI;
+    return turb * this.ratio * s.finalDrive * (turb > 0 ? s.efficiency : 1);
+  }
+
   // One-speed electric drive: full torque from rest, then constant power, and gentle braking on lift-off
   motor(base, h) {
     const s = this.spec, wm = Math.max(0, base), dir = this.gear < 0 ? -1 : 1, rpm = wm * 30 / Math.PI; this.air += (this.throttle - this.air) * h * 16; this.ratio = dir; this.rpm = rpm; this.we = wm;
@@ -257,31 +284,7 @@ export class CarPhysics {
     this.steerAngle = d;
 
     // ---- engine and gearbox
-    const E = s.engine, dA = s.drive === 'rear' ? 2 : 0, wd = (W[dA].omega + W[dA + 1].omega) / 2, base = Math.abs(wd) * s.finalDrive * (this.gear < 0 ? -Math.sign(wd) : Math.sign(wd));
-    let axle;
-    if (s.electric) axle = this.motor(base, h); else {
-    if (this.tick % SAMPLE === 0) this.gearbox(Math.max(0, base), h * SAMPLE);
-    const k = Math.abs(this.ratio), wt = Math.max(0, base * k), rpm = this.we * 30 / Math.PI;
-    let te = 0;
-    this.air += (this.throttle - this.air) * h * 14; // manifold filling
-    this.cut = rpm > E.cut ? true : rpm < E.cut - 180 ? false : this.cut;
-    if (this.engineOn) {
-      const idle = clamp((E.idle - rpm) * .006 + .10, 0, .4), open = Math.max(this.air, idle);
-      const full = table(E.curve, rpm) * this.enginePower, part = 1 - (1 - open) ** (1 + 1600 / Math.max(rpm, 700) * 1.4);
-      te = this.cut ? 0 : full * part * (this.shift > 0 ? .55 : 1) * (this.misfire && Math.random() < this.misfire ? 0 : 1);
-      this.engineLoad = te / s.peakTorque;
-    } else this.engineLoad = 0;
-    te -= (9 + rpm * .0021 + (1 - this.air) * rpm * .0026) * s.peakTorque / 134 * Math.min(1, rpm / 200);
-    const sr = wt / Math.max(this.we, 20), cap = s.converter * (.35 + .65 * Math.min(1, this.we / 200));
-    let pump, turb;
-    if (sr <= 1) { pump = cap * this.we * this.we * Math.min(1, (1 - sr) / .2); turb = pump * Math.max(1, 1.95 - 1.1 * sr); }
-    else { pump = -cap * wt * wt * Math.min(1, (sr - 1) / .3) * .55; turb = pump; }
-    const lockable = this.gear >= 2 && this.shift <= 0 && wt > 125 && this.throttle < .92 && sr > .8;
-    this.lock = approach(this.lock, lockable ? 1 : 0, h * (lockable ? 2.2 : 10));
-    if (this.lock > 0) { const c = clamp((this.we - wt) * 9, -1.3 * s.peakTorque, 1.3 * s.peakTorque) * this.lock; pump = pump * (1 - this.lock) + c; turb = turb * (1 - this.lock) + c; }
-    this.we = Math.max(0, this.we + (te - pump) / E.inertia * h); this.rpm = this.we * 30 / Math.PI;
-    axle = turb * this.ratio * s.finalDrive * (turb > 0 ? s.efficiency : 1);
-    }
+    const dA = s.drive === 'rear' ? 2 : 0, axle = this.engineTorque((W[dA].omega + W[dA + 1].omega) / 2, h);
 
     // ---- forces on the body, gathered as force + torque
     let fx = 0, fy = -s.mass * G, fz = 0, tx = 0, ty = 0, tz = 0;

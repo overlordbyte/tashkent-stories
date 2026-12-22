@@ -1,0 +1,162 @@
+// Police for the Tashkent game: stars for breaking the rules, cars that chase, officers on foot, arrest.
+// A plugin of game.js (plugins.json: "police/police.js"). Other modules reach it as game.police:
+//   stars / wanted (0..5), crime(points, atLeast, text), clear(), enabled = false to keep police away, cars, chasing, onArrest
+import { createFleet } from './cruiser.js';
+import { createDriver, createTrail, bendSpeed } from './driver.js';
+import { createSiren } from './siren.js';
+import { createOfficer } from './officer.js';
+import { touch, close } from './contact.js';
+
+const UNITS = [1, 1, 2, 3, 4, 5], UNITS_PHONE = [1, 1, 2, 2, 3, 3], HIDE = [0, 12, 18, 26, 36, 48], FINE = 150000;
+const SPEED_CAUGHT = 90 / 3.6; // a patrol that sees you faster than this gives a star
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), url = (u) => new URL(u, document.baseURI).href;
+const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.2l3 6.3 6.8.9-5 4.8 1.3 6.9L12 17.7l-6.1 3.4 1.3-6.9-5-4.8 6.8-.9z"/></svg>';
+
+export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
+  const { createCar } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url(game.base + 'car/car.js')), { scene, city, camera, cars } = game;
+  const fx = { emit: (...a) => game.car?.effects?.emit(...a), mark: (...a) => game.car?.effects?.mark(...a), update() {}, dispose() {} }; // smoke and skid marks go to the player's car, which draws them already
+  const fleet = createFleet({ THREE: T, GLTFLoader, scene, city, camera, createCar, carBase: game.base + 'car/', effects: fx }), siren = createSiren(game.touch ? 1 : 2), trail = createTrail();
+  const units = [], pool = [], men = [], V = new T.Vector3(), M = new T.Matrix4(), fr = new T.Frustum(), ball = new T.Sphere(new T.Vector3(), 3), last = { x: 0, z: 0, heading: 0, v: 0 };
+  let nav = null, navAsked = false, heat = 0, stars = 0, seen = false, hidden = 0, clock = 0, look = 0, turn = 0, wait = 6, blockT = 20, strip = null, bust = null, hold = 0, chase = 0, prev = null, dead = false, making = false, crowdOf = null, combatOf = null, redOf = null, enabled = true, hitT = -9, frame = 0, manBusy = false;
+
+  // ---------- on screen
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = url(base + 'police.css'); document.head.append(css);
+  const hud = document.createElement('div'); hud.className = 'tp-stars'; hud.setAttribute('role', 'status'); hud.innerHTML = `<div aria-hidden="true">${STAR.repeat(5)}</div><span></span>`; const panel = document.createElement('div'); panel.className = 'tp-bust'; panel.innerHTML = '<b></b><span></span>'; game.hud.append(panel, hud); let popT = 0;
+  function showStars() { hud.classList.toggle('on', stars > 0 && !bust); hud.classList.toggle('lost', stars > 0 && hidden > 1.5); hud.querySelectorAll('svg').forEach((s, i) => s.classList.toggle('lit', i < stars)); const t = !stars ? '' : hidden > 1.5 ? 'Politsiya sizni qidiryapti' : `Qidiruv darajasi: ${stars}`; if (hud.lastChild.textContent !== t) hud.lastChild.textContent = t; }
+
+  // ---------- breaking the rules
+  function crime(points = 1, atLeast = 1, text = '') {
+    if (!enabled || bust || !game.started || !game.hero?.alive) return; const was = stars; heat = Math.min(5, Math.max(heat + points, atLeast)); stars = Math.max(stars, Math.floor(heat + 1e-6)); hidden = 0; if (stars > was) { if (!was) { chase = 0; blockT = 14; wait = 0; mark(); } hud.classList.add('up'); popT = 0.5; if (text) game.say(text, 3.5); } showStars(); }
+  function clear() { heat = stars = 0; hidden = 0; trail.clear(); lift(); for (const u of units) { u.job = 'leave'; u.car.siren = false; } showStars(); }
+  function mark() { const p = game.player; last.x = p.position.x; last.z = p.position.z; last.heading = p.heading; last.v = Math.abs(p.speed || 0); }
+  // may this unit's crew see the player? a short walk along the line of sight
+  function clearLine(a, b, r = 0.2) { const d = gap(a, b), n = Math.ceil(d / 3); for (let i = 1; i < n; i++) if (city.collide(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n, r, Math.max(1, a.y + 1))) return false; return true; }
+  function sees(u, range = 120) { const p = game.player.position, from = u.man && u.man.mode === 'move' ? u.man.position : u.car.position, d = gap(p, from); if (d > range || u.car.wrecked) return false; if (d > 28 && Math.abs(wrap(Math.atan2(p.x - from.x, p.z - from.z) - (u.man ? u.man.heading : u.car.heading))) > 1.75) return false; return clearLine(from, p); }
+  const onScreen = (x, z) => { ball.center.set(x, 1, z); return fr.intersectsSphere(ball); };
+
+  // things other modules tell about; each may be missing or arrive later
+  function listen() {
+    const c = game.crowd; if (c && c !== crowdOf) { crowdOf = c; const old = c.onStruck; c.onStruck = (e) => { old?.(e); if (e.car !== game.car || !game.driving || e.kmh < 8) return; const died = e.person && !e.person.alive; crime(died ? 1 : 0.7, died ? 2 : 1, died ? 'Odamni urib yubordingiz, politsiya qidiryapti' : 'Piyodani urdingiz, politsiya qidiryapti'); }; }
+    const t = game.traffic; if (t && t !== redOf) { redOf = t; const r = t.onRedLight, h = t.onHit; t.onRedLight = (e) => { r?.(e); if (e.car === game.car && game.driving && watched()) crime(0.4, 1, 'Qizil chiroqdan oʻtdingiz, patrul koʻrdi'); }; t.onHit = (e) => { h?.(e); if (e.car === game.car && game.driving && e.speed > 4 && Math.hypot(vel.x, vel.z) > 5 && clock - hitT > 3 && watched()) { hitT = clock; crime(0.35, 1, 'Mashinaga urildingiz, patrul koʻrdi'); } }; }
+    const w = game.combat; if (w?.on && w !== combatOf) { combatOf = w; w.on('shot', (e) => { if (e.by === game.hero) crime(0.15, 1, 'Oʻq ovozi eshitildi, politsiya yoʻlda'); }); for (const k of ['hit', 'melee']) w.on(k, (e) => { if (e.by !== game.hero || !e.target || (k === 'hit' && e.kind !== 'person')) return; const cop = e.target.police; crime(e.killed ? 1 : 0.4, (e.killed ? 2 : 1) + (cop ? 1 : 0), cop ? 'Politsiyachiga hujum qildingiz' : 'Hujum qildingiz, politsiya yoʻlda'); }); }
+  }
+  const watched = () => units.some((u) => u.car.object.visible && sees(u, 90));
+
+  // ---------- cars: at most a handful, made once and used again
+  async function build() { making = true; try { const n = scene.children.length, car = fleet.make(); car.extra = scene.children.slice(n).filter((o) => o !== car.object); show(car, false); await car.ready; if (dead) return car.dispose(); car.fine = []; car.object.traverse((o) => { if (o.isMesh && /^(trim|silver|seat|gloss|lens|plate|disc|chrome|orange)$/.test(o.material.name)) car.fine.push(o); }); pool.push(car); } catch (e) { console.warn('police car', e); wait = 20; } making = false; }
+  function show(car, on) { car.object.visible = on; for (const o of car.extra) o.visible = on; const i = cars.indexOf(car); if (on && i < 0) cars.push(car); if (!on && i >= 0) cars.splice(i, 1); }
+  // a street spot around the player, out of sight, best with the nose towards him
+  function spot(near, far, to = null) { const p = game.player.position; let best = null, bs = 1e9; for (let i = 0; i < 7; i++) { const a = to === null ? Math.random() * 6.283 : to + (Math.random() - 0.5) * 1.2, d = near + Math.random() * (far - near), x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; if (!city.loaded(x, z)) continue; const r = city.nearestRoad(x, z, i < 4 ? 3 : 2); if (!r || r.dist > 70) continue;
+      const q = gap(r, p); if (q < near * 0.75 || q > far * 1.3 || cars.some((c) => gap(c.position, r) < 9)) continue; const shown = onScreen(r.x, r.z) && clearLine({ x: r.x, y: 0, z: r.z }, camera.position); if (shown && q < 170) continue; const s = Math.abs(wrap((stars && last.v > 8 ? last.heading : Math.atan2(p.x - r.x, p.z - r.z)) - r.heading)) * 60 + q * 0.4 + (shown ? 60 : 0); if (s < bs) { bs = s; best = r; } } return best; }
+  function put(u, r, v) { u.car.reset(r.x, r.z, r.heading); if (v) u.car.launch(v); u.route = null; u.routeT = 0; u.lostT = 0; u.driver.reset(); show(u.car, true); }
+  function addUnit(job) { const r = job === 'patrol' ? spot(85, 170) : spot(95, 190); if (!r) return false; const car = pool.pop(), u = { car, job, driver: createDriver(car, { city }), route: null, routeT: Math.random(), slot: units.length, man: null, lostT: 0, sight: false, goal: null, lod: -1, vx: 0, vz: 0 }; put(u, r, job === 'patrol' ? 10 : 14); units.push(u); if (job === 'patrol') u.lookT = 0; return true; }
+  function dropUnit(u) { const i = units.indexOf(u); if (i >= 0) units.splice(i, 1); if (u.man) { u.man.object.visible = false; men.push(u.man); u.man = null; } u.car.siren = false; show(u.car, false); u.car.reset(u.car.position.x, u.car.position.z, 0); pool.push(u.car); }
+  function manage(dt) {
+    const p = game.player.position, table = game.touch ? UNITS_PHONE : UNITS, need = !enabled ? 0 : table[stars];
+    for (const u of [...units]) { const d = gap(u.car.position, p), far = d > (stars ? (u.sight ? 260 : 185) : 230), shown = onScreen(u.car.position.x, u.car.position.z) && d < 230;
+      if (u.car.wrecked && (u.deadT = (u.deadT || 0) + dt) > 25 && !shown) { dropUnit(u); u.deadT = 0; continue; }
+      if (u.job === 'leave' && !u.man && d > 70 && !shown) { dropUnit(u); continue; }
+      // left behind, turned over or jammed: comes back from another street, never before the player's eyes
+      const lame = u.car.flipped || u.driver.tries > 3 || u.car.health < 12; if ((far || lame) && !shown) { u.lostT += dt; if (u.lostT > (lame ? 1.5 : 0.8)) { if (u.job === 'patrol' || u.job === 'leave' || u.man) dropUnit(u); else { const r = spot(90, 180, last.v > 6 ? last.heading : null); if (r) put(u, r, 15); } } } else u.lostT = 0; }
+    const alive = units.filter((u) => !u.car.wrecked && u.job !== 'leave').length; if ((wait -= dt) > 0 || making) return; if (alive < need) { if (!pool.length && units.length + pool.length < (game.touch ? 4 : 6)) return void build(); if (pool.length) { const back = stars && units.find((u) => u.job === 'leave' && !u.man); if (back) back.job = 'chase'; else addUnit(stars ? 'chase' : 'patrol'); wait = stars ? 1.4 : 5; } }
+    if (stars) for (const u of units) if (u.job !== 'chase' && u.job !== 'block') { u.job = 'chase'; u.routeT = 0; u.route = null; }
+  }
+
+  // ---------- where a unit drives
+  function plan(u, to, dt) { // streets, worked out again every few seconds, one car at a time
+    u.routeT -= dt; if (!nav || u.routeT > 0 || turn > 0) return u.route; turn = 0.12; u.routeT = 2.2 + Math.random(); const c = u.car; let r = null; try { r = nav.route({ x: c.position.x, z: c.position.z, heading: c.heading }, to); } catch (e) { console.warn('police route', e); } u.route = r && r.length > 4 ? r : null; return u.route; }
+  function along(u, path, s, side = 0) { const v = Math.abs(u.car.speed), q = path.at(s + 5 + v * 0.55, side); return { aim: q, want: bendSpeed(path, s, v, 9) }; }
+  const others = (u) => { const p = u.car.position, out = []; for (const c of cars) if (c !== u.car && gap(c.position, p) < 60) out.push(c); return out; };
+  function drive(u, dt) {
+    const c = u.car, p = c.position, pl = game.player, on = game.hero && !game.hero.car, d = gap(p, pl.position), pv = Math.abs(pl.speed || 0); let aim, want, hit = null;
+    c.physics.enginePower = c.wrecked ? 0 : clamp(0.35 + c.health / 90, 0.35, 1) * (u.job === 'chase' ? (d > 45 ? 1.4 : 1.15) : 1);
+    if (hold > 0 || u.man || c.wrecked || bust) return void u.driver.step(dt, { x: p.x + Math.sin(c.heading) * 9, z: p.z + Math.cos(c.heading) * 9 }, 0);
+    if (u.job === 'block') { c.step(dt, { throttle: 0, brake: 0, steer: 0, handbrake: 1 }); return; }
+    if (u.job === 'patrol' || u.job === 'leave') { // an easy drive at the limit
+      if (!u.goal || gap(u.goal, p) < 40 || (u.goalT -= dt) < 0) { const a = c.heading + (Math.random() - 0.5) * 1.6, o = u.job === 'patrol' && d > 120 ? pl.position : p; u.goal = { x: o.x + Math.sin(a) * 260, z: o.z + Math.cos(a) * 260 }; u.goalT = 60; u.route = null; u.routeT = 0; }
+      const r = u.route || plan(u, u.goal, dt); if (!r) { const q = city.nearestRoad(p.x + Math.sin(c.heading) * 14, p.z + Math.cos(c.heading) * 14, 1); aim = q || { x: p.x + Math.sin(c.heading) * 9, z: p.z + Math.cos(c.heading) * 9 }; want = nav ? 0 : 6; } else { const l = r.locate(p.x, p.z); if (l.off > 25 || l.left < 14) u.goal = null; const m = r.at(l.s); ({ aim, want } = along(u, r, l.s, m.oneway ? m.width * 0.22 : m.width * 0.25)); want = Math.min(want, 13.5); }
+      return void u.driver.step(dt, aim, want, on ? [...others(u), man(game.hero)] : others(u)); }
+    // chase
+    const known = seen || hidden < 1.5, target = known ? pl.position : last, near = d < 26 && u.sight, s = trail.size > 2 ? trail.find(p.x, p.z, 11) : null;
+    if (known && near) { // close: go for a place beside or behind the car, or straight at it when the level is high
+      const f = [Math.sin(pl.heading), Math.cos(pl.heading)], hard = stars >= 3 && pv > 6, t = clamp(d / 24, 0.1, 0.9), side = [0, 1, -1, 0, 1][u.slot % 5], back = [-6.2, -0.5, -0.5, 6.5, 3][u.slot % 5]; let x = pl.position.x + (pl.velocity?.x || f[0] * pv) * t, z = pl.position.z + (pl.velocity?.z || f[1] * pv) * t;
+      if (on) { want = clamp((d - 8) * 0.8, 0, 14); } else if (hard) { const w = stars > 3 ? -0.6 : -1.3; x += f[0] * w; z += f[1] * w; want = pv + 5 + stars; hit = game.car; } else if (pv > 2.5) { x += f[0] * back + f[1] * 2.6 * side; z += f[1] * back - f[0] * 2.6 * side; const lead = (x - p.x) * Math.sin(c.heading) + (z - p.z) * Math.cos(c.heading); want = clamp(pv + lead * 0.8, 3, pv + 9); if (stars > 1) hit = game.car; } else { x += f[0] * back * 0.95 + f[1] * 3 * side; z += f[1] * back * 0.95 - f[0] * 3 * side; want = clamp((gap({ x, z }, p) - 1) * 0.9, 0, 9); if (d < 6.4) want = 0; }
+      aim = { x, z };
+    } else if (s !== null && known) { ({ aim, want } = along(u, trail, s)); want = Math.min(want, 50, Math.max(pv + 4 + (d - 18) * 0.35, 6)); if (trail.length - s < 9) { aim = pl.position; want = Math.min(want, 9); } }
+    else { let to = target; if (!known) { if (!u.goal || gap(u.goal, p) < 22 || (u.goalT -= dt) < 0) { const a = Math.random() * 6.283, r = u.goal ? 40 + Math.random() * (60 + hidden * 5) : 5; u.goal = { x: last.x + Math.sin(a) * r, z: last.z + Math.cos(a) * r }; u.goalT = 14; u.routeT = 0; } to = u.goal; } else u.goal = null;
+      const r = plan(u, to, dt); if (r) { const l = r.locate(p.x, p.z); if (l.off > 30) u.routeT = Math.min(u.routeT, 0.3); const m = r.at(l.s); ({ aim, want } = along(u, r, l.s, m.oneway ? 0 : m.width * 0.16)); want = Math.min(want, known ? 38 : gap(p, last) > 70 ? 24 : 15); if (l.left < 8) { aim = to; want = Math.min(want, 7); } } else { aim = to; want = clamp(gap(to, p) * 0.4, 4, 16); } }
+    u.driver.step(dt, aim, want, on ? [...others(u), man(game.hero)] : others(u), hit);
+  }
+  const walker = { position: null, velocity: new T.Vector3(), size: { width: 1.2, length: 1.2 } }, man = (h) => { walker.position = h.position; walker.velocity.set(0, 0, 0); return walker; };
+
+  // ---------- officers on foot
+  async function hire() { manBusy = true; try { const m = await createOfficer({ THREE: T, GLTFLoader, clone, scene, city, base: game.base + 'character/' }); m.cars = cars; if (dead) m.dispose(); else men.push(m); } catch (e) { console.warn('officer', e); } manBusy = false; }
+  const walkers = () => units.filter((u) => u.man).length, most = game.touch ? 1 : 2; let hired = 0;
+  function officer(u, dt) {
+    const pl = game.player, hero = game.hero, c = u.car, slow = Math.abs(pl.speed || 0) < 2.2, d = gap(c.position, pl.position);
+    if (!u.man) { if (!stars || u.job !== 'chase' || !hero?.alive || !clone || hold > 0 || c.wrecked || Math.abs(c.speed) > 0.8 || d > (hero.car ? 13 : 24) || !u.sight || (hero.car && !slow) || walkers() >= most) return; if (!men.length) { if (!manBusy && hired < most) { hired++; hire(); } return; } u.man = men.pop(); u.man.sit(c); u.man.step(dt, {}); u.man.exit(); return; }
+    const m = u.man, back = !stars || bust || !hero?.alive || gap(m.position, pl.position) > 45 || (hero.car && Math.abs(pl.speed) > 6); m.dress(); m.updateDetail(camera); if (!m.alive) { m.step(dt, {}); if (!m.told) { m.told = true; if (m.byPlayer) crime(1, 3, 'Politsiyachi halok boʻldi'); } if ((m.goneT = (m.goneT || 0) + dt) > 20 && !onScreen(m.position.x, m.position.z)) { m.goneT = 0; m.told = false; dropUnit(u); } return; }
+    if (m.mode === 'exit' || m.mode === 'enter' || m.mode === 'ragdoll' || m.mode === 'getup' || m.mode === 'toCar') { m.step(dt, {}); return; }
+    if (m.mode === 'seat') { m.object.visible = false; men.push(m); u.man = null; return; }
+    if (back && !bust && d > 60 && !onScreen(m.position.x, m.position.z)) { m.object.visible = false; men.push(m); u.man = null; u.homeT = 0; return; }
+    if (back && !bust) { if (c.wrecked) { m.step(dt, {}); return; } u.homeT = (u.homeT || 0) + dt; if (gap(m.position, c.position) < 5.5 && m.canEnter(c)) m.enter(c); else m.follow(dt, c.position, 'run', 3); if (u.homeT > 14) { m.object.visible = false; men.push(m); u.man = null; u.homeT = 0; } return; } u.homeT = 0;
+    const h = hero.car ? pl.heading : 0, side = (pl.size?.width || 1.7) / 2 + 0.55, goal = hero.car ? { x: pl.position.x + Math.cos(h) * side, z: pl.position.z - Math.sin(h) * side } : pl.position; V.set(pl.position.x, pl.position.y + 1.5, pl.position.z); m.lookAt = V; const r = m.follow(dt, goal, gap(m.position, goal) > (hero.car ? 2.4 : 1.35) ? 'sprint' : 'run', hero.car ? 0.35 : 0.95);
+    if (!bust && r < (hero.car ? 1.1 : 1.65) && (hero.car ? Math.abs(pl.speed) < 1.6 : hero.mode === 'move' || hero.mode === 'getup' || hero.mode === 'ragdoll')) { if ((u.grab = (u.grab || 0) + dt) > (hero.car ? 1.1 : 0.45)) arrest(); } else u.grab = 0;
+  }
+
+  // ---------- arrest
+  function arrest() { if (bust) return; const sum = FINE * stars; bust = { t: 0, level: stars, a: Math.atan2(camera.position.x - game.player.position.x, camera.position.z - game.player.position.z) }; for (const u of units) u.car.siren = false; game.missions?.fail?.('Politsiya sizni ushladi'); let paid = null; try { paid = game.missions?.fine?.(sum); } catch (e) { console.warn('fine', e); } const f = (n) => n.toLocaleString('ru-RU').replace(/\s/g, ' ');
+    panel.firstChild.textContent = 'Qo‘lga tushdingiz'; panel.lastChild.textContent = paid > 0 ? `Jarima: ${f(paid)} soʻm` : paid === 0 ? 'Pulingiz yoʻq, bu safar ogohlantirish bilan qoʻyib yuborishdi' : 'Bu safar ogohlantirish bilan qoʻyib yuborishdi'; panel.classList.add('on'); showStars(); me.onArrest?.({ stars: bust.level, paid }); }
+  function busted(dt) { const b = bust; b.t += dt; if (b.t > 4.2 && !b.dark) { b.dark = true; panel.classList.add('dark'); } if (b.t > 5 && !b.moved) { b.moved = true; clear(); for (const u of [...units]) dropUnit(u); const p = game.player.position, a = Math.random() * 6.283; if (game.hero && !game.hero.alive) game.hero.revive(p.x, p.z, 0); game.travel(p.x + Math.sin(a) * 420, p.z + Math.cos(a) * 420); }
+    if (b.t > 6.2) { bust = null; wait = 12; panel.classList.remove('on', 'dark'); showStars(); game.say('Qoʻyib yuborishdi. Endi ehtiyot boʻling', 4); } }
+
+  // ---------- road block with a spike strip, from four stars
+  const mat = new T.MeshStandardMaterial({ color: '#1a1b1d', roughness: 0.6, metalness: 0.5 });
+  function block() {
+    const pl = game.player, v = Math.abs(pl.speed || 0); if (strip || stars < 4 || !nav || !game.driving || v < 11 || !seen) return; const free = units.filter((u) => u.job === 'chase' && !u.man && !u.car.wrecked && gap(u.car.position, pl.position) > 45 && !onScreen(u.car.position.x, u.car.position.z)).slice(0, 2); if (free.length < 2) return; const h = pl.heading, a = { x: pl.position.x, z: pl.position.z, heading: h }, r = nav.route(a, { x: a.x + Math.sin(h) * 330, z: a.z + Math.cos(h) * 330 }, { min: 3 }); if (!r || r.length < 260 || r.length > 520) return;
+    const s0 = r.locate(a.x, a.z).s, q = r.at(s0 + 215 + v * 2); if (q.width < 6 || !city.loaded(q.x, q.z) || city.heightAt(q.x, q.z, 3) > 0.3) return; const X = Math.cos(q.heading), Z = -Math.sin(q.heading), w = q.width / 2; // X, Z: to the left of travel
+    free.forEach((u, i) => { const o = (i ? -1 : 1) * Math.max(2.4, w * 0.55); put(u, { x: q.x + X * o, z: q.z + Z * o, heading: q.heading + (i ? 1.35 : -1.8) }, 0); u.job = 'block'; });
+    const b = r.at(s0 + 215 + v * 2 - 16), len = Math.min(9, b.width * 0.62), g = new T.BoxGeometry(len, 0.05, 0.34), mesh = new T.Mesh(g, mat), sg = Math.random() < 0.5 ? 1 : -1, off = (b.width - len) / 2 * sg, bx = Math.cos(b.heading), bz = -Math.sin(b.heading); mesh.position.set(b.x + bx * off, 0.035, b.z + bz * off); mesh.rotation.y = b.heading; const teeth = new T.InstancedMesh(new T.ConeGeometry(0.022, 0.09, 5), new T.MeshStandardMaterial({ color: '#c9ced3', metalness: 0.9, roughness: 0.3 }), Math.floor(len / 0.12) * 2); for (let i = 0; i < teeth.count; i++) teeth.setMatrixAt(i, M.makeTranslation(-len / 2 + 0.06 + (i >> 1) * 0.12, 0.06, i % 2 ? 0.08 : -0.08)); mesh.add(teeth); scene.add(mesh); strip = { mesh, x: mesh.position.x, z: mesh.position.z, h: b.heading, len, t: 0, teeth, units: free };
+  }
+  function lift() { if (!strip) return; scene.remove(strip.mesh); strip.mesh.geometry.dispose(); strip.teeth.geometry.dispose(); strip.teeth.material.dispose(); strip.teeth.dispose(); for (const u of strip.units) if (u.job === 'block') u.job = stars ? 'chase' : 'leave'; strip = null; }
+  function spikes(dt) { if (!strip) return; strip.t += dt; const s = Math.sin(strip.h), c = Math.cos(strip.h), p = game.player.position, along = (p.x - strip.x) * s + (p.z - strip.z) * c, d = gap(p, strip);
+    for (const k of cars) { if (!k.physics || k.remote || gap(k.position, strip) > 14) continue; k.physics.wheels.forEach((w, i) => { const x = w.px - strip.x, z = w.pz - strip.z; if (w.contact && !w.flat && !w.leak && Math.abs(x * s + z * c) < 0.35 + Math.abs(k.speed) * dt && Math.abs(x * c - z * s) < strip.len / 2) { k.puncture(i, 0.6 + Math.random()); if (k === game.car && !strip.said) { strip.said = true; game.say('Balonlar tikanli lentada teshildi', 3); } } }); }
+    if (along > 22 || d > 420 || (strip.t > 18 && (d > 110 || !onScreen(strip.x, strip.z)))) lift(); }
+
+  // ---------- contact between police and other cars, until the traffic module does it for all
+  function bumps() {
+    const mine = game.car, was = mine.position && { x: vel.x, z: vel.z };
+    for (const u of units) { const a = u.car, d = gap(a.position, mine.position); // who drove into whom, from the speeds just before
+      if (d < 7 && game.driving && clock - hitT > 1.5 && close(a, mine, 0.8)) { const dx = (a.position.x - mine.position.x) / (d || 1), dz = (a.position.z - mine.position.z) / (d || 1), out = was.x * dx + was.z * dz, his = -(u.vx * dx + u.vz * dz); if (out > 2.5 && out > his && out + his > 3.5) { hitT = clock; crime(0.34, 1, 'Politsiya mashinasiga urildingiz'); } }
+      if (game.traffic?.contact !== true) for (const b of cars) if (b !== a && !(b.police && cars.indexOf(b) < cars.indexOf(a)) && gap(a.position, b.position) < 14) touch(a, b); }
+    for (const u of units) { u.vx = u.car.velocity.x; u.vz = u.car.velocity.z; } vel.x = mine.velocity.x; vel.z = mine.velocity.z;
+  }
+
+  // ---------- every frame
+  function step(dt) {
+    clock += dt; frame++; turn -= dt; if (!game.started || !game.car) return; const pl = game.player, hero = game.hero, p = pl.position; listen(); if (popT > 0 && (popT -= dt) <= 0) hud.classList.remove('up');
+    if (prev && Math.hypot(p.x - prev.x, p.z - prev.z) > 60) { trail.clear(); if (Math.hypot(p.x - prev.x, p.z - prev.z) > 300 && !bust && stars) clear(); } prev = { x: p.x, z: p.z };
+    if (!navAsked && clock > 1.5) { navAsked = true; setTimeout(async () => { try { nav = game.missions?.nav || await (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url(game.base + 'missions/nav.js'))).loadRoads(url(game.base + 'missions/roads.bin')); } catch (e) { console.warn('police: no road graph', e); } }, 0); }
+    camera.updateMatrixWorld(); fr.setFromProjectionMatrix(M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); hold = game.plugins.some((q) => q !== me && q.locked) ? 0.5 : Math.max(0, hold - dt);
+    if (hero && !hero.alive && stars && !bust) { clear(); }
+    // who sees the player: one car per look, taken in turn
+    if ((look -= dt) <= 0 && units.length) { look = 0.12; const u = units[(turnOf = (turnOf + 1) % units.length)]; u.sight = sees(u, stars && hidden > 1.5 ? 75 : 120); if (u.sight && !stars && hold <= 0 && enabled && u.job === 'patrol' && game.driving && Math.abs(pl.speed) > SPEED_CAUGHT) crime(0.5, 1, `Tezlik ${Math.round(Math.abs(pl.speed) * 3.6)} km/soat, patrul koʻrdi`); }
+    seen = units.some((u) => u.sight && u.job !== 'leave');
+    if (stars && !bust && hold <= 0) { chase += dt; if (seen) { hidden = 0; mark(); trail.add(p.x, p.z); if (chase > 45 && heat < 3) { heat = Math.min(3, heat + dt / 45); if (Math.floor(heat) > stars) crime(0, Math.floor(heat), 'Yordam chaqirildi, politsiya koʻpaydi'); } } else { hidden += dt; if (hidden < 1.5) { mark(); trail.add(p.x, p.z); } else if (hidden > HIDE[stars] + 1.5 && (gap(p, last) > 25 || hidden > HIDE[stars] * 2)) { clear(); game.say('Politsiyadan qochib qutuldingiz', 4); } } if ((blockT -= dt) < 0) { blockT = strip ? 6 : 5; const had = strip; block(); if (strip && !had) blockT = 40; } }
+    manage(dt); const night = game.time === 'day' ? 0 : game.time === 'evening' ? 0.5 : 1;
+    for (const u of units) { const c = u.car, d = gap(c.position, camera.position); drive(u, dt); officer(u, dt); c.siren = u.job === 'chase' && stars > 0 && !bust && !c.wrecked && hold <= 0 && !(u.man && d < 25); c.blocked = !u.sight; c.beacon(clock + u.slot * 0.31, (stars > 0 && u.job !== 'leave') || !!bust, night); if (u.night !== night) { u.night = night; c.lights(night > 0); } const far = d > 38; if (u.lod !== far) { u.lod = far; for (const o of c.fine) o.visible = !far; } }
+    bumps(); spikes(dt); siren.step(dt, game.audio || game.car.audio?.ctx, cars, camera, game.quiet || !!bust && bust.t > 4); if (bust) busted(dt); if (frame % 6 === 0) showStars();
+  }
+  let turnOf = 0; const vel = { x: 0, z: 0 };
+  const dot = (g, x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = r * 0.45; g.fill(); g.stroke(); };
+  function drawMini(g, X, Y, k) { if (stars && hidden > 1.5) { g.beginPath(); g.arc(X(last.x), Y(last.z), Math.min(60, (90 + hidden * 5) * 0.075), 0, 7); g.fillStyle = 'rgba(42,99,255,.28)'; g.fill(); } for (const u of units) if (!u.car.wrecked && u.job !== 'patrol') dot(g, X(u.car.position.x), Y(u.car.position.z), 3.4, u.job === 'leave' ? '#5b76b8' : Math.floor(clock * 3 + u.slot) % 2 ? '#d8322a' : '#1f55e0'); }
+
+  const me = { step, drawMini, crime, clear, drawMap(g, X, Y) { for (const u of units) if (stars && !u.car.wrecked) dot(g, X(u.car.position.x), Y(u.car.position.z), 7, '#1f55e0'); },
+    canTravel() { if (!stars && !bust) return true; game.say('Politsiya quvyapti, hozir boshqa joyga oʻtib boʻlmaydi', 3); return false; },
+    onReset() { trail.clear(); for (const u of units) u.routeT = 0; },
+    camera(dt) { if (!bust || bust.moved) return false; const p = game.player.position; bust.a += dt * 0.16; let r = 6.5; for (let k = 2; k < 6.6; k += 0.5) if (city.collide(p.x + Math.sin(bust.a) * k, p.z + Math.cos(bust.a) * k, 0.4, 1.5)) { r = k - 0.5; break; } camera.position.set(p.x + Math.sin(bust.a) * r, p.y + 2.6, p.z + Math.cos(bust.a) * r); camera.lookAt(p.x, p.y + 1, p.z); return true; },
+    get locked() { return !!bust; }, get stars() { return stars; }, get wanted() { return stars; }, get chasing() { return stars > 0 && seen; }, get enabled() { return enabled; }, set enabled(v) { enabled = !!v; if (!v) { if (stars) clear(); for (const u of units) if (u.job === 'patrol') u.job = 'leave'; } }, get cars() { return units.map((u) => u.car); }, onArrest: null,
+    debug: { units, trail, get nav() { return nav; }, get seen() { return seen; }, get hidden() { return hidden; }, get heat() { return heat; }, get strip() { return strip; }, get bust() { return bust; }, get pool() { return pool; }, addUnit, men, siren, block },
+    dispose() { dead = true; lift(); siren.dispose(); for (const u of [...units]) dropUnit(u); for (const c of pool) c.dispose(); for (const m of men) m.dispose(); fleet.dispose(); mat.dispose(); css.remove(); hud.remove(); panel.remove(); } };
+  game.police = me; showStars(); return me;
+}

@@ -456,7 +456,13 @@ export function createCity({ THREE, scene, base = './', radius = 1800, shadows =
   // ---------- queries
   const eachTile = (x, z, f) => { for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 40) f(t); };
   const near = (x, z, f) => eachTile(x, z, (t) => { const a = t.roads.get(Math.floor(x / G2) * 100003 + Math.floor(z / G2)); if (a) for (const r of a) { const dx = r[3] - r[0], dz = r[4] - r[1], q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((x - r[0]) * dx + (z - r[1]) * dz) / q)); f(r, Math.hypot(x - r[0] - dx * u, z - r[1] - dz * u), r[2] + (r[5] - r[2]) * u, u); } });
-  function heightAt(x, z, y = 1e9) { let h = 0; near(x, z, (r, d, hh) => { if (hh > h && d < r[6] / 2 + 0.4 && hh <= y + 1.3) h = hh; }); return h; }
+  const hitH = [], hitW = [];
+  function heightAt(x, z, y = 1e9) { // where raised streets overlap, blend their heights: a step would throw a car
+    let n = 0, top = 0; near(x, z, (r, d, hh) => { const w = r[6] / 2 + 0.4 - d; if (w > 0 && hh > 0 && hh <= y + 1.3) { hitH[n] = hh; hitW[n++] = w; if (hh > top) top = hh; } });
+    if (n < 2) return top; let a = 0, b = 0;
+    for (let i = 0; i < n; i++) if (hitH[i] > top - 1.4) { const w = hitW[i] * Math.min(1, (hitH[i] - top + 1.4) / 0.5); a += w * hitH[i]; b += w; }
+    return a / b;
+  }
   function roadAt(x, z, y = 0) { let b = null, s = 1e9; near(x, z, (r, d, h) => { const v = Math.max(0, d - r[6] / 2) - r[7] * 0.01 + Math.abs(h - y) * 0.5; if (r[7] > 0 && v < s) { s = v; b = { name: r[8] >= 0 ? meta.names[r[8]] : '', rank: r[7], width: r[6], dist: d }; } }); return b; }
   function nearestRoad(x, z, min = 2) {
     let b = null, s = 1e9;

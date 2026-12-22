@@ -28,7 +28,26 @@ services:
       PGUSER: toshkent
       PGDATABASE: toshkent
       PGPASSWORD: ${PGPASSWORD:-toshkent}
+      LIVE_URL: ${LIVE_URL:-} # empty: the same host name, port 3001
     ports:
       - "3000:3000"
+  live: # players seeing each other, chat
+    build:
+      context: .
+      target: live
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGUSER: toshkent
+      PGDATABASE: toshkent
+      PGPASSWORD: ${PGPASSWORD:-toshkent}
+      LIVE_ORIGINS: ${LIVE_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+    ports:
+      - "3001:3001"
 volumes:
   baza:

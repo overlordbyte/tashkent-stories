@@ -12,6 +12,21 @@ RUN npm ci
 COPY . .
 RUN BUILD_STANDALONE=1 npm run build
 
+# The real-time service: `docker compose` builds it with target "live"
+FROM npm AS live-deps
+WORKDIR /app/live
+COPY live/package.json live/package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:24-alpine AS live
+WORKDIR /app/live
+ENV NODE_ENV=production
+COPY --from=live-deps /app/live/node_modules ./node_modules
+COPY live/package.json live/server.mjs ./
+USER node
+EXPOSE 3001
+CMD ["node", "server.mjs"]
+
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000

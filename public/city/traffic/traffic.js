@@ -1,0 +1,212 @@
+// Self-driving street traffic. Vehicles exist only near the player: they appear out of sight, follow lanes, keep distance,
+// obey lights and right of way, brake for people and cars, go round obstacles, and become loose bodies when they are hit.
+import { createNetwork, at, project } from './network.js';
+import { createFleet, TYPES } from './fleet.js';
+import { createLights } from './lights.js';
+import { createTrafficSound } from './sound.js';
+import { collideCars } from './contact.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), rnd = (a, b) => a + Math.random() * (b - a), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const BUSY = [0, 0, 0.3, 1.3, 2.2, 3, 3.2]; // how much of the traffic a road of each rank gets
+const STEP = 2.5; // spacing of the points a driver looks at along the path
+
+export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, base, carBase, count = 34, shadows = true, reach = 230, types, onHit = null }) {
+  const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, skip: null, stats: { crashes: 0, runs: 0 } };
+  let clock = (Date.now() / 1000) % 86400, frame = 0, spawnT = 0, fresh = 0, ids = 0, nearby = [], nearbyT = 0, centre = { x: 1e9, z: 1e9 }, sirens = []; const lines = new WeakMap();
+  const net = createNetwork({ base, now: () => clock }), fleet = createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows, types }), lights = createLights({ THREE, scene, net, shadows }), sound = createTrafficSound();
+  Object.defineProperty(me, 'demand', { get: () => nearby.sum || 0 }); Object.assign(me, { net, fleet, lights, sound }); const o5 = [0, 0, 0, 0, 0], M = new THREE.Matrix4(), Qa = new THREE.Quaternion(), Eu = new THREE.Euler(0, 0, 0, 'YXZ');
+
+  // ---------------------------------------------------------------- the path: lane, turn, lane, turn, ...
+  const mapLane = (from, e, ang, bus) => { const m = net.laneCount(e); return bus || (ang > 0.6 && Math.abs(ang) < 2.4) ? m - 1 : ang < -0.6 ? 0 : from.n === 1 ? (m > 1 ? (Math.random() * m) | 0 : 0) : Math.round((from.i / (from.n - 1)) * (m - 1)); };
+  const need = (l, ang) => (ang > 0.6 ? l.n - 1 : ang < -0.6 ? 0 : -1); // lane a turn has to be made from
+  function choose(v, l) {
+    const o = net.options(l); let sum = 0; const w = o.map(([e, , a]) => { const want = need(l, a); let k = BUSY[e.rank] * (Math.abs(a) < 0.5 ? 2.4 : Math.abs(a) > 2.4 ? 1e-5 : a > 0 ? 1 : 0.7); if (want >= 0 && want !== l.i && l.L < 40 + 30 * Math.abs(want - l.i)) k *= 0.03; if (v.bus && e.rank < 3) k *= 1e-4; sum += k; return k; });
+    let r = Math.random() * sum; for (let i = 0; i < o.length; i++) if ((r -= w[i]) <= 0) return o[i]; return o[o.length - 1] || null;
+  }
+  function extend(v) {
+    let ahead = -v.s; for (const p of v.path) ahead += p.L;
+    while (ahead < 100 && v.path.length < 14) { const l = v.path[v.path.length - 1], n = (v.path.length === 1 && v.next) || choose(v, l); if (!n) { v.end = true; return; } if (v.path.length === 1) v.next = n; const b = net.lane(n[0], n[1], mapLane(l, n[0], n[2], v.bus)), t = net.turn(l, b); t.want = need(l, n[2]); v.path.push(t, b); ahead += t.L + b.L; } v.end = false;
+  }
+  // sideways offset from the path, for changing lanes and passing obstacles: a smooth move, optionally held and undone
+  const off = (v, d) => { const q = v.side, x = q.done + d; return q.hold !== null && x > q.hold ? q.to * (1 - smooth((x - q.hold) / q.len)) : q.from + (q.to - q.from) * smooth(x / q.len); };
+  const swerve = (v, from, to, len, hold = null) => { v.side = { from, to, len, hold, done: 0 }; };
+  function pathAt(v, d, o) { let s = v.s + d, i = 0; while (i < v.path.length - 1 && s > v.path[i].L) s -= v.path[i++].L; at(v.path[i], s, o); const k = off(v, d); if (k) { o[0] -= o[4] * k; o[1] += o[3] * k; } return o; }
+  function look(v, D, into) { const n = Math.ceil(D / STEP); into.length = 0; for (let i = 0; i <= n; i++) { pathAt(v, i * STEP, o5); into.push(o5[0], o5[1]); } return into; }
+
+  // ---------------------------------------------------------------- making and removing vehicles
+  function make(type, l, s, speed) {
+    const spec = fleet.spec(type), T = TYPES[type], object = new THREE.Object3D(), wb = spec.wheelbase, mid = spec.bodyCentre || 0;
+    const v = { id: ++ids, traffic: true, locked: true, type, spec, bus: !!T.bus, name: type, object, position: object.position, velocity: new V3(), heading: 0, speed, accel: 0, size: spec.size, mass: spec.mass, centre: mid, seat: new V3(...T.seat), wb, nose: spec.size.length / 2 + mid - wb / 2,
+      paint: new THREE.Color(T.paints[(Math.random() * T.paints.length) | 0]), color: '', lamp: [0, 0, 0, 0], chassis: new THREE.Matrix4(), roll: Math.random() * 6, wheelTurn: 0, drop: [0, 0, 0, 0], path: [l], s, next: null, side: { from: 0, to: 0, len: 1, hold: null, done: 0 }, front: [0, 0, 0], rear: [0, 0, 0],
+      temper: T.bus ? rnd(0.72, 0.86) : rnd(0.8, 1.12), pull: T.bus ? 1.1 : rnd(1.5, 2.3), headway: T.bus ? 1.7 : rnd(1, 1.6), ahead: [], think: Math.random() * 0.1, lead: null, stop: 1e9, hold: '', wait: 0, stuck: 0, limit: 99, ignore: null, ignoreT: 0, honkT: rnd(2.5, 5), dwell: 0, served: -1, pitch: 0, lean: 0, spin: 0,
+      onRails: true, stalled: false, health: 100, rest: 0, seen: false, eyeDist: 99, own: null, struck: (...a) => struck(v, ...a), shove: (x, z) => shove(v, x, z), applyImpulse: (j, p) => { const dv = Math.hypot(j.x, j.z) / v.mass; if (dv > 0.35) struck(v, j.x, j.z, p?.x ?? v.position.x, p?.z ?? v.position.z, j.x / dv / v.mass, j.z / dv / v.mass, dv); }, damage: (sev) => hurt(v, sev) };
+    v.color = '#' + v.paint.getHexString(); extend(v); pathAt(v, 0, o5); v.front = [o5[0], o5[1], o5[2]]; v.rear = [o5[0] - o5[3] * wb, o5[1] - o5[4] * wb, o5[2]]; pose(v, 0); list.push(v); return v;
+  }
+  function remove(v) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); fleet.free(v); v.gone = true; }
+  function pickType(rank) { const ok = fleet.types.filter((t) => fleet.ready(t) && (!TYPES[t].bus || rank >= 4) && !(TYPES[t].bus && list.filter((v) => v.bus).length >= Math.max(1, me.count / 9))); let sum = 0; for (const t of ok) sum += TYPES[t].share; let r = Math.random() * sum; for (const t of ok) if ((r -= TYPES[t].share) <= 0) return t; return ok[0]; }
+  function spawn(c, first) {
+    if (!nearby.length) return false;
+    for (let k = 0; k < 8; k++) {
+      let r = Math.random() * nearby.sum, e = nearby[0].e; for (const q of nearby) if ((r -= q.w) <= 0) { e = q.e; break; }
+      const dirs = e.ow ? [1] : [1, -1]; let dir = dirs[(Math.random() * dirs.length) | 0], l = net.lane(e, dir, (Math.random() * net.laneCount(e)) | 0); if (l.L < 14) continue; const s = rnd(7, l.L - 3); at(l, s, o5); let [x, z, h, dx, dz] = o5; const d = Math.hypot(x - c.x, z - c.z);
+      if (d > reach || d < (first ? 28 : 55)) continue; if (dirs.length > 1 && !first && (x - c.x) * dx + (z - c.z) * dz > 0 && Math.random() < 0.6) { dir = -dir; l = net.lane(e, dir, 0); at(l, Math.min(s, l.L - 3), o5); [x, z, h, dx, dz] = o5; }
+      if (!first && fleet.sees(x, h + 1, z, 7) && d < reach * 0.82) continue; // never pops up in view
+      const type = pickType(e.rank); if (!type) return false; const len = fleet.spec(type).size.length; let ok = true; for (const o of solids) if (Math.hypot(o.x - x, o.z - z) < o.hl + len / 2 + (first ? 5 : 12)) { ok = false; break; } if (!ok) continue; if (TYPES[type].bus) l = net.lane(e, dir, l.n - 1);
+      const v = make(type, l, Math.min(s, l.L - 3), e.speed * (first ? 0.5 : 0.75)); addSolid(v); return true;
+    } return false;
+  }
+
+  // ---------------------------------------------------------------- what drivers see
+  function addSolid(c) { const s = Math.sin(c.heading), k = Math.cos(c.heading), m = c.centre || 0, w = c.size.width / 2, l = c.size.length / 2, n = Math.max(1, Math.round(l / w)), q = { ref: c, x: c.position.x + s * m, z: c.position.z + k * m, y: c.position.y, s, k, hl: l, r: w, d: [], vx: c.velocity.x, vz: c.velocity.z, car: true }; for (let i = 0; i < n; i++) q.d.push(n > 1 ? -l + w + (2 * (l - w) * i) / (n - 1) : 0); solids.push(q); }
+  function addPerson(c, hero) { const h = c.heading, v = c.speed || 0, p = c.position; solids.push({ ref: c, x: p.x, z: p.z, y: p.y, s: Math.sin(h), k: Math.cos(h), hl: 0.3, r: 0.3, d: [0, Math.min(2.4, Math.abs(v) * 0.8)], vx: Math.sin(h) * v, vz: Math.cos(h) * v, car: false, hero }); }
+  // nearest thing on the path: {gap, speed along the path, ref}
+  function scan(v, A, extra = 0) {
+    const n = A.length / 2 - 1, half = v.size.width / 2, D = n * STEP + 8; let best = null; const fx = v.front[0], fz = v.front[1];
+    for (const o of solids) {
+      const c = o.ref; if (c === v || Math.abs(o.y - v.position.y) > 2.5) continue; if (c === v.ignore && v.ignoreT > 0) continue; const R = o.hl + D; if ((o.x - fx) ** 2 + (o.z - fz) ** 2 > R * R) continue;
+      const wide = half + o.r + (o.car ? 0.22 : 0.4) + extra; let hit = false;
+      for (const d of o.d) { const x = o.x + o.s * d, z = o.z + o.k * d; if (hit && !best) break; for (let i = 0; i < n; i++) {
+        const ax = A[i * 2], az = A[i * 2 + 1], dx = (A[i * 2 + 2] - ax) / STEP, dz = (A[i * 2 + 3] - az) / STEP, px = x - ax, pz = z - az, along = px * dx + pz * dz; if (along < (i ? 0 : -0.6) || along > STEP + (i === n - 1 ? o.r : 0.05)) continue;
+        if (Math.abs(px * dz - pz * dx) > wide) continue; const gap = i * STEP + along - o.r - v.nose; if (!best || gap < best.gap) best = { gap, speed: o.vx * dx + o.vz * dz, ref: c, solid: o }; hit = true; break; } }
+    } return best;
+  }
+  const still = (c) => !c.traffic || c.stalled || !c.onRails || c.dwell > 0; // will not move on by itself
+
+  function laneFree(v, dx, dz, shift) { // is there room beside us, seen from the front axle
+    const fx = v.front[0], fz = v.front[1]; for (const o of solids) { if (o.ref === v || !o.car) continue; const px = o.x - fx, pz = o.z - fz, along = px * dx + pz * dz + v.wb / 2, side = dx * pz - dz * px - shift, vo = o.vx * dx + o.vz * dz, l = v.size.length / 2 + o.hl + 1.5; if (Math.abs(side) > v.size.width / 2 + o.r + 0.5) continue; if (along > -l - Math.max(0, vo - v.speed) * 3 && along < l + Math.max(0, v.speed - vo) * 2) return false; } return true;
+  }
+  function changeLane(v, i) {
+    const l = v.path[0]; if (!l.lane || i === l.i || i < 0 || i >= l.n || l.L - v.s < 14 + v.speed * 1.6 || Math.abs(off(v, 0)) > 0.4) return false; const b = net.lane(l.e, l.dir, i), pr = project(b, v.front[0], v.front[1]); at(b, pr.s, o5); if (pr.s < 1 || pr.s > b.L - 8 || !laneFree(v, o5[3], o5[4], -pr.side)) return false;
+    v.path = [b]; v.s = pr.s; swerve(v, pr.side, 0, clamp(v.speed * 2.6, 10, 40)); v.blink = i > l.i ? 1 : -1; v.blinkT = 2.5; extend(v); return true;
+  }
+  function goRound(v, o) { // pass something that stands in the way, if nobody comes
+    const l = v.path[0]; if (!l.lane) return false; for (const i of [l.i - 1, l.i + 1]) if (changeLane(v, i)) return true;
+    const keep = v.side, A = [], reachR = l.e.ow || l.e.rank >= 4 ? 0 : l.e.w / 2; at(l, v.s, o5); const dx = o5[3], dz = o5[4], side = dx * (o.z - v.front[1]) - dz * (o.x - v.front[0]), clear = v.size.width / 2 + o.r + 0.75;
+    for (const to of [side - clear, side + clear]) {
+      if (Math.abs(to) > Math.max(2.2, reachR + 1.2) + o.r) continue; const along = (o.x - v.front[0]) * dx + (o.z - v.front[1]) * dz, hold = along + o.hl + v.wb + v.size.length * 0.35; if (l.L - v.s < hold - 4) continue; swerve(v, off({ side: keep }, 0), to, clamp(along - o.hl - v.nose + 2.5, 4.5, 9), hold); look(v, Math.min(hold + 8, 34), A); const hit = scan(v, A, 0.02), oncoming = to < 0 && solids.some((q) => q.car && q !== o && q.ref !== v && (q.vx * dx + q.vz * dz) < -1 && ((q.x - v.front[0]) * dx + (q.z - v.front[1]) * dz) > 0 && Math.hypot(q.x - v.front[0], q.z - v.front[1]) < 55);
+      let wall = false; for (let i = 0; i < A.length; i += 4) if (city.collide(A[i], A[i + 1], v.size.width / 2, v.position.y)) { wall = true; break; } if ((!hit || hit.gap > 14) && !oncoming && !wall) { v.passing = o.ref; return true; } v.side = keep;
+    } return false;
+  }
+
+  // ---------------------------------------------------------------- right of way
+  const left = (t) => t && t.ang < -0.5, dir = [0, 0];
+  function mustYield(v, turn, dJ) {
+    const A = v.ahead, i0 = Math.max(0, Math.floor(dJ / STEP)), i1 = Math.min(A.length / 2 - 1, Math.ceil((dJ + turn.L + 5) / STEP)), lit = turn.from.lights.some((q) => q.end), [mx, mz] = net.dirAt(turn.from, true), rank = turn.from.e.rank, gapT = v.wait > 6 ? 1.2 : 2.6; let hold = false;
+    for (const o of solids) {
+      if (!o.car || o.ref === v || Math.hypot(o.x - v.front[0], o.z - v.front[1]) > 65) continue; const u = o.ref, sp = Math.hypot(o.vx, o.vz); let B, inside = false, n;
+      if (u.traffic && u.onRails && !u.stalled) { if (u.path[0] === turn.from || u.ignore === v || (u.path[0].from === turn.from)) continue; B = u.ahead; n = B.length / 2; inside = !!u.path[0].turn && u.path[0].junction;
+        const ut = inside ? u.path[0] : u.path[1], ul = inside ? ut?.from : u.path[0]; if (!ut || !ul?.lane) continue; if (!inside) {
+          if (u.dwell > 0 || u.hold === 'red') continue; const li = ul.lights.find((q) => q.end); if (li && net.phase(li.c, li.g) !== 'g') continue; if (u.hold && u.speed < 0.4 && v.wait > 1.5) continue;
+          const [ux, uz] = net.dirAt(ul, true), fromRight = ux * mz - uz * mx > 0.35; let wins; if (!lit && ul.e.rank !== rank) wins = ul.e.rank > rank; else if (left(turn) !== left(ut)) wins = left(turn); else wins = fromRight; if (!wins || v.wait > 15) continue; }
+      else if (sp < 0.4 && v.wait > 5) continue; } else { if (sp < 2) continue; B = []; for (let k = 0; k < 14; k++) B.push(o.x + (o.vx / sp) * k * STEP, o.z + (o.vz / sp) * k * STEP); n = 14; }
+      const w = (v.size.width + o.r * 2) / 2 + 0.5; let found = false; for (let i = i0; i <= i1 && !found; i++) for (let k = 0; k < n; k++) { const ddx = A[i * 2] - B[k * 2], ddz = A[i * 2 + 1] - B[k * 2 + 1]; if (ddx * ddx + ddz * ddz > w * w) continue; const tm = (i * STEP) / Math.max(v.speed, 4), tu = Math.max(0, k * STEP - 2) / Math.max(sp, inside ? 2.5 : 3); if (tu < tm + gapT && tu > tm - 2.2 - (o.hl * 2) / Math.max(sp, 3)) hold = true; found = true; break; }
+      if (hold) return u;
+    } return null;
+  }
+
+  // ---------------------------------------------------------------- a driver decides, about ten times a second
+  function think(v, dt) {
+    extend(v); const D = clamp((v.speed * v.speed) / 4.4 + v.speed * 1.6 + 14, 18, 92); look(v, D, v.ahead); v.lead = scan(v, v.ahead); v.stop = 1e9; v.hold = ''; v.ignoreT -= dt; v.blinkT = Math.max(0, (v.blinkT || 0) - dt); if (!v.blinkT) v.blink = 0;
+    // speed the road allows, looking ahead to bends
+    let base = -v.s, lim = v.path[0].lane ? v.path[0].e.speed * v.temper : Math.min(v.path[0].from.e.speed, v.path[0].next.e.speed) * v.temper;
+    for (const p of v.path) { if (base > D) break; if (p.lane && base > 0) lim = Math.min(lim, Math.sqrt((p.e.speed * v.temper) ** 2 + 3.4 * base)); for (let i = 0; i < p.cap.length; i++) { if (p.cap[i] > 40) continue; const d = base + p.s[i]; if (d < -1.5) continue; if (d > D) break; const c = Math.max(2.6, p.cap[i] * (v.bus ? 0.8 : 1)); lim = Math.min(lim, Math.sqrt(c * c + 3.4 * Math.max(0, d - 1))); } base += p.L; } v.limit = lim;
+    // lights, junctions, bus stops
+    let d = -v.s, inTurn = v.path[0].turn;
+    for (let i = 0; i < v.path.length && d < D; i++) { const p = v.path[i];
+      if (p.lane) {
+        for (const q of p.lights) { const g = d + q.s - v.nose - 0.4; if (g < -1.2 || g > D) continue; const s = net.phase(q.c, q.g); if (s === 'r' ? g > -1.2 : s === 'y' && g > 0 && (v.speed * v.speed) / (2 * Math.max(g, 0.1)) < 3.2) { if (g < v.stop) { v.stop = g; v.hold = 'red'; } } }
+        if (v.bus && v.dwell <= 0) for (const s of p.bus) { const g = d + s - v.nose, key = p.e.id * 2 + (p.dir > 0) + s; if (v.served === key || g < -3 || g > 60) continue; if (g < 1.5 && v.speed < 0.4) { v.dwell = rnd(6, 11); v.served = key; } else if (g < v.stop) { v.stop = Math.max(0.05, g); v.hold = 'stop'; } if (g < 45) { v.blink = 1; v.blinkT = 0.5; } break; }
+      } else if (i > 0 && p.junction && d < 34) {
+        const g = d - v.nose - 0.5; if (g > -0.8 && g < v.stop) { const u = mustYield(v, p, d), full = v.wait < 18 && v.lead && v.lead.speed < 0.8 && v.lead.gap > g + 1 && v.lead.gap < g + p.L + v.size.length + 1.5 && p.from.e.rank >= 3; if (u || full) { v.stop = g; v.hold = 'yield'; } }
+        if (Math.abs(p.ang) > 0.5) { v.blink = p.ang > 0 ? 1 : -1; v.blinkT = 0.5; } break;
+      } d += p.L; }
+    if (inTurn && Math.abs(inTurn.ang) > 0.5) { v.blink = inTurn.ang > 0 ? 1 : -1; v.blinkT = 0.5; }
+    v.wait = v.hold === 'yield' && v.speed < 0.6 ? v.wait + dt : v.speed > 1.5 ? 0 : v.wait;
+    // lanes: get ready for the next turn, or pass somebody slow
+    const l = v.path[0]; if (l.lane && l.n > 1) { const t = v.path[1], w = v.bus ? l.n - 1 : t ? t.want : -1, rest = l.L - v.s; if (w >= 0 && w !== l.i) { if (rest < 170 || v.bus) changeLane(v, l.i + Math.sign(w - l.i)); } else if (!v.bus && v.lead && v.lead.ref.size && v.lead.gap < 22 && v.lead.speed < v.limit * 0.55 && v.lead.speed >= 0 && v.hold !== 'red' && rest > 90 && Math.random() < 0.05) changeLane(v, l.i + (Math.random() < 0.6 && l.i > 0 ? -1 : 1)); }
+    // a siren behind: to the right and slow down until it has passed
+    const siren = sirens.some((c) => { const dx = c.position.x - v.position.x, dz = c.position.z - v.position.z, s = Math.sin(v.heading), k = Math.cos(v.heading), al = dx * s + dz * k; return al < 6 && al > -75 && Math.abs(dx * k - dz * s) < 12 && Math.cos(c.heading - v.heading) > 0.6; });
+    if (siren && l.lane && !inTurn) { if (l.i < l.n - 1) changeLane(v, l.i + 1); else if (!v.aside && off(v, 0) < 0.3 && l.L - v.s > 25) { v.aside = true; swerve(v, off(v, 0), Math.min(1, l.e.w * 0.08 + 0.3), 9, 60); } v.limit = Math.min(v.limit, 5); v.blink = 1; v.blinkT = 0.5; } else if (!siren) v.aside = false;
+    // stuck behind something
+    const b = v.lead; if (b && b.gap < 7 && v.speed < 0.6 && v.hold !== 'red' && v.dwell <= 0) {
+      v.stuck += dt; const c = b.ref; v.honkT -= dt;
+      if (still(c)) { if (c.traffic !== true && v.honkT < 0) { horn(v); v.honkT = rnd(3, 8); } if (v.stuck > (c.size ? 2.2 : 5) && Math.random() < 0.25) goRound(v, b.solid); if (c.traffic && c.stalled && v.stuck > 40 && !v.seen) remove(v); }
+      else if (c.traffic && ((c.lead?.ref === v && v.stuck > 2 && v.id < c.id) || (v.stuck > 12 && Math.cos(c.heading - v.heading) < 0.75))) { v.ignore = c; v.ignoreT = 3.5; v.stuck = 0; }
+    } else { v.stuck = Math.max(0, v.stuck - dt * 2); }
+    if (v.stuck > 25 && !v.seen && v.eyeDist > 60) remove(v);
+    // sudden danger: a short horn
+    if (b && !b.ref.traffic && b.gap < v.speed * 0.7 && v.speed > 5 && b.speed < v.speed * 0.5 && !(v.alarm > clock)) { v.alarm = clock + 4; horn(v, 0.7); }
+  }
+  function horn(v, t = rnd(0.2, 0.55)) { sound.horn(v, t); me.stats.horns = (me.stats.horns || 0) + 1; me.onHonk?.(v); }
+
+  const follow = (v, gap, sp, s0, T) => { const x = Math.max(0.05, gap), want = s0 + Math.max(0, v.speed * T + (v.speed * (v.speed - sp)) / (2 * Math.sqrt(v.pull * 2.4))); return v.pull * (1 - (want / x) ** 2); };
+  function drive(v, dt) {
+    if ((v.think -= dt) <= 0) { const every = v.eyeDist > 110 && !v.seen ? 0.2 : 0.1; v.think += every; if (v.think < -0.3) v.think = 0; think(v, every); if (v.gone || !v.onRails) return; }
+    if (v.dwell > 0) v.dwell -= dt;
+    let a = v.pull * (1 - (v.speed / Math.max(1, v.limit)) ** 4); if (v.speed > v.limit) a = Math.max(-3.4, (v.limit - v.speed) * 2.2);
+    if (v.lead) { v.lead.gap -= (v.speed - v.lead.speed) * dt; a = Math.min(a, v.lead.gap < 0.5 ? -8 : follow(v, v.lead.gap, Math.max(0, v.lead.speed), 1.9, v.headway)); }
+    if (v.stop < 1e8) { v.stop -= v.speed * dt; a = Math.min(a, v.stop < 0.15 ? -5 : v.stop < 2.5 && v.speed < 2.4 ? (Math.min(2.2, v.stop * 0.9) - v.speed) * 3 : follow(v, v.stop + 0.6, 0, 0.6, 0.55)); }
+    if (v.dwell > 0 || (v.end && v.path[0].L - v.s < 12)) a = -3; a = clamp(a, -8.2, v.pull); v.accel += (a - v.accel) * Math.min(1, dt * (a < -3 ? 14 : 6)); if (v.accel > 0 && a < 0) v.accel = 0; v.speed = Math.max(0, v.speed + v.accel * dt); if (v.speed < 0.04 && a <= 0) v.speed = 0;
+    const ds = v.speed * dt; if (ds > 0) {
+      v.s += ds; v.side.done += ds; const q = v.side; if (q.hold !== null ? q.done > q.hold + q.len : q.done > q.len) { const e = q.hold !== null ? 0 : q.to; v.side = { from: e, to: e, len: 1, hold: null, done: 0 }; v.passing = null; }
+      while (v.path.length > 1 && v.s > v.path[0].L) { v.s -= v.path[0].L; const was = v.path.shift(); if (was.turn) v.next = null; if (v.path.length > 2 && v.path[0].lane) v.next = [v.path[2].e, v.path[2].dir, v.path[1].ang]; }
+      pathAt(v, 0, o5); const f = v.front, r = v.rear, tx = o5[3], tz = o5[4]; f[0] = o5[0]; f[1] = o5[1]; f[2] = o5[2]; let dx = f[0] - r[0], dz = f[1] - r[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L; r[0] = f[0] - dx * v.wb; r[1] = f[1] - dz * v.wb; r[2] += (f[2] - r[2]) * Math.min(1, ds / v.wb);
+      const st = clamp(Math.atan2(dz * tx - dx * tz, dx * tx + dz * tz), -0.65, 0.65); v.wheelTurn += (st - v.wheelTurn) * Math.min(1, dt * 9); v.roll += ds / v.spec.wheel.radius;
+    } pose(v, dt);
+  }
+  function pose(v, dt) { // body from the two axles, with a little pitch and lean
+    const f = v.front, r = v.rear, h = Math.atan2(f[0] - r[0], f[1] - r[1]), turn = dt ? wrap(h - v.heading) / dt : 0; v.heading = h; v.velocity.set(Math.sin(h) * v.speed, 0, Math.cos(h) * v.speed); v.position.set((f[0] + r[0]) / 2, (f[2] + r[2]) / 2, (f[1] + r[1]) / 2); v.spin = turn;
+    seat(v, dt, -Math.atan2(f[2] - r[2], v.wb), v.accel, v.speed * turn);
+  }
+  function seat(v, dt, slope, ax, ay) { const k = Math.min(1, dt * 5), soft = v.bus ? 0.006 : 0.011; v.pitch += (clamp(-ax * soft, -0.05, 0.07) - v.pitch) * k; v.lean += (clamp(ay * soft, -0.07, 0.07) - v.lean) * k; Qa.setFromEuler(Eu.set(slope, v.heading, 0)); v.chassis.compose(v.position, Qa, ONE); v.object.quaternion.setFromEuler(Eu.set(slope + v.pitch, v.heading, v.lean)); }
+  const ONE = new V3(1, 1, 1);
+
+  // ---------------------------------------------------------------- hit: the vehicle slides as a loose body, then drives on or stays
+  function loosen(v) { if (!v.onRails) return; v.onRails = false; v.rest = 0; v.spin = clamp(v.spin, -3, 3); v.accel = 0; v.dwell = 0; v.off = 0; }
+  function struck(v, jx, jz, x, z, nx, nz, speed) {
+    const s = Math.sin(v.heading), k = Math.cos(v.heading), l = v.size.length, w = v.size.width, I = (v.mass * (l * l + w * w)) / 12, rx = x - v.position.x - s * v.centre, rz = z - v.position.z - k * v.centre, dv = Math.hypot(jx, jz) / v.mass; if (v.onRails && dv < 0.25) return; loosen(v); v.velocity.x += jx / v.mass; v.velocity.z += jz / v.mass; v.spin = clamp(v.spin + (rz * jx - rx * jz) / I, -7, 7); v.rest = 0;
+    const sev = clamp((dv - 0.7) / 12, 0, 1.2); if (sev > 0.03 && speed > 1) { const p = [rx * k - rz * s, 0.62, rx * s + rz * k + v.centre], d = [nx * k - nz * s, 0, nx * s + nz * k]; fleet.dent(v, p, d, sev); hurt(v, sev); }
+  }
+  function hurt(v, sev) { v.health = Math.max(0, v.health - 75 * sev ** 1.2); me.stats.crashes++; if (v.health < 45) v.stalled = true; }
+  function shove(v, x, z) { if (v.onRails) { if (Math.hypot(x, z) < 0.002) return; loosen(v); } v.position.x += x; v.position.z += z; }
+  function slide(v, dt) {
+    const s = Math.sin(v.heading), k = Math.cos(v.heading), V = v.velocity; let f = V.x * s + V.z * k, r = V.x * k - V.z * s; const g = 7.2 * dt, b = (v.stalled ? 2.6 : 4.6) * dt, skid = Math.abs(r) > 1.2 ? 0.75 : 1; r -= clamp(r, -g * skid, g * skid); f -= clamp(f, -b, b); V.x = s * f + k * r; V.z = k * f - s * r; v.spin *= Math.exp(-dt * (Math.abs(r) > 1.5 ? 1.6 : 4.5)); v.speed = f;
+    v.position.x += V.x * dt; v.position.z += V.z * dt; v.heading = wrap(v.heading + v.spin * dt); v.roll += (f * dt) / v.spec.wheel.radius;
+    for (const d of [v.size.length / 2 - v.size.width / 2, 0, v.size.width / 2 - v.size.length / 2]) { const px = v.position.x + Math.sin(v.heading) * (d + v.centre), pz = v.position.z + Math.cos(v.heading) * (d + v.centre), h = city.collide(px, pz, v.size.width / 2, v.position.y); if (!h) continue; v.position.x += h.x - px; v.position.z += h.z - pz; const vn = V.x * h.nx + V.z * h.nz; if (vn < 0) { V.x -= h.nx * vn * 1.15; V.z -= h.nz * vn * 1.15; v.spin += clamp((d * (Math.cos(v.heading) * h.nx - Math.sin(v.heading) * h.nz) * -vn) / 6, -2, 2) * 0.5; if (vn < -3) { fleet.dent(v, [0, 0.6, d + v.centre + Math.sign(d) * v.size.width / 2], [0, 0, -Math.sign(d) || 0], (-vn - 2) / 14); hurt(v, (-vn - 2) / 14); } } }
+    v.position.y += (city.heightAt(v.position.x, v.position.z, v.position.y + 0.3) - v.position.y) * Math.min(1, dt * 9); const S = Math.sin(v.heading) * v.wb / 2, C = Math.cos(v.heading) * v.wb / 2; v.front = [v.position.x + S, v.position.z + C, v.position.y]; v.rear = [v.position.x - S, v.position.z - C, v.position.y]; seat(v, dt, 0, 0, r * 2);
+    if (Math.hypot(V.x, V.z) < 0.25 && Math.abs(v.spin) < 0.1) { V.set(0, 0, 0); v.spin = 0; v.speed = 0; v.rest += dt; if (v.rest > 2.6 && !v.stalled) rejoin(v); } else v.rest = Math.min(v.rest, 1);
+  }
+  function rejoin(v) { // back to the nearest lane that points roughly our way
+    let best = null; const [x, z] = v.front; for (const e of net.around(x, z, 12)) for (const d of e.ow ? [1] : [1, -1]) for (let i = 0; i < net.laneCount(e); i++) { const l = net.lane(e, d, i), p = project(l, x, z); if (p.d > 9 || p.s > l.L - 1) continue; at(l, p.s, o5); const a = Math.abs(wrap(Math.atan2(o5[3], o5[4]) - v.heading)); if (a > 1.35) continue; const c = p.d + a * 4 + (v.path[0].e === e ? 0 : 1); if (!best || c < best.c) best = { c, l, p }; }
+    v.rest = 0; if (!best) { if ((v.off += 1) > 1) v.stalled = true; return; } v.onRails = true; v.path = [best.l]; v.s = best.p.s; v.next = null; v.speed = 0; v.accel = 0; v.lead = null; v.think = 0; v.stuck = 0; swerve(v, best.p.side, 0, 13); extend(v); me.stats.rejoined = (me.stats.rejoined || 0) + 1;
+  }
+
+  // ---------------------------------------------------------------- frame
+  /** center: player position. cars: every other car (player, missions). people: walkers. hero: player on foot, or null. night 0..1 */
+  function step(dt, { center, cars = [], people = [], hero = null, night = 0, fx = null } = {}) {
+    sirens = cars.filter((c) => c.siren === true);
+    dt = Math.min(dt, 0.05); clock += dt; frame++; if (Math.hypot(center.x - centre.x, center.z - centre.z) > 260) { [...list].forEach(remove); fresh = 0; nearbyT = 0; } centre = { x: center.x, z: center.z }; net.update(center.x, center.z);
+    if ((nearbyT -= dt) <= 0) { nearbyT = 0.8; nearby = net.around(center.x, center.z, reach).filter((e) => e.L > 18 && e.P.some((p, i) => Math.hypot(p[0] - center.x, p[1] - center.z) < reach + 60)).map((e) => ({ e, w: BUSY[e.rank] * Math.min(e.L, 300) * net.laneCount(e) * (e.ow ? 1 : 2) })); nearby.sum = nearby.reduce((a, q) => a + q.w, 0); }
+    solids.length = 0; for (const v of list) addSolid(v); for (const c of cars) if (Math.hypot(c.position.x - center.x, c.position.z - center.z) < 320) addSolid(c); for (const p of people) if (p.position) addPerson(p); if (hero) addPerson(hero, true);
+    const target = Math.min(me.count, Math.ceil(nearby.sum / 85)); if (nearby.length && fresh < 1.5) { fresh += dt; for (let i = 0; i < 6 && list.length < target; i++) spawn(center, true); } else if ((spawnT -= dt) <= 0) { spawnT = 0.12; if (list.length < target) spawn(center, false); }
+    for (const v of [...list]) {
+      v.onRails ? drive(v, dt) : slide(v, dt); if (v.gone) continue; const d = Math.hypot(v.position.x - center.x, v.position.z - center.z); if (d > reach + 90 || (d > reach * 1.06 && !v.seen) || (v.stalled && !v.seen && d > 90) || (v.end && !v.seen && v.speed < 1)) { remove(v); continue; }
+      const on = clock % 0.76 < 0.4 ? 1 : 0, hazard = v.stalled || !v.onRails; v.lamp[0] = night > 0.2 && !(v.health < 15) ? 1 : 0; v.lamp[1] = v.onRails && !v.stalled && (v.accel < -0.7 || v.speed < 0.25) ? 1 : 0; v.lamp[2] = on && (hazard || v.blink < 0) ? 1 : 0; v.lamp[3] = on && (hazard || v.blink > 0) ? 1 : 0;
+      if (v.stalled && fx && v.eyeDist < 90 && Math.random() < dt * (v.health < 15 ? 16 : 6)) { const k = v.size.length / 2 + v.centre - 0.6, p = [v.position.x + Math.sin(v.heading) * k, v.position.y + 0.95, v.position.z + Math.cos(v.heading) * k]; fx.emit(v.health < 15 ? 'smoke' : 'steam', p, [0, 0, 0], 0.7); }
+    }
+    collideCars([...cars, ...list], dt, (h) => { const T = [h.a, h.b].find((c) => c.traffic); if (T && fx && h.speed > 3) for (let i = 0; i < Math.min(14, h.speed); i++) fx.emit(i % 2 ? 'spark' : 'shard', [h.x, T.position.y + 0.6, h.z], [0, 0, 0], [0, 0, 0]); if (T) { const c = h.a === T ? h.b : h.a; if (!c.traffic) (me.onHit || onHit)?.({ car: c, vehicle: T, speed: h.speed }); } }, me.skip);
+    if (me.onRedLight) for (const c of cars) runs(c);
+    lights.step(center.x, center.z); fleet.draw(list, camera, night); if (sound.on && frame % 4 === 0) sound.step([...list].sort((a, b) => a.eyeDist - b.eyeDist), camera);
+  }
+  function runs(c) { // did the front of a car cross a stop line on red
+    const m = (c.centre || 0) + c.size.length / 2, x = c.position.x + Math.sin(c.heading) * m, z = c.position.z + Math.cos(c.heading) * m, was = lines.get(c); lines.set(c, { x, z }); if (!was || Math.hypot(x - was.x, z - was.z) > 6 || Math.hypot(x - was.x, z - was.z) < 1e-4) return;
+    for (const { l, k, e, o } of lights.list) { const dx = x - o[0], dz = z - o[1]; if (dx * dx + dz * dz > 700) continue; const a = (was.x - o[0]) * o[3] + (was.z - o[1]) * o[4], b = dx * o[3] + dz * o[4]; if (a >= 0 || b < 0) continue; const side = o[3] * dz - o[4] * dx, q = net.span(e), right = q.r - net.laneOffset(e, l.i); if (side > right + 0.5 || side < right - q.W - 0.5) continue; if (net.phase(k.c, k.g) === 'r') { me.stats.runs++; me.onRedLight({ car: c, x, z }); return; } }
+  }
+  function reset() { [...list].forEach(remove); fresh = 0; }
+  /** Hand a vehicle over to somebody else (the player gets in): it leaves traffic, and what is returned describes it. */
+  function take(v) { const o = { model: v.type, color: v.color, x: v.position.x, y: v.position.y, z: v.position.z, heading: v.heading, speed: v.speed, health: v.health }; remove(v); return o; }
+  /** Put a car back into traffic, on the lane under it. */
+  function give(o) { let best = null; for (const e of net.around(o.x, o.z, 12)) for (const d of e.ow ? [1] : [1, -1]) for (let i = 0; i < net.laneCount(e); i++) { const l = net.lane(e, d, i), p = project(l, o.x, o.z); at(l, p.s, o5); const a = Math.abs(wrap(Math.atan2(o5[3], o5[4]) - o.heading)); if (p.d < 6 && a < 1.2 && (!best || p.d + a * 3 < best.c)) best = { c: p.d + a * 3, l, s: p.s }; } if (!best) return null; const v = make(o.model, best.l, best.s, 0); v.paint.set(o.color); v.color = o.color; v.heading = o.heading; const S = Math.sin(o.heading) * v.wb / 2, C = Math.cos(o.heading) * v.wb / 2; v.front = [o.x + S, o.z + C, o.y || 0]; v.rear = [o.x - S, o.z - C, o.y || 0]; const p = project(best.l, ...v.front); v.s = p.s; swerve(v, p.side, 0, 12); pose(v, 0); return v; }
+  function dispose() { [...list].forEach(remove); fleet.dispose(); lights.dispose(); sound.dispose(); }
+  return me;
+}

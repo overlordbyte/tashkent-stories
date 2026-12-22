@@ -28,18 +28,20 @@ export class Pose {
 
 export class Motion {
   constructor(T, json, bin) {
-    this.T = T; this.names = json.names; this.parent = json.parent; this.clips = json.clips; this.fps = json.fps;
+    this.T = T; this.names = json.names; this.parent = json.parent; this.fps = json.fps;
     this.rest = json.rest.map((a) => new T.Vector3(...a));
     this.index = Object.fromEntries(json.names.map((n, i) => [n, i]));
     const N = json.names.length;
     this.swap = json.names.map((n) => { const o = n.replace(/L$/, '#').replace(/R$/, 'L').replace(/#$/, 'R'); return this.index[o] ?? this.index[n]; });
-    for (const c of Object.values(this.clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); } }
+    this.clips = {}; this.add(json.clips, bin);
     this.scale = 1; this._a = new T.Quaternion(); this._b = new T.Quaternion();
   }
+  // more clips from another file, made for the same bones
+  add(clips, bin) { const N = this.names.length; for (const [k, c] of Object.entries(clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); } this.clips[k] = c; } }
   // t in seconds, wraps. mirror swaps left and right.
   sample(name, t, out, { mirror = false, loop = true } = {}) {
     const c = this.clips[name], N = this.names.length, L = c.n - 1;
-    let f = t * this.fps; f = loop ? ((f % L) + L) % L : Math.min(Math.max(f, 0), L - 1e-3);
+    let f = t * (c.fps || this.fps); f = loop ? ((f % L) + L) % L : Math.min(Math.max(f, 0), L - 1e-3);
     const i = Math.floor(f), u = f - i, a = this._a, b = this._b, q = c.q, h = c.h;
     for (let k = 0; k < N; k++) {
       const s = mirror ? this.swap[k] : k, p = (i * N + s) * 4, r = p + N * 4;

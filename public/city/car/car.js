@@ -1,6 +1,8 @@
 import { CarPhysics, COBALT, TICO, NEXIA, CHAZOR, BUS } from './physics.js';
 import { CarAudio } from './audio.js';
 import { createEffects } from './effects.js';
+import { createBike, BIKES } from './bike.js';
+import { lightRig } from './lights.js';
 
 const HERE = new URL('.', import.meta.url).href;
 export const CARS = {
@@ -10,6 +12,7 @@ export const CARS = {
   // Non-commercial licence: delete this line and chazor.*.glb if the game ever earns money.
   chazor: { files: ['chazor.lod0.glb', 'chazor.lod1.glb'], spec: CHAZOR, seat: [.37, .57, .06], eye: [.37, 1.19, .08], steerTilt: .42, wheel: { x: .37, y: .91, z: .56, r: .17 }, hood: [0, 1.32, 1.02], cylinders: 0, voice: { whine: 1, horn: [430, 540] }, name: 'BYD Chazor', credit: 'BYD Seal 5, Ddiaz Design (Sketchfab), CC BY-NC-SA 4.0' },
   bus: { files: ['bus.lod0.glb', 'bus.lod1.glb'], spec: BUS, seat: [.62, 1.17, 4.92], eye: [.62, 1.86, 5.0], steerTilt: .95, wheel: { x: .62, y: 1.44, z: 5.50, r: .23 }, fit: { seats: [[.62, 1.17, 4.92, .69]] }, hood: [0, 2.0, 6.5], fire: [0, 1.5, -6.3], lampY: .8, cylinders: 0, voice: { whine: .62, horn: [310, 392], air: 1 }, name: 'BYD avtobus', credit: 'Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0' },
+  ...BIKES,
 };
 const TAILS = ['tailL', 'tailR', 'lampsR'];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), R = (a = 1) => (Math.random() * 2 - 1) * a;
@@ -19,13 +22,13 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), R = (a = 1) => (Math.ran
  * step(dt, {throttle, brake, steer, handbrake, horn}); position, heading, speed, object as agreed with the map.
  */
 export function createCar({ THREE, scene, city, world = city, model = 'cobalt', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null }) {
+  if (CARS[model].bike) return createBike(arguments[0]);
   const cfg = CARS[model], spec = cfg.spec, S = spec.size, V3 = THREE.Vector3, mid = spec.bodyCentre || 0, half = S.length / 2, lk = spec.mass / 1180, tall = S.height / 1.52, fireAt = cfg.fire || [0, .88 * Math.min(1.1, tall), mid + half - .665];
   const roadKind = (x, z, y) => { const r = world.roadAt?.(x, z, y); return !r || (r.rank >= 0 && r.dist < r.width / 2 + .4) ? 'asphalt' : r.rank >= 0 && r.dist < r.width / 2 + 5 ? 'paving' : 'grass'; };
   const phys = new CarPhysics({ heightAt: (x, z, y) => world.heightAt(x, z, y), collide: world.collide && ((x, z, r, y) => world.collide(x, z, r, y)), surfaceAt: world.surfaceAt ? (x, z, y) => world.surfaceAt(x, z, y) : roadKind }, spec);
   const audio = sound ? new CarAudio({ base: carBase, cylinders: cfg.cylinders, voice: cfg.voice, weight: spec.mass }) : null, fx = effects || createEffects({ THREE, scene });
   const object = new THREE.Group(), body = new THREE.Group(), hub = []; object.add(body); scene.add(object); object.name = model;
-  const fireLight = new THREE.PointLight('#ff7a22', 0, 14, 1.6); fireLight.position.set(0, fireAt[1] + .42, fireAt[2]); object.add(fireLight);
-  const beam = new THREE.SpotLight('#fff0d2', 0, 70, .5, .6, 1.1); beam.position.set(0, cfg.lampY || .72, mid + half - .115); beam.target.position.set(0, -.1, mid + half + 13.8); object.add(beam, beam.target);
+  const rig = lightRig(THREE, scene);
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(S.width * 1.5, S.length * 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob(THREE), transparent: true, depthWrite: false, color: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); shade.renderOrder = 2; scene.add(shade);
 
   let puffT = 0, puffP = 0, mats = {}, parts = {}, panes = [], meshes = [], dents = [], debris = [], lod = -1, clock = 0, crashT = -9, lastBig = 0, ignition = 0, door = 0, doorTo = 0, braking = false, lamps = false;
@@ -33,7 +36,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
     object, physics: phys, audio, effects: fx, position: object.position, velocity: new V3(), heading: 0, speed: 0, steer: 0, size: S, mass: spec.mass, seat: new V3(...cfg.seat), eye: new V3(...cfg.eye), wheel: cfg.wheel, hood: new V3(...cfg.hood), centre: mid, cabin: cfg.cabin !== false, name: cfg.name, credit: cfg.credit, electric: !!spec.electric, redline: spec.engine?.redline || spec.electric.topRpm,
     health: 100, burning: false, wrecked: false, camera, onCrash: null, onExplode: null,
     step, reset, repair, launch: (v) => { phys.launch(v); me.velocity.set(...phys.v); me.speed = phys.speed; }, puncture: (i, s) => phys.puncture(i, s), applyImpulse, setDoor: (v) => { if (v !== doorTo && (v === 0 || v === 1)) setTimeout(() => audio?.play('clunk', .5, { rate: v ? 1.25 : .92 }), v ? 0 : 260); doorTo = clamp(v, 0, 1); },
-    lights: (on) => { lamps = !!on; beam.intensity = on ? 240 : 0; }, start: () => audio?.start(), damage: (sev, p = [0, .6, mid + half - .115], d = [0, 0, -1]) => hurt(sev, p, d), explode, dispose,
+    lights: (on) => { lamps = !!on; }, start: () => audio?.start(), damage: (sev, p = [0, .6, mid + half - .115], d = [0, 0, -1]) => hurt(sev, p, d), explode, dispose,
     get flats() { return phys.wheels.map((w) => w.flat); },
   };
 
@@ -103,7 +106,8 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
     const ix = g.index.array, sets = {};
     for (let i = 0; i < ix.length; i += 3) {
       let x = 0, z = 0, nx = 0, nz = 0; for (let j = 0; j < 3; j++) { const a = ix[i + j] * 3; x += p[a] / 3; z += p[a + 2] / 3; nx += Math.abs(n[a]); nz += Math.abs(n[a + 2]); } x += pv.x; z += pv.z;
-      const k = Math.abs(x) > S.width * .308 && nx > nz ? (x > 0 ? 'L' : 'R') + (S.length > 6 ? Math.floor(z / 1.9) : z > -.2 ? 'F' : 'B') : z > mid ? 'front' : 'rear'; // long vehicles have a row of windows (sets[k] ??= []).push(ix[i], ix[i + 1], ix[i + 2]);
+      const k = Math.abs(x) > S.width * .308 && nx > nz ? (x > 0 ? 'L' : 'R') + (S.length > 6 ? Math.floor(z / 1.9) : z > -.2 ? 'F' : 'B') : z > mid ? 'front' : 'rear'; // long vehicles have a row of windows
+      (sets[k] ??= []).push(ix[i], ix[i + 1], ix[i + 2]);
     }
     for (const [k, list] of Object.entries(sets)) {
       const s = g.clone(); s.setIndex(list); const m = new THREE.Mesh(s, mat); m.renderOrder = 3; const c = new V3(); for (const i of list) c.add(new V3(p[i * 3] + pv.x, p[i * 3 + 1] + pv.y, p[i * 3 + 2] + pv.z)); c.divideScalar(list.length);
@@ -162,6 +166,13 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
     phys.wheels.forEach((w) => { const l = Math.hypot(w.x - d.p[0], w.z + phys.cg[2] - d.p[2]); if (l < 1.0 && sev > .4) { w.toe = clamp(w.toe + R(.07) * sev, -.09, .09); w.drag = Math.min(1, w.drag + sev * .25); if (Math.random() < sev - .35) phys.puncture(phys.wheels.indexOf(w), .2); } });
   }
   function tire() { phys.enginePower = clamp(.35 + me.health / 90, .35, 1); phys.misfire = me.health < 40 ? (40 - me.health) / 130 : 0; if (me.health < 18 && !me.burning && !me.wrecked) ignite(); }
+  /** A bullet: { point (world), joules, object: the mesh the ray hit }. Returns 'tyre', 'glass' or 'body'. About 32 pistol rounds in the body stop a car. */
+  function shot({ point, joules = 500, object: hit = null }) {
+    for (let i = 0; i < 4; i++) { const c = me.wheelAt(i); if (c.distanceTo(point) < spec.wheel.radius + .03) { phys.puncture(i, .8); return 'tyre'; } }
+    if (hit?.userData?.k === 'glass') { if (smash(hit)) audio?.play('glass', .7); return 'glass'; }
+    const front = object.worldToLocal(point.clone()).z - mid > half - 1; me.health = Math.max(me.burning && !me.wrecked ? 1 : 0, me.health - 2.6 * joules / 500 / Math.sqrt(lk) * (front ? 1.6 : 1)); audio?.play('soft', .3, { rate: 1.7 }); tire(); return 'body';
+  }
+  me.shot = shot; me.wheelAt = (i, out = new V3()) => { const w = phys.wheels[i]; return out.set(w.x, w.rest + w.y + phys.cg[1], w.z + phys.cg[2]).applyMatrix4(object.matrixWorld); }; me.wheelRadius = spec.wheel.radius;
   const loose = { bonnet: 0, boot: 0, bumpF: 0, bumpR: 0, angleB: 0, velB: 0, angleT: 0, velT: 0 };
   function shed(k) { const g = parts[k]; const w = new THREE.Group(); g.updateWorldMatrix(true, false); g.matrixWorld.decompose(w.position, w.quaternion, w.scale); for (const m of g.children) { const c = new THREE.Mesh(m.geometry.clone(), m.material); c.castShadow = true; w.add(c); } g.visible = false; scene.add(w); debris.push({ o: w, v: me.velocity.clone().multiplyScalar(.7).add(new V3(R(1.5), 2, R(1.5))), w: new V3(R(5), R(4), R(5)), k }); audio?.play('soft', .4, { delay: .5 }); }
   function ignite() { me.burning = true; burn = 0; } let burn = 0;
@@ -238,7 +249,8 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
       burn += dt; fire = dead ? clamp(1 - (burn - 16) / 9, 0, 1) : clamp(burn / 5, .25, 1); every('f', fire * 58, dt, () => { const a = dead ? toWorld([R(S.width * .36), (.5 + Math.random() * .26) * S.height, mid + R(half * .77)]).toArray() : spot(.5, 0, .4); fx.emit('fire', a, va, .75 + fire * .75); }); every('fs', 9 + fire * 9, dt, () => fx.emit('smoke', dead ? toWorld([R(S.width * .3), S.height * .92, mid + R(half * .6)]).toArray() : spot(.4, .32, .1), va, 1));
       if (!dead) { me.health = Math.max(0, me.health - dt * 1.5); phys.enginePower = .3; if (burn > 11) explode(); } else if (fire === 0) me.burning = false;
     }
-    fireLight.intensity = fire * (13 + 7 * Math.sin(clock * 27) * Math.sin(clock * 41)); fireLight.position.y = dead ? S.height + .3 : fireAt[1] + .42; fireLight.position.z = dead ? mid : fireAt[2];
+const near = me.camera ? me.camera.getWorldPosition(CP).distanceTo(object.position) : 6; rig.beam(me, lamps && !dead, near, object, [0, cfg.lampY || .72, mid + half - .115], [0, -.1, mid + half + 13.8], 240);
+    rig.fire(me, fire, near, toWorld(dead ? [0, 0, mid] : [fireAt[0], fireAt[1], fireAt[2]]), dead ? S.height + .3 : .42, clock);
     if (phys.scrape > .15) every('sc', phys.scrape * 60, dt, () => { const p = toWorld([R(S.width * .41), .3, mid + R(half * .86)]); fx.emit('spark', p.toArray(), va, [R(1), .3, R(1)]); });
     for (const d of debris) { d.v.y -= 9.8 * dt; d.o.position.addScaledVector(d.v, dt); d.o.rotateX(d.w.x * dt); d.o.rotateZ(d.w.z * dt); d.o.rotateY(d.w.y * dt); const g = (world.heightAt(d.o.position.x, d.o.position.z, d.o.position.y + .3) || 0) + .16; if (d.o.position.y < g) { d.o.position.y = g; if (d.v.y < -1.5) audio?.play('soft', .18); d.v.y *= -.28; const f = Math.exp(-dt * 7); d.v.x *= f; d.v.z *= f; d.w.multiplyScalar(f * .9); d.o.quaternion.slerp(flatQ(d.o), Math.min(1, dt * 5)); } }
     const s0 = phys.wheels[0], ground = (W[0].h + W[1].h + W[2].h + W[3].h) / 4; shade.position.set(object.position.x, ground + .02, object.position.z); shade.rotation.set(Math.atan2(W[2].h + W[3].h - W[0].h - W[1].h, spec.wheelbase * 2), me.heading, 0, 'YXZ'); shade.material.opacity = clamp(.75 - (object.position.y - ground) * .6, 0, .75);
@@ -254,7 +266,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
   const Rm = (i) => phys.R[i], CP = new V3(), AX = new V3(0, Math.sin(cfg.steerTilt), -Math.cos(cfg.steerTilt)).negate(), flatQ = (o) => { const e = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ'); e.x = 0; e.z = Math.abs(e.z) > 1.57 ? Math.PI : 0; return new THREE.Quaternion().setFromEuler(e); };
 
   function reset(x, z, heading = 0, y) { repair(); phys.reset(x, z, heading, y); me.velocity.set(0, 0, 0); me.speed = 0; me.heading = heading; place(1); }
-  function dispose() { audio?.dispose(); scene.remove(object, shade); for (const d of debris) scene.remove(d.o); for (const m of meshes) m.geometry.dispose(); if (!effects) fx.dispose(); }
+  function dispose() { rig.drop(me); audio?.dispose(); scene.remove(object, shade); for (const d of debris) scene.remove(d.o); for (const m of meshes) m.geometry.dispose(); if (!effects) fx.dispose(); }
   return me;
 }
 

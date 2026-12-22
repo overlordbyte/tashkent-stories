@@ -88,11 +88,13 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const zoom = (f, px, py) => { const s = Math.min(0.5, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
   on(bigC, 'wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); paintBig(); }, { passive: false });
   const go = (x, z) => { if (plugins.some((p) => p.canTravel?.() === false)) return map(false); travel(x, z); }; // asked by the player, a mission may refuse
+  let bike = null;
+  const park = () => { if (!bike || bike === car || bike.rider) return; const h = car.heading, s = Math.sin(h), c = Math.cos(h); bike.reset(car.position.x - s * 5 - c * 2.7, car.position.z - c * 5 + s * 2.7, h); }; // behind the player's car
   function travel(x, z) { target = { x, z, t: 0 }; map(false); }
   function land(force) { // put the car on the closest real street once tiles are there
     if (!city.loaded(target.x, target.z) && !force) return false;
     const big = city.nearestRoad(target.x, target.z, 3), any = city.nearestRoad(target.x, target.z, 1), r = big && (big.dist < 220 || !any) && !target.near ? big : any; if (!r) return false;
-    car.reset(r.x, r.z, r.heading); car.lights?.(ti > 0);
+    car.reset(r.x, r.z, r.heading); car.lights?.(ti > 0); if (!target.near || !bike?.placed) { park(); if (bike) bike.placed = true; }
     if (hero && !seated()) { const s = Math.sin(r.heading), c = Math.cos(r.heading); hero.revive(r.x - c * 2.4 - s * 1.6, r.z + s * 2.4 - c * 1.6, r.heading); }
     yaw = r.heading; focus.copy(car.position); target = null; eye.set(0, 0, 0); for (const p of plugins) p.onReset?.(); return true;
   }
@@ -106,11 +108,12 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const fix = () => { const p = me().position; target = { x: p.x, z: p.z, t: 0, near: 1 }; };
   const say = (t, s = 3) => { $('#tg-msg').textContent = t; msgT = s; };
   function take(c) { c.taken = true; if (!parked.includes(c)) parked.push(c); car = c; c.camera = cam; c.start?.(); c.audio?.mute?.(quiet); c.lights?.(ti > 0); for (const p of plugins) p.onTake?.(c); }
-  const use = () => { if (!hero || !hero.alive || locked()) return; if (hero.mode === 'seat') { if (!hero.exit()) say('Avval mashinani toʻxtating'); } else { const c = cars.filter((q) => !q.locked && hero.canEnter(q)).sort((p, q) => p.position.distanceTo(hero.position) - q.position.distanceTo(hero.position))[0]; if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
+  const closest = () => { let b = null, d = 1e9; for (const c of cars) if (!c.locked) { const e = c.position.distanceTo(hero.position); if (e < d && hero.canEnter(c)) { d = e; b = c; } } return b; };
+  const use = () => { if (!hero || !hero.alive || locked()) return; if (hero.mode === 'seat') { if (!hero.exit()) say('Avval mashinani toʻxtating'); } else { const c = closest(); if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
   on($('#tg-use'), 'click', () => { use(); view.focus(); });
   on($('#tg-mute'), 'click', () => { if (held) { held = false; car.start?.(); voice?.unlock(); } else quiet = !quiet; car.audio?.mute(quiet); voice?.volume(quiet ? 0 : 0.9); sound(); view.focus(); });
   const sound = () => { const t = held ? 'Ovozni yoqish' : quiet ? 'Ovoz oʻchiq' : 'Ovoz yoniq', b = $('#tg-mute'); if (b.textContent !== t) b.textContent = t; };
-  let turn = null;
+  let turn = null; on(view, 'contextmenu', (e) => e.preventDefault());
   on(view, 'pointerdown', (e) => { turn = [e.pointerId, e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
   on(view, 'pointermove', (e) => { if (!turn || turn[0] !== e.pointerId) return; yaw -= (e.clientX - turn[1]) * 0.0055; pitch = Math.min(1.1, Math.max(-0.12, pitch + (e.clientY - turn[2]) * 0.004)); turn = [e.pointerId, e.clientX, e.clientY]; drift = 0; });
   for (const t of ['pointerup', 'pointercancel']) on(view, t, () => (turn = null));
@@ -158,8 +161,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; $('.tg-keys').textContent = sit ? 'W A S D: haydash. Boʻshliq: qoʻl tormozi. F: tushish. H: signal. C: kamera. M: xarita. R: tuzatib yoʻlga qaytish.' : 'W A S D: yurish. Shift: tez yugurish. Boʻshliq: sakrash. F: mashinaga oʻtirish. Sichqonchani bosib burang. M: xarita.'; }
     held = !quiet && car.audio?.state === 'blocked'; sound(); if (!hero) { $('#tg-life').hidden = true; return; }
     w('#tg-hp', hero.health); w('#tg-st', hero.stamina); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
-    const t = !hero.alive ? '' : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? 'Mashinadan tushish' : '') : hero.mode === 'move' && !locked() && cars.some((c) => !c.locked && hero.canEnter(c)) ? 'Mashinaga oʻtirish' : ''; b.hidden = !t; if (t) b.textContent = t + (touch ? '' : ' (F)');
-    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. Tuzatish: Yoʻlga qaytish' : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped ? 'Mashina agʻdarildi. Turgʻazish: Yoʻlga qaytish' : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
+    let near; const t = !hero.alive ? '' : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t) b.textContent = t + (touch ? '' : ' (F)');
+    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. Tuzatish: Yoʻlga qaytish' : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. Turgʻazish: Yoʻlga qaytish' : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
   }
   // The car and the person are separate modules with their own files; without them the map still works with a simple car.
   async function cast() {
@@ -169,14 +172,15 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
       (async () => { const [m, v] = await Promise.all([load('character/character.js'), load('character/sound.js')]); voice = v.createCharacterSound(); const h = m.createCharacter({ ...o, base: base + 'character/', sound: voice }); await h.ready; return h; })()]);
     if (a.status === 'rejected') console.warn('car', a.reason); if (b.status === 'rejected') console.warn('character', b.reason);
     car = a.value || createCar(o); cars.push(car); parked.push(car); hero = b.value || null; if (!hero) return; hero.cars = cars;
+    if (!makeCar && a.value) load('car/car.js').then(async (m) => { const b = m.createCar({ ...o, model: 'jawa' }); await b.ready; if (dead) return b.dispose?.(); b.rider = false; bike = b; if (!target) { park(); b.placed = true; } cars.push(b); parked.push(b); }).catch((e) => console.warn('motorcycle', e));
     if (clone) load('character/crowd.js').then((m) => { crowd = m.createCrowd({ ...o, clone, base: base + 'character/', count: touch ? 7 : 16 }); }).catch((e) => console.warn('crowd', e));
     hero.onHurt = ({ amount }) => { hurt = Math.min(1, hurt + amount / 45); }; hero.onStruck = ({ kmh }) => say(`Mashina ${Math.round(kmh)} km/soat tezlikda urdi`); hero.onDeath = () => { deadT = 5; say('Hushingizdan ketdingiz', 4.5); };
   }
   // Extra modules (traffic, missions): plugins.json lists files; each exports create(game) -> { step(dt), onTake(car), onReset(), dispose() }
-  const api = { THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, say, travel, setTime, keys, get mode() { return mode; }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; } };
+  const api = { THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, say, travel, setTime, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; } };
   async function extras() {
     const list = await fetch(base + 'plugins.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    for (const u of list) try { const m = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); } catch (e) { console.warn('plugin', u, e); }
+    for (const u of list) try { const m = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
   }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, (now - last) / 1000 || 0.016), raw = now - last; last = now;
@@ -192,7 +196,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     }
     hero?.updateDetail(cam); renderer.render(scene, cam);
   }
-  const BY = [{ title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7', source: 'https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-6bbacfcb4c224acda978f5ee74554b58', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }, { title: 'Qahramon, odamlar va harakatlar: Rocketbox', author: 'Microsoft', source: 'https://github.com/microsoft/Microsoft-Rocketbox', license: 'MIT', licenseUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md' }];
+  const BY = [{ title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7', source: 'https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-6bbacfcb4c224acda978f5ee74554b58', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }, { title: 'Motorcycle Custom Bike "JAWA" (low poly)', author: 'kreems', source: 'https://sketchfab.com/3d-models/motorcycle-custom-bike-jawa-low-poly-13771fe558604aedae09b5157029e790', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }, { title: 'Turish va sakrash harakatlari: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217', author: 'Carnegie Mellon University', source: 'http://mocap.cs.cmu.edu', license: 'erkin foydalanish', licenseUrl: 'http://mocap.cs.cmu.edu/faqs.php' }, { title: 'Jang harakatlari: Universal Animation Library', author: 'Quaternius', source: 'https://quaternius.com', license: 'CC0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' }, { title: 'Qahramon, odamlar va harakatlar: Rocketbox', author: 'Microsoft', source: 'https://github.com/microsoft/Microsoft-Rocketbox', license: 'MIT', licenseUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md' }];
   const credits = (list) => list.filter((m) => m.author).forEach((m) => { // CC BY: title, author, source, licence, changes
     const p = document.createElement('p'), link = (t, u) => { const e = document.createElement('a'); e.textContent = t; e.href = u; e.target = '_blank'; e.rel = 'noopener'; return e; };
     p.append(link(m.title, m.source), `, muallif ${m.author}, `, link(m.license, m.licenseUrl), '. Oʻyin uchun moslashtirilgan.'); $('#tg-by').append(p); $('#tg-by').hidden = false;

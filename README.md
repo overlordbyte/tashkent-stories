@@ -11,7 +11,7 @@ Docker Desktop ochiq boʻlsin, keyin shu papkada:
 
     docker compose up -d --build
 
-Oʻyin: http://localhost:3000. Toʻxtatish: `docker compose down`. Maʼlumot `baza` hajmida saqlanib qoladi, `docker compose down -v` esa uni butunlay oʻchiradi.
+Oʻyin: http://localhost:3000. Birga oʻynash xizmati 3001-portda, uni ochish shart emas. Toʻxtatish: `docker compose down`. Maʼlumot `baza` hajmida saqlanib qoladi, `docker compose down -v` esa uni butunlay oʻchiradi.
 
 ### `npm ci` da sertifikat xatosi chiqsa
 `UNABLE_TO_VERIFY_LEAF_SIGNATURE` yoki `SELF_SIGNED_CERT_IN_CHAIN`: ofis tarmogʻi yoki antivirus HTTPS ni oʻz sertifikati bilan qayta imzolayapti. Windows unga ishonadi, Docker ichidagi Linux esa uni bilmaydi. PowerShell da shu papkada Windows sertifikatlarini `certs/` ga chiqaring va qayta yigʻing:
@@ -28,6 +28,7 @@ Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayl
     copy .env.example .env      (Mac va Linuxda: cp)
     npm install
     npm run dev
+    npm run live      (ikkinchi terminalda: birga oʻynash)
 
 `.env` boʻlmasa ham oʻyin ochiladi, faqat akkauntsiz.
 
@@ -39,7 +40,15 @@ Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayl
 - Bazani koʻrish: `docker compose exec db psql -U toshkent`
 - Zaxira: `docker compose exec -T db pg_dump -U toshkent toshkent > zaxira.sql`
 
+## Birga oʻynash
+- `live/server.mjs`: WebSocket xizmati. Oʻyinchilar joyi, mashinasi va suhbat shu orqali oʻtadi, bazaga hech narsa yozilmaydi. Ism akkauntdan olinadi, akkauntsiz oʻyinchi "Mehmon 123" boʻladi.
+- `public/city/multiplayer/`: oʻyin tomoni. `app/api/live` brauzerga xizmat manzilini aytadi.
+- Bitta kompyuterda sinash: http://localhost:3000 ni ikkita oynada oching.
+- Bir xil Wi-Fi dagi doʻstingiz bilan: u brauzerida `http://KOMPYUTERINGIZ-IP:3000` ni ochadi (Windowsda IP: `ipconfig`). Brandmauer 3000 va 3001 portlarga ruxsat bersin.
+- Hozircha har bir oʻyinchining koʻchasidagi begona mashinalar va piyodalar oʻziniki, boshqalarga koʻrinmaydi.
+
 ## Internetga chiqarishdan oldin
+- Birga oʻynash uchun proksi `/live` ni 3001-portga WebSocket sifatida uzatsin (Host oʻzgarmasin), `.env` da `LIVE_URL=wss://SAYT/live` va `TRUST_PROXY=1` boʻlsin. Oʻyin sahifasi xizmatdan boshqa domenda boʻlsa, `LIVE_ORIGINS=https://SAYT` ham kerak.
 - `.env` da `PGPASSWORD` ni almashtiring. Baza birinchi marta yaratilgandan keyin parol oʻzi almashmaydi.
 - Oʻyin oldiga HTTPS beradigan proksi qoʻying va u `X-Forwarded-Proto` yuborsin.
 - Pulni brauzer hisoblaydi, server faqat shaklini tekshiradi, yaʼni uni soxtalashtirish mumkin. Koʻp kishilik oʻyindan oldin mukofotni server hisoblashi kerak.
