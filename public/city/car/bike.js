@@ -72,7 +72,7 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
         const sev = e.ground ? clamp((e.speed - 2) / 12, 0, 1) : clamp((e.dv - .6) / 11, 0, 1.3), w = vec(e.point).applyMatrix4(object.matrixWorld), v = me.velocity.toArray();
         if (e.speed > 1 && clock - crashT > .09) { crashT = clock; audio?.crash(clamp(e.speed / 20, .03, .8)); } if (sev > .02) { hurt(sev * (e.ground ? .5 : 1), e.ground ? e.speed * .4 : e.dv); for (let i = 0; i < Math.min(24, sev * 50); i++) { fx.emit('spark', w.toArray(), v, phys.dir(...e.dir)); if (i % 3 === 0) fx.emit('chip', w.toArray(), v, .03); } }
         if (sev > .05) me.onCrash?.(e.ground ? e.speed * .5 : e.dv, vec(e.dir)); lastBig = Math.max(lastBig, sev);
-        if (!e.ground && e.dv > 4.2) { const keep = [...phys.v]; phys.v = before.map((b, i) => b * .75 + keep[i] * .25); const f = me.onThrow || phys.rider; if (f) throwRider(2.2); phys.v = keep; } // the bike stops, the rider does not
+        if (!e.ground && e.dv > 5.5) { const keep = [...phys.v]; phys.v = before.map((b, i) => b * .75 + keep[i] * .25); const f = me.onThrow || phys.rider; if (f) throwRider(2.2); phys.v = keep; } // the bike stops, the rider does not
       } else if (e.type === 'down') { throwRider(.4); audio?.play('soft', .5); } else if (e.type === 'puncture') { if (e.burst) audio?.play('thump', 1, { rate: 2.1 }); } else if (e.type === 'pinch') phys.puncture(e.wheel, 5);
     }
     phys.events.length = 0;

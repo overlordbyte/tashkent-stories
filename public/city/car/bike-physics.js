@@ -34,7 +34,7 @@ export class BikePhysics extends CarPhysics {
   // lean to the left of upright, radians, seen along the bike
   get lean() { const R = this.R; return Math.atan2(-R[3], Math.hypot(R[4], 1e-6) * Math.sign(R[4] || 1)); }
 
-  reset(x, z, heading = 0, y) { super.reset(x, z, heading, y); this.air2 = 0; this.fallen = false; this.foot = 1; this.steerAngle = 0; this.want = 0; this.park = 0; if (this.on === false) this.tip(.17); }
+  reset(x, z, heading = 0, y) { super.reset(x, z, heading, y); this.air2 = 0; this.fallen = false; this.foot = 1; this.steerAngle = 0; this.want = 0; this.park = 0; this.brace = 0; if (this.on === false) this.tip(.17); }
   tip(a) { const s = Math.sin(a / 2), c = Math.cos(a / 2), [x, y, z, w] = this.q; this.q = [x * c - y * s, y * c + x * s, z * c - w * s, w * c + z * s]; this.toMatrix(); const u = this.dir(0, this.cg[1], this.cg[2]), o = this.world.heightAt(this.p[0], this.p[2], this.p[1]) || 0; this.p[1] = o + u[1] + .015; this.sample(); }
 
   settle(h) {
@@ -52,6 +52,13 @@ export class BikePhysics extends CarPhysics {
       if ((this.tick / SAMPLE + (w.front ? 0 : 6)) % 12 < 1) w.surface = world.surfaceAt ? world.surfaceAt(x, z, y) : 'asphalt';
     }
     for (const k of this.points) { const a = this.dir(k.x, k.y, k.z); k.h = this.R[4] < .85 || this.fallen ? world.heightAt(this.p[0] + a[0], this.p[2] + a[2], this.p[1] + a[1] + .25) || 0 : Math.min(this.wheels[0].h, this.wheels[1].h) - .02; }
+  }
+
+  // A brush against a tree, a wall or a car: the rider takes it with knees and arms, so it slows and turns the bike but does not tip it.
+  // Harder knocks keep their full leverage.
+  kick(j, r) {
+    const dv = Math.hypot(...j) / this.spec.mass, up = this.on && !this.fallen && this.grounded; if (!up || dv < .05) return super.kick(j, r);
+    const f = clamp((dv - 4) / 3, .12, 1); if (dv < 6) this.brace = 1.2; super.kick(j, [r[0] * f, r[1] * f, r[2] * f]);
   }
 
   walls() { // narrow body: three small circles low down, plus the bars when leaning
@@ -133,7 +140,7 @@ export class BikePhysics extends CarPhysics {
     else if (on && !grounded) hold = clamp(-(260 * phi + 70 * roll), -160, 160); // body English in the air
     else if (!this.on && !this.fallen && (this.park > 0 ? Math.abs(phi) < .6 : av < 1.2 && phi > -.05 && phi < .40)) hold = clamp(-(6500 * (phi - .17) + 500 * roll), -900, 900);
     // body weight, knees and bars: catches a slide or a kerb that the steering alone would lose; only a real blow takes the rider off
-    if (on && quick > 0 && grounded) hold += clamp(-(2400 * err + 260 * roll), -620, 620) * quick;
+    if (on && (quick > 0 || this.brace > 0) && grounded) { const c = this.brace > 0 ? 1900 : 620; hold += clamp(-(2400 * err + 260 * roll), -c, c) * (this.brace > 0 ? 1 : quick); } if (this.brace > 0) this.brace -= h;
     // a tail that steps out is caught with the bars and hips before it comes round
     if (on && grounded && av > 1.5) { const side = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = w[0] * ux + w[1] * uy + w[2] * uz, bend = G * Math.tan(clamp(phi, -.8, .8)) / Math.max(av, 4) * dirv, m = clamp(8000 * Math.atan2(side, av) * dirv - 500 * (yaw - bend), -1200, 1200) * quick; tx += ux * m; ty += uy * m; tz += uz * m; }
     if (hold) { fx += 0; tx -= R[2] * hold; ty -= R[5] * hold; tz -= R[8] * hold; }
