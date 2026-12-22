@@ -12,7 +12,7 @@ export function createLights({ THREE, scene, net, shadows }) {
   const lamps = mesh(new T.CircleGeometry(0.115, 14), new T.MeshBasicMaterial({ toneMapped: false }), MAX * 6); lamps.setColorAt(0, col.set('#000'));
   const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, '#555'); r.addColorStop(0.35, '#161616'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 32, 32);
   const halo = mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, fog: false }), MAX * 2, 4); halo.setColorAt(0, col.set('#000'));
-  const bars = mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: '#e9e6de', depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MAX, -5);
+  const bars = mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: '#e9e6de', depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MAX, 10.5); // after the ground, which is painted after the solid things
   const ON = { r: '#ff2a1a', y: '#ffb01f', g: '#1fff77' }, OFF = { r: '#2c0706', y: '#2b1d05', g: '#05250f' };
   let list = [], heads = [], seenVersion = -1, cx = 1e9, cz = 1e9, state = '';
 

@@ -176,3 +176,15 @@ export class Rig {
   }
   _local(b) { return this.byBone.get(b).M; }
 }
+
+// The files hold a body in up to twenty pieces that share three materials. One piece per material and skeleton is drawn much faster.
+export function fuse(T, root) {
+  const sets = new Map(); root.updateMatrixWorld(true);
+  root.traverse((o) => { if (!o.isSkinnedMesh || Object.keys(o.geometry.morphAttributes).length) return; const k = [o.material.uuid, o.skeleton.uuid, o.parent.uuid, Object.keys(o.geometry.attributes).sort()].join(); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(o); });
+  for (const l of sets.values()) {
+    if (l.length < 2 || l.some((o) => !o.geometry.index || !o.bindMatrix.equals(l[0].bindMatrix))) continue; const g = new T.BufferGeometry(), ix = []; let ok = true, at = 0;
+    for (const n in l[0].geometry.attributes) { const as = l.map((o) => o.geometry.attributes[n]), a = as[0]; if (as.some((b) => b.array.constructor !== a.array.constructor || b.itemSize !== a.itemSize || b.normalized !== a.normalized)) { ok = false; break; }
+      const out = new a.array.constructor(as.reduce((s, b) => s + b.count, 0) * a.itemSize); let p = 0; for (const b of as) { const q = b.isInterleavedBufferAttribute, step = q ? b.data.stride : b.itemSize, o = q ? b.offset : 0; for (let i = 0; i < b.count; i++) for (let k = 0; k < b.itemSize; k++) out[p++] = b.array[i * step + o + k]; } g.setAttribute(n, new T.BufferAttribute(out, a.itemSize, a.normalized)); }
+    if (!ok) continue; for (const o of l) { for (const i of o.geometry.index.array) ix.push(at + i); at += o.geometry.attributes.position.count; } g.setIndex(ix); l.forEach((o, i) => { o.geometry.dispose(); if (i) o.removeFromParent(); }); l[0].geometry = g;
+  }
+}

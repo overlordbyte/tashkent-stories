@@ -20,7 +20,7 @@ export async function create({ THREE, GLTFLoader, game }) {
   }
   function bring(p) {
     const at = spot(p); if (!at) return; p.free = false;
-    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: 'jawa', camera: game.camera })); bike.rider = false; bike.object.visible = false;
+    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: 'jawa', camera: game.camera, light: true })); // the full model comes when somebody walks up to it bike.rider = false; bike.object.visible = false;
     bike.ready.then(() => { if (gone || p.bike !== bike) return; bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
   }
   function drop(p) { const b = p.bike; p.bike = null; p.free = true; if (!b) return; const i = game.cars.indexOf(b); if (i >= 0) game.cars.splice(i, 1); b.dispose(); }
@@ -29,7 +29,7 @@ export async function create({ THREE, GLTFLoader, game }) {
     credits, places,
     step(dt) {
       const me = game.player.position;
-      for (const p of places) { const b = p.bike; if (!b) continue; if (b.taken) { p.bike = null; continue; } if (b.parkedAt) { const d = b.position.distanceTo(me); if (d < 70 || Math.abs(b.speed) > 0.1 || b.down) b.step(dt, { handbrake: 1 }); if (d > FAR) drop(p); } }
+      for (const p of places) { const b = p.bike; if (!b) continue; if (b.taken) { p.bike = null; continue; } if (b.parkedAt) { const d = b.position.distanceTo(me); if (d < 12 && game.renderer) b.full?.(); if (d < 70 || Math.abs(b.speed) > 0.1 || b.down) b.step(dt, { handbrake: 1 }); if (d > FAR) drop(p); } }
       if ((wait -= dt) > 0) return; wait = 0.5;
       for (const p of places) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > FAR && !p.bike) p.free = true; else if (d < NEAR && p.free) bring(p); }
     },

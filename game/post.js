@@ -1,8 +1,8 @@
 // Final picture: contact shadows (ambient occlusion), glow, haze towards the sun, film tone curve. level 0 draws straight to the screen.
 export function createPost({ THREE, renderer, level, uni }) {
-  if (!level) return { render: (s, c) => renderer.render(s, c), size() {}, dispose() {} };
+  if (!level) return { target: null, render: (s, c) => renderer.render(s, c), lite() {}, size() {}, dispose() {} };
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)).setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2))); tri.frustumCulled = false;
-  const HDR = { type: THREE.HalfFloatType, depthBuffer: false }, main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }); main.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+  const HDR = { type: THREE.HalfFloatType, depthBuffer: false }, main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false }); main.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type); main.depthTexture.format = THREE.DepthStencilFormat;
   const ao = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...HDR, type: THREE.UnsignedByteType })), mips = Array.from({ length: level > 1 ? 5 : 4 }, () => new THREE.WebGLRenderTarget(1, 1, HDR));
   const v = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
   const mk = (u, f, o) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: v, fragmentShader: 'varying vec2 vUv;\n' + f, depthTest: false, depthWrite: false, ...o }), U = (o) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { value: x }]));
@@ -23,14 +23,17 @@ export function createPost({ THREE, renderer, level, uni }) {
       gl_FragColor = vec4(max(c, 0.), 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      vec3 o = gl_FragColor.rgb; float l = dot(o, vec3(.299, .587, .114)); o = mix(vec3(l), o, 1.06); o = mix(o, o * o * (3. - 2. * o), .22); o *= mix(vec3(.985, .995, 1.03), vec3(1.02, 1.0, .97), smoothstep(.15, .75, l));
+      vec3 o = gl_FragColor.rgb; float l = dot(o, vec3(.299, .587, .114)); o = mix(vec3(l), o, 1.12); o = mix(o, o * o * (3. - 2. * o), .36); o *= mix(vec3(.95, 1., 1.05), vec3(1.045, 1.005, .94), smoothstep(.12, .7, l)); // warm light, cool shade
       vec2 q = vUv - .5; o *= 1. - dot(q, q) * .38; o += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 60., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .014; gl_FragColor.rgb = o; }`, { toneMapped: true });
   const pass = (m, t) => { tri.material = m; renderer.setRenderTarget(t); renderer.render(tri, cam); };
+  let lite = false, white = false; const old = new THREE.Color();
   return {
-    size(w, h, r) { const W = Math.max(2, Math.floor(w * r)), H = Math.max(2, Math.floor(h * r)); main.setSize(W, H); for (const t of ao) t.setSize(W >> 1, H >> 1); mips.forEach((t, i) => t.setSize(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)))); mAO.uniforms.px.value.set(1 / W, 1 / H); mEnd.uniforms.px.value.set(1 / W, 1 / H); },
+    target: main,
+    lite(on) { lite = on; white = false; }, // without contact shadows
+    size(w, h, r) { white = false; const W = Math.max(2, Math.floor(w * r)), H = Math.max(2, Math.floor(h * r)); main.setSize(W, H); for (const t of ao) t.setSize(W >> 1, H >> 1); mips.forEach((t, i) => t.setSize(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)))); mAO.uniforms.px.value.set(1 / W, 1 / H); mEnd.uniforms.px.value.set(1 / W, 1 / H); },
     render(scene, c) {
       const au = renderer.shadowMap.autoUpdate; renderer.setRenderTarget(main); renderer.render(scene, c); P.inv.value.copy(c.projectionMatrixInverse); P.proj.value.copy(c.projectionMatrix); P.camW.value.copy(c.matrixWorld);
-      pass(mAO, ao[0]); mBlur.uniforms.tex.value = ao[0].texture; mBlur.uniforms.dir.value.set(1 / ao[0].width, 0); pass(mBlur, ao[1]); mBlur.uniforms.tex.value = ao[1].texture; mBlur.uniforms.dir.value.set(0, 1 / ao[0].height); pass(mBlur, ao[0]);
+      if (lite) { if (!white) { white = true; const a = renderer.getClearAlpha(); renderer.getClearColor(old); renderer.setClearColor('#fff', 1); renderer.setRenderTarget(ao[0]); renderer.clear(); renderer.setClearColor(old, a); } } else { pass(mAO, ao[0]); mBlur.uniforms.tex.value = ao[0].texture; mBlur.uniforms.dir.value.set(1 / ao[0].width, 0); pass(mBlur, ao[1]); mBlur.uniforms.tex.value = ao[1].texture; mBlur.uniforms.dir.value.set(0, 1 / ao[0].height); pass(mBlur, ao[0]); }
       let src = main; mips.forEach((t, i) => { mDown.uniforms.tex.value = src.texture; mDown.uniforms.px.value.set(1 / src.width, 1 / src.height); mDown.uniforms.first.value = i ? 0 : 1; pass(mDown, t); src = t; });
       const ac = renderer.autoClear; renderer.autoClear = false; for (let i = mips.length - 1; i > 0; i--) { mUp.uniforms.tex.value = mips[i].texture; mUp.uniforms.px.value.set(1 / mips[i].width, 1 / mips[i].height); pass(mUp, mips[i - 1]); } renderer.autoClear = ac;
       pass(mEnd, null); renderer.shadowMap.autoUpdate = au;

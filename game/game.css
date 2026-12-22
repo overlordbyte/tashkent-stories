@@ -3,6 +3,7 @@
 .tg-view{position:absolute;inset:0;width:100%;height:100%;outline:0;display:block}
 .tg button{font:inherit;font-weight:600;color:#fff;background:#123c8c;border:0;border-radius:8px;min-height:44px;padding:0 16px;cursor:pointer}
 .tg button:hover{background:#1b50b5}.tg button:focus-visible{outline:3px solid #f5b83d;outline-offset:2px}
+.tg-start::before{content:"";position:absolute;inset:-100vh 0 0;z-index:-1;background:linear-gradient(160deg,#0d1a33,#3a2c4c 55%,#c4673f);transition:opacity 1.2s}.tg-seen .tg-start::before{opacity:0}
 .tg-start{position:absolute;inset:auto 0 0;padding:120px max(24px,5vw) max(56px,7vh);background:linear-gradient(transparent,rgba(8,24,60,.82))}
 .tg-start h1{margin:0;font:700 clamp(44px,9vw,104px)/1 "Unbounded",sans-serif;letter-spacing:-.03em}
 .tg-start p{margin:14px 0 22px;max-width:44ch;font-size:18px}.tg-start #tg-err{margin:12px 0 0;font-size:16px;color:#ffd58a}
@@ -32,3 +33,18 @@
 @media(max-width:900px){.tg-keys{display:none}.tg-tools{max-width:210px}}
 @media(max-width:620px){.tg-hud .tg-mini{width:150px;height:108px}.tg-speed b{font-size:44px}.tg-tools{flex-direction:column;max-width:none}.tg-tools button{font-size:14px;padding:0 10px}.tg-sign b{font-size:17px}.tg-big{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 40%}.tg-list{padding:14px 16px}#tg-places{grid-template-columns:repeat(2,minmax(0,1fr))}#tg-places button{padding:6px 10px;font-size:14px}}
 @media(max-height:480px){.tg:not(.tg-coarse) .tg-tools{flex-direction:row;flex-wrap:wrap;max-width:60vw;gap:6px}.tg:not(.tg-coarse) .tg-tools button{min-height:34px;font-size:13px;padding:0 10px}.tg:not(.tg-coarse) .tg-mini{width:150px;height:108px}.tg:not(.tg-coarse) .tg-life{left:180px}}
+
+/* calm, dark, see-through panels: the city is the picture, not the buttons */
+.tg .tg-tools{z-index:4;max-width:230px}.tg .tg-tools:not(.on)>button:not(#tg-map):not(#tg-more){display:none}
+.tg .tg-tools button{background:rgba(9,13,21,.62);border-radius:6px;font-size:15px;padding:0 14px}.tg .tg-tools button:hover{background:rgba(30,40,60,.85)}
+.tg-sign{background:none;border:0;box-shadow:none;padding:0 2px;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 14px rgba(0,0,0,.55)}.tg-sign span{color:#f0e6d2}
+.tg-hud .tg-mini{border:0;border-radius:6px;box-shadow:0 0 0 2px rgba(6,9,15,.75),0 6px 24px rgba(0,0,0,.35)}.tg-mini canvas{filter:brightness(.82) contrast(1.08)}
+.tg-life{background:rgba(9,13,21,.62)}
+.tg-credit:not(:hover):not(:focus-within){background:rgba(255,255,255,.5)}
+@media(min-width:621px) and (min-height:481px){.tg:not(.tg-coarse) .tg-hud .tg-mini{bottom:52px;height:170px}
+.tg:not(.tg-coarse) .tg-life{left:16px;bottom:34px;width:260px;display:flex;gap:3px;padding:4px;border-radius:0 0 6px 6px}.tg:not(.tg-coarse) .tg-life i{flex:1;height:8px;border-radius:2px}
+.tg:not(.tg-coarse) .tg-life span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+.tg .ms-goal,.tg .ms-nav{background:rgba(9,13,21,.66)}
+@media(max-width:620px){.tg-coarse .tg-mid{bottom:152px}}
+@media(max-height:480px){.tg .tg-tools.on{max-width:360px}.tg-coarse .tc-w{right:136px;bottom:44px}}
+@media(max-height:480px){.tg.tg-coarse .tg-hud .tg-life,.tg.tg-coarse .tg-life{left:180px;top:168px;bottom:auto}}

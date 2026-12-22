@@ -4,6 +4,7 @@ import { createCar } from './car.js';
 import { NAME } from './name.js';
 import { QUALITY } from './look.js';
 import { createPost } from './post.js';
+import { createPace, gpuInfo } from './pace.js';
 
 const PLACES = [ // [name, lon, lat]
   ['Amir Temur xiyoboni', 69.2806, 41.3098], ['Mustaqillik maydoni', 69.2693, 41.3154], ['Tashkent City', 69.2493, 41.3112], ['Chorsu bozori', 69.2372, 41.3262],
@@ -19,7 +20,7 @@ const HTML = `
   <div class="tg-life" id="tg-life"><span>Sogʻliq</span><i id="tg-hp"></i><span>Kuch</span><i id="tg-st"></i><span class="tg-c">Mashina</span><i class="tg-c" id="tg-cp"></i></div>
   <div class="tg-mid"><p id="tg-msg" role="status"></p><button id="tg-use" hidden></button></div>
   <div class="tg-speed"><b id="tg-kmh">0</b><span>km/soat</span></div>
-  <div class="tg-tools"><button id="tg-map">Xarita</button><button id="tg-time">Kechqurun</button><button id="tg-cam">Kamera</button><button id="tg-fix">Yoʻlga qaytish</button><button id="tg-mute">Ovoz yoniq</button><button id="tg-q"></button></div>
+  <div class="tg-tools"><button id="tg-map">Xarita</button><button id="tg-more" aria-expanded="false">Menyu</button><button id="tg-time">Kechqurun</button><button id="tg-cam">Kamera</button><button id="tg-fix">Yoʻlga qaytish</button><button id="tg-mute">Ovoz yoniq</button><button id="tg-q"></button></div>
   <p class="tg-keys"></p>
   <div class="tg-foot"><div id="tg-stick"><i></i></div><div><button data-k="run">Yugurish</button><button data-k="hand">Sakrash</button></div></div>
   <div class="tg-touch"><div><button data-k="left" aria-label="Chapga">◀</button><button data-k="right" aria-label="Oʻngga">▶</button></div><div><button data-k="down" aria-label="Tormoz">Tormoz</button><button data-k="up" aria-label="Gaz">Gaz</button></div></div>
@@ -33,20 +34,25 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const $ = (s) => root.querySelector(s), touch = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (touch) root.classList.add('tg-coarse');
   const view = $('.tg-view'), ac = new AbortController(), on = (t, e, f, o) => t.addEventListener(e, f, { signal: ac.signal, ...o });
-  // Quality: chosen by the player, else by the device; steps down by itself when frames are slow.
-  const LEVELS = Object.keys(QUALITY), saved = (() => { try { return localStorage.getItem('toshkent-sifat'); } catch { return null; } })(), quality = QUALITY[saved] ? saved : touch ? 'low' : 'medium', level = QUALITY[quality];
+  // Quality: chosen by the player, else by the device and its graphics card; pace.js then trims the picture to what runs smoothly.
+  const LEVELS = Object.keys(QUALITY), saved = (() => { try { return localStorage.getItem('toshkent-sifat'); } catch { return null; } })(), probe = document.createElement('canvas').getContext('webgl2'), gpu = probe ? gpuInfo(probe) : { name: '' };
+  probe?.getExtension('WEBGL_lose_context')?.loseContext();
+  const quality = QUALITY[saved] ? saved : touch || gpu.weak || gpu.soft ? 'low' : 'medium', level = QUALITY[quality];
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !level.post, powerPreference: 'high-performance' }); }
+  try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !level.post, stencil: !level.post, powerPreference: 'high-performance' }); }
   catch { $('#tg-err').textContent = 'Bu brauzerda 3D grafika (WebGL) oʻchirilgan. Boshqa brauzerda ochib koʻring.'; return { stop() {} }; }
+  if (gpu.soft) $('#tg-err').textContent = 'Brauzer videokartadan foydalanmayapti, shuning uchun oʻyin sekin boʻladi. Brauzer sozlamalarida grafik tezlashtirishni (hardware acceleration) yoqing.';
+  renderer.debug.checkShaderErrors = false; // asking after every shader would make the page wait for the driver
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = level.shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, 0.25, 9000);
   const city = createCity({ THREE, scene, base, quality, renderer, GLTFLoader }), post = createPost({ THREE, renderer, level: level.post, uni: city.uni });
-  let ratio = Math.min(devicePixelRatio || 1, level.ratio);
-  const size = () => { const w = root.clientWidth || 1, h = root.clientHeight || 1; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); post.size(w, h, ratio); cam.aspect = w / h; cam.fov = w < h ? 72 : 58; cam.updateProjectionMatrix(); };
+  const dpr = devicePixelRatio || 1, cap = Math.min(Math.max(dpr, quality === 'high' ? 1.25 : 1), level.ratio), pace = createPace({ gl: renderer.getContext(), low: Math.min(0.62, cap), high: cap, start: Math.min(1, cap), apply: ({ stage }) => { size(); post.lite(stage > 0); city.ease(stage > 1); } });
+  let wide = 58, zoom_ = 0;
+  const size = () => { const w = root.clientWidth || 1, h = root.clientHeight || 1; renderer.setPixelRatio(pace.ratio); renderer.setSize(w, h, false); post.size(w, h, pace.ratio); cam.aspect = w / h; wide = w < h ? 72 : 58; cam.fov = wide + zoom_; cam.updateProjectionMatrix(); };
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
   const cars = [], parked = [], plugins = [], markers = []; // cars: every car in the city; parked: those the game itself steps
-  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, ti = 0, dead = false, last = 0, target = null, frames = 0, slow = 0, roadT = 0;
+  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, ti = 0, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
   const TIME = [['day', 'Kunduz'], ['evening', 'Kechqurun'], ['night', 'Tun']], intro = { x: 0, z: 0 }, keys = {}, eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3();
   const setTime = (i) => { ti = i; city.setTime(TIME[i][0]); car?.lights?.(i > 0); $('#tg-time').textContent = TIME[(i + 1) % 3][1]; };
 
@@ -123,6 +129,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const pad = $('#tg-stick'), push = (e) => { const b = pad.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * 2 - 1, y = ((e.clientY - b.top) / b.height) * 2 - 1, l = Math.max(1, Math.hypot(x, y)); stick = { x: x / l, y: y / l }; pad.firstChild.style.transform = `translate(${stick.x * 36}px,${stick.y * 36}px)`; };
   on(pad, 'pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture(e.pointerId); push(e); }); on(pad, 'pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) push(e); });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(pad, t, () => { stick = { x: 0, y: 0 }; pad.firstChild.style.transform = ''; });
+  const more = (open) => { $('.tg-tools').classList.toggle('on', open); $('#tg-more').setAttribute('aria-expanded', open); $('#tg-more').textContent = open ? 'Yopish' : 'Menyu'; }; on($('#tg-more'), 'click', () => more(!$('.tg-tools').classList.contains('on'))); on($('.tg-tools'), 'click', (e) => { if (e.target.id !== 'tg-more') more(false); });
   on($('#tg-map'), 'click', () => map(true)); on($('#tg-mini'), 'click', () => map(true)); on($('#tg-close'), 'click', () => map(false));
   on($('#tg-time'), 'click', () => { setTime((ti + 1) % 3); view.focus(); }); on($('#tg-cam'), 'click', () => { camMode = (camMode + 1) % 3; view.focus(); }); on($('#tg-fix'), 'click', () => { fix(); view.focus(); });
   PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => go(...city.lonLat(lo, la))); $('#tg-places').append(b); });
@@ -137,8 +144,10 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     for (let s = 0.6; s <= D; s += 0.3) { const y = focus.y + dy * s - p.y; if (y < 2.5 && city.collide(focus.x + dx * s, focus.z + dz * s, 0.25, p.y > 2.5 ? 9 : Math.max(0, p.y + y - 0.3))) { k = Math.max(0.5, s - 0.3); break; } }
     cam.position.set(focus.x + dx * k, focus.y + dy * k, focus.z + dz * k); cam.position.y = Math.max(cam.position.y, city.heightAt(cam.position.x, cam.position.z, p.y + 0.5) + 0.3); cam.lookAt(focus); eye.set(0, 0, 0);
   }
+  // the view widens with speed, so that speed is felt
+  function widen(dt) { const sp = seated() ? Math.abs(car.speed) : 0, w = Math.min(15, Math.max(0, sp - 6) * 0.42) * (camMode === 2 ? 0.5 : 1), z = zoom_ + (w - zoom_) * (1 - Math.exp(-dt * 2.6)); if (Math.abs(z - zoom_) < 0.004) return; zoom_ = z; cam.fov = wide + z; cam.updateProjectionMatrix(); }
   function camera(dt) {
-    car.inside = false; for (const p of plugins) if (p.camera?.(dt)) { eye.set(0, 0, 0); return; } if (!seated()) return walkCam(dt);
+    car.inside = false; for (const p of plugins) if (p.camera?.(dt)) { eye.set(0, 0, 0); return; } widen(dt); if (!seated()) return walkCam(dt);
     const p = car.position, s = Math.sin(car.heading), c = Math.cos(car.heading), sp = Math.abs(car.speed);
     yaw = car.heading; focus.copy(p); if (camMode === 2) { cam.position.set(p.x + s * 1, p.y + 1.35, p.z + c * 1); cam.lookAt(p.x + s * 30, p.y + 1.2, p.z + c * 30); return; }
     const D = camMode ? 15 : 6.6 + sp * 0.05, Hh = camMode ? 7.5 : 2.5; want.set(p.x - s * D, p.y + Hh, p.z - c * D);
@@ -168,7 +177,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   // The car and the person are separate modules with their own files; without them the map still works with a simple car.
   async function cast() {
-    const load = (u) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), o = { THREE, GLTFLoader, scene, city, camera: cam };
+    const load = (u) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), o = { THREE, GLTFLoader, scene, city, camera: cam, light: quality === 'low' };
     const [a, b] = await Promise.allSettled([
       (async () => { const c = makeCar ? makeCar({ ...o, base }) : (await load('car/car.js')).createCar(o); await c.ready; return c; })(),
       (async () => { const [m, v] = await Promise.all([load('character/character.js'), load('character/sound.js')]); voice = v.createCharacterSound(); const h = m.createCharacter({ ...o, base: base + 'character/', sound: voice }); await h.ready; return h; })()]);
@@ -185,17 +194,20 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, (now - last) / 1000 || 0.016), raw = now - last; last = now;
-    if (mode === 'intro') { city.update(intro.x, intro.z, 14, cam);
+    if (mode === 'intro') { city.update(intro.x, intro.z, warm < 3 ? 40 : 14, cam);
       const a = still ? 2.5 : 2.5 + now * 0.00004; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
-      const q = city.progress(), b = $('#tg-go'); b.firstChild.style.width = q * 100 + '%'; if (q === 1 && b.disabled && car && land(true)) { b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (!touch) b.focus(); }
+      const q = city.progress(), b = $('#tg-go'); b.firstChild.style.width = q * (warm < 3 ? 90 : 100) + '%'; 
+      // Nothing is drawn until the city stands: that loads faster. Then the shaders are prepared all at once, in the background.
+      if (warm < 3) { if (q === 1 && !warm && ++settle > 25) { warm = 1; const t = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); let job; try { job = renderer.compileAsync(scene, cam); } catch (e) { console.warn('shaders', e); } renderer.setRenderTarget(t); Promise.race([job, new Promise((ok) => setTimeout(ok, 15000))]).catch(() => {}).then(() => { warm = 3; root.classList.add('tg-seen'); }); } return; }
+      if (q === 1 && b.disabled && car && land(true)) { b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (!touch) b.focus(); }
     } else {
       if (target) { city.update(target.x, target.z, 20); target.t += raw; if (!land(target.t > 6000) && target?.t > 12000) target = null; }
       else { const open = !$('.tg-big').hidden; if (!open) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
       camera(dt); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
       if (now - roadT > 300) { roadT = now; const p = me().position, r = city.roadAt(p.x, p.z, p.y); if (r && r.dist < r.width + 6) $('#tg-street').textContent = r.name || 'Nomsiz koʻcha'; const d = city.meta.districts.find((q) => q[3].some((f) => inside(f, p.x, p.z))); $('#tg-dist').textContent = d ? d[0] + ' tumani' : 'Shahar chekkasi'; }
-      if (raw > 30 && raw < 300) { if (++slow > 90 && ratio > 0.8) { ratio *= 0.82; slow = 0; size(); } } else slow = Math.max(0, slow - 0.5);
+      if (!document.hidden) pace.tick(raw);
     }
-    hero?.updateDetail(cam); post.render(scene, cam);
+    hero?.updateDetail(cam); pace.begin(); post.render(scene, cam); pace.end();
   }
   const BY = [{ title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7', source: 'https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-6bbacfcb4c224acda978f5ee74554b58', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }, { title: 'Turish va sakrash harakatlari: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217', author: 'Carnegie Mellon University', source: 'http://mocap.cs.cmu.edu', license: 'erkin foydalanish', licenseUrl: 'http://mocap.cs.cmu.edu/faqs.php' }, { title: 'Jang harakatlari: Universal Animation Library', author: 'Quaternius', source: 'https://quaternius.com', license: 'CC0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' }, { title: 'Qahramon, odamlar va harakatlar: Rocketbox', author: 'Microsoft', source: 'https://github.com/microsoft/Microsoft-Rocketbox', license: 'MIT', licenseUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md' }];
   const credits = (list) => list.filter((m) => m.author).forEach((m) => { // CC BY: title, author, source, licence, changes
@@ -204,5 +216,5 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   });
   city.ready.then(async () => { credits([...city.models, ...BY]); const [x, z] = city.lonLat(69.2560, 41.3118); intro.x = x; intro.z = z; makeMini(); await cast(); await extras(); const s = city.lonLat(69.2526, 41.3165); target = { x: s[0], z: s[1], t: 0 }; setTime(0); renderer.setAnimationLoop(tick); })
     .catch((e) => { console.error(e); $('#tg-err').textContent = 'Xarita fayllari yuklanmadi. Internetni tekshirib, sahifani yangilang.'; });
-  return { api, city, quality, post, play, status, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, keys, camera: cam, renderer, scene, setTime, travel, tick, stop() { dead = true; for (const p of plugins) p.dispose?.(); crowd?.dispose(); car?.dispose?.(); car?.audio?.ctx?.close(); voice?.context?.close(); renderer.setAnimationLoop(null); post.dispose(); ac.abort(); ro.disconnect(); city.dispose(); renderer.dispose(); root.innerHTML = ''; } };
+  return { api, city, quality, gpu, pace, post, play, status, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, keys, camera: cam, renderer, scene, setTime, travel, tick, stop() { dead = true; for (const p of plugins) p.dispose?.(); crowd?.dispose(); car?.dispose?.(); car?.audio?.ctx?.close(); voice?.context?.close(); renderer.setAnimationLoop(null); post.dispose(); ac.abort(); ro.disconnect(); city.dispose(); renderer.dispose(); root.innerHTML = ''; } };
 }

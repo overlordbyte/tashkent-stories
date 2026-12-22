@@ -57,7 +57,8 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   const sway = `#ifdef USE_INSTANCING
       vec3 ip = instanceMatrix[3].xyz; float sw = position.y * position.y * .0011; transformed.xz += vec2(sin(time * 1.3 + ip.x * .3 + position.y * .4), cos(time * 1.1 + ip.z * .3)) * sw * .5; transformed += normal * sin(time * 3.1 + position.x * 2. + position.z * 3. + ip.x) * .02 * step(uv.y * 2. - uv.x * 2., .999 + step(uv.y, .5));
     #endif`;
-  const leafy = (mat, key, far) => look.patch(mat, key, (s) => look.swap(s, 'vertexShader', [['#include <common>', `#include <common>\nuniform float time; ${far ? 'uniform vec4 eyeR;' : ''} varying vec3 vWv;`],
+  const leafy = (mat, key, far) => look.patch(mat, key, (s) => look.swap(s, 'vertexShader', [['#include <common>', `#include <common>\nuniform float time; ${far ? 'uniform vec4 eyeR; attribute float kd;' : ''} varying vec3 vWv;`],
+    ...(far ? [['#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = (vMapUv.x + kd) * .25;']] : []),
     ['#include <begin_vertex>', far ? `#include <begin_vertex>
       vec3 ic = (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz; if (distance(ic.xz, eyeR.xz) < eyeR.w) transformed *= 0.;` : `#include <begin_vertex>\n${sway}`],
     ['#include <project_vertex>', '#include <project_vertex>\nvec4 wq = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWv = (modelMatrix * wq).xyz;']]),
@@ -77,7 +78,8 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
     const enc = (v) => { v /= 255; return 255 * (v < 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055); }; for (let i = 0; i < buf.length; i += 4) { const e = buf[i + 3] < 128; for (let c = 0; c < 3; c++) buf[i + c] = enc(e ? [16, 21, 8][c] : buf[i + c]); if (e) buf[i + 3] = 2; }
     const tex = new THREE.DataTexture(buf, PW * 4, PH); Object.assign(tex, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true });
     farMat = leafy(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }), 'leaffar', true);
-    farGeo = SHAPE.map((s, k) => { const w = s.r * 1.45, h = s.h * 1.08, P = [], N2 = [], U = [], I = []; [[1, 0], [0, 1]].forEach(([a, b], j) => { for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { P.push(x * w * a, y * h, x * w * b); const n = V(x * 0.55 * a, 0.25 + y * 0.75, x * 0.55 * b).normalize(); N2.push(n.x, n.y, n.z); U.push((k + (x * 0.5 + 0.5)) / 4, y); } const o = j * 4; I.push(o, o + 1, o + 2, o, o + 2, o + 3); }); const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); ge.setAttribute('normal', new THREE.Float32BufferAttribute(N2, 3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); ge.setIndex(I); return ge; });
+    { const P = [], N2 = [], U = [], I = []; [[1, 0], [0, 1]].forEach(([a, b], j) => { for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { P.push(x * a, y, x * b); const n = V(x * 0.55 * a, 0.25 + y * 0.75, x * 0.55 * b).normalize(); N2.push(n.x, n.y, n.z); U.push(x * 0.5 + 0.5, y); } const o = j * 4; I.push(o, o + 1, o + 2, o, o + 2, o + 3); }); // two crossed unit cards; size and kind come with each tree
+      farGeo = new THREE.BufferGeometry(); farGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); farGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N2, 3)); farGeo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); farGeo.setIndex(I); }
   }
 
   // ---------- which tree stands where
@@ -86,21 +88,24 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   const place = (x, z, s) => { const f = ((s * 104729) % 89) / 89, k = 0.72 + f * 0.55; return M.compose(T.set(x, 0, z), Q.setFromAxisAngle(UP, s * 1.7), Sc.set(k, k * (0.92 + ((s * 31) % 17) / 100), k)); };
   const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.86 + a * 0.36, 0.92 + b * 0.22, 0.75 + a * 0.2); };
   const sets = [0, 1].map((lod) => KINDS.map((_, k) => { const m = new THREE.InstancedMesh(model(k, lod), near, cap[lod] >> (k > 1 ? 1 : 0)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, C.set('#fff')); m.count = 0; m.frustumCulled = false; m.castShadow = q.shadow > 0; m.receiveShadow = q.post > 0; group.add(m); return m; }));
-  let lx = 1e9, lz = 1e9, ver = -1;
+  let lx = 1e9, lz = 1e9, dx0 = 0, dz0 = 0, ver = -1;
   return {
     group,
     // far trees of one block, as children of the tile; pts: [x, z, seed]
     block(pts, parent) {
-      const by = KINDS.map(() => []); for (const p of pts) by[kind(p[2])].push(p);
-      by.forEach((l, k) => { if (!l.length) return; const m = new THREE.InstancedMesh(farGeo ? farGeo[k] : sets[1][k].geometry, farMat || near, l.length); l.forEach((p, i) => { m.setMatrixAt(i, place(...p)); m.setColorAt(i, tint(p[2])); }); m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.receiveShadow = false; parent.add(m); });
+      if (!farGeo || !pts.length) return; const g = farGeo.clone(), kd = new Float32Array(pts.length), m = new THREE.InstancedMesh(g, farMat, pts.length), grow = new THREE.Matrix4(); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 1));
+      pts.forEach((p, i) => { const k = (kd[i] = kind(p[2])), s = SHAPE[k], w = s.r * 1.45; m.setMatrixAt(i, place(...p).multiply(grow.makeScale(w, s.h * 1.08, w))); m.setColorAt(i, tint(p[2])); }); m.userData.own = true;
+      m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.receiveShadow = false; parent.add(m); m.matrixWorld.copy(parent.matrixWorld);
     },
     // blocks: [{ x, z, r, pts, X, Z }] in the city; called every frame, works only after some metres
-    update(x, z, blocks, version, force) {
-      if (!force && version === ver && (x - lx) ** 2 + (z - lz) ** 2 < 100) return; lx = x; lz = z; ver = version; eyeR.value.set(x, 0, z, q.mid); const n = [[0, 0, 0, 0], [0, 0, 0, 0]], a = q.near * q.near, b = q.mid * q.mid;
-      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (const p of o.pts) { const X = p[0] + o.X, Z = p[1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b) continue; const lod = d < a ? 0 : 1, k = kind(p[2]), m = sets[lod][k], i = n[lod][k]; if (i >= m.instanceMatrix.count) continue; place(X, Z, p[2]).toArray(m.instanceMatrix.array, i * 16); tint(p[2]).toArray(m.instanceColor.array, i * 3); n[lod][k]++; } }
+    // trees behind the camera are left out, except those close enough to throw a shadow into the picture
+    update(x, z, blocks, version, force, camera) {
+      let fx = 0, fz = 0, wide = -2; if (camera) { const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); if (l > 0.5) { fx = -e[8] / l; fz = -e[10] / l; wide = Math.cos(Math.min(3, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + 0.42)); } }
+      if (!force && version === ver && (x - lx) ** 2 + (z - lz) ** 2 < 100 && (fx === 0 && fz === 0 || fx * dx0 + fz * dz0 > 0.978)) return; lx = x; lz = z; dx0 = fx; dz0 = fz; ver = version; eyeR.value.set(x, 0, z, q.mid); const n = [[0, 0, 0, 0], [0, 0, 0, 0]], a = q.near * q.near, b = q.mid * q.mid;
+      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (const p of o.pts) { const X = p[0] + o.X, Z = p[1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b || d > 2500 && (X - x) * fx + (Z - z) * fz < wide * Math.sqrt(d)) continue; const lod = d < a ? 0 : 1, k = kind(p[2]), m = sets[lod][k], i = n[lod][k]; if (i >= m.instanceMatrix.count) continue; place(X, Z, p[2]).toArray(m.instanceMatrix.array, i * 16); tint(p[2]).toArray(m.instanceColor.array, i * 3); n[lod][k]++; } }
       sets.forEach((l, i) => l.forEach((m, k) => { m.count = n[i][k]; m.visible = m.count > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, m.count * 3); m.instanceColor.needsUpdate = true; }));
     },
     stats: () => sets.map((l) => l.map((m) => m.count)),
-    dispose() { sheet.dispose(); farMat?.map.dispose(); farMat?.dispose(); farGeo?.forEach((x) => x.dispose()); near.dispose(); sets.flat().forEach((m) => { m.geometry.dispose(); m.dispose(); }); },
+    dispose() { sheet.dispose(); farMat?.map.dispose(); farMat?.dispose(); farGeo?.dispose(); near.dispose(); sets.flat().forEach((m) => { m.geometry.dispose(); m.dispose(); }); },
   };
 }

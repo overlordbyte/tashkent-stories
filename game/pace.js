@@ -1,0 +1,32 @@
+// Keeps the game smooth: measures how long the graphics card and the frames take, and trades picture size for speed, both ways.
+// Size changes first (the menus stay sharp, they are not part of the 3D picture); extras are switched off only when that is not enough.
+
+/** What the browser draws with: { name, soft: no graphics card in use, weak: built into the processor or a phone } */
+export function gpuInfo(gl) {
+  const e = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  return { name, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), weak: /intel(?!.*\barc\b)|mali|adreno|powervr|videocore|radeon(\(tm\))? (vega \d+ )?graphics/i.test(name) };
+}
+
+/** apply({ ratio, stage }): ratio = pixels per screen point, stage 0 full picture, 1 without contact shadows, 2 also without shadows of far things */
+export function createPace({ gl, start, low, high, apply, target = 1000 / 60 }) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), queries = [], me = { ratio: start, stage: 0, gpu: 0, frame: 0, begin, end, tick, log: [] };
+  let n = 0, open = null, times = [], gpus = [], rest = 30, ceiling = high, ceilT = 0, span = 0, easy = 0, hard = 0;
+  function begin() { if (!ext || open || queries.length > 3 || n % 4) return; open = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, open); }
+  function end() { if (!open) return; gl.endQuery(ext.TIME_ELAPSED_EXT); queries.push(open); open = null; }
+  function collect() {
+    if (!queries.length || !gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)) return; const q = queries.shift();
+    if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; if (ms > 0 && ms < 1000) gpus.push(ms); } gl.deleteQuery(q);
+  }
+  const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  function set(ratio, stage = me.stage) { ratio = Math.min(ceiling, Math.max(low, ratio)); if (Math.abs(ratio - me.ratio) < 0.03 && stage === me.stage) return; me.ratio = ratio; me.stage = stage; me.log.push([Math.round(performance.now()), +ratio.toFixed(2), stage]); if (me.log.length > 40) me.log.shift(); apply(me); rest = 20; span = 0; times = []; gpus = []; easy = hard = 0; }
+  /** once per frame with the time since the last one in ms */
+  function tick(raw) {
+    n++; collect(); if (raw > 1500 || raw <= 0) return; if (rest > 0) { rest -= raw > 80 ? 6 : 1; gpus = []; return; } times.push(raw); span += raw; if (times.length < 45 && (span < 2500 || times.length < 5)) return; span = 0;
+    const f = (me.frame = mid(times)), g = (me.gpu = gpus.length > 3 ? mid(gpus) : 0); times = []; gpus = []; if (ceilT > 0 && --ceilT === 0) ceiling = high;
+    const slow = f > target * 1.25, load = g || f; // with a timer we know whose fault a slow frame is; without one the frame time has to do
+    if (g ? g > target * 0.84 : slow) { easy = 0; if (++hard < 2 && load < target * 1.6) return;
+      if (me.ratio > low + 0.02) { ceiling = Math.max(low, me.ratio * 0.96); ceilT = g ? 40 : 200; set(me.ratio * Math.max(0.72, Math.min(0.94, Math.sqrt((target * 0.68) / load)))); } else if (me.stage < 2) set(me.ratio, me.stage + 1);
+    } else { hard = 0; const room = g ? g < target * 0.55 : f < target * 1.08; if (!room || slow) { easy = 0; return; } if (++easy < (g ? 4 : 10)) return; easy = 0; if (me.stage && g) set(me.ratio, me.stage - 1); else set(me.ratio * (g ? 1.12 : 1.06)); }
+  }
+  return me;
+}

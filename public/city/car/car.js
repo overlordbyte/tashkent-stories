@@ -21,7 +21,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), R = (a = 1) => (Math.ran
  * A drivable car. world needs heightAt, collide and (optional) roadAt or surfaceAt, as in the city module.
  * step(dt, {throttle, brake, steer, handbrake, horn}); position, heading, speed, object as agreed with the map.
  */
-export function createCar({ THREE, scene, city, world = city, model = 'cobalt', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null }) {
+export function createCar({ THREE, scene, city, world = city, model = 'cobalt', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null, light = false }) {
   if (CARS[model].bike) return createBike(arguments[0]);
   const cfg = CARS[model], spec = cfg.spec, S = spec.size, V3 = THREE.Vector3, mid = spec.bodyCentre || 0, half = S.length / 2, lk = spec.mass / 1180, tall = S.height / 1.52, fireAt = cfg.fire || [0, .88 * Math.min(1.1, tall), mid + half - .665];
   const roadKind = (x, z, y) => { const r = world.roadAt?.(x, z, y); return !r || (r.rank >= 0 && r.dist < r.width / 2 + .4) ? 'asphalt' : r.rank >= 0 && r.dist < r.width / 2 + 5 ? 'paving' : 'grass'; };
@@ -63,14 +63,14 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
         const k = o.material.name, mat = mats[k] ??= tune(o.material.clone(), k);
         if (k === 'lamps') { splitLamps(g, p, n, pv, group, mat); continue; }
         if (k === 'glass' && !/^wheel/.test(name)) { splitGlass(g, p, n, pv, group, mat); continue; }
-        const m = new THREE.Mesh(g, mat); m.castShadow = !/lens|head|tail|brake|trim|silver|seat/.test(k); m.receiveShadow = true; m.userData = { k, rest: p.slice(), rn: n.slice(), pv }; meshes.push(m); group.add(m);
+        const m = new THREE.Mesh(g, mat); m.castShadow = /paint|black|body/.test(k); m.receiveShadow = true; m.userData = { k, rest: p.slice(), rn: n.slice(), pv }; meshes.push(m); group.add(m);
       }
       if (!/^wheel/.test(name)) body.add(group);
     }
     for (let i = 0; i < 4; i++) { // four copies of the one wheel; the tyre itself does not spin visibly, so it can be squashed on the road
       const steer = new THREE.Group(), spin = new THREE.Group(), side = i % 2 ? -1 : 1; steer.userData.hub = true; steer.add(spin); object.add(steer); let tyre = null;
       for (const m of (i > 1 && parts.wheelR || parts.wheel).children) {
-        const c = new THREE.Mesh(m.userData.k === 'rubber' ? m.geometry.clone() : m.geometry, m.material); c.castShadow = true;
+        const c = new THREE.Mesh(m.userData.k === 'rubber' ? m.geometry.clone() : m.geometry, m.material); c.castShadow = m.userData.k === 'rubber';
         if (m.userData.k === 'rubber') { tyre = c; c.userData.rest = m.userData.rest; c.rotation.y = side > 0 ? Math.PI : 0; steer.add(c); } else { const f = new THREE.Group(); f.rotation.y = side > 0 ? Math.PI : 0; f.add(c); spin.add(f); }
       }
       hub.push({ steer, spin, tyre, squash: -1 });
@@ -125,31 +125,39 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
   me.ready = (async () => {
     const L = GLTFLoader || (await import('three/addons/loaders/GLTFLoader.js')).GLTFLoader, loader = new L();
     build((await loader.loadAsync(carBase + cfg.files[1])).scene); lod = 1; place(1); // light copy first, then full detail
-    me.detail = loader.loadAsync(carBase + cfg.files[0]).then((g) => { build(g.scene); lod = 0; place(1); }).catch((e) => console.warn('car detail', e.message));
+    me.full = () => (me.detail ??= loader.loadAsync(carBase + cfg.files[0]).then((g) => { build(g.scene); lod = 0; place(1); }).catch((e) => console.warn('car detail', e.message))); if (!light) me.full();
   })();
 
   // ------------------------------------------------------------------ damage
   const hash = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s); };
   const wave = (x, y, z) => Math.sin(x * 9.1 + 1.3 * Math.sin(y * 7.3)) * Math.sin(y * 8.3 + 1.7 * Math.sin(z * 6.1)) * Math.sin(z * 9.7 + 1.1 * Math.sin(x * 5.9));
+  let creased = false;
+  function ball(u) { const q = new THREE.Box3().setFromArray(u.rest).getBoundingSphere(new THREE.Sphere()); return [q.center.x + u.pv.x, q.center.y + u.pv.y, q.center.z + u.pv.z, q.radius]; }
   function bend(d, live = true) { // push sheet metal in around the hit, with folds; glass and trim follow
     for (const m of meshes) {
-      const { rest, pv, k } = m.userData, a = m.geometry.attributes.position.array, stiff = k === 'seat' || k === 'trim' ? .45 : k === 'glass' ? .8 : 1; let hit = false;
+      const B = m.userData.ball ??= ball(m.userData); if (Math.hypot(B[0] - d.p[0], B[1] - d.p[1], B[2] - d.p[2]) > B[3] + d.r * 1.34) continue; // out of reach (heights count for 3/4)
+      const { rest, pv, k } = m.userData, a = m.geometry.attributes.position.array, stiff = k === 'seat' || k === 'trim' ? .45 : k === 'glass' ? .8 : 1; let hit = false; const moved = m.userData.moved ??= new Uint8Array(a.length / 3);
       for (let i = 0; i < a.length; i += 3) {
         const x = rest[i] + pv.x, y = rest[i + 1] + pv.y, z = rest[i + 2] + pv.z, dx = x - d.p[0], dy = (y - d.p[1]) * .75, dz = z - d.p[2], q = 1 - (dx * dx + dy * dy + dz * dz) / (d.r * d.r); if (q <= 0) continue;
         const f = q * q * (3 - 2 * q), fold = wave(x + d.s, y, z - d.s), amt = d.depth * f * stiff * (.86 + .30 * fold), wr = d.depth * f * .13 * stiff;
         let ox = a[i] - rest[i] + d.d[0] * amt + wr * fold * (hash(Math.round(x * 14), 1, d.s) - .5), oy = a[i + 1] - rest[i + 1] + d.d[1] * amt + wr * wave(z, x + d.s, y), oz = a[i + 2] - rest[i + 2] + d.d[2] * amt + wr * fold * (hash(3, Math.round(y * 14), d.s) - .5);
         const l = Math.hypot(ox, oy, oz), most = Math.abs(z - mid) > half - .765 ? .46 : .24; if (l > most) { ox *= most / l; oy *= most / l; oz *= most / l; }
-        a[i] = rest[i] + ox; a[i + 1] = rest[i + 1] + oy; a[i + 2] = rest[i + 2] + oz; hit = true;
+        a[i] = rest[i] + ox; a[i + 1] = rest[i + 1] + oy; a[i + 2] = rest[i + 2] + oz; moved[i / 3] = 1; hit = true;
       }
       if (hit) m.userData.dirty = true;
     }
-    if (live) finishBend();
+    if (live) creased = true;
   }
-  function finishBend() {
+  function finishBend(ms = 1e9) { // ms: stop after this long and go on in the next frame
+    const t0 = performance.now(); creased = false;
     for (const m of meshes) {
-      if (!m.userData.dirty) continue; m.userData.dirty = false; const g = m.geometry, a = g.attributes.position.array, { rest, rn } = m.userData, N = g.attributes.normal.array, old = N.slice();
-      g.computeVertexNormals(); for (let i = 0; i < a.length; i += 3) { const k = Math.min(1, Math.hypot(a[i] - rest[i], a[i + 1] - rest[i + 1], a[i + 2] - rest[i + 2]) * 30); for (let j = 0; j < 3; j++) N[i + j] = rn[i + j] * (1 - k) + N[i + j] * k; }
-      g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true; g.computeBoundingSphere();
+      if (!m.userData.dirty) continue; if (performance.now() - t0 > ms) { creased = true; return; } m.userData.dirty = false; const g = m.geometry, a = g.attributes.position.array, { rest, rn, moved } = m.userData, N = g.attributes.normal.array, ix = g.index.array;
+      // new normals only where the metal moved: doing the whole car took up to 100 ms, a visible stop at every knock
+      for (let i = 0; i < moved.length; i++) if (moved[i]) N[i * 3] = N[i * 3 + 1] = N[i * 3 + 2] = 0;
+      for (let t = 0; t < ix.length; t += 3) { const u = ix[t], v = ix[t + 1], w = ix[t + 2]; if (!moved[u] && !moved[v] && !moved[w]) continue; const A = u * 3, B = v * 3, C = w * 3, x1 = a[B] - a[A], y1 = a[B + 1] - a[A + 1], z1 = a[B + 2] - a[A + 2], x2 = a[C] - a[A], y2 = a[C + 1] - a[A + 1], z2 = a[C + 2] - a[A + 2], nx = y1 * z2 - z1 * y2, ny = z1 * x2 - x1 * z2, nz = x1 * y2 - y1 * x2;
+        if (moved[u]) { N[A] += nx; N[A + 1] += ny; N[A + 2] += nz; } if (moved[v]) { N[B] += nx; N[B + 1] += ny; N[B + 2] += nz; } if (moved[w]) { N[C] += nx; N[C + 1] += ny; N[C + 2] += nz; } }
+      for (let i = 0; i < a.length; i += 3) { if (!moved[i / 3]) continue; moved[i / 3] = 0; const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; const k = Math.min(1, Math.hypot(a[i] - rest[i], a[i + 1] - rest[i + 1], a[i + 2] - rest[i + 2]) * 30); for (let j = 0; j < 3; j++) N[i + j] = rn[i + j] * (1 - k) + N[i + j] * k; }
+      g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true; if (!m.userData.roomy) { g.computeBoundingSphere(); g.boundingSphere.radius += .5; m.userData.roomy = true; }
     }
   }
   const toWorld = (p) => new V3(...p).applyMatrix4(object.matrixWorld);
@@ -223,7 +231,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
 
   function step(dt, input = {}) {
     dt = Math.min(dt, .1); clock += dt; ignition += dt;
-    const dead = me.wrecked, ctl = dead ? { throttle: 0, brake: 0, steer: 0, handbrake: .4 } : input; phys.step(dt, ctl); place(dt); events();
+    const dead = me.wrecked, ctl = dead ? { throttle: 0, brake: 0, steer: 0, handbrake: .4 } : input; phys.step(dt, ctl); place(dt); events(); if (creased) finishBend(3);
     const v = phys.speed, W = phys.wheels, vel = me.velocity.set(...phys.v), va = vel.toArray(), av = Math.abs(v); me.speed = v; me.heading = phys.heading; me.steer = phys.steerAngle / spec.steerLock;
     // soft hits: kerbs and potholes through the suspension
     W.forEach((w, i) => { if (w.hit > .12 && w.hit > prevHit[i] + .1) audio?.play('thump', clamp(w.hit * 1.1, .1, 1), { pan: w.side * -.3, rate: w.flat > .5 ? .8 : 1 }); prevHit[i] = w.hit; });

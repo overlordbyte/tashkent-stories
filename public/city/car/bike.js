@@ -11,7 +11,7 @@ export const BIKES = {
 };
 
 /** A motorcycle with the same calls as createCar, plus rider, lean, grips, pegs, gripsNow(), standing, down, pickUp() and onThrow(velocity). */
-export function createBike({ THREE, scene, city, world = city, model = 'jawa', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null }) {
+export function createBike({ THREE, scene, city, world = city, model = 'jawa', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null, light = false }) {
   const cfg = BIKES[model], V3 = THREE.Vector3, vec = (a) => new V3(...a);
   const roadKind = (x, z, y) => { const r = world.roadAt?.(x, z, y); return !r || (r.rank >= 0 && r.dist < r.width / 2 + .4) ? 'asphalt' : r.rank >= 0 && r.dist < r.width / 2 + 5 ? 'paving' : 'grass'; };
   const phys = new BikePhysics({ heightAt: (x, z, y) => world.heightAt(x, z, y), collide: world.collide && ((x, z, r, y) => world.collide(x, z, r, y)), surfaceAt: world.surfaceAt ? (x, z, y) => world.surfaceAt(x, z, y) : roadKind }, cfg.spec), spec = phys.spec, S = spec.size;
@@ -31,13 +31,13 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
 
   function build(root) {
     for (const g of [...object.children]) object.remove(g); parts = {}; mats = {};
-    root.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const k = o.material.name; const m = mats[k] ??= o.material.clone(); o.material = m; if (k === 'tailL') m.emissive = new THREE.Color('#ff1503'), m.emissiveIntensity = 0; if (k === 'head') m.emissive = new THREE.Color('#fff2d8'), m.emissiveIntensity = 0; m.userData.base ??= m.color.clone(); m.userData.rough ??= m.roughness; } });
+    root.traverse((o) => { if (o.isMesh) { const k = o.material.name; o.receiveShadow = true; o.castShadow = !/red|yellow|tailL|head|x_/.test(k); const m = mats[k] ??= o.material.clone(); o.material = m; if (k === 'tailL') m.emissive = new THREE.Color('#ff1503'), m.emissiveIntensity = 0; if (k === 'head') m.emissive = new THREE.Color('#fff2d8'), m.emissiveIntensity = 0; m.userData.base ??= m.color.clone(); m.userData.rough ??= m.roughness; } });
     for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) { const g = parts[k] = new THREE.Group(); g.name = k; const o = root.getObjectByName(k), home = g.userData.home = vec(cfg.pivots[k]); g.position.copy(home); o.position.sub(home); g.add(o); } // the node transform only unpacks the compressed vertices, so it stays inside the pivot
     object.add(parts.body, parts.steer, parts.swing, parts.wheelR); parts.steer.add(parts.fork, parts.wheelF); parts.fork.position.set(0, 0, 0); parts.wheelF.userData.at = parts.wheelF.position.clone().sub(HEAD); if (color) mats.paint?.color.set(color); wreck();
   }
   me.ready = (async () => {
     const L = GLTFLoader || (await import('three/addons/loaders/GLTFLoader.js')).GLTFLoader, loader = new L(); build((await loader.loadAsync(carBase + cfg.files[1])).scene); place();
-    me.detail = loader.loadAsync(carBase + cfg.files[0]).then((g) => { build(g.scene); place(); }).catch((e) => console.warn('bike detail', e.message));
+    me.full = () => (me.detail ??= loader.loadAsync(carBase + cfg.files[0]).then((g) => { build(g.scene); place(); }).catch((e) => console.warn('bike detail', e.message))); if (!light) me.full(); // light: only the small model, until full() is called
   })();
 
   // ---- damage: scratches and a twisted front end, then smoke, fire and a small explosion

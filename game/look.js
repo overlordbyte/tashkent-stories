@@ -1,9 +1,9 @@
 // How the city looks: surface textures, facades, sky, haze and quality levels. Used by city.js.
 
 export const QUALITY = {
-  low: { name: 'Past', radius: 1000, lamps: 0, near: 60, mid: 170, shadow: 1024, reach: 70, tex: 512, fac: 256, relief: false, rooms: false, detail: 70, grass: 0, post: 0, ratio: 1.25 },
-  medium: { name: 'Oʻrta', radius: 1500, lamps: 3, near: 90, mid: 300, shadow: 2048, reach: 130, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, grass: 28, post: 1, ratio: 1.25 },
-  high: { name: 'Yuqori', radius: 2000, lamps: 5, near: 130, mid: 420, shadow: 4096, reach: 210, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, grass: 45, post: 2, ratio: 1.75 },
+  low: { name: 'Past', radius: 1000, fine: 230, poles: 260, lamps: 0, near: 60, mid: 170, shadow: 1024, reach: 50, tex: 512, fac: 256, relief: false, rooms: false, detail: 70, grass: 0, post: 0, ratio: 1.25 },
+  medium: { name: 'Oʻrta', radius: 1500, fine: 340, poles: 420, lamps: 3, near: 90, mid: 300, shadow: 2048, reach: 95, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, grass: 28, post: 1, ratio: 1.25 },
+  high: { name: 'Yuqori', radius: 2000, fine: 520, poles: 700, lamps: 5, near: 130, mid: 420, shadow: 4096, reach: 170, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, grass: 45, post: 2, ratio: 1.75 },
 };
 
 // top, low: sky overhead and at the horizon; env: strength of sky light; exp: exposure
@@ -162,7 +162,8 @@ export function createLook({ THREE, base, q, noise, uni }) {
 
   // ---------- ground, roads, kerbs. tuv: position across the road 0..1, number of lanes, surface
   const flat = (order, opt = {}) => {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, roughness: 1, metalness: 0, ...opt }); mat.userData.order = order; const water = order === 2, all = !!opt.color;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, roughness: 1, metalness: 0, ...opt }); mat.userData.order = order; if (order < 4) Object.assign(mat, { stencilWrite: true, stencilFunc: THREE.GreaterEqualStencilFunc, stencilRef: Math.round(order * 2) + 1, stencilZPass: THREE.ReplaceStencilOp }); // drawn from the top layer down: a pixel painted by a higher layer is skipped
+    const water = order === 2, all = !!opt.color;
     return patch(mat, 'flat' + water + all, (s) => swap(s, 'vertexShader', all ? [['#include <common>', '#include <common>\nvarying vec3 vT, vWp, vWn;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvT = vec3(0., 0., 3.); vWp = (modelMatrix * vec4(position, 1.)).xyz; vWn = normal;']] : VERT), (s) => swap(s, 'fragmentShader', [
       ['#include <common>', `#include <common>\n${GLSL}\nvarying vec3 vT, vWp, vWn; float gR; vec3 gN;`],
       ['#include <map_fragment>', water ? `
@@ -183,8 +184,8 @@ export function createLook({ THREE, base, q, noise, uni }) {
 
   // ---------- sky
   const skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: uni.sunCol, dir: uni.sunDir, night: uni.night, cloud: { value: 0.5 }, noi: { value: noise }, time: uni.time, env: { value: 0 } };
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: skyU,
-    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: skyU,
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .9999999; }', // behind everything, so only the open sky is computed
     fragmentShader: `uniform vec3 top, low, sun, dir; uniform float night, cloud, time, env; uniform sampler2D noi; varying vec3 d;
       float h(float x){ return fract(sin(x * 127.1) * 43758.5); } float n(float x){ float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.), f * f * (3. - 2. * f)); }
       float fb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += texture2D(noi, p).r * a; p = mat2(.8, .6, -.6, .8) * p * 2.07 + .13; a *= .5; } return s / .97; }
@@ -204,6 +205,6 @@ export function createLook({ THREE, base, q, noise, uni }) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }));
-  sky.renderOrder = -20; sky.frustumCulled = false;
+  sky.renderOrder = 12; sky.frustumCulled = false;
   return { ready, walls, flat, sky, skyU, U, patch, swap, dispose() { for (const t of [sC, sN, fC, fN]) t.dispose(); } };
 }

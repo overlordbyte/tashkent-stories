@@ -4,6 +4,7 @@
 // Everybody has their own walk; some stand and talk in pairs, phone, or wait. people.json/.bin hold those recordings (loaded after the first people).
 // city.roadAt(x, z, y) -> { width, dist } | null decides where the pavement is. People come and go around `center`, out of sight when possible.
 import { createCharacter } from './character.js';
+import { drawPatterns } from './national.js';
 const PEOPLE = ['m1', 'f1', 'm3', 'f2', 'm4', 'f4', 'm2', 'f3'];
 // natural walks with the speed they were recorded at: [slot, clip, m/s]
 const WALKS = { m: [[1, 'walk', 1.4], [1, 'walkN2', 1.35], [1, 'walkN3', 1.4], [1, 'walkCool', 1.05], [0, 'walkStroll', 0.69], [1, 'walkFast2', 2.0]], f: [[1, 'fWalk', 1.29], [1, 'fWalkN1', 1.21], [1, 'fWalkN2', 1.32], [1, 'fWalkCool', 0.95], [0, 'fWalkStroll', 0.85], [1, 'fWalkSure', 1.15]] };
@@ -14,7 +15,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = './', count = 20, near = 26, far = 75, people = PEOPLE, y = 0 }) {
-  const list = [], me = { list, count, onStruck: null, dispose, mind: null, who: null, onDrop: null }; let clock = 0, wait = 0, nextLook = 0, frame = 0; const fr = new T.Frustum(), M = new T.Matrix4(), S = new T.Sphere(new T.Vector3(), 1.2);
+  drawPatterns(T); const list = [], me = { list, count, onStruck: null, dispose, mind: null, who: null, onDrop: null }; let clock = 0, wait = 0, nextLook = 0, frame = 0; const fr = new T.Frustum(), M = new T.Matrix4(), S = new T.Sphere(new T.Vector3(), 1.2);
   let clips = null; const more = Promise.all([fetch(base + 'people.json').then((r) => r.json()), fetch(base + 'people.bin').then((r) => r.arrayBuffer())]).then(([j, b]) => (clips = [j.clips, b])).catch((e) => console.warn('crowd clips', e));
   // distance outside the road edge; null where no road is known
   const edge = (x, z) => { const r = city.roadAt?.(x, z, y); return r ? r.dist - r.width / 2 : null; };

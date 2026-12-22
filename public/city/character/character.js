@@ -5,7 +5,7 @@
 // wear: any of 'doppi', 'iroqi' (coloured doppi), 'chopon', 'atlas'; the player's own character has a doppi unless wear is given.
 //   c.step(dt, { x, z, gait: 'walk' | 'run' | 'sprint', jump })   x,z = where to go, world axes, length 0..1
 // To use another model: pass model: 'my-model.glb' (any humanoid skeleton with Mixamo, Rocketbox or Unreal bone names).
-import { Motion, Rig, Pose } from './rig.js';
+import { Motion, Rig, Pose, fuse } from './rig.js';
 import { Ragdoll, REGION, carBoxes } from './ragdoll.js';
 import { woundable } from './wounds.js';
 import { dress } from './national.js';
@@ -33,7 +33,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   const groundAt = (x, z, y) => city?.heightAt?.(x, z, y) ?? 0;
 
   // ---------- loading: the light version first, the detailed one after it
-  const load = (u) => (clone ? once(base + u, () => new GLTFLoader().loadAsync(base + u)).then((g) => { const scene = clone(g.scene); scene.traverse((o) => { if (o.isMesh) o.material = o.material.clone(); }); return { scene }; }) : new GLTFLoader().loadAsync(base + u));
+  const file = (u) => new GLTFLoader().loadAsync(base + u).then((g) => { fuse(T, g.scene); return g; }), load = (u) => (clone ? once(base + u, () => file(u)).then((g) => { const scene = clone(g.scene); scene.traverse((o) => { if (o.isMesh) o.material = o.material.clone(); }); return { scene }; }) : file(u));
   c.ready = (async () => {
     const [j, b, g] = await Promise.all([once(base + 'motion.json', () => fetch(base + 'motion.json').then((r) => r.json())), once(base + 'motion.bin', () => fetch(base + 'motion.bin').then((r) => r.arrayBuffer())), load(model || lods?.at(-1).url || 'person.lod1.glb')]);
     build(j, b, g.scene);
@@ -51,7 +51,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     base0 = new Pose(T, rig.N); tmp = new Pose(T, rig.N); tmp2 = new Pose(T, rig.N); tmp3 = new Pose(T, rig.N); snap = new Pose(T, rig.N); rag = new Ragdoll(T, rig, city); for (const m of ready0) mot.add(...m); flights();
     clothe(rig.meshes, lods ? ['doppi', 'iroqi'] : wear, lods?.at(-1).url); c.rig = rig; c.motion = mot; c.ragdoll = rag; c.skin = skin; ready = true; locomotion(rig.pose, 0); finish(0); rig.apply();
   }
-  c.updateDetail = (camera) => { const d = camera.position.distanceTo(object.position); let k = 0; lod.forEach((l, i) => { if (d >= l.d) k = i; }); lod.forEach((l, i) => l.m.forEach((m) => { m.visible = i === k; })); c.lod = k; c.distance = d; };
+  c.updateDetail = (camera) => { const d = camera.position.distanceTo(object.position); let k = 0; lod.forEach((l, i) => { if (d >= l.d) k = i; }); if (clone && d > 14) { const e = camera.matrixWorld.elements, o = camera.position, q = object.position; if ((o.x - q.x) * e[8] + (o.y - q.y) * e[9] + (o.z - q.z) * e[10] < d * 0.36) k = -1; } if (clone) worn.forEach((m) => { m.visible = k >= 0; }); lod.forEach((l, i) => l.m.forEach((m) => { m.visible = i === k; })); c.lod = k; c.distance = d; };
 
   // ---------- pose building blocks
   const turn = (bone, q, pose = rig.pose) => pose.n[I[bone]].premultiply(q);
