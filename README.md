@@ -13,6 +13,16 @@ Docker Desktop ochiq boʻlsin, keyin shu papkada:
 
 Oʻyin: http://localhost:3000. Toʻxtatish: `docker compose down`. Maʼlumot `baza` hajmida saqlanib qoladi, `docker compose down -v` esa uni butunlay oʻchiradi.
 
+### `npm ci` da sertifikat xatosi chiqsa
+`UNABLE_TO_VERIFY_LEAF_SIGNATURE` yoki `SELF_SIGNED_CERT_IN_CHAIN`: ofis tarmogʻi yoki antivirus HTTPS ni oʻz sertifikati bilan qayta imzolayapti. Windows unga ishonadi, Docker ichidagi Linux esa uni bilmaydi. PowerShell da shu papkada Windows sertifikatlarini `certs/` ga chiqaring va qayta yigʻing:
+
+    $root = Get-ChildItem Cert:\LocalMachine\Root, Cert:\CurrentUser\Root
+    $mid = Get-ChildItem Cert:\LocalMachine\CA, Cert:\CurrentUser\CA | Where-Object { $_.Subject -ne $_.Issuer }
+    @($root) + @($mid) | Sort-Object Thumbprint -Unique | ForEach-Object { '-----BEGIN CERTIFICATE-----'; [Convert]::ToBase64String($_.RawData, 'InsertLineBreaks'); '-----END CERTIFICATE-----' } | Set-Content -Encoding ascii certs\windows.pem
+    docker compose up -d --build
+
+Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayllar git ga tushmaydi va tayyor obrazga kirmaydi.
+
 ## Kod ustida ishlash
     docker compose up -d db
     copy .env.example .env      (Mac va Linuxda: cp)
