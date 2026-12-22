@@ -14,7 +14,7 @@ export const TIMES = {
 };
 
 export const SURF = { asphalt: 0, paving: 1, grass: 2, soil: 3, concrete: 4, plaster: 5, roof: 6, bitumen: 7, bark: 8 };
-const METRES = [6, 2.4, 2.6, 3.4, 3, 3.2, 4, 5, 1];
+const METRES = [5, 2.2, 2.4, 4.4, 3, 2, 2, 3, 1];
 
 // Haze: thin over the first kilometre, closed at the far edge. Every material in the scene uses it, the cars and people too.
 export function patchHaze(THREE) {
