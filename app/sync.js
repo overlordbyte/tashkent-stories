@@ -1,0 +1,78 @@
+// Keeps the running game and the player's save on the server in step.
+import { cleanProgress, earned, emptyProgress } from '../lib/progress.js';
+
+const OWNER = 'toshkent-egasi'; // whose progress this browser holds
+const owner = {
+  get() { try { return localStorage.getItem(OWNER); } catch { return null; } },
+  set(name) { try { name ? localStorage.setItem(OWNER, name) : localStorage.removeItem(OWNER); } catch { /* storage is off */ } },
+};
+
+export async function call(path, method = 'GET', data, keepalive = false) {
+  const r = await fetch('/api/' + path, { method, keepalive, headers: data ? { 'Content-Type': 'application/json' } : undefined, body: data && JSON.stringify(data) });
+  return { status: r.status, ok: r.ok, data: await r.json().catch(() => ({})) };
+}
+
+export function createSync({ onSignedOut }) {
+  let game = null, missions = null, name = null, rev = 0, pending = null, travelTo = null, sent = '', busy = null, soon = 0;
+
+  const started = () => !!game && document.querySelector('.tg-start')?.hidden === true;
+  const progress = () => (missions ? cleanProgress(missions.progress()) : null);
+  const place = () => {
+    if (!started() || travelTo) return null;
+    const p = (!game.hero || game.hero.car ? game.car : game.hero)?.position;
+    return p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: Math.round(p.x), z: Math.round(p.z) } : null;
+  };
+
+  /** Keeps whichever progress has earned more. Progress left here by another player is never taken over. */
+  function merge(theirs) {
+    if (!missions) return;
+    const mine = progress(), held = owner.get(), foreign = held !== null && held !== name;
+    if (foreign || (theirs && earned(theirs) >= earned(mine))) missions.restore(theirs ?? emptyProgress());
+    owner.set(name);
+    pending = null;
+  }
+
+  function tick() {
+    if (!missions && game?.api?.missions?.progress) {
+      missions = game.api.missions;
+      const before = missions.onChange;
+      missions.onChange = (p) => { before?.(p); clearTimeout(soon); soon = setTimeout(save, 1000); };
+      if (name && pending) merge(pending.missions);
+    }
+    if (travelTo && started()) { const p = travelTo; travelTo = null; game.travel(p.x, p.z); }
+  }
+
+  async function send(keepalive) {
+    const state = { missions: progress(), place: place() }, key = JSON.stringify(state);
+    if (key === sent || (!state.missions && !state.place)) return;
+    const who = name, r = await call('save', 'PUT', { rev, ...state }, keepalive);
+    if (who !== name) return;
+    if (r.ok) { rev = r.data.rev; sent = key; }
+    else if (r.status === 409) { rev = r.data.save.rev; sent = ''; merge(r.data.save.missions); }
+    else if (r.status === 401) { name = null; onSignedOut(); }
+  }
+  async function save(keepalive = false) {
+    if (!name || busy) return busy;
+    busy = send(keepalive).catch(() => {}).finally(() => { busy = null; }); // offline: the next round tries again
+    return busy;
+  }
+
+  const ticker = setInterval(tick, 500), saver = setInterval(save, 15000), leave = () => save(true);
+  window.addEventListener('pagehide', leave);
+  return {
+    attach(g) { game = g; tick(); },
+    signedIn(player) {
+      name = player.name; rev = player.save.rev; sent = ''; pending = player.save; travelTo = player.save.place;
+      if (missions) merge(player.save.missions);
+      tick(); save();
+    },
+    async signOut() {
+      await busy; await save();
+      const r = await call('auth/logout', 'POST');
+      if (!r.ok) return false;
+      name = null; clearTimeout(soon); missions?.restore(emptyProgress()); owner.set(null);
+      return true;
+    },
+    stop() { clearInterval(ticker); clearInterval(saver); clearTimeout(soon); window.removeEventListener('pagehide', leave); },
+  };
+}

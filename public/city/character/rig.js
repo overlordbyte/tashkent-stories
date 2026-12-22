@@ -1,0 +1,176 @@
+// Humanoid rig layer: plays rig-independent motion on any humanoid skeleton (Rocketbox, Mixamo, Unreal names).
+// A pose is `n` (one quaternion per canonical bone, relative to its canonical parent, identity = rest pose)
+// plus `hips` (hip position in model space, metres). fk() turns it into model-space rotations D and joints P.
+const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+
+export function canonicalName(raw) {
+  let s = raw.replace(/^.*mixamorig\d*[:_]?/i, '').replace(/^Bip0*1[ _]?/i, '').trim();
+  let side = '';
+  const take = (re) => { if (!side && re.test(s)) { side = /l/i.test(s.match(re)[1][0]) ? 'L' : 'R'; s = s.replace(re, ''); } };
+  take(/^(Left|Right)/i); take(/^([LR])[ _.]/); take(/[ _.](left|right|l|r)$/i);
+  const k = s.toLowerCase().replace(/[ _.\-]/g, '');
+  const mid = { hips: 'hips', pelvis: 'hips', spine: 'spine', spine01: 'spine', spine1: 'spine1', spine02: 'spine1', spine2: 'spine2', spine03: 'spine2', chest: 'spine1', upperchest: 'spine2', neck: 'neck', neck01: 'neck', head: 'head' };
+  if (!side) return mid[k] || null;
+  const limb = { shoulder: 'clavicle', clavicle: 'clavicle', arm: 'upperArm', upperarm: 'upperArm', forearm: 'foreArm', lowerarm: 'foreArm', hand: 'hand', upleg: 'thigh', thigh: 'thigh', upperleg: 'thigh', leg: 'calf', calf: 'calf', lowerleg: 'calf', shin: 'calf', foot: 'foot', toebase: 'toe', toe0: 'toe', toe: 'toe', ball: 'toe', toes: 'toe' }[k];
+  if (limb) return limb + side;
+  let m = k.match(/^(?:hand)?(thumb|index|middle|ring|pinky|little)(?:finger)?0?([123])$/);
+  if (m) return (m[1] === 'little' ? 'pinky' : m[1]) + m[2] + side;
+  m = k.match(/^finger([0-4])([12]?)$/);
+  if (m) return FINGERS[+m[1]] + (+(m[2] || 0) + 1) + side;
+  return null;
+}
+
+export class Pose {
+  constructor(T, count) { this.n = Array.from({ length: count }, () => new T.Quaternion()); this.hips = new T.Vector3(); }
+  copy(p) { for (let i = 0; i < this.n.length; i++) this.n[i].copy(p.n[i]); this.hips.copy(p.hips); return this; }
+  blend(p, w) { if (w <= 0) return this; if (w >= 1) return this.copy(p); for (let i = 0; i < this.n.length; i++) this.n[i].slerp(p.n[i], w); this.hips.lerp(p.hips, w); return this; }
+}
+
+export class Motion {
+  constructor(T, json, bin) {
+    this.T = T; this.names = json.names; this.parent = json.parent; this.clips = json.clips; this.fps = json.fps;
+    this.rest = json.rest.map((a) => new T.Vector3(...a));
+    this.index = Object.fromEntries(json.names.map((n, i) => [n, i]));
+    const N = json.names.length;
+    this.swap = json.names.map((n) => { const o = n.replace(/L$/, '#').replace(/R$/, 'L').replace(/#$/, 'R'); return this.index[o] ?? this.index[n]; });
+    for (const c of Object.values(this.clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); } }
+    this.scale = 1; this._a = new T.Quaternion(); this._b = new T.Quaternion();
+  }
+  // t in seconds, wraps. mirror swaps left and right.
+  sample(name, t, out, { mirror = false, loop = true } = {}) {
+    const c = this.clips[name], N = this.names.length, L = c.n - 1;
+    let f = t * this.fps; f = loop ? ((f % L) + L) % L : Math.min(Math.max(f, 0), L - 1e-3);
+    const i = Math.floor(f), u = f - i, a = this._a, b = this._b, q = c.q, h = c.h;
+    for (let k = 0; k < N; k++) {
+      const s = mirror ? this.swap[k] : k, p = (i * N + s) * 4, r = p + N * 4;
+      a.set(q[p], q[p + 1], q[p + 2], q[p + 3]); b.set(q[r], q[r + 1], q[r + 2], q[r + 3]);
+      let sg = a.dot(b) < 0 ? -u : u;
+      const o = out.n[k]; o.set(a.x * (1 - u) + b.x * sg, a.y * (1 - u) + b.y * sg, a.z * (1 - u) + b.z * sg, a.w * (1 - u) + b.w * sg).normalize();
+      if (mirror) { o.y = -o.y; o.z = -o.z; }
+    }
+    const p = i * 3;
+    out.hips.set((h[p] * (1 - u) + h[p + 3] * u) * (mirror ? -1 : 1), h[p + 1] * (1 - u) + h[p + 4] * u, h[p + 2] * (1 - u) + h[p + 5] * u).multiplyScalar(this.scale);
+    return out;
+  }
+  // stride phase 0..1, 0 = left foot furthest ahead; `count` picks the stride in clips that hold several
+  sampleStride(name, phase, count, out, mirror) {
+    const c = this.clips[name]; if (mirror) phase += 0.5;
+    return this.sample(name, ((phase + count + c.phase) / c.strides) * c.dur, out, { mirror });
+  }
+  strideLength(name) { const c = this.clips[name]; return c.speed * c.dur / c.strides * this.scale; }
+}
+
+export class Rig {
+  constructor(T, root, motion, height = null) {
+    this.T = T; this.motion = motion; this.root = root;
+    const names = motion.names, idx = motion.index, N = names.length;
+    let mesh = null; this.meshes = [];
+    root.traverse((o) => { if (o.isSkinnedMesh) { this.meshes.push(o); if (!mesh || o.skeleton.bones.length > mesh.skeleton.bones.length) mesh = o; } });
+    if (!mesh) throw new Error('Modelda skelet yo\'q: skeletli (rigged) GLB kerak');
+    // true bind pose, in mesh space
+    const bind = new Map(), inv = new T.Matrix4().copy(mesh.bindMatrix).invert();
+    mesh.skeleton.bones.forEach((b, i) => bind.set(b, new T.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert()));
+    const bones = []; root.traverse((o) => { if (o.isBone) bones.push(o); });
+    this.map = new Map();
+    for (const b of bones) { const c = canonicalName(b.name); if (c && c in idx && bind.has(b) && ![...this.map.values()].includes(idx[c])) this.map.set(b, idx[c]); }
+    const at = {}; for (const [b, k] of this.map) at[names[k]] = b;
+    const miss = ['hips', 'spine', 'head', 'upperArmL', 'foreArmL', 'handL', 'thighL', 'calfL', 'footL', 'upperArmR', 'foreArmR', 'handR', 'thighR', 'calfR', 'footR'].filter((n) => !at[n]);
+    if (miss.length) throw new Error('Skeletda suyaklar topilmadi: ' + miss.join(', '));
+    // bring the bind pose to: feet on the ground, facing +Z, metres
+    const pos = (b) => new T.Vector3().setFromMatrixPosition(bind.get(b)), quat = (b) => { const q = new T.Quaternion(); bind.get(b).decompose(new T.Vector3(), q, new T.Vector3()); return q; };
+    const up = pos(at.head).sub(pos(at.footL).add(pos(at.footR)).multiplyScalar(0.5)).normalize();
+    const left = pos(at.thighL).sub(pos(at.thighR)); left.addScaledVector(up, -left.dot(up)).normalize();
+    // snap to the nearest axis-aligned frame, so a model's small natural asymmetry is not "corrected"
+    const snap = (v) => { const a = v.toArray(), m = a.map(Math.abs), i = m.indexOf(Math.max(...m)); return new T.Vector3().setComponent(i, Math.sign(a[i])); };
+    const X = snap(left), Y = snap(up), Z = new T.Vector3().crossVectors(X, Y);
+    const toModel = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(X, Y, Z)).invert();
+    const joint = (b) => pos(b).applyQuaternion(toModel);
+    const srcSpan = motion.rest[idx.head].y - motion.rest[idx.footL].y, span = joint(at.head).y - joint(at.footL).y;
+    const unit = (height ? height / 1.78 : (span > 1.2 && span < 1.7 ? span / srcSpan : 1)) * srcSpan / span;
+    this.unit = unit; const bodyScale = unit * span / srcSpan;
+    const RT = names.map((n) => at[n] ? joint(at[n]).multiplyScalar(unit) : null), RS = motion.rest;
+    const ground = Math.min(RT[idx.footL].y, RT[idx.footR].y) - RS[idx.footL].y * bodyScale;
+    RT.forEach((p) => { if (p) p.y -= ground; });
+    motion.scale = RT[idx.hips].y / RS[idx.hips].y; // strides follow leg length
+    this.restWorld = names.map((n) => at[n] ? toModel.clone().multiply(quat(at[n])) : null);
+    // limbs may rest in a T or an A pose: rotate the model's rest limb onto the motion's rest limb
+    this.align = names.map(() => new T.Quaternion());
+    for (const s of ['L', 'R']) {
+      for (const [a, b] of [['upperArm', 'foreArm'], ['foreArm', 'hand'], ['hand', 'middle1'], ['thigh', 'calf'], ['calf', 'foot']]) {
+        const i = idx[a + s], j = idx[b + s]; if (!RT[i]) continue;
+        if (!RT[j]) { this.align[i].copy(this.align[idx['foreArm' + s]]); continue; }
+        this.align[i].setFromUnitVectors(RT[j].clone().sub(RT[i]).normalize(), RS[j].clone().sub(RS[i]).normalize());
+      }
+      for (const f of FINGERS) for (let k = 1; k < 4; k++) this.align[idx[f + k + s]].copy(this.align[idx['hand' + s]]);
+    }
+    // joint offsets in the motion's normalised frame but with the model's own bone lengths
+    this.off = names.map((n, k) => {
+      const p = motion.parent[k]; if (p < 0) return RT[k].clone();
+      if (!RT[k] || !RT[p]) return RS[k].clone().sub(RS[p]).multiplyScalar(motion.scale);
+      return RT[k].clone().sub(RT[p]).applyQuaternion(this.align[p]);
+    });
+    this.restT = RT.map((p, k) => p || RS[k].clone().multiplyScalar(motion.scale));
+    // rest joints of the normalised skeleton
+    this.restP = []; names.forEach((n, k) => { const p = motion.parent[k]; this.restP[k] = p < 0 ? this.off[k].clone() : this.restP[p].clone().add(this.off[k]); });
+    this.D = names.map(() => new T.Quaternion()); this.P = names.map(() => new T.Vector3()); this.N = N; this.idx = idx; this.parent = motion.parent;
+    this.pose = new Pose(T, N);
+    // skeleton nodes in top-down order with what is needed to write them
+    root.updateMatrixWorld(true);
+    this.holder = new T.Group(); // takes the model's own axes and unit to ours
+    this.holder.quaternion.copy(toModel); this.holder.scale.setScalar(unit);
+    this.holder.position.set(0, -ground, 0);
+    this.bindInvPos = (v) => v.clone().sub(this.holder.position).applyQuaternion(toModel.clone().invert()).divideScalar(unit); // our space -> mesh bind space
+    // every mesh and bone hangs directly under the holder, in bind space
+    for (const m of this.meshes) { m.removeFromParent(); m.position.set(0, 0, 0); m.quaternion.identity(); m.scale.setScalar(1); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.bindMode = 'attached'; m.bindMatrix.identity(); m.bindMatrixInverse.identity(); }
+    // geometry is authored in mesh space before bindMatrix; fold a non-identity bindMatrix in
+    const bm = inv.clone().invert(); if (!bm.equals(new T.Matrix4())) for (const m of this.meshes) { m.geometry = m.geometry.clone().applyMatrix4(bm); }
+    const top = bones.filter((b) => !b.parent || !b.parent.isBone);
+    for (const b of top) { b.removeFromParent(); this.holder.add(b); }
+    this.meshes.forEach((m) => this.holder.add(m));
+    const toInv = toModel.clone().invert();
+    this.write = []; const visit = (b) => {
+      const M = bind.get(b), par = b.parent.isBone ? b.parent : null, l = M ? (par && bind.get(par) ? bind.get(par).clone().invert().multiply(M) : M.clone()) : b.matrix.clone();
+      l.decompose(b.position, b.quaternion, b.scale);
+      const k = this.map.get(b); const kp = par ? this.map.get(par) : undefined;
+      this.write.push({ b, k: k ?? -1, par, free: k !== undefined && this.parent[k] !== kp, restL: b.quaternion.clone(), W: new T.Quaternion(), post: k === undefined ? null : toInv.clone() });
+      b.children.forEach((c) => c.isBone && visit(c));
+    };
+    top.forEach(visit); this.byBone = new Map(this.write.map((w) => [w.b, w]));
+    this.toModel = toModel; this._q = new T.Quaternion(); this._v = new T.Vector3(); this._w = new T.Vector3(); this._m = new T.Matrix4(); this._x = new T.Vector3(); this._y = new T.Vector3(); this._z = new T.Vector3();
+  }
+  fk(pose = this.pose) {
+    const { D, P, parent, off } = this;
+    for (let k = 0; k < this.N; k++) { const p = parent[k]; if (p < 0) { D[k].copy(pose.n[k]); P[k].copy(pose.hips); } else { D[k].multiplyQuaternions(D[p], pose.n[k]); P[k].copy(off[k]).applyQuaternion(D[p]).add(P[p]); } }
+  }
+  // set a bone's model-space rotation, keeping `pose` the single source of truth
+  setD(k, q, pose = this.pose) { const p = this.parent[k]; pose.n[k].copy(q); if (p >= 0) pose.n[k].premultiply(this._q.copy(this.D[p]).invert()); this.D[k].copy(q); }
+  // two-bone reach. Joints u,l,e; `pole` is the way the knee or elbow should point (model space)
+  reach(u, l, e, target, pole, w = 1, pose = this.pose) {
+    if (w <= 0) return; const { P, D, T } = this, a = P[u], l1 = this.off[l].length(), l2 = this.off[e].length();
+    const t = this._v.copy(P[e]).lerp(target, w), dir = this._x.copy(t).sub(a); let d = dir.length(); if (d < 1e-4) return; dir.divideScalar(d);
+    d = Math.min(Math.max(d, Math.abs(l1 - l2) + 0.02), (l1 + l2) * 0.9985);
+    const ca = Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))), sa = Math.sqrt(1 - ca * ca);
+    const cur = this._y.copy(P[l]).sub(a), po = this._z.copy(cur).normalize().multiplyScalar(0.5 * (1 - w)).addScaledVector(pole, w + 1e-3); po.addScaledVector(dir, -po.dot(dir));
+    if (po.lengthSq() < 1e-8) return; po.normalize();
+    const knee = new T.Vector3().copy(a).addScaledVector(dir, ca * l1).addScaledVector(po, sa * l1), end = new T.Vector3().copy(a).addScaledVector(dir, d);
+    const q = new T.Quaternion().setFromUnitVectors(cur.normalize(), this._w.copy(knee).sub(a).normalize()).multiply(D[u]);
+    const lower = this._w.copy(this.off[e]).applyQuaternion(new T.Quaternion().copy(D[l])).applyQuaternion(new T.Quaternion().copy(D[u]).invert()).applyQuaternion(q).normalize();
+    const ql = new T.Quaternion().setFromUnitVectors(lower, end.clone().sub(knee).normalize()).multiply(q).multiply(new T.Quaternion().copy(D[u]).invert()).multiply(D[l]);
+    const keep = D[e].clone(); this.setD(u, q, pose); this.setD(l, ql, pose); this.setD(e, keep, pose); this.fk(pose);
+  }
+  // write the pose into the three.js skeleton
+  apply() {
+    const { D, P } = this, q = this._q, T = this.T;
+    for (const w of this.write) {
+      const pw = w.par ? this.byBone.get(w.par).W : null;
+      if (w.k >= 0) {
+        // model-space rotation, brought back into the bind space the bones live in
+        w.W.copy(w.post).multiply(D[w.k]).multiply(this.align[w.k]).multiply(this.restWorld[w.k]);
+        w.b.quaternion.copy(w.W); if (pw) w.b.quaternion.premultiply(q.copy(pw).invert());
+        if (w.free) { const v = this._v.copy(P[w.k]).sub(this.holder.position).applyQuaternion(w.post).divideScalar(this.unit); if (w.par) { w.b.position.copy(v).applyMatrix4(this._m.copy(this._local(w.par)).invert()); } else w.b.position.copy(v); }
+      } else { w.b.quaternion.copy(w.restL); w.W.copy(w.restL); if (pw) w.W.premultiply(pw); }
+      w.b.updateMatrix(); w.M = w.M || new T.Matrix4(); w.M.copy(w.b.matrix); if (w.par) w.M.premultiply(this.byBone.get(w.par).M);
+    }
+  }
+  _local(b) { return this.byBone.get(b).M; }
+}
