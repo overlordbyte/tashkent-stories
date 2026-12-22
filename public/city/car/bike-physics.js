@@ -1,6 +1,7 @@
 // Motorcycle dynamics on top of the car core: a 6-DOF body on two sprung wheels with round tyres.
 // Nothing holds it up but its rider, who steers into the fall, leans it into a bend by counter-steering,
-// and puts a foot down when it stops. Take the grip away or hit something and it goes down by itself.
+// and puts a foot down when it stops. Ordinary steering, braking and kerbs never drop it (maxLean is 24 degrees);
+// a hard hit, a push from a car or losing the rider does.
 import { CarPhysics, SURFACES, COBALT, G, H, SAMPLE, clamp, approach, table, noise, grip } from './physics.js';
 
 export const JAWA = {
@@ -11,7 +12,7 @@ export const JAWA = {
   wheel: { radius: .312, mass: 15, inertia: .62, stiffness: 145000, damping: 420, crown: .052 },
   spring: [10500, 15500], bump: [620, 700], rebound: [980, 1150], antiRoll: [0, 0], travel: [-.07, .075],
   tyre: { ...COBALT.tyre, mu: 1.02, loadSens: .04, peakSlip: .12, peakAngle: .13, relaxX: .16, relaxY: .16 },
-  steerLock: .62, maxLean: .84, tyreDrop: .06, brakeTorque: 850, brakeFront: .66, handbrakeTorque: 330, burstLoad: 9000,
+  steerLock: .62, maxLean: .42, tyreDrop: .06, brakeTorque: 850, brakeFront: .66, handbrakeTorque: 330, burstLoad: 9000,
   dragArea: .62, rolling: .016, efficiency: .93, peakTorque: 36, converter: .00062,
   engine: { inertia: .03, idle: 1150, redline: 5900, cut: 6300, curve: [[0, 12], [1000, 20], [2000, 27], [3000, 32], [4000, 35], [4750, 36], [5250, 34.5], [5800, 29], [6300, 18]] },
   gears: [3.16, 1.92, 1.33, 1], reverse: 3.2, finalDrive: 5.1, drive: 'rear',
@@ -68,8 +69,8 @@ export class BikePhysics extends CarPhysics {
 
     // ---- the rider's balance
     const phi = this.lean, w = this.w, roll = -(w[0] * R[2] + w[1] * R[5] + w[2] * R[8]); // + is leaning further left
-    const v2 = Math.max(v * v, .01), road = Math.min(SURFACES[W[0].surface]?.mu ?? 1, SURFACES[W[1].surface]?.mu ?? 1), limit = Math.min(s.maxLean, Math.atan(s.tyre.mu * road * .84)), k = this.steer * Math.min(Math.tan(s.steerLock * .92) / s.wheelbase, G * Math.tan(limit) / v2);
-    const goal = clamp(Math.atan(v2 * k / G), -limit, limit); this.want = approach(this.want, goal, h * (1.5 + 1.2 * Math.min(1, av / 14)));
+    const v2 = Math.max(v * v, .01), road = Math.min(SURFACES[W[0].surface]?.mu ?? 1, SURFACES[W[1].surface]?.mu ?? 1), limit = Math.min(s.maxLean, Math.atan(s.tyre.mu * road * .5)) * (1 - .35 * this.brake), k = this.steer * Math.min(Math.tan(s.steerLock * .92) / s.wheelbase, G * Math.tan(limit) / v2);
+    const goal = clamp(Math.atan(v2 * k / G), -limit, limit); this.want = approach(this.want, goal, h * (goal * this.want < 0 || Math.abs(goal) < Math.abs(this.want) ? 1.3 : .75)); // eases into a bend, comes upright a little quicker
     const err = phi - this.want, vs2 = Math.max(v * v, 12), quick = clamp((av - 1.2) / 3.5, 0, 1), dirv = v < -.3 ? -1 : 1;
     let d; if (on) { const turn = s.wheelbase / vs2 * (G * Math.tan(clamp(phi, -1.1, 1.1)) * Math.min(1, v * v / 12) + (34 * err + 8.5 * roll)) * quick, slow = Math.atan(k * s.wheelbase) * (1 - quick); d = clamp(turn * dirv + slow, -s.steerLock, s.steerLock); } else d = clamp(phi * .32, -.5, .5) * Math.min(1, av / 3) + noise(this.time * 2.3, 7.7) * .02; // riderless: caster alone, steady at speed, then it wobbles and falls
     this.steerAngle = approach(this.steerAngle, d, h * (on ? 9 : 4)); this.foot = on ? clamp(1 - (av - .5) / 1.6, 0, 1) : 0;
@@ -80,6 +81,8 @@ export class BikePhysics extends CarPhysics {
     const coast = on && this.throttle < .02 && this.gear > 0 ? clamp((6.5 - av) / 2.5, 0, 1) : 0; if (axle > 0 && on && this.throttle < .02) axle = 0; // clutch in: it rolls out and stops, a motorcycle does not creep
     if (this.park > 0) this.park = this.fallen || av > 3.6 ? 0 : this.park - h;
 
+    const share = on ? Math.sqrt(Math.max(.12, 1 - (Math.tan(Math.min(1, Math.abs(phi))) / (s.tyre.mu * road)) ** 2)) : 1; // what the bend leaves of the grip: a rider brakes and opens the gas less while leaning
+    const bite = (i, q) => q * s.tyre.mu * road * W[i].load * s.wheel.radius * share + 6; axle = clamp(axle, -bite(1, .35), bite(1, .85));
     let fx = 0, fy = -s.mass * G, fz = 0, tx = 0, ty = 0, tz = 0;
     const add = (ax, ay, az, rx, ry, rz) => { fx += ax; fy += ay; fz += az; tx += ry * az - rz * ay; ty += rz * ax - rx * az; tz += rx * ay - ry * ax; };
     const sp = Math.hypot(...this.v), drag = .6 * s.dragArea * sp; add(-drag * this.v[0], -drag * this.v[1], -drag * this.v[2], R[1] * .12, R[4] * .12, R[7] * .12);
@@ -119,8 +122,8 @@ export class BikePhysics extends CarPhysics {
       const fs = f + s.wheel.mass * G * uy; add(ux * fs + CX - ux * along, uy * fs + CY - uy * along, uz * fs + CZ - uz * along, ax, ay, az);
       w.ride = rad; w.px = qx; w.py = qy; w.pz = qz; w.nx = nx; w.ny = ny; w.nz = nz;
       const I = s.wheel.inertia + (i === dA ? .12 : 0); w.omega += ((i === dA ? axle : 0) - Fx * re) / I * h;
-      const slipR = (w.omega * re - vx) / Math.max(avx, 1); if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.10 ? Math.max(.1, w.abs - h * 16) : Math.min(1, w.abs + h * 5); else w.abs = 1; // a rider who does not lock the front
-      let tb = this.brake * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront) * w.abs + (i ? this.handbrake * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * sf.rolling + soft * .05) * load * re + w.drag * 40;
+      const slipR = (w.omega * re - vx) / Math.max(avx, 1); if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.10 * share ? Math.max(.1, w.abs - h * 16) : Math.min(1, w.abs + h * 5); else w.abs = 1; // a rider who does not lock the front
+      let tb = this.brake * Math.min(share * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront), on ? bite(i, i ? .5 : .7) : 1e4) * w.abs + (i ? this.handbrake * share * share * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * sf.rolling + soft * .05) * load * re + w.drag * 40;
       const stop = tb / I * h; w.omega = Math.abs(w.omega) <= stop ? 0 : w.omega - Math.sign(w.omega) * stop; w.angle = (w.angle + w.omega * h) % (Math.PI * 2);
     }
     this.absActive = false; this.grounded = grounded * 2; this.airTime = grounded ? 0 : this.airTime + h;
@@ -129,6 +132,10 @@ export class BikePhysics extends CarPhysics {
     let hold = 0; if (on && grounded) { const g = 1 - quick, lean0 = Math.atan(v2 * k / G) * g; hold = clamp(-(2600 * (phi - lean0) + 420 * roll), -760, 760) * g - 26 * roll * quick; }
     else if (on && !grounded) hold = clamp(-(260 * phi + 70 * roll), -160, 160); // body English in the air
     else if (!this.on && !this.fallen && (this.park > 0 ? Math.abs(phi) < .6 : av < 1.2 && phi > -.05 && phi < .40)) hold = clamp(-(6500 * (phi - .17) + 500 * roll), -900, 900);
+    // body weight, knees and bars: catches a slide or a kerb that the steering alone would lose; only a real blow takes the rider off
+    if (on && quick > 0 && grounded) hold += clamp(-(2400 * err + 260 * roll), -620, 620) * quick;
+    // a tail that steps out is caught with the bars and hips before it comes round
+    if (on && grounded && av > 1.5) { const side = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = w[0] * ux + w[1] * uy + w[2] * uz, bend = G * Math.tan(clamp(phi, -.8, .8)) / Math.max(av, 4) * dirv, m = clamp(8000 * Math.atan2(side, av) * dirv - 500 * (yaw - bend), -1200, 1200) * quick; tx += ux * m; ty += uy * m; tz += uz * m; }
     if (hold) { fx += 0; tx -= R[2] * hold; ty -= R[5] * hold; tz -= R[8] * hold; }
     // the rider's weight moves back and forth to keep both wheels down
     if (on) { const pr = w[0] * R[0] + w[1] * R[3] + w[2] * R[6], lift = W[0].load < 60 && W[1].load > 200 ? 1 : W[1].load < 60 && W[0].load > 200 ? -1 : 0, m = grounded ? lift * 130 - pr * 30 : clamp(-pr * 60, -90, 90); tx += R[0] * m; ty += R[3] * m; tz += R[6] * m; if (lift === 1 && R[5] > .22) this.throttle = Math.max(0, this.throttle - h * 9); if (lift === -1 && R[5] < -.10) this.brake = Math.max(.25, this.brake - h * 9); }

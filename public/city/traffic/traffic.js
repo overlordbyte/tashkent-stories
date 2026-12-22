@@ -11,7 +11,7 @@ const BUSY = [0, 0, 0.3, 1.3, 2.2, 3, 3.2]; // how much of the traffic a road of
 const STEP = 2.5; // spacing of the points a driver looks at along the path
 
 export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, base, carBase, count = 34, shadows = true, reach = 230, types, onHit = null }) {
-  const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, skip: null, stats: { crashes: 0, runs: 0 } };
+  const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, pilot: null, release: (v) => loosen(v), horn: (v, t) => horn(v, t), skip: null, stats: { crashes: 0, runs: 0 } };
   const SOOT = new THREE.Color('#0b0a09');
   let clock = (Date.now() / 1000) % 86400, frame = 0, spawnT = 0, fresh = 0, ids = 0, nearby = [], nearbyT = 0, centre = { x: 1e9, z: 1e9 }, sirens = []; const lines = new WeakMap();
   const net = createNetwork({ base, now: () => clock }), fleet = createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows, types }), lights = createLights({ THREE, scene, net, shadows }), sound = createTrafficSound();
@@ -124,7 +124,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, b
     if (inTurn && Math.abs(inTurn.ang) > 0.5) { v.blink = inTurn.ang > 0 ? 1 : -1; v.blinkT = 0.5; }
     v.wait = v.hold === 'yield' && v.speed < 0.6 ? v.wait + dt : v.speed > 1.5 ? 0 : v.wait;
     // lanes: get ready for the next turn, or pass somebody slow
-    const l = v.path[0]; if (l.lane && l.n > 1) { const t = v.path[1], w = v.bus ? l.n - 1 : t ? t.want : -1, rest = l.L - v.s; if (w >= 0 && w !== l.i) { if (rest < 170 || v.bus) changeLane(v, l.i + Math.sign(w - l.i)); } else if (!v.bus && v.lead && v.lead.ref.size && v.lead.gap < 22 && v.lead.speed < v.limit * 0.55 && v.lead.speed >= 0 && v.hold !== 'red' && rest > 90 && Math.random() < 0.05) changeLane(v, l.i + (Math.random() < 0.6 && l.i > 0 ? -1 : 1)); }
+    const l = v.path[0]; if (l.lane && l.n > 1) { const t = v.path[1], w = v.bus ? l.n - 1 : t ? t.want : -1, rest = l.L - v.s; if (w >= 0 && w !== l.i) { if (rest < 170 || v.bus) changeLane(v, l.i + Math.sign(w - l.i)); } else if (!v.bus && v.lead && v.lead.ref.size && v.lead.gap < 22 && v.lead.speed < v.limit * 0.55 && v.lead.speed >= 0 && v.hold !== 'red' && rest > 90 && Math.random() < (v.eager ?? 0.05)) changeLane(v, l.i + (Math.random() < 0.6 && l.i > 0 ? -1 : 1)); }
     // a siren behind: to the right and slow down until it has passed
     const siren = sirens.some((c) => { const dx = c.position.x - v.position.x, dz = c.position.z - v.position.z, s = Math.sin(v.heading), k = Math.cos(v.heading), al = dx * s + dz * k; return al < 6 && al > -75 && Math.abs(dx * k - dz * s) < 12 && Math.cos(c.heading - v.heading) > 0.6; });
     if (siren && l.lane && !inTurn) { if (l.i < l.n - 1) changeLane(v, l.i + 1); else if (!v.aside && off(v, 0) < 0.3 && l.L - v.s > 25) { v.aside = true; swerve(v, off(v, 0), Math.min(1, l.e.w * 0.08 + 0.3), 9, 60); } v.limit = Math.min(v.limit, 5); v.blink = 1; v.blinkT = 0.5; } else if (!siren) v.aside = false;
@@ -147,7 +147,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, b
     let a = v.pull * (1 - (v.speed / Math.max(1, v.limit)) ** 4); if (v.speed > v.limit) a = Math.max(-3.4, (v.limit - v.speed) * 2.2);
     if (v.lead) { v.lead.gap -= (v.speed - v.lead.speed) * dt; a = Math.min(a, v.lead.gap < 0.5 ? -8 : follow(v, v.lead.gap, Math.max(0, v.lead.speed), 1.9, v.headway)); }
     if (v.stop < 1e8) { v.stop -= v.speed * dt; a = Math.min(a, v.stop < 0.15 ? -5 : v.stop < 2.5 && v.speed < 2.4 ? (Math.min(2.2, v.stop * 0.9) - v.speed) * 3 : follow(v, v.stop + 0.6, 0, 0.6, 0.55)); }
-    if (v.dwell > 0 || (v.end && v.path[0].L - v.s < 12)) a = -3; a = clamp(a, -8.2, v.pull); v.accel += (a - v.accel) * Math.min(1, dt * (a < -3 ? 14 : 6)); if (v.accel > 0 && a < 0) v.accel = 0; v.speed = Math.max(0, v.speed + v.accel * dt); if (v.speed < 0.04 && a <= 0) v.speed = 0;
+    if (v.dwell > 0 || (v.end && v.path[0].L - v.s < 12)) a = -3; if (me.pilot) a = me.pilot(v, a, dt); a = clamp(a, -8.2, v.pull); v.accel += (a - v.accel) * Math.min(1, dt * (a < -3 ? 14 : 6)); if (v.accel > 0 && a < 0) v.accel = 0; v.speed = Math.max(0, v.speed + v.accel * dt); if (v.speed < 0.04 && a <= 0) v.speed = 0;
     const ds = v.speed * dt; if (ds > 0) {
       v.s += ds; v.side.done += ds; const q = v.side; if (q.hold !== null ? q.done > q.hold + q.len : q.done > q.len) { const e = q.hold !== null ? 0 : q.to; v.side = { from: e, to: e, len: 1, hold: null, done: 0 }; v.passing = null; }
       while (v.path.length > 1 && v.s > v.path[0].L) { v.s -= v.path[0].L; const was = v.path.shift(); if (was.turn) v.next = null; if (v.path.length > 2 && v.path[0].lane) v.next = [v.path[2].e, v.path[2].dir, v.path[1].ang]; }

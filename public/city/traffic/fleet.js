@@ -48,13 +48,15 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
     return out;
   }
   function person(b, [x, y, z], bus) { // a plain driver behind the glass
+    const first = b.p.length / 3;
     const add = (g, c) => { const at = b.p.length / 3, q = g.attributes; for (let i = 0; i < q.position.count; i++) { b.p.push(q.position.getX(i), q.position.getY(i), q.position.getZ(i)); b.n.push(q.normal.getX(i), q.normal.getY(i), q.normal.getZ(i)); b.c.push(...c, 1); b.a.push(0, 0.9, 0); } for (const i of g.index.array) b.i.push(at + i); g.dispose(); };
     add(new THREE.SphereGeometry(0.105, 8, 6).scale(1, 1.2, 1).translate(x, y + 0.66, z - 0.06), [0.42, 0.25, 0.17]); add(new THREE.SphereGeometry(0.112, 8, 5, 0, 6.3, 0, 1.5).scale(1, 1.15, 1.05).translate(x, y + 0.68, z - 0.08), [0.02, 0.016, 0.014]);
     add(new THREE.CylinderGeometry(0.13, 0.17, 0.5, 8).scale(1.25, 1, 0.8).translate(x, y + 0.28, z - 0.1), bus ? [0.05, 0.09, 0.2] : [0.1, 0.12, 0.15]); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.045, 0.04, 0.46, 5).rotateX(1.25).translate(x + s * 0.19, y + 0.36, z + 0.14), bus ? [0.05, 0.09, 0.2] : [0.1, 0.12, 0.15]);
+    b.figure = [first, b.p.length / 3];
   }
   function geometry(b) {
     if (!b.i.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b.n.map((v) => Math.round(v * 127))), 3, true));
-    g.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(b.c.map((v) => Math.min(65535, Math.max(0, v * 65535)))), 4, true)); g.setAttribute('aux', new THREE.Float32BufferAttribute(b.a, 3)); g.setIndex(b.i); return g;
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(b.c.map((v) => Math.min(65535, Math.max(0, v * 65535)))), 4, true)); g.setAttribute('aux', new THREE.Float32BufferAttribute(b.a, 3)); g.setIndex(b.i); if (b.figure) g.userData = { figure: b.figure }; return g;
   }
   function batch(geo, mat, n, shadow) {
     if (!geo) return null; const g = geo; g.setAttribute('iPaint', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('iLamp', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
@@ -79,8 +81,11 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
   const S = new THREE.Vector3();
 
   // ---------- dents: a damaged car gets its own copy of the body
+  function copy(v) { const L = models[v.type].lod[1]; if (!L?.solid) return false; if (!v.own) { const own = (m, mat) => { if (!m) return null; const g = m.geometry.clone(); return batch(g, mat, 1, true); }; v.own = { solid: own(L.solid, solid), glass: own(L.glass, glass) }; v.own.rest = v.own.solid.geometry.attributes.position.array.slice(); } return true; }
+  // the driver has got out (v.empty): his figure is folded away in this car's own copy, and unfolded when he is back
+  function vacate(v) { if (!copy(v)) return; v.hid = !!v.empty; const g = v.own.solid.geometry, f = g.userData.figure, a = g.attributes.position.array; if (!f) return; const s = TYPES[v.type].seat; for (let i = f[0]; i < f[1]; i++) { a[i * 3] = v.hid ? s[0] : v.own.rest[i * 3]; a[i * 3 + 1] = v.hid ? s[1] - 0.12 : v.own.rest[i * 3 + 1]; a[i * 3 + 2] = v.hid ? s[2] : v.own.rest[i * 3 + 2]; } g.attributes.position.needsUpdate = true; }
   function dent(v, p, d, sev) {
-    const L = models[v.type].lod[1]; if (!L?.solid) return; if (!v.own) { const own = (m, mat) => { if (!m) return null; const g = m.geometry.clone(); return batch(g, mat, 1, true); }; v.own = { solid: own(L.solid, solid), glass: own(L.glass, glass) }; v.own.rest = v.own.solid.geometry.attributes.position.array.slice(); }
+    if (!copy(v)) return;
     const depth = 0.05 + 0.34 * Math.min(1, sev), r = 0.5 + 0.8 * Math.min(1, sev), seed = Math.random() * 9;
     for (const k of ['solid', 'glass']) { const g = v.own[k]?.geometry; if (!g) continue; const a = g.attributes.position.array; for (let i = 0; i < a.length; i += 3) { const x = a[i] - p[0], y = (a[i + 1] - p[1]) * 0.7, z = a[i + 2] - p[2], q = 1 - (x * x + y * y + z * z) / (r * r); if (q <= 0) continue; const w = q * q * (3 - 2 * q) * depth * (0.85 + 0.3 * Math.sin(a[i] * 9 + seed) * Math.sin(a[i + 1] * 11 + a[i + 2] * 7)); const rest = v.own.rest; if (k === 'solid' && Math.hypot(a[i] - rest[i], a[i + 2] - rest[i + 2]) > 0.45) continue; a[i] += d[0] * w; a[i + 1] -= w * 0.12; a[i + 2] += d[2] * w; } g.attributes.position.needsUpdate = true; g.computeVertexNormals(); }
   }
@@ -93,7 +98,7 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
     const set = (m, mat, v) => { const i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, mat); m.geometry.attributes.iPaint.setXYZ(i, v.paint.r, v.paint.g, v.paint.b); m.geometry.attributes.iLamp.setXYZW(i, v.lamp[0], v.lamp[1], v.lamp[2], v.lamp[3]); m.count = i + 1; };
     for (const v of vehicles) {
       const o = v.object, len = v.size.length, d = o.position.distanceTo(eye); ball.center.copy(o.position); ball.radius = len * 0.6 + 1; v.seen = frustum.intersectsSphere(ball) && d < 420; v.eyeDist = d; if (v.own) for (const k of ['solid', 'glass']) if (v.own[k]) v.own[k].count = 0; if (!v.seen && d > 40) continue;
-      const X = models[v.type], near = d < FAR * (v.bus ? 1.5 : 1) * (v.fine ? 1.1 : 1); if (near && !X.asked) { X.asked = true; load(v.type, 1); } const L = (near && X.lod[1]) || X.lod[2]; if (!L) continue; v.fine = near; stat.drawn++; if (near) stat.near++;
+      const X = models[v.type], near = d < FAR * (v.bus ? 1.5 : 1) * (v.fine ? 1.1 : 1); if (near && !X.asked) { X.asked = true; load(v.type, 1); } if (near && !!v.empty !== !!v.hid) vacate(v); const L = (near && X.lod[1]) || X.lod[2]; if (!L) continue; v.fine = near; stat.drawn++; if (near) stat.near++;
       o.updateMatrixWorld(); if (v.own) { for (const k of ['solid', 'glass']) if (v.own[k]) { set(v.own[k], o.matrixWorld, v); up(v.own[k]); } } else { set(L.solid, o.matrixWorld, v); if (L.glass) set(L.glass, o.matrixWorld, v); }
       const s = X.spec, r = s.wheel.radius; for (let i = 0; i < 4; i++) { const f = i < 2, left = i % 2 === 0, t = f ? s.halfTrack : s.halfTrackRear || s.halfTrack; E.set((left ? -1 : 1) * v.roll, (f ? v.wheelTurn : 0) + (left ? Math.PI : 0), 0); W.compose(P.set(left ? t : -t, r + v.drop[i], (f ? 1 : -1) * s.wheelbase / 2), Q.setFromEuler(E), ONE).premultiply(v.chassis); set(!f && L.wheelR ? L.wheelR : L.wheel, W, v); }
       if (under.count < max) { under.setMatrixAt(under.count++, W.compose(P.set(0, 0.03, s.bodyCentre || 0), Q.identity(), S.set(v.size.width * 1.45, 1, len * 1.16)).premultiply(v.chassis)); if (night > 0.2 && v.lamp[0]) beams.setMatrixAt(beams.count++, W.compose(P.set(0, 0.05, len / 2 + 7.5), Q, S.set(6.5, 1, 17)).premultiply(v.chassis)); }

@@ -14,7 +14,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = './', count = 20, near = 26, far = 75, people = PEOPLE, y = 0 }) {
-  const list = [], me = { list, count, onStruck: null, dispose }; let clock = 0, wait = 0, nextLook = 0, frame = 0; const fr = new T.Frustum(), M = new T.Matrix4(), S = new T.Sphere(new T.Vector3(), 1.2);
+  const list = [], me = { list, count, onStruck: null, dispose, mind: null, who: null, onDrop: null }; let clock = 0, wait = 0, nextLook = 0, frame = 0; const fr = new T.Frustum(), M = new T.Matrix4(), S = new T.Sphere(new T.Vector3(), 1.2);
   let clips = null; const more = Promise.all([fetch(base + 'people.json').then((r) => r.json()), fetch(base + 'people.bin').then((r) => r.arrayBuffer())]).then(([j, b]) => (clips = [j.clips, b])).catch((e) => console.warn('crowd clips', e));
   // distance outside the road edge; null where no road is known
   const edge = (x, z) => { const r = city.roadAt?.(x, z, y); return r ? r.dist - r.width / 2 : null; };
@@ -28,9 +28,10 @@ export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = '
     return null; }
   function slope(x, z) { const h = 0.6, a = edge(x + h, z), b = edge(x - h, z), c = edge(x, z + h), d = edge(x, z - h); if (a === null || b === null || c === null || d === null) return null; const gx = a - b, gz = c - d, l = Math.hypot(gx, gz); return l < 0.15 ? null : [gx / l, gz / l]; }
 
-  function add(center, first, at = null) { const s = at || place(center, first); if (!s) return false; const used = new Map(people.map((n) => [n, 0])); list.forEach((p) => used.set(p.name, used.get(p.name) + 1)); const min = Math.min(...used.values()), name = people.find((n) => used.get(n) === min), woman = name[0] === 'f';
-    const sex = woman ? 'f' : 'm', w = pick(WALKS[sex]), c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base, gait: woman ? 'f' : '', wear: outfit(name), walks: clips ? [w] : null, height: woman ? rnd(1.6, 1.72) : rnd(1.7, 1.86), lods: [{ url: `people/${name}.lod1.glb`, distance: 0 }, { url: `people/${name}.lod2.glb`, distance: 16 }] });
-    const p = { c, name, side: s.side, dir: Math.random() < 0.5 ? 1 : -1, pace: (clips ? w[2] : 1.35) / 1.4 * rnd(0.93, 1.07), sex, pair: null, talk: 0, x: 0, z: 0, gait: 'walk', think: rnd(0, 0.3), stop: 0, flee: 0, fx: 0, fz: 0, stuck: 0, gone: 0, dt: 0, ok: false };
+  // who: { name, wear, height, pace } makes a particular person (minds/)
+  function add(center, first, at = null, who = null) { const s = at || place(center, first); if (!s) return false; who ||= me.who?.() || null; const used = new Map(people.map((n) => [n, 0])); list.forEach((p) => used.set(p.name, used.get(p.name) + 1)); const min = Math.min(...used.values()), name = who?.name || people.find((n) => used.get(n) === min), woman = name[0] === 'f';
+    const sex = woman ? 'f' : 'm', w = pick(WALKS[sex]), c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base, gait: woman ? 'f' : '', wear: who?.wear || outfit(name), walks: clips ? [w] : null, height: who?.height || (woman ? rnd(1.6, 1.72) : rnd(1.7, 1.86)), lods: [{ url: `people/${name}.lod1.glb`, distance: 0 }, { url: `people/${name}.lod2.glb`, distance: 16 }] });
+    const p = { c, name, side: s.side, dir: Math.random() < 0.5 ? 1 : -1, pace: (clips ? w[2] : 1.35) / 1.4 * (who?.pace || rnd(0.93, 1.07)), sex, who, pair: null, talk: 0, x: 0, z: 0, gait: 'walk', think: rnd(0, 0.3), stop: 0, flee: 0, fx: 0, fz: 0, stuck: 0, gone: 0, dt: 0, ok: false };
     if (clips) c.addClips(...clips); else more.then(() => clips && !p.dead && c.addClips(...clips));
     c.object.visible = false; c.ready.then(() => { if (p.dead) return; c.revive(s.x, s.z, s.face ?? rnd(-3, 3)); c.object.visible = true; p.ok = true; }).catch((e) => { console.warn('crowd', e); drop(p); }); c.onStruck = (e) => { scare(c.position, 16); me.onStruck?.({ ...e, person: c }); }; list.push(p);
     if (at) { p.stop = 1e3; return p; }
@@ -38,12 +39,15 @@ export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = '
     const pairs = list.filter((q) => q.pair).length; if (clips && list.length < me.count && pairs < me.count * 0.3 && Math.random() < 0.3) { const a = rnd(0, 6.283), d = rnd(0.95, 1.25), x = s.x + Math.sin(a) * d, z = s.z + Math.cos(a) * d; if (free(x, z) && edge(x, z) > 0.6 && Math.abs((city.heightAt?.(x, z, y) ?? 0) - y) < 0.4) { s.face = a; const q = add(center, first, { x, z, side: s.side, face: a + Math.PI }); if (q) { p.pair = q; q.pair = p; p.stop = 1e3; p.talk = q.talk = rnd(40, 160); p.speaks = true; } } }
     return true; }
   function part(p) { const q = p.pair; if (!q) return; for (const o of [p, q]) { o.pair = null; o.stop = Math.min(o.stop, rnd(0, 1.5)); o.c.act = null; o.c.lookAt = null; } }
-  function drop(p) { part(p); p.dead = true; p.c.dispose(); const i = list.indexOf(p); if (i >= 0) list.splice(i, 1); }
+  function drop(p) { if (p.dead) return; part(p); p.dead = true; me.onDrop?.(p); p.c.dispose(); const i = list.indexOf(p); if (i >= 0) list.splice(i, 1); }
   // everybody within r runs away from a place
   function scare(at, r, time = 5) { for (const p of list) { const dx = p.c.position.x - at.x, dz = p.c.position.z - at.z, d = Math.hypot(dx, dz); if (d > r || d < 0.3) continue; p.fx = dx / d; p.fz = dz / d; p.flee = rnd(0.6, 1) * time; p.gait = 'sprint'; p.stop = 0; part(p); } }
-  me.scare = scare;
+  me.scare = scare; me.drop = drop; me.part = part; me.free = free; me.edge = edge;
+  /** Puts a particular person at { x, z, face }: he waits there until somebody (me.mind) tells him otherwise. */
+  me.add = (at, who) => add(at, false, { side: 1.8, ...at }, who);
 
   function think(p, cars, hero) {
+    if (me.mind?.(p, cars, hero)) return;
     const pos = p.c.position, h = p.c.heading;
     // a car that will pass within arm's reach in the next moment and a half
     for (const k of cars) { const v = k.velocity, sp = v.length(); if (sp < 3) continue; const dx = pos.x - k.position.x, dz = pos.z - k.position.z, along = (dx * v.x + dz * v.z) / sp; if (along < -1 || along > sp * 1.5 + 3) continue; const px = dx - v.x / sp * along, pz = dz - v.z / sp * along, miss = Math.hypot(px, pz); if (miss > 1.9) continue;
