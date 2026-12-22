@@ -1,5 +1,6 @@
 // Mounts the map game into an element. Used by index.html and by the Next.js app.
 import { createCity } from './city.js';
+import { createMapNames } from './mapnames.js';
 import { createCar } from './car.js';
 import { NAME } from './name.js';
 import { QUALITY } from './look.js';
@@ -57,13 +58,14 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const setTime = (i) => { ti = i; city.setTime(TIME[i][0]); car?.lights?.(i > 0); $('#tg-time').textContent = TIME[(i + 1) % 3][1]; };
 
   // ---------- city map
-  let img, span;
+  let img, span, names = null; const tiny = matchMedia('(pointer: coarse), (max-width: 620px), (max-height: 480px)');
   const drawMap = (g, X, Y, s, big) => { // X, Y: world -> canvas
     const m = city.meta, path = (f, close) => { g.beginPath(); for (let i = 0; i < f.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(f[i]), Y(f[i + 1])); if (close) g.closePath(); };
     g.fillStyle = '#e9e0cc'; for (const p of m.city) { path(p, 1); g.fill(); }
     g.fillStyle = '#a9c08a'; for (const p of m.parks) { path(p, 1); g.fill(); }
     g.fillStyle = g.strokeStyle = '#3aa0b0'; for (const p of m.water) { path(p, 1); g.fill(); } g.lineWidth = Math.max(1, 14 * s); for (const p of m.canals) { path(p); g.stroke(); }
     g.lineJoin = g.lineCap = 'round';
+    if (big) names?.small(g, X, Y, s, bigC.clientWidth, bigC.clientHeight);
     for (const [w, c, k] of [[26, '#8a7f6b', 0], [16, '#fff', 1]]) for (const [r, p] of m.roads) { g.strokeStyle = k && r === 6 ? '#f2b63c' : c; g.lineWidth = Math.max(k ? 0.8 : 1.4, w * s * (r - 2) * 0.55); path(p); g.stroke(); }
   };
   const bigC = $('.tg-big canvas'), v = { x: 2500, z: 1500, s: 0 };
@@ -71,10 +73,12 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
     if (!v.s) v.s = Math.min(W / 34500, H / 30500);
     const g = bigC.getContext('2d'), X = (x) => W / 2 + (x - v.x) * v.s, Y = (z) => H / 2 + (z - v.z) * v.s; g.scale(dpr, dpr); g.fillStyle = '#cdbf9f'; g.fillRect(0, 0, W, H); drawMap(g, X, Y, v.s, 1);
-    const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
+    const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); names?.book(t, x, y - 5, f, g); }; names?.start();
     for (const d of city.meta.districts) text(d[0], X(d[1]), Y(d[2]), '600 14px "Golos Text", sans-serif', '#51482f');
     const zoomed = v.s > 0.045; for (const [n, lo, la] of PLACES) { const [x, z] = city.lonLat(lo, la); g.fillStyle = '#123c8c'; g.beginPath(); g.arc(X(x), Y(z), 5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); if (zoomed) text(n, X(x), Y(z) - 11, '600 13px "Golos Text", sans-serif', '#123c8c'); }
+    for (const m of markers) names?.book(m.label || '', X(m.x), Y(m.z) - 8, '600 14px "Golos Text", sans-serif', g);
     for (const p of plugins) p.drawMap?.(g, X, Y);
+    names?.big(g, X, Y, v.s, W, H); g.textBaseline = 'alphabetic';
     for (const m of markers) { spot(g, X(m.x), Y(m.z), 9, m.color || '#f5b83d'); if (m.label) text(m.label, X(m.x), Y(m.z) - 14, '600 14px "Golos Text", sans-serif', '#14213d'); }
     if (car) { const p = me(); if (p !== car) spot(g, X(car.position.x), Y(car.position.z), 6); arrow(g, X(p.position.x), Y(p.position.z), p.heading, 11); }
   }
@@ -85,9 +89,9 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   function makeMini() { span = { x: -14000, z: -18000, s: 0.075 }; img = document.createElement('canvas'); img.width = 36000 * span.s; img.height = 37000 * span.s; const g = img.getContext('2d'); g.fillStyle = '#cdbf9f'; g.fillRect(0, 0, img.width, img.height); drawMap(g, (x) => (x - span.x) * span.s, (z) => (z - span.z) * span.s, span.s); }
   function mini() {
     const c = $('#tg-mini canvas'), g = c.getContext('2d'), who = me(), k = 2.1, p = who.position; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#cdbf9f'; g.fillRect(0, 0, 360, 260);
-    g.translate(180, 165); g.rotate(who.heading - Math.PI); g.scale(k, k); g.drawImage(img, -(p.x - span.x) * span.s, -(p.z - span.z) * span.s); for (const q of plugins) q.drawMini?.(g, (x) => (x - p.x) * span.s, (z) => (z - p.z) * span.s, k); if (who !== car) spot(g, (car.position.x - p.x) * span.s, (car.position.z - p.z) * span.s, 4); for (const m of markers) { let dx = (m.x - p.x) * span.s, dz = (m.z - p.z) * span.s; const l = Math.hypot(dx, dz), q = Math.min(1, 52 / (l || 1)); spot(g, dx * q, dz * q, 5, m.color || '#f5b83d'); } g.setTransform(1, 0, 0, 1, 0, 0); arrow(g, 180, 165, Math.PI, 15);
+    g.translate(180, 165); g.rotate(who.heading - Math.PI); g.scale(k, k); g.drawImage(img, -(p.x - span.x) * span.s, -(p.z - span.z) * span.s); if (names) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); names.mini(g, p, who.heading - Math.PI, span.s * k, 360, 260, 180, 165, $('#tg-street').textContent, tiny.matches); g.restore(); } for (const q of plugins) q.drawMini?.(g, (x) => (x - p.x) * span.s, (z) => (z - p.z) * span.s, k); if (who !== car) spot(g, (car.position.x - p.x) * span.s, (car.position.z - p.z) * span.s, 4); for (const m of markers) { let dx = (m.x - p.x) * span.s, dz = (m.z - p.z) * span.s; const l = Math.hypot(dx, dz), q = Math.min(1, 52 / (l || 1)); spot(g, dx * q, dz * q, 5, m.color || '#f5b83d'); } g.setTransform(1, 0, 0, 1, 0, 0); arrow(g, 180, 165, Math.PI, 15);
   }
-  const map = (open) => { $('.tg-big').hidden = !open; for (const k in keys) keys[k] = 0; if (open) { v.s = 0; v.x = 3600; v.z = 2300; paintBig(); $('#tg-close').focus(); } else view.focus(); };
+  const map = (open) => { $('.tg-big').hidden = !open; $('.tg-tools').style.visibility = open ? 'hidden' : ''; for (const k in keys) keys[k] = 0; if (open) { const p = me().position; v.s = 0.09; v.x = p.x; v.z = p.z; paintBig(); $('#tg-close').focus(); } else view.focus(); };
   let drag = null; const ptr = new Map();
   on(bigC, 'pointerdown', (e) => { bigC.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); drag = { x: e.offsetX, y: e.offsetY, m: ptr.size > 1 ? 99 : 0 }; });
   on(bigC, 'pointermove', (e) => { const o = ptr.get(e.pointerId); if (!o) return; const n = [e.offsetX, e.offsetY];
@@ -95,7 +99,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     ptr.set(e.pointerId, n); paintBig(); });
   const up = (e) => { if (ptr.delete(e.pointerId) && !ptr.size && drag.m < 8 && e.type === 'pointerup') go(v.x + (e.offsetX - bigC.clientWidth / 2) / v.s, v.z + (e.offsetY - bigC.clientHeight / 2) / v.s); };
   on(bigC, 'pointerup', up); on(bigC, 'pointercancel', up);
-  const zoom = (f, px, py) => { const s = Math.min(0.5, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
+  const zoom = (f, px, py) => { const s = Math.min(1.2, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
   on(bigC, 'wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); paintBig(); }, { passive: false });
   const go = (x, z) => { if (plugins.some((p) => p.canTravel?.() === false)) return map(false); travel(x, z); }; // asked by the player, a mission may refuse
   function travel(x, z) { target = { x, z, t: 0 }; map(false); }
@@ -214,7 +218,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const p = document.createElement('p'), link = (t, u) => { const e = document.createElement('a'); e.textContent = t; e.href = u; e.target = '_blank'; e.rel = 'noopener'; return e; };
     p.append(link(m.title, m.source), `, muallif ${m.author}, `, link(m.license, m.licenseUrl), '. Oʻyin uchun moslashtirilgan.'); $('#tg-by').append(p); $('#tg-by').hidden = false;
   });
-  city.ready.then(async () => { credits([...city.models, ...BY]); const [x, z] = city.lonLat(69.2560, 41.3118); intro.x = x; intro.z = z; makeMini(); await cast(); await extras(); const s = city.lonLat(69.2526, 41.3165); target = { x: s[0], z: s[1], t: 0 }; setTime(0); renderer.setAnimationLoop(tick); })
+  city.ready.then(async () => { credits([...city.models, ...BY]); const [x, z] = city.lonLat(69.2560, 41.3118); intro.x = x; intro.z = z; makeMini(); fetch(base + 'names.json').then((r) => r.json()).then((d) => { names = createMapNames(d, PLACES.map(([n, lo, la]) => [n, ...city.lonLat(lo, la)])); }).catch((e) => console.warn('names', e)); await cast(); await extras(); const s = city.lonLat(69.2526, 41.3165); target = { x: s[0], z: s[1], t: 0 }; setTime(0); renderer.setAnimationLoop(tick); })
     .catch((e) => { console.error(e); $('#tg-err').textContent = 'Xarita fayllari yuklanmadi. Internetni tekshirib, sahifani yangilang.'; });
   return { api, city, quality, gpu, pace, post, play, status, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, keys, camera: cam, renderer, scene, setTime, travel, tick, stop() { dead = true; for (const p of plugins) p.dispose?.(); crowd?.dispose(); car?.dispose?.(); car?.audio?.ctx?.close(); voice?.context?.close(); renderer.setAnimationLoop(null); post.dispose(); ac.abort(); ro.disconnect(); city.dispose(); renderer.dispose(); root.innerHTML = ''; } };
 }
