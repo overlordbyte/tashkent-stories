@@ -22,7 +22,7 @@ export function createDriver(car, { city }) {
     if (Math.abs(a) > 1.8 && v > 6 && dist < 90) { i.steer = Math.sign(a); i.throttle = 0; i.brake = 0; i.handbrake = 1; car.step(dt, i); return; } // the target went past: swing the tail round
     if (Math.abs(a) > 1.5) want = Math.min(want, 4.5); if (Math.abs(a) > 2.2 && dist < 22 && Math.abs(v) < 6) { me.back = 1.1; me.side = a > 0 ? -1 : 1; }
     const e = want - v; i.throttle = want < 0.3 ? 0 : clamp(e * 0.45, 0, 1); i.brake = want < 0.3 ? (v > 0.3 ? 1 : 0) : e < -1.2 ? clamp(-e * 0.16, 0, 1) : 0; if (want < 0.3 && Math.abs(v) < 0.6) i.handbrake = 1;
-    if (want > 2.5 && Math.abs(v) < 0.9) { if ((me.stuck += dt) > 1.1) { me.stuck = 0; me.tries++; me.back = 1.2 + Math.random() * 0.5; me.side = (me.tries % 3 ? -1 : 1) * (Math.sign(a) || 1); } } else { me.stuck = Math.max(0, me.stuck - dt); if (v > 7) me.tries = 0; }
+    if (want > 2 && Math.abs(v) < 0.9) { if ((me.stuck += dt) > 1.1) { me.stuck = 0; me.tries++; me.back = 1.2 + Math.random() * 0.5; me.side = (me.tries % 3 ? -1 : 1) * (Math.sign(a) || 1); } } else { me.stuck = Math.max(0, me.stuck - dt); if (v > 7) me.tries = 0; }
     car.step(dt, i);
   }
   return me;
