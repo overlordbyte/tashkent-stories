@@ -11,6 +11,7 @@ pub mod motion;
 mod moves;
 pub mod rig;
 pub mod tablet;
+pub mod theft;
 
 pub use crate::car::{Ride, Vehicle};
 use crate::car::Driving;
@@ -79,6 +80,7 @@ impl Plugin for PeoplePlugin {
         hero::plugin(app);
         crowd::plugin(app);
         tablet::plugin(app);
+        theft::plugin(app);
     }
 }
 
@@ -111,7 +113,7 @@ fn step(time: Res<Time>, town: Res<Town>, eye: Res<Eye>, camera: Query<&Transfor
         p.late += dt;
         let to = p.body.place.as_vec3() - eye;
         let d = to.length();
-        let busy = p.body.in_car() || matches!(p.body.mode, Mode::Fall | Mode::ToCar) || p.remote;
+        let busy = p.body.in_car() || matches!(p.body.mode, Mode::Fall | Mode::ToCar | Mode::Pull | Mode::Pulled) || p.remote;
         let every = if busy || d < 8.0 { 1 } else if to.dot(ahead) < d * 0.3 { 6 } else if d > 45.0 { 3 } else if d > 25.0 { 2 } else { 1 };
         if !(frame.wrapping_add(e.index_u32())).is_multiple_of(every) { return; }
         let late = std::mem::take(&mut p.late);
@@ -260,6 +262,48 @@ pub mod tests {
             while b.mode != Mode::Walk { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); t += DT; }
             assert!((1.0..1.5).contains(&t), "{t}");
             assert!(vehicle.blocks(b.place).is_none() || b.place.distance(vehicle.outside(k.cabin.door(n))) < 0.1);
+        }
+    }
+
+    /// One opens the door, drags the driver out and sits down in their place, as theft.rs has it; in a low car as well as in a lorry
+    #[test]
+    fn drags_a_driver_out_and_drives_off() {
+        for (kind, k) in KINDS.iter().enumerate().filter(|(_, k)| !k.entry.street.as_ref().is_some_and(|s| s.bus)) {
+            let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+            let ride = Ride::test(vehicle, kind as u8);
+            let seat = Seat { car: Entity::PLACEHOLDER, n: 0 };
+            let (mut thief, mut driver) = (somebody(), somebody());
+            driver.sit(seat);
+            thief.stand(vehicle.outside(k.cabin.door(0)), 0.0);
+            assert!(thief.enter(seat, &ride));
+            let (mut t, mut far, mut won) = (0.0, 0.0f64, 0.0);
+            while thief.mode != Mode::Seat {
+                (thief.grip, thief.soon) = (driver.in_car().then(|| driver.grasp()), false);
+                if thief.tears() { thief.torn(); assert!(driver.pulled()); won = t; }
+                for b in [&mut thief, &mut driver] { let r = b.seat.is_some().then_some(&ride); b.step(DT, &default(), &Flat, &[vehicle], r); whole(b); }
+                if driver.mode == Mode::Fall { far = far.max(driver.place.distance(vehicle.place)); }
+                t += DT;
+                assert!(t < 5.0, "{}: {:?}", k.entry.id, thief.mode);
+            }
+            println!("{}: hands closed after {won:.2} s, sits after {t:.2} s, the driver lies {far:.1} m from the middle", k.entry.id);
+            assert!((1.8..2.6).contains(&t) && won > 0.4 && driver.alive && (1.2..5.0).contains(&far), "{}", k.entry.id);
+            for _ in 0..60 * 12 { driver.step(DT, &default(), &Flat, &[vehicle], None); whole(&driver); }
+            assert!(driver.mode == Mode::Walk && vehicle.blocks(driver.place).is_none(), "{}: {:?}", k.entry.id, driver.mode);
+        }
+    }
+    /// Walking away lets go again as long as the hands have not closed; without a driver it is an ordinary way in
+    #[test]
+    fn a_theft_can_be_called_off() {
+        let k = &KINDS[0];
+        let vehicle = Vehicle { place: DVec3::ZERO, heading: 0.0, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let ride = Ride::test(vehicle, 0);
+        for (go, ends) in [(true, Mode::Walk), (false, Mode::Seat)] {
+            let mut b = somebody();
+            b.stand(vehicle.outside(k.cabin.door(0)), 0.0);
+            b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride);
+            b.soon = true;
+            for i in 0..60 * 5 { b.step(DT, &Want { go: if go && i > 12 { Vec2::X } else { Vec2::ZERO }, ..default() }, &Flat, &[vehicle], Some(&ride)); whole(&b); assert!(!go || !b.has_won()); }
+            assert_eq!(b.mode, ends);
         }
     }
 

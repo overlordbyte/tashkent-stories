@@ -17,7 +17,7 @@ const ELBOW: usize = 7;
 const PALM: usize = 9;
 const KNEE: usize = 11;
 const ANKLE: usize = 13;
-const J: usize = 15;
+pub(super) const J: usize = 15;
 const BONE: [(usize, usize); J] = [(SPINE1, 0), (THIGH, 0), (THIGH, 1), (NECK, 0), (UPPER_ARM, 0), (UPPER_ARM, 1), (HEAD, 0), (FOREARM, 0), (FOREARM, 1), (HAND, 0), (HAND, 1), (CALF, 0), (CALF, 1), (FOOT, 0), (FOOT, 1)];
 const ROUND: [f32; J] = [0.13, 0.11, 0.11, 0.09, 0.09, 0.09, 0.115, 0.05, 0.05, 0.045, 0.045, 0.065, 0.065, 0.06, 0.06];
 const MASS: [f32; J] = [18.0, 9.0, 9.0, 9.0, 6.0, 6.0, 5.5, 2.2, 2.2, 1.3, 1.3, 6.0, 6.0, 2.6, 2.6];
@@ -37,6 +37,8 @@ pub struct Fall {
     sides: [usize; 2], arms: [usize; 2], legs: [usize; 2], side_len: f32, arm_len: [f32; 2], leg_len: f32, stance: [f32; 2],
     muscle: Muscle, pull: [(Vec3, f32); 2], neck: (Vec3, f32),
     origin: DVec3, left: f32, pub time: f32, pub still: f32, pub energy: f32, pub knocks: Vec<Knock>,
+    /// These joints still are inside the car that the person was dragged out of: they slide out of its door side instead of being thrown out
+    pub inside: [bool; J],
 }
 
 impl Fall {
@@ -72,7 +74,7 @@ impl Fall {
         let x: [Vec3; J] = std::array::from_fn(|j| (place(j) - origin).as_vec3());
         let was = std::array::from_fn(|j| x[j] - speed(place(j)) * H);
         let stance = [0, 1].map(|s| x[HIP + s].distance(x[ANKLE + s]));
-        Fall { x, was, ground: [0.0; J], side_len: l(HIP, SHOULDER), rest, ties, sides, arms, legs, arm_len, leg_len, stance, muscle, pull: [(Vec3::ZERO, 0.0); 2], neck: (Vec3::ZERO, 0.0), origin, left: 0.0, time: 0.0, still: 0.0, energy: 0.0, knocks: Vec::new() }
+        Fall { x, was, ground: [0.0; J], side_len: l(HIP, SHOULDER), rest, ties, sides, arms, legs, arm_len, leg_len, stance, muscle, pull: [(Vec3::ZERO, 0.0); 2], neck: (Vec3::ZERO, 0.0), origin, left: 0.0, time: 0.0, still: 0.0, energy: 0.0, knocks: Vec::new(), inside: [false; J] }
     }
 
     /// A blow on the body: the nearest joints take it
@@ -238,6 +240,7 @@ impl Fall {
                 self.was[j].z = self.x[j].z - (v.z * H + nz * k) * 0.8;
             }
         }
+        let mut caught = false;
         for c in cars {
             let at = (c.place - self.origin).as_vec3() - c.speed * self.left; // cars are given at the end of the picture
             let d = self.x[j] - at;
@@ -248,6 +251,13 @@ impl Fall {
                 let p = l - mid;
                 let o = half + r - p.abs();
                 if o.min_element() <= 0.0 { continue; }
+                if self.inside[j] {
+                    caught = true;
+                    let out = turn * Vec3::X * p.x.signum() * o.x.min(0.004);
+                    self.x[j] += out;
+                    self.was[j] += out;
+                    break;
+                }
                 let (n, deep) = if o.y < o.x && o.y < o.z && p.y > 0.0 { (Vec3::Y, o.y) } else if o.x < o.z { (Vec3::X * p.x.signum(), o.x) } else { (Vec3::Z * p.z.signum(), o.z) };
                 let n = turn * n;
                 let v = (self.x[j] - self.was[j]) / H - Vec3::new(c.speed.x, 0.0, c.speed.z);
@@ -259,6 +269,7 @@ impl Fall {
                 break;
             }
         }
+        self.inside[j] &= caught;
     }
 
     /// The shape of the body as a pose, for somebody who stands at `at` and faces `heading`

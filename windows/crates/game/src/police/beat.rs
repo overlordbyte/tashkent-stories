@@ -84,7 +84,7 @@ fn along(path: &impl Path, s: f64, side: f64, speed: f32) -> ([f64; 2], f32) {
     ([x - h.cos() * side, z + h.sin() * side], bend_speed(path, s, v, 9.0) as f32)
 }
 
-pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCode>>, me: Option<ResMut<Me>>, mut p: ResMut<Police>, mut depot: Depot, mut cars: Cars, mut people: Folk) {
+pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCode>>, me: Option<ResMut<Me>>, mut p: ResMut<Police>, mut depot: Depot, mut cars: Cars, mut people: Folk, mut thefts: MessageReader<Stolen>) {
     let p = &mut *p;
     let Some(mut me) = me else { // back in the menu
         if !p.units.is_empty() || !p.strays.is_empty() || p.prev.is_some() {
@@ -114,6 +114,14 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
 
     if let Some((at, n)) = p.trial && p.clock > at { p.trial = None; p.crime(n as f32, n, "Sinov"); }
 
+    // ---------- an officer is dragged out of his car
+    let mut thieves = HashMap::new();
+    for s in thefts.read() {
+        if !all.iter().any(|c| c.e == s.car && c.police) || p.stolen.contains(&s.car) { continue; }
+        thieves.insert(s.car, s.thief);
+        if s.thief == t.e { p.dragged = Some((s.car, p.clock)); p.crime(3.0, 3, "Politsiyachini tushirib, mashinasini o‘g‘irladingiz"); }
+    }
+
     // ---------- cars that are gone or that somebody took
     let mut i = 0;
     while i < p.units.len() {
@@ -122,19 +130,20 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
         let there = cars.get(u.car).ok();
         if let Some(c) = &there { u.at = c.1.vehicle; u.speed = c.1.vehicle.speed.dot(c.1.turn * Vec3::Z); }
         let (gone, mine) = (there.is_none() && u.age > 0.5, t.drives == Some(u.car));
-        if !gone && !mine && !there.is_some_and(|c| c.4) { i += 1; continue; }
+        let thief = thieves.get(&u.car).copied();
+        if !gone && !mine && thief.is_none() && !there.is_some_and(|c| c.4) { i += 1; continue; }
         let u = p.units.remove(i);
         // its officer goes after the thief on foot
-        if let Some(m) = u.man { p.strays.push(Stray { man: m, t: 0.0, grab: 0.0, gone: 0.0 }); }
         if let Some(m) = u.rider && gone { depot.commands.entity(m).try_despawn(); }
+        if let Some(m) = u.man.or(u.rider.filter(|_| !gone)) { p.strays.push(Stray { man: m, thief: thief.filter(|e| *e != t.e), t: 0.0, grab: 0.0, gone: 0.0 }); }
         if p.ticket.as_ref().is_some_and(|k| k.unit == u.id) { p.ticket = None; }
-        if !gone { depot.commands.entity(u.car).remove::<(Beat, Robot)>(); }
+        if !gone { depot.commands.entity(u.car).remove::<(Beat, Robot)>().insert(Borrowed); }
     }
     if let Some(c) = t.drives && !p.stolen.contains(&c) && all.iter().any(|s| s.e == c && s.police && !s.remote) {
         p.stolen.push(c);
         depot.commands.entity(c).insert(Borrowed);
         info!("police: the player took a patrol car");
-        p.crime(2.0, 2, "Politsiya mashinasini o‘g‘irladingiz");
+        if p.dragged.take().is_none_or(|(e, at)| e != c || p.clock - at > 20.0) { p.crime(2.0, 2, "Politsiya mashinasini o‘g‘irladingiz"); }
         p.hint = 6.0;
     }
     p.stolen.retain(|e| cars.get(*e).is_ok_and(|c| !c.4));
@@ -184,10 +193,11 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
     manage(p, dt, &t, &all, &mut depot, id, passenger.is_some());
 
     // ---------- every patrol drives
-    let folk: Vec<(DVec3, bool)> = people.iter().filter(|q| q.1.body.alive && !q.1.body.in_car()).map(|q| (q.1.body.place, q.0 == t.e)).collect();
+    let folk: Vec<(DVec3, bool)> = people.iter().filter(|q| q.1.body.alive && !q.1.body.in_car()).map(|q| (q.1.body.place, q.0 == t.e || q.3.is_some_and(|g| !g.name.is_empty()))).collect();
+    let claimed: Vec<Entity> = people.iter().filter(|q| matches!(q.1.body.mode, Mode::ToCar | Mode::Pull | Mode::Enter)).filter_map(|q| q.1.body.seat).map(|s| s.car).collect();
     let mut plans = std::mem::take(&mut p.units);
     for u in &mut plans {
-        let c = drive(p, u, dt, &t, &all, &folk, &depot);
+        let c = if claimed.contains(&u.car) { Controls { throttle: 0.0, brake: if u.speed.abs() > 0.5 { 1.0 } else { 0.0 }, steer: 0.0, handbrake: 1.0 } } else { drive(p, u, dt, &t, &all, &folk, &depot) };
         let lights = p.stars > 0 && u.job != Job::Leave || p.bust.is_some();
         let near = u.man.is_some() && gap(u.at.place, t.at) < 25.0;
         let wail = u.job == Job::Chase && p.stars > 0 && p.bust.is_none() && p.ticket.is_none() && !near;
@@ -315,8 +325,9 @@ fn drive(p: &mut Police, u: &mut Unit, dt: f32, t: &Target, all: &[Seen], folk: 
     let person = |q: DVec3, w: f64| Thing { at: [q.x, q.z], speed: [0.0; 2], width: w, length: w, person: true };
     if u.job != Job::Chase { // an easy drive at the limit
         // somebody walks right up to the car: he waits a little to see what they want
-        if on_foot && d < 6.0 && v.abs() < 4.0 { u.ask += dt; if u.ask < 10.0 { return still(u); } }
-        if d > 15.0 { u.ask = 0.0; }
+        let close = folk.iter().filter(|q| q.1).map(|q| gap(q.0, at)).fold(f32::MAX, f32::min);
+        if close < 6.0 && v.abs() < 4.0 { u.ask += dt; if u.ask < 10.0 { return still(u); } }
+        if close > 15.0 { u.ask = 0.0; }
         u.goal_t -= dt;
         if u.goal.is_none_or(|g| (g[0] - at.x).hypot(g[1] - at.z) < 40.0) || u.goal_t < 0.0 {
             let o = if u.job == Job::Patrol && d > 120.0 { t.at } else { at };
@@ -425,7 +436,9 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
     let t = Target::of(&me, hero, me.rides.and_then(|e| rides.get(e).ok()));
     let camera = depot.camera.single().ok().map(|c| c.1.translation());
     let cars: Vec<Vehicle> = rides.iter().map(|r| r.vehicle).filter(|v| gap(v.place, t.at) < 90.0).collect();
-    let busy = me.rides.filter(|_| matches!(t.mode, Mode::Enter));
+    let busy = me.rides.filter(|_| matches!(t.mode, Mode::Enter | Mode::Pull));
+    let robbed = hero.body.seat.filter(|s| s.n == 0 && matches!(t.mode, Mode::ToCar | Mode::Pull | Mode::Enter)).map(|s| s.car);
+    let friends: Vec<DVec3> = people.iter().filter(|q| q.3.is_some_and(|g| !g.name.is_empty())).map(|q| q.1.body.place).collect();
     let mut units = std::mem::take(&mut p.units);
     let first = units.iter().find(|u| u.man.is_some()).map(|u| u.id);
     let mut on_foot = units.iter().filter(|u| u.man.is_some()).count();
@@ -435,10 +448,11 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         let seat = Seat { car: u.car, n: 0 };
         // near the player somebody is seen at the wheel; the same officer gets out later
         if u.man.is_none() {
-            if let Some(m) = u.rider { let gone = people.get(m).is_err(); if d > 38.0 || gone { if !gone || u.age > 1.0 { depot.commands.entity(m).try_despawn(); u.rider = None; } } }
-            else if d < 30.0 && u.age > 0.2 && ride.driver().is_none() { u.rider = depot.officer(seat, u.at.place, u.at.heading); }
+            let near = friends.iter().map(|f| gap(u.at.place, *f)).fold(d, f32::min);
+            if let Some(m) = u.rider { let gone = people.get(m).is_err(); if near > 38.0 || gone { if !gone || u.age > 1.0 { depot.commands.entity(m).try_despawn(); u.rider = None; } } }
+            else if near < 30.0 && u.age > 0.2 && ride.driver().is_none() && ride.at_wheel.is_none() { u.rider = depot.officer(seat, u.at.place, u.at.heading); }
             let reach = if u.held > 4.0 { 48.0 } else if t.car.is_some() && u.held < 2.0 { 13.0 } else { 26.0 };
-            if p.stars == 0 || !matches!(u.job, Job::Chase | Job::Block) || !t.alive || !p.guilty || p.bust.is_some() || u.speed.abs() > 0.8 || d > reach || !u.sight || t.car.is_some() && t.speed > 2.2 || on_foot >= ON_FOOT || u.rider.is_none_or(|m| people.get(m).is_err()) { return true; }
+            if robbed == Some(u.car) || p.stars == 0 || !matches!(u.job, Job::Chase | Job::Block) || !t.alive || !p.guilty || p.bust.is_some() || u.speed.abs() > 0.8 || d > reach || !u.sight || t.car.is_some() && t.speed > 2.2 || on_foot >= ON_FOOT || u.rider.is_none_or(|m| people.get(m).is_err()) { return true; }
             on_foot += 1;
             (u.man, u.rider, u.out, u.home, u.grab, u.by, u.door) = (u.rider, None, false, 0.0, 0.0, 0.0, 0.0);
         }
@@ -520,6 +534,7 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
     // ---------- those whose car was stolen
     let mut strays = std::mem::take(&mut p.strays);
     strays.retain_mut(|s| {
+        let thief = s.thief.and_then(|e| people.get(e).ok()).map(|q| q.1.body.place);
         let Ok((_, mut q, Some(mut o), _)) = people.get_mut(s.man) else { return false };
         let q = &mut *q;
         q.want = Want::default();
@@ -528,6 +543,11 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         let (d, seen) = (gap(q.body.place, t.at), depot.on_screen(q.body.place));
         if !q.body.alive { s.gone += dt; }
         if s.gone > 20.0 && !seen || d > 60.0 && !seen || d > 160.0 || p.stars == 0 && p.bust.is_none() && s.t > 8.0 && !seen { depot.commands.entity(s.man).try_despawn(); return false; }
+        // after another player who took it, as long as there is hope; their game counts the stars
+        if let Some(at) = thief {
+            if q.body.alive && q.body.mode == Mode::Walk && s.t < 14.0 { o.follow(dt, q, at, Pace::Sprint, 2.0, None, Some(at + DVec3::Y * 1.4), &cars, &depot.town); }
+            return true;
+        }
         if !q.body.alive || q.body.mode != Mode::Walk || p.stars == 0 || p.bust.is_some() || !t.alive || d > 90.0 { return true; }
         let in_car = t.car.is_some();
         let goal = if in_car { t.at + left(t.heading) * (t.width / 2.0 + 0.75) as f64 } else { t.at };

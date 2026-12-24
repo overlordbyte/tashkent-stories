@@ -17,7 +17,7 @@ use crate::lan::{Guest, Net, Remote};
 use crate::look::{Solid, solid};
 use crate::arms::Violence;
 use crate::missions::{Ways, hud::Show, save::{Save, som}};
-use crate::people::{self, Dice, Moves, People, Person, body::{self, Mode, Pace, Seat, Want}, hero::Me, looks::{Looks, OFFICER}, pavement};
+use crate::people::{self, Dice, Moves, People, Person, body::{self, Mode, Pace, Seat, Want}, hero::Me, looks::{Looks, OFFICER}, pavement, theft::Stolen};
 use crate::traffic::{Borrowed, Streets};
 use crate::view::Chase;
 use bevy::camera::primitives::{Frustum, Sphere as Ball};
@@ -70,7 +70,8 @@ struct Ticket { unit: u32, t: f32 }
 struct Bust { t: f32, side: f32, moved: bool, note: String }
 struct Strip { e: Entity, at: DVec3, heading: f32, long: f32, t: f32, said: bool }
 /// An officer whose car is gone
-struct Stray { man: Entity, t: f32, grab: f32, gone: f32 }
+struct Stray { man: Entity, /// Who took it; None is the own player
+    thief: Option<Entity>, t: f32, grab: f32, gone: f32 }
 /// Where the player was seen last
 #[derive(Clone, Copy, Default)]
 struct Last { at: DVec3, heading: f32, speed: f32 }
@@ -85,6 +86,8 @@ pub struct Police {
     units: Vec<Unit>, strays: Vec<Stray>, trail: Trail, last: Last, prev: Option<DVec3>, ticket: Option<Ticket>, bust: Option<Bust>, strip: Option<Strip>,
     /// Police cars that the player has stolen
     stolen: Vec<Entity>, hint: f32,
+    /// Out of this one the player has just dragged the officer, and when
+    dragged: Option<(Entity, f32)>,
     /// The player can be blamed: alive, free, and not only a passenger. `driver`: stars of whoever drives them
     guilty: bool, driver: u8,
     fallen: HashMap<Entity, bool>, was: HashMap<Entity, Vec3>, hit: f32, line: Option<Line>, line_t: f32,
@@ -96,7 +99,7 @@ impl Default for Police {
     fn default() -> Self {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
         Police { stars: 0, enabled: true, heat: 0.0, seen: false, hidden: 0.0, chase: 0.0, clock: 0.0, look: 0.0, turn: 0, plan: 0.0, wait: 6.0, block: 20.0, frame: 0, ids: 0, dice: Dice::new(seed),
-            units: Vec::new(), strays: Vec::new(), trail: Trail::default(), last: Last::default(), prev: None, ticket: None, bust: None, strip: None, stolen: Vec::new(), hint: 0.0, guilty: false, driver: 0,
+            units: Vec::new(), strays: Vec::new(), trail: Trail::default(), last: Last::default(), prev: None, ticket: None, bust: None, strip: None, stolen: Vec::new(), hint: 0.0, dragged: None, guilty: false, driver: 0,
             fallen: HashMap::new(), was: HashMap::new(), hit: 9.0, line: None, line_t: 0.0, text: (String::new(), 0.0), pop: 0.0, trial: None }
     }
 }

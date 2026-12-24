@@ -9,7 +9,7 @@ use crate::garage::Garage;
 use crate::lan::{Guest, Net, Remote};
 use crate::look::{Level, Quality, Solid as Skin, solid};
 use crate::pak;
-use crate::people::{Person, Ride, hero::Me};
+use crate::people::{Person, Ride, body::Mode, hero::Me};
 use bevy::camera::{primitives::{Frustum, Sphere as Ball}, visibility::VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -28,6 +28,7 @@ pub const KERB: u8 = 250;
 /// A vehicle of the street: `driver` is its number in the traffic, 0 when nobody drives it. It comes and goes with the street
 #[derive(Component, Debug)]
 pub struct Passing { driver: u32, pub number: u16, pub was: Option<Key>, rest: f32, calm: f32 }
+impl Passing { pub fn new(driver: u32, number: u16, was: Option<Key>) -> Passing { Passing { driver, number, was, rest: 0.0, calm: 0.0 } } }
 /// Stands at the kerb, only drawn until something touches it
 #[derive(Component)]
 pub struct Parked;
@@ -42,6 +43,9 @@ pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: Ha
     pub taken: HashSet<Key>, pub on: bool }
 /// One place at the kerb. `at` is None while it has not been looked at; `free` whether a car can stand there
 struct Spot { gid: u32, kind: u8, colour: u8, lane: Arc<Lane>, s: f64, side: f64, turn: f64, at: [f64; 2], free: Option<Option<[f64; 4]>>, here: Option<Entity> }
+
+impl Streets { /// This vehicle on the stage belongs to that driver of the traffic
+    pub fn put(&mut self, driver: u32, e: Entity) { self.stage.insert(driver, e); } }
 
 pub fn most(l: Level) -> usize { match l { Level::Low => 22, Level::Medium => 34, _ => 44 } }
 
@@ -76,6 +80,10 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     let centre = hero.body.place;
     let players: Vec<[f64; 2]> = people.iter().filter(|p| p.2.is_some_and(|g| !g.name.is_empty())).map(|p| [p.1.body.place.x, p.1.body.place.z]).collect();
 
+    // somebody is about to get in or drag the driver out: these stay where they are, and the player's own choice comes over from another game
+    let wanted: HashSet<Entity> = people.iter().filter(|p| matches!(p.1.body.mode, Mode::ToCar | Mode::Pull)).filter_map(|p| p.1.body.seat).map(|s| s.car).collect();
+    let chosen = hero.body.seat.filter(|s| s.n == 0 && matches!(hero.body.mode, Mode::ToCar | Mode::Pull)).map(|s| s.car);
+
     // ---------- what is loose, and what drivers must look out for
     let mut others: Vec<Solid> = Vec::new();
     let mut guests = 0;
@@ -91,7 +99,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         if ride.driver().is_some() { // a person took it: from now on it is a vehicle like the player's own
             if let Some(d) = s.traffic.find(p.driver) { d.gone = true; }
             s.stage.remove(&p.driver);
-            commands.entity(e).remove::<(Passing, Robot)>();
+            commands.entity(e).remove::<(Passing, Robot)>().insert(Borrowed);
             ride.blink = 0;
             continue;
         }
@@ -101,6 +109,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             continue;
         };
         if d.rails {
+            if wanted.contains(&e) { d.wait(0.5); }
             if !jolts.iter().any(|j| j.0 == e) && !touched(e, &ride, &movers, dt) { continue; }
             d.rails = false;
             (p.rest, p.calm) = (0.0, 0.0);
@@ -120,7 +129,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         if let Some(mut r) = robot { r.0 = Controls { throttle: 0.0, brake: if !hit { 0.0 } else if speed > 0.4 { 0.9 } else { 0.0 }, steer: 0.0, handbrake: if hit && speed.abs() < 1.0 { 1.0 } else { 0.0 } }; }
         let (id, stands) = (d.id, v.speed.length() < 0.3 && ride.turn.mul_vec3(Vec3::Y).y > 0.8);
         ride.blink = if hit { 3 } else { 0 };
-        if !d.stalled && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
+        if !d.stalled && !wanted.contains(&e) && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
             if s.traffic.rejoin(id) { debug!("{id} drives on after {:.1} s", p.rest); commands.entity(e).remove::<(Mine, Robot)>(); } else { p.rest = 0.5; }
         }
     }
@@ -170,7 +179,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         let at = r.vehicle.place;
         let own = at.distance(centre);
         // clearly nearer, so that a vehicle between two players does not go to and fro
-        if own > 200.0 || !players.iter().all(|p| (at.x - p[0]).hypot(at.z - p[1]) > own + 25.0) { continue; }
+        if chosen != Some(e) && (own > 200.0 || !players.iter().all(|p| (at.x - p[0]).hypot(at.z - p[1]) > own + 25.0)) { continue; }
         let speed = r.vehicle.speed.dot(r.turn * Vec3::Z).max(0.0) as f64;
         let Some(d) = s.traffic.adopt(r.kind, at.to_array(), r.vehicle.heading as f64, speed) else { continue };
         let (number, was) = (numbers.next(), Some(r.key));

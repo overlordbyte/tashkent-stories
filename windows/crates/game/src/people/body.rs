@@ -16,11 +16,17 @@ use std::sync::Arc;
 /// Seconds from standing at the door to sitting with it shut, and back
 pub const IN: f32 = 1.4;
 pub const OUT: f32 = 1.4;
+/// Pulling a driver out: seconds until both hands have hold of him, from then until he is out, and until he is out of the way
+const GRAB: f32 = 0.5;
+const DRAG: f32 = 0.45;
+const CLEAR: f32 = 0.62;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
-pub enum Mode { #[default] Walk, ToCar, Enter, Seat, Exit, Fall, Rise }
-impl Mode { pub const ALL: [Mode; 7] = [Mode::Walk, Mode::ToCar, Mode::Enter, Mode::Seat, Mode::Exit, Mode::Fall, Mode::Rise]; }
+pub enum Mode { #[default] Walk, ToCar, Enter, Seat, Exit, Fall, Rise, /// at the open door, dragging the driver out
+    Pull, /// being dragged out
+    Pulled }
+impl Mode { pub const ALL: [Mode; 9] = [Mode::Walk, Mode::ToCar, Mode::Enter, Mode::Seat, Mode::Exit, Mode::Fall, Mode::Rise, Mode::Pull, Mode::Pulled]; }
 
 /// What the person wants to do now
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,6 +55,12 @@ const PLANT: Plant = Plant { on: false, at: DVec2::ZERO, yaw: 0.0, off: Vec2::ZE
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Seat { pub car: Entity, pub n: u8 }
 
+/// Where the driver can be taken hold of, in the car's space: upper arm, forearm, chest
+pub type Grip = [Vec3; 3];
+/// `held`: a key was held already when it began; `at`: when the driver let go of the wheel
+#[derive(Default)]
+struct Tug { held: bool, at: Option<f32>, last: Option<Grip> }
+
 struct GetUp { clip: ClipId, mirror: bool, t: f32, rate: f32 }
 
 pub struct Body {
@@ -65,10 +77,13 @@ pub struct Body {
     t: f32, dice: Dice, a: f32, rest: bool, blend: (ClipId, ClipId, f32), goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
     drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, air: f32, jump_t: f32, jumped: bool, lead: f32, foot_h: [f32; 2], look: Vec2, sway: Vec2,
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
-    snap: Pose, mix: (f32, f32), pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32,
+    snap: Pose, mix: (f32, f32), pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32, join: f32, tug: Option<Tug>,
     /// What the hands do with a weapon
     pub hold: Option<Box<Hold>>, /// the way the last blow went
     pub blow: Vec3,
+    /// The person in the seat that this one walks to, if they may be pulled out; set anew before every step (theft.rs)
+    pub grip: Option<Grip>, /// somebody is certainly in there, but not on the stage yet
+    pub soon: bool,
 }
 
 fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }
@@ -90,7 +105,7 @@ impl Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, a: 0.0, rest: true, blend: (gaits[1].clip, gaits[1].clip, 0.0), goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, air: 0.0, jump_t: -1.0, jumped: false, lead: 0.0, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, hold: None, blow: Vec3::ZERO,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, hold: None, blow: Vec3::ZERO,
         };
         b.locomotion(0.0);
         b.rig.work_out(&b.pose, &mut b.shape);
@@ -101,7 +116,7 @@ impl Body {
     pub fn stand(&mut self, place: DVec3, heading: f32) {
         (self.place, self.heading, self.dir) = (place, heading, heading);
         (self.speed, self.velocity, self.up_speed, self.grounded, self.a, self.rest) = (0.0, Vec3::ZERO, 0.0, true, 0.0, true);
-        (self.health, self.alive, self.seat, self.fall, self.up, self.door) = (100.0, true, None, None, None, 0.0);
+        (self.health, self.alive, self.seat, self.fall, self.up, self.door, self.tug) = (100.0, true, None, None, None, 0.0, None);
         (self.drop, self.drop_v, self.flinch, self.flinch_v, self.mix, self.plant, self.leg_yaw) = (0.0, 0.0, Vec3::ZERO, Vec3::ZERO, (0.0, 1.0), [PLANT; 2], 0.0);
         self.set(Mode::Walk);
         self.root = (place, ry(heading));
@@ -123,7 +138,7 @@ impl Body {
     fn set(&mut self, m: Mode) { self.mode = m; self.t = 0.0; }
     /// On their feet and able to do what they want
     pub fn free(&self) -> bool { self.alive && self.mode == Mode::Walk && self.grounded }
-    pub fn in_car(&self) -> bool { matches!(self.mode, Mode::Enter | Mode::Seat | Mode::Exit) }
+    pub fn in_car(&self) -> bool { matches!(self.mode, Mode::Enter | Mode::Seat | Mode::Exit | Mode::Pull | Mode::Pulled) }
     pub fn chest(&self) -> DVec3 { self.fall.as_ref().map_or(self.place + DVec3::Y * 0.96, Fall::chest) }
 
     // ---------- one step
@@ -177,7 +192,7 @@ impl Body {
         self.alive = false;
         self.events.push(Event::Died);
         match self.mode {
-            Mode::Walk | Mode::ToCar | Mode::Rise => { self.seat = None; let (v, d, y) = (self.velocity, dir.with_y(0.0), self.place.y); let m = Muscle { legs: [self.dice.between(0.2, 0.5), self.dice.between(0.2, 0.5)], core: 0.7, brace: 0.0 }; self.fall_down(m, move |p| v + d * (((p.y - y) as f32 - 0.6) * 0.9).clamp(0.0, 0.9)); }
+            Mode::Walk | Mode::ToCar | Mode::Rise | Mode::Pull | Mode::Pulled => { (self.door, self.tug) = (0.0, None); self.seat = None; let (v, d, y) = (self.velocity, dir.with_y(0.0), self.place.y); let m = Muscle { legs: [self.dice.between(0.2, 0.5), self.dice.between(0.2, 0.5)], core: 0.7, brace: 0.0 }; self.fall_down(m, move |p| v + d * (((p.y - y) as f32 - 0.6) * 0.9).clamp(0.0, 0.9)); }
             Mode::Fall => if let Some(f) = &mut self.fall { f.let_go(); },
             _ => {}
         }
@@ -205,7 +220,7 @@ impl Body {
             if self.t < 0.05 { self.held = push; } else if !push { self.held = false; } // keys still held from before do not call it off
             let off = if push { !self.held && self.t > 0.3 } else { self.t > 9.0 };
             if off || r.vehicle.speed.length() > 2.0 { self.seat = None; self.set(Mode::Walk); }
-            else if g == door && far < 0.42 { self.begin_enter(r); self.in_cabin(1e-4, want, city, r); return; }
+            else if g == door && far < 0.42 { if self.grip.is_some() || self.soon { self.begin_pull(r); } else { self.begin_enter(r); } self.in_cabin(1e-4, want, city, r); return; }
             else {
                 d.x *= sd;
                 let d = ry(r.vehicle.heading) * d.normalize_or_zero() * if g == door { (far * 0.6).clamp(0.35, 1.0) } else { 1.0 };
@@ -712,12 +727,28 @@ impl Body {
     /// Gets out whatever the car does: another player's game has decided it
     pub fn climb_out(&mut self) { self.set(Mode::Exit); }
 
+    /// At the door already, with somebody at the wheel
+    pub fn board_full(&mut self, seat: Seat, r: &Ride) { self.seat = Some(seat); self.begin_pull(r); }
+    fn begin_pull(&mut self, r: &Ride) { self.begin_enter(r); self.tug = Some(Tug { held: true, ..default() }); self.set(Mode::Pull); }
+    /// Has hold of the driver, who has to come out now
+    pub fn tears(&self) -> bool { self.mode == Mode::Pull && self.t > GRAB && self.grip.is_some() && self.tug.as_ref().is_some_and(|t| t.at.is_none()) }
+    /// Reaches into an empty seat
+    pub fn grasps(&self) -> bool { self.mode == Mode::Pull && self.grip.is_none() && self.tug.as_ref().is_some_and(|t| t.at.is_none()) }
+    /// He comes: from now on the car is as good as taken
+    pub fn torn(&mut self) { let t = self.t; if let Some(q) = &mut self.tug { q.at = Some(t); } }
+    /// The driver is out of the seat, or there was none
+    pub fn has_won(&self) -> bool { match self.mode { Mode::Pull => self.tug.as_ref().is_some_and(|t| t.at.is_some()), Mode::Enter | Mode::Seat => true, _ => false } }
+    /// Somebody drags this person out of the seat
+    pub fn pulled(&mut self) -> bool { if self.mode != Mode::Seat { return false; } self.set(Mode::Pulled); true }
+    /// What a hand can take hold of, in the car's space
+    pub fn grasp(&self) -> Grip { [UPPER_ARM, FOREARM, SPINE2].map(|b| self.shape.p[b]) }
+
     fn begin_enter(&mut self, r: &Ride) {
         let yaw = turn_of(self.heading - r.vehicle.heading);
         self.snap = self.pose.clone();
         self.snap.hips = ry(yaw) * self.snap.hips + r.vehicle.inside(self.place);
         self.snap.turn[HIPS] = ry(yaw) * self.snap.turn[HIPS];
-        (self.speed, self.velocity, self.car_v) = (0.0, Vec3::ZERO, None);
+        (self.speed, self.velocity, self.car_v, self.join) = (0.0, Vec3::ZERO, None, 0.0);
         self.set(Mode::Enter);
     }
 
@@ -740,13 +771,16 @@ impl Body {
         self.sway.y += ((a.x * 0.022).clamp(-0.3, 0.3) - self.sway.y) * k;
         self.look.x += (r.steer * 0.45 * self.alive as u8 as f32 - self.look.x) * (dt * 4.0).min(1.0);
         self.idle_t += dt;
+        self.join += dt;
         match self.mode {
+            Mode::Pull => self.pull(want, city, r, n),
+            Mode::Pulled => self.dragged(r, n),
             Mode::Enter => {
                 let t = self.t / IN;
                 let u = ((t - 0.26) / 0.56).clamp(0.0, 1.0);
                 self.doors(if t < 0.86 { ss(0.1, 0.28, t) } else { 1.0 - ss(0.88, 0.98, t) });
                 self.cabin(r, n, u, (ss(0.02, 0.1, t) * (1.0 - ss(0.3, 0.42, t)), 1.0 - ss(0.1, 0.28, t)), ss(0.8, 0.87, t) * (1.0 - ss(0.96, 1.0, t)));
-                if self.t < 0.3 { self.pose.blend(&self.snap, 1.0 - ss(0.0, 0.3, self.t)); self.rig.work_out(&self.pose, &mut self.shape); }
+                if self.join < 0.3 { self.pose.blend(&self.snap, 1.0 - ss(0.0, 0.3, self.join)); self.rig.work_out(&self.pose, &mut self.shape); }
                 if t >= 1.0 { self.doors(0.0); self.events.push(Event::Seated); self.set(Mode::Seat); }
             }
             Mode::Exit => {
@@ -758,6 +792,76 @@ impl Body {
             }
             _ => self.cabin(r, n, 1.0, (0.0, 0.0), 0.0),
         }
+    }
+
+    /// Opens the door, takes the driver by arm and chest with both hands, leans back and throws him past
+    fn pull(&mut self, want: &Want, city: &dyn City, r: &Ride, n: u8) {
+        let Some(mut q) = self.tug.take() else { return self.set(Mode::Enter) };
+        let (t, k) = (self.t, self.rig.scale);
+        let push = want.go.length() > 0.5;
+        if !push { q.held = false; }
+        if q.at.is_none() {
+            if push && !q.held || r.vehicle.speed.length() > 2.0 { return self.step_out(r, n, city); } // thought better of it, or the car drives off
+            if self.grip.is_none() && (!self.soon || t > 1.6) { (self.t, self.join, self.mode) = (0.2 * IN, 0.15, Mode::Enter); return; } // nobody there after all
+        }
+        if self.grip.is_some() { q.last = self.grip; }
+        let e = q.at.map_or(0.0, |at| t - at);
+        let (x0, z0) = (r.cabin.door_x(), r.cabin.door_z(n));
+        let g = ss(0.26, GRAB, t) * (1.0 - ss(DRAG - 0.03, DRAG + 0.12, e));
+        let back = ss(0.02, DRAG, e);
+        let give = back * (1.0 - ss(DRAG, CLEAR, e));
+        self.doors(ss(0.03, 0.26, t));
+        let p = &mut self.pose;
+        self.lib.motion.sample(self.idle, self.idle_t, k, p, true, false);
+        p.hips = Vec3::new(x0 + 0.04 + 0.2 * give - 0.14 * g * (1.0 - back), p.hips.y - 0.1 * g - 0.05 * give, z0 - 0.36);
+        p.add(HIPS, ry(-lerp(0.7, 1.15, g) + give * 0.75));
+        let lean = 0.5 * g * (1.0 - back) - 0.22 * give;
+        for (b, w) in [(SPINE, 0.45), (SPINE1, 0.35), (SPINE2, 0.2)] { p.add(b, rx(lean * w * 1.6) * ry(0.35 * give * w)); }
+        p.add(NECK, rx(0.12 * g));
+        self.rig.work_out(&self.pose, &mut self.shape);
+        // wide, bent legs take the weight; the feet stay where they were put
+        let foot = |x: f32, z: f32| ry(-1.0) * Vec3::new(x, 0.0, z) + Vec3::new(x0 + 0.06, 0.1 * k, z0 - 0.36);
+        self.foot(0, foot(0.13, 0.2 - 0.02 * back), 1.0, None);
+        self.foot(1, foot(-0.15, -0.2), 1.0, None);
+        self.rig.set(of(FOOT, 0), ry(-0.8), &mut self.pose, &mut self.shape);
+        self.rig.set(of(FOOT, 1), ry(-1.35), &mut self.pose, &mut self.shape);
+        self.rig.work_out(&self.pose, &mut self.shape);
+        if g > 0.0 && let Some([arm, fore, chest]) = q.last {
+            self.hand(1, arm.lerp(chest, 0.35) + Vec3::new(0.05, 0.07, 0.06), g, Some(Vec3::new(0.4, -0.7, -0.5)));
+            self.hand(0, arm.lerp(fore, 0.6) + Vec3::new(0.05, 0.02, 0.02), g, Some(Vec3::new(0.5, -0.7, 0.3)));
+            for (s, m) in [(0, -1.0), (1, 1.0)] { for b in INDEX..INDEX + 12 { self.pose.add(of(b, s), rz(m * 0.6 * g)); } }
+        }
+        self.pose.blend(&self.snap, 1.0 - ss(0.0, 0.22, t));
+        self.rig.work_out(&self.pose, &mut self.shape);
+        let w = if q.at.is_none() { ss(0.0, 0.1, t) * (1.0 - ss(0.26, 0.36, t)) } else { 0.0 };
+        if w > 0.0 { self.hand(1, Vec3::new(lerp(r.cabin.size.x / 2.0 + 0.03, x0 - 0.15, ss(0.05, 0.26, t)), 0.88, z0 - 0.13), w, Some(Vec3::new(-0.2, -0.8, -0.6))); self.rig.work_out(&self.pose, &mut self.shape); }
+        if e > CLEAR { self.snap = self.pose.clone(); (self.t, self.join, self.mode) = (0.24 * IN, 0.0, Mode::Enter); return; }
+        self.tug = Some(q);
+    }
+
+    /// Half a second in somebody's hands, then onto the road
+    fn dragged(&mut self, r: &Ride, n: u8) {
+        let u = self.t / DRAG;
+        let (k, fly) = (ss(0.0, 0.9, u), ss(0.0, 0.4, u));
+        self.cabin(r, n, 1.0 - 0.66 * k, (0.0, 0.0), 0.0);
+        self.pose.add(SPINE, rz(-0.35 * fly));
+        self.pose.add(SPINE1, rz(-0.25 * fly) * rx(-0.15 * fly));
+        self.pose.add(HEAD, rz(0.3 * fly));
+        self.rig.work_out(&self.pose, &mut self.shape);
+        let h = self.shape.p[SPINE2];
+        self.hand(0, h + Vec3::new(0.5, 0.12 + 0.1 * (u * 9.0).sin(), 0.12), fly, None);
+        self.hand(1, h + Vec3::new(-0.22 + 0.4 * k, 0.3 + 0.08 * (u * 11.0 + 1.0).sin(), 0.34), fly, None);
+        self.rig.work_out(&self.pose, &mut self.shape);
+        if u < 1.0 { return; }
+        let v = ry(r.vehicle.heading) * Vec3::new(2.5, 0.25, -0.55) + r.vehicle.speed;
+        let up = r.vehicle.place.y;
+        (self.seat, self.door) = (None, 0.0);
+        self.velocity = v;
+        let m = self.awake();
+        self.events.push(Event::Left);
+        self.fall_down(m, move |p| v * lerp(0.5, 1.12, (((p.y - up) / 1.2) as f32).clamp(0.0, 1.0)));
+        if let Some(f) = &mut self.fall { f.inside = [true; super::fall::J]; }
+        self.hurt(4.0, Vec3::NEG_Y);
     }
 
     /// From the car's space back into the world, beside the door
@@ -794,8 +898,14 @@ impl Body {
         p.turn[HIPS] = p.turn[HIPS].slerp(Quat::IDENTITY, w);
         let (a, b, e) = (ss(0.0, 0.45, u), ss(0.25, 0.8, u), ss(0.6, 1.0, u));
         p.hips = Vec3::new(lerp(lerp(x0, s.x + 0.42, a), s.x, b), lerp(lerp(stand, 0.72, a), s.y, ss(0.35, 0.9, u)), lerp(z0, s.z, ss(0.0, 0.6, u)));
+        // the seat of a lorry is high: climbs up first, then in
+        let high = if guest { 0.0 } else { ((s.y - 0.85) / 0.5).clamp(0.0, 1.0) };
+        if high > 0.0 {
+            p.hips.y = lerp(p.hips.y, lerp(stand, s.y, ss(0.0, 0.62, u)) + 0.1 * (PI * (u / 0.9).min(1.0)).sin(), high);
+            p.hips.x = lerp(p.hips.x, lerp(lerp(x0, c.size.x / 2.0 + 0.12, ss(0.0, 0.35, u)), s.x, ss(0.42, 0.86, u)), high);
+        }
         if e > 0.0 && !c.open { p.hips.y -= e * (s.y + 0.98 - (c.size.z - 0.17)).clamp(0.0, 0.15); } // a low roof: sits deeper
-        let duck = (PI * (u * 1.05).min(1.0)).sin();
+        let duck = (PI * (u * 1.05).min(1.0)).sin() * (1.0 - 0.65 * high);
         let rec = -0.3 * e;
         let (sw, f) = (self.sway, self.flinch);
         p.add(HIPS, rx(rec * 0.8 + duck * 0.3));
@@ -812,7 +922,7 @@ impl Body {
         let z1 = z0 + 0.02;
         let gas = if guest { 0.0 } else { r.gas.clamp(0.0, 1.0) * 0.03 };
         let (r0, r1) = (Vec3::new(x0 - 0.1, 0.1 * k, z1), Vec3::new(s.x - 0.1, fy, s.z + 0.66 + reach + gas));
-        let l0 = arc(Vec3::new(x0 + 0.1, 0.1 * k, z1), Vec3::new(c.size.x / 2.0 + 0.2, 0.1 * k, z1 + 0.12), ((u - 0.3) / 0.2).clamp(0.0, 1.0), 0.05);
+        let l0 = arc(Vec3::new(x0 + 0.1, 0.1 * k, z1), Vec3::new(c.size.x / 2.0 + 0.2, lerp(0.1 * k, s.y - 0.75, high), z1 + 0.12), ((u - 0.3 + 0.18 * high) / 0.2).clamp(0.0, 1.0), 0.05);
         let l1 = Vec3::new(s.x + 0.12, fy - 0.02, s.z + 0.6 + reach);
         let (tr, tl) = (((u - 0.06) / 0.44).clamp(0.0, 1.0), ((u - 0.52) / 0.44).clamp(0.0, 1.0));
         self.foot(1, arc(r0, r1, tr, 0.26), 1.0, Some(Vec3::new(-0.1, 0.8, 0.7)));

@@ -6,7 +6,7 @@ use crate::city::{Eye, Town};
 use crate::metro;
 use crate::traffic::{Parked, Passing, Streets};
 use crate::police::{Officer, Police};
-use crate::people::{self, Moves, People, Person, body::{Body, HERO, Mode, Pace, Paces, STREET, Seat, Want}, crowd::Passer, hero::Me, looks::Looks};
+use crate::people::{self, Moves, People, Person, body::{Body, HERO, Mode, Pace, Paces, STREET, Seat, Want}, crowd::Passer, hero::Me, looks::Looks, theft::Folk};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::net::{CarState, Client, Host, Key, MAX_CROWD, MAX_VEHICLES, PersonState, PlayerState, RATE, RideState, VehicleState};
@@ -165,7 +165,11 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         if !b.alive && s.alive { b.stand(place, heading); }
         match (mode, seat) {
             (Mode::Enter, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board(seat, r); }
-            (Mode::Seat, Some((seat, _))) if !b.in_car() || b.seat != Some(seat) => b.sit(seat),
+            (Mode::Pull, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board_full(seat, r); }
+            // here a driver may be out of the seat a moment before the game that moves them has heard of it
+            (Mode::Seat, Some((seat, _))) if (!b.in_car() || b.seat != Some(seat)) && (b.mode != Mode::Fall || g.apart > 1.0) => b.sit(seat),
+            (Mode::Pulled, Some(_)) => { b.pulled(); }
+            (Mode::Fall, _) if b.mode == Mode::Seat && g.apart > 0.4 => { b.pulled(); }
             (Mode::Exit, Some((seat, _))) if b.mode == Mode::Seat && b.seat == Some(seat) => { b.climb_out(); }
             _ => {}
         }
@@ -175,7 +179,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         g.apart = if same { 0.0 } else { g.apart + dt };
         let s = &g.state;
         if mode == Mode::Fall && b.alive && matches!(b.mode, Mode::Walk | Mode::ToCar | Mode::Rise) && g.apart < 0.5 { b.knock(speed); }
-        if b.mode != Mode::Walk { if g.apart > if b.mode == Mode::Exit { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
+        if b.mode != Mode::Walk { if g.apart > if matches!(b.mode, Mode::Exit | Mode::Pull) { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
         if b.pinned != sits { (b.pinned, b.act) = (sits, sits.then_some(moves.0.sit)); }
         if sits { (b.place, b.heading) = (place, heading); continue; }
         // on foot: walks as told, and what is left of the difference melts away
@@ -200,7 +204,7 @@ fn state_of(p: &Person, note: u8, rides: &Query<(Entity, &Ride, Option<&Mine>)>)
 }
 
 /// Tells the others, up to 128 times a second; people in the street 20 times
-fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, police: Res<Police>, officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(&Ride, &Mine), Without<Passing>>) {
+fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, (crowd, folk): (Query<(&Passer, &Person)>, Query<(&Folk, &Person)>), police: Res<Police>, officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(&Ride, &Mine), Without<Passing>>) {
     let (Some(me), Net { client: Some(c), sent, crowd_sent, traffic_sent, .. }) = (me, &mut *net) else { return };
     let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
     if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
@@ -216,7 +220,7 @@ fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, p
     }
     if due(crowd_sent, 20.0) {
         *crowd_sent = Some(Instant::now());
-        let list: Vec<_> = officers.iter().map(|(o, p)| (o.number, state_of(p, p.body.tablet.as_ref().and_then(|t| t.write).map_or(0, |w| 1 + (w * 250.0) as u8), &rides))).chain(crowd.iter().map(|(n, p)| (n.number, state_of(p, 0, &rides)))).take(MAX_CROWD).collect();
+        let list: Vec<_> = officers.iter().map(|(o, p)| (o.number, state_of(p, p.body.tablet.as_ref().and_then(|t| t.write).map_or(0, |w| 1 + (w * 250.0) as u8), &rides))).chain(folk.iter().map(|(n, p)| (n.0, state_of(p, 0, &rides)))).chain(crowd.iter().map(|(n, p)| (n.number, state_of(p, 0, &rides)))).take(MAX_CROWD).collect();
         c.send_crowd(&list);
     }
 }
