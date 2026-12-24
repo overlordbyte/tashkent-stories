@@ -104,7 +104,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (car) { const p = me(); if (p !== car) spot(g, X(car.position.x), Y(car.position.z), 6); arrow(g, X(p.position.x), Y(p.position.z), p.heading, 11); }
   }
   const locked = () => plugins.some((p) => p.locked);
-  const seated = () => !hero || !!hero.car && hero.mode !== 'toCar' && !hero.riding, driving = () => !hero || (hero.mode === 'seat' && hero.alive), me = () => (seated() ? car : hero);
+  const seated = () => !hero || hero.car === car && hero.mode !== 'toCar' && !hero.riding, /* not while the hero opens the door of a car that is not theirs yet */ driving = () => !hero || (hero.mode === 'seat' && hero.alive), me = () => (seated() ? car : hero);
   function spot(g, x, y, r, c = '#0e8f97') { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.fill(); g.stroke(); }
   function arrow(g, x, y, h, r) { g.save(); g.translate(x, y); g.rotate(Math.PI - h); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.75, r * 0.8); g.lineTo(0, r * 0.4); g.lineTo(-r * 0.75, r * 0.8); g.closePath(); g.fillStyle = '#d8322a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.fill(); g.restore(); }
   function makeMini() { span = { x: -14000, z: -18000, s: 0.075 }; img = document.createElement('canvas'); img.width = 36000 * span.s; img.height = 37000 * span.s; const g = img.getContext('2d'); g.fillStyle = DARK.bg; g.fillRect(0, 0, img.width, img.height); drawMap(g, (x) => (x - span.x) * span.s, (z) => (z - span.z) * span.s, span.s); }

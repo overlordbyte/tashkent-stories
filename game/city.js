@@ -55,7 +55,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mesh = (r, mat, parent, uv) => meshes(r, mat, parent, uv).next().value;
 
   // ---------- trees and lamps
-  const trees = createTrees({ THREE, q, look, uni, renderer }), detail = createDetail({ THREE, look, q, mesh, dress: (near) => (crew ? crew.work({ near }) : Promise.resolve().then(() => mine().dress(near))) });
+  const trees = createTrees({ THREE, q, look, uni, renderer, base }), detail = createDetail({ THREE, look, q, mesh, dress: (near) => (crew ? crew.work({ near }) : Promise.resolve().then(() => mine().dress(near))) });
   scene.add(trees.group); if (detail.grass) scene.add(detail.grass);
   const merge = (list) => { const P = [], N = []; for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return o; };
   const arm = (x0, y0, x1, y1, r) => { const L = Math.hypot(x1 - x0, y1 - y0); return new THREE.CylinderGeometry(r, r, L, 6, 1, true).translate(0, L / 2, 0).rotateZ(-Math.atan2(x1 - x0, y1 - y0)).translate(x0, y0, 0); };
@@ -250,7 +250,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   }
 
   const get = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
-  const ready = Promise.all([get('meta.json'), get('models.json').catch(() => []), look.ready.catch((e) => console.warn('surface textures', e)), get('choyxona.json').catch(() => [])]).then(([m, md, , tc]) => { tea = tc; meta = m; TS = m.ts; models = md; have = new Set(m.tiles.map((t) => t.join('_'))); hire(); tvMesh = tower(...ll(69.28482, 41.34568)); return m; });
+  const ready = Promise.all([get('meta.json'), get('models.json').catch(() => []), Promise.all([look.ready, trees.ready]).catch((e) => console.warn('surface textures', e)), get('choyxona.json').catch(() => [])]).then(([m, md, , tc]) => { tea = tc; meta = m; TS = m.ts; models = md; have = new Set(m.tiles.map((t) => t.join('_'))); hire(); tvMesh = tower(...ll(69.28482, 41.34568)); return m; });
   setTime('day');
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */

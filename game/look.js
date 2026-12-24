@@ -2,8 +2,8 @@
 
 export const QUALITY = {
   low: { name: 'Past', radius: 1000, fine: 230, poles: 260, lamps: 0, near: 48, mid: 160, shadow: 1024, reach: 50, tex: 512, fac: 256, relief: false, rooms: false, detail: 70, grass: 0, post: 0, ratio: 1.25 },
-  medium: { name: 'Oʻrta', radius: 1500, fine: 340, poles: 420, lamps: 3, near: 60, mid: 260, shadow: 2048, reach: 95, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, grass: 28, post: 1, ratio: 1.25 },
-  high: { name: 'Yuqori', radius: 2000, fine: 520, poles: 700, lamps: 5, near: 115, mid: 400, shadow: 4096, reach: 170, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, grass: 45, post: 2, ratio: 1.75 },
+  medium: { name: 'Oʻrta', radius: 1500, fine: 340, poles: 420, lamps: 3, near: 60, mid: 260, shadow: 2048, reach: 95, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, leaf: 2048, grass: 28, post: 1, ratio: 1.25 },
+  high: { name: 'Yuqori', radius: 2000, fine: 520, poles: 700, lamps: 5, near: 115, mid: 400, shadow: 4096, reach: 170, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, leaf: 2048, grass: 45, post: 2, ratio: 1.75 },
 };
 
 // top, low: sky overhead and at the horizon; env: strength of sky light; exp: exposure

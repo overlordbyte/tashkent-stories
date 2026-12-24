@@ -46,7 +46,7 @@ export function createFleet({ THREE: T, GLTFLoader, scene, city, camera, createC
     // Tyres get another name, so createCar() keeps them rigid: bending them under load every frame was the largest cost of a chase
     if (/lod0/.test(url)) return new Promise(() => {}); return (template ??= new GLTFLoader().loadAsync(url).then((g) => { wrapPaint(T, g.scene, livery()); rigid(T, g.scene); return g; }).catch((e) => { template = null; throw e; })); } }
   function make() {
-    const car = createCar({ THREE: T, scene, city, GLTFLoader: Light, carBase, camera, sound: false, effects }); car.police = true; car.locked = true; car.siren = false; car.object.name = 'politsiya';
+    const car = createCar({ THREE: T, scene, city, GLTFLoader: Light, carBase, camera, effects }); car.police = true; car.locked = true; car.siren = false; car.object.name = 'politsiya';
     car.object.children.filter((o) => o.isLight).forEach((l) => { l.visible = false; });
     fit(car); const off = car.dispose; car.dispose = () => { off(); car.unfit(); }; return car;
   }

@@ -115,12 +115,12 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
   }
 
   function stepCar(g, s, dt) {
-    const A = s.a.c, B = s.b.c, lose = () => { const p = g.person; if (p.car === g.car && g.ok) p.revive(p.position.x, p.position.z, p.heading); g.car.dispose(); g.car = null; }; if (!B) { if (g.car) lose(); return; }
-    if (g.car && (g.car.model !== B[0] || g.car.color !== B[1])) lose(); g.car ??= createGhostCar(g.id, B[0], B[1]);
+    const A = s.a.c, B = s.b.c, lose = () => { const p = g.person; if (p.car === g.car && g.ok) p.revive(p.position.x, p.position.z, p.heading); g.car.unfit?.(); g.car.dispose(); g.car = null; }; if (!B) { if (g.car) lose(); return; }
+    const police = B[1] === '#fbfbfa/ppx', color = police ? '#ppx' : B[1]; if (g.car && (g.car.model !== B[0] || g.car.color !== color)) lose(); if (!g.car) { g.car = createGhostCar(g.id, B[0], color); if (police) { g.car.police = true; game.police?.fleet?.fit(g.car); } }
     const c = g.car, from = A && A[0] === B[0] && Math.hypot(A[2] - B[2], A[4] - B[4]) < 40 ? A : B, u = s.u, o = c.object;
     qa.set(from[5], from[6], from[7], from[8]).normalize(); qb.set(B[5], B[6], B[7], B[8]).normalize(); o.quaternion.copy(qa).slerp(qb, u);
     c.velocity.set(lerp(from[9], B[9], u), lerp(from[10], B[10], u), lerp(from[11], B[11], u)); o.position.set(lerp(from[2], B[2], u) + c.velocity.x * s.on, lerp(from[3], B[3], u), lerp(from[4], B[4], u) + c.velocity.z * s.on); o.updateMatrixWorld();
-    tmp.set(0, 0, 1).applyQuaternion(o.quaternion); c.heading = Math.atan2(tmp.x, tmp.z); c.speed = c.velocity.dot(tmp); c.steer = lerp(from[12], B[12], u); c.health = B[13]; const f = B[14]; c.burning = !!(f & 1); c.wrecked = !!(f & 2); c.horn = !!(f & 4); c.braking = !!(f & 8); c.engine = !!(f & 16);
+    tmp.set(0, 0, 1).applyQuaternion(o.quaternion); c.heading = Math.atan2(tmp.x, tmp.z); c.speed = c.velocity.dot(tmp); c.steer = lerp(from[12], B[12], u); c.health = B[13]; const f = B[14]; c.burning = !!(f & 1); c.wrecked = !!(f & 2); c.horn = !!(f & 4); c.braking = !!(f & 8); c.engine = !!(f & 16); if (c.beacon) { c.siren = !!(f & 32); c.beacon(performance.now() / 1000, c.siren, game.time === 'day' ? 0 : game.time === 'evening' ? 0.5 : 1); }
     c.hitT = Math.max(0, c.hitT - dt); c.step(dt);
   }
 

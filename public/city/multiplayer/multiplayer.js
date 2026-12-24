@@ -94,12 +94,12 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     const bits = (!h || h.alive ? 1 : 0) | (h && !h.grounded && h.mode === 'move' ? 2 : 0), seated = !h || h.mode === 'seat', stop = P ? P.brake > 0.03 || (P.hold && P.throttle < 0.03) : false;
     return {
       p: [r2(p.x), r2(p.y), r2(p.z), r2(Math.atan2(Math.sin((h || c).heading), Math.cos((h || c).heading))), r2(within(h ? h.speed : 0, -50, 50)), h ? Math.max(0, MODES.indexOf(h.mode)) : 3, Math.round(within(h ? h.health : 100, 0, 100)), bits],
-      c: c.away ? null : v && [/^[a-z][a-z0-9-]{0,19}$/.test(c.object.name) ? c.object.name : 'cobalt', paint(c), r2(c.position.x), r2(c.position.y), r2(c.position.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w), r2(v.x), r2(v.y), r2(v.z), r2(within(c.steer, -1, 1)), Math.round(within(c.health ?? 100, 0, 100)),
-        (c.burning ? 1 : 0) | (c.wrecked ? 2 : 0) | (seated && game.keys.horn ? 4 : 0) | (seated && stop ? 8 : 0) | (seated && P?.engineOn !== false ? 16 : 0)],
+      c: c.away ? null : v && [!c.police && /^[a-z][a-z0-9-]{0,19}$/.test(c.object.name) ? c.object.name : 'cobalt', paint(c), r2(c.position.x), r2(c.position.y), r2(c.position.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w), r2(v.x), r2(v.y), r2(v.z), r2(within(c.steer, -1, 1)), Math.round(within(c.health ?? 100, 0, 100)),
+        (c.burning ? 1 : 0) | (c.wrecked ? 2 : 0) | (seated && game.keys.horn ? 4 : 0) | (seated && stop ? 8 : 0) | (seated && P?.engineOn !== false ? 16 : 0) | (c.police && c.wail ? 32 : 0)],
       w: Math.round(within(game.police?.wanted, 0, 5)), b: game.combat?.state?.() ?? null, r: ride.seat,
     };
   }
-  const paint = (c) => { if (typeof c.look === 'string' && /^#[0-9a-f]{6}(\/[0-9a-zA-Z]{1,24})?$/.test(c.look)) return c.look; if (!c.color) return null; const s = '#' + new THREE.Color(c.color).getHexString(); return /^#[0-9a-f]{6}$/.test(s) ? s : null; };
+  const paint = (c) => { if (c.police) return '#fbfbfa/ppx'; /* a stolen police car, see ghosts.js */ if (typeof c.look === 'string' && /^#[0-9a-f]{6}(\/[0-9a-zA-Z]{1,24})?$/.test(c.look)) return c.look; if (!c.color) return null; const s = '#' + new THREE.Color(c.color).getHexString(); return /^#[0-9a-f]{6}$/.test(s) ? s : null; };
   // Nobody within sight: the others only need my place for their map, once a second.
   const company = () => { const p = (game.hero || game.car).position; const far = game.modes?.match ? 1500 : 600; for (const o of where.values()) if (Math.hypot(o.x - p.x, o.z - p.z) < far) return true; return ghosts.list.size > 0; };
   const ticker = setInterval(() => { // on a timer, so others still see me while my map is open

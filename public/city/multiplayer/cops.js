@@ -42,6 +42,7 @@ export function createCops({ THREE, game, ghosts, online, share, me }) {
   P.passOn = (p, l, t) => { const id = mine(); if (id === null || game.hero.mode !== 'ride') return false; online.send([id], { g: 'cop', k: 'crime', p, l, t }); return true; };
   P.driver = () => { const id = mine(); return id === null ? 0 : clamp(starsOf(id), 0, 5); };
   P.covered = () => { const p = game.player.position, my = me(); return mine() !== null || guests.some((u) => u.s.f & F.patrol && u.guest < my && Math.hypot(u.x - p.x, u.z - p.z) < 260); };
+  P.foreign = () => guests; // patrols of other players: seen here, but not to be stolen
   let marked = 0;
 
   return {
@@ -59,6 +60,6 @@ export function createCops({ THREE, game, ghosts, online, share, me }) {
       }
     },
     drawMini(g, X, Y) { for (const u of guests) if (u.car && u.s.f & F.lights) { g.beginPath(); g.arc(X(u.x), Y(u.z), 3.4, 0, 7); g.fillStyle = Math.floor(clock * 3 + u.n) % 2 ? '#d8322a' : '#1f55e0'; g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.fill(); g.stroke(); } },
-    dispose() { off(); share.remove(kind); for (const u of [...guests]) drop(u); for (const m of idle) m.dispose(); P.passOn = P.driver = P.covered = null; },
+    dispose() { off(); share.remove(kind); for (const u of [...guests]) drop(u); for (const m of idle) m.dispose(); P.passOn = P.driver = P.covered = P.foreign = null; },
   };
 }
