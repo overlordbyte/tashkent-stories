@@ -1,15 +1,17 @@
 //! The player: keys and stick to what the hero does, the way into a car and out of it, and coming back after death.
 
 use super::body::{Event, HERO, Mode, Pace, Seat, Want};
+use super::crowd::Passer;
 use super::{Happened, Moves, People, Person, Ride, looks::Model, pavement, spawn};
 use crate::car::{self, Garage, Mine, Numbers, Paused};
 use crate::city::Town;
-use crate::lan::Net;
+use crate::lan::{Guest, Net};
 use crate::look::Solid;
 use crate::plate::Owner;
 use crate::view::Chase;
 use bevy::math::DVec3;
 use bevy::prelude::*;
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// The player's person and vehicles
@@ -27,7 +29,7 @@ pub struct Me {
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
 #[derive(Clone, Copy, Debug)]
 pub enum Step { Go(f32, f32, Pace), Use, Jump, Call, /// to the closest car that is not the own one
-    Friend, Knock, Die }
+    Friend, Knock, Die, Crowd }
 #[derive(Resource, Default)]
 pub struct Plan(pub Vec<(f32, Step)>, f32, usize);
 impl Plan {
@@ -35,7 +37,7 @@ impl Plan {
     pub fn read(text: &str) -> Plan {
         Plan(text.split_whitespace().filter_map(|p| {
             let (t, s) = p.split_once(':')?;
-            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
+            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, "crowd" => Step::Crowd, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
             Some((t.parse().ok()?, step))
         }).collect(), 0.0, 0)
     }
@@ -74,7 +76,7 @@ pub fn seat_near(at: DVec3, rides: impl Iterator<Item = (Entity, Ride)>) -> Opti
     best
 }
 
-fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride)>, mut people: Query<&mut Person>,
+fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>)>>,
     mut commands: Commands, town: Res<Town>, garage: Res<Garage>, mut store: ResMut<Assets<Solid>>, mut numbers: ResMut<Numbers>) {
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     let any = |a: KeyCode, b: KeyCode| (keys.pressed(a) || keys.pressed(b)) as i8 as f32;
@@ -92,7 +94,7 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
     let mut friend = false;
     if !plan.0.is_empty() {
         plan.1 += time.delta_secs();
-        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), _ => {} } plan.2 += 1; }
+        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
     if paused.0 { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
@@ -116,10 +118,17 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
                 if act { b.enter(seat, rides.get(seat.car).unwrap().1); }
             }
             if call { // the own car comes to the street nearby, wherever it was left
-                let near = b.place + (Quat::from_rotation_y(chase.yaw()) * Vec3::Z * 6.0).as_dvec3();
                 if rides.get(me.own).is_ok_and(|r| r.1.people.iter().any(Option::is_some)) { return; }
+                let at = b.place;
+                let others: Vec<DVec3> = rides.iter().filter(|r| r.0 != me.own).map(|r| r.1.vehicle.place).chain(folk.iter().map(|p| p.body.place)).collect();
+                let spots = (0..60).filter_map(|i| { let (a, d) = (chase.yaw() as f64 + (i % 12) as f64 * TAU / 12.0, 7.0 + (i / 12) as f64 * 5.0); town.city.place_on_road(at.x + a.sin() * d, at.z + a.cos() * d) });
+                // free of people and other cars, near, and better in sight than behind the back
+                let cost = |s: &[f64; 3]| { let d = Vec2::new((s[0] - at.x) as f32, (s[1] - at.z) as f32); d.length() + 5.0 * (1.0 - d.normalize_or_zero().dot(Vec2::from_angle(-chase.yaw()).perp())) };
+                let free = |s: &[f64; 3]| (s[0] - at.x).hypot(s[1] - at.z) > 4.0 && others.iter().all(|o| (s[0] - o.x).hypot(s[1] - o.z) > 4.8);
+                let Some(spot) = spots.filter(free).min_by(|a, b| cost(a).total_cmp(&cost(b))) else { return };
                 commands.entity(me.own).try_despawn();
-                let (e, _) = car::park(&mut commands, &garage, &mut store, &town, &mut numbers, 0, me.colour, [near.x, near.z]);
+                let (e, _) = car::park(&mut commands, &garage, &mut store, &town, &mut numbers, 0, me.colour, [spot[0], spot[1]]);
+                info!("the car waits at {:.0}, {:.0}, {:.0} m away", spot[0], spot[1], (spot[0] - at.x).hypot(spot[1] - at.z));
                 commands.entity(e).insert(Owner(me.name.clone()));
                 me.own = e;
             }
@@ -148,15 +157,21 @@ fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<N
 }
 
 /// Dead for a few seconds, then on the pavement nearby again
-fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: MessageReader<Happened>, mut people: Query<&mut Person>) {
+fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: MessageReader<Happened>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>)>>) {
     for h in told.read() { if h.who == me.hero && let Event::Died = h.what { info!("died"); } }
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     if p.body.alive { me.dead = 0.0; return; }
     me.dead += time.delta_secs();
     if me.dead < 5.0 { return; }
     let at = p.body.place;
-    let spot = (0..40).find_map(|i| { let (a, d) = (i as f64 * 2.4, 8.0 + i as f64 * 2.0); pavement(&town, at.x + a.sin() * d, at.z + a.cos() * d, 1.8) });
+    let spot = (0..40).find_map(|i| { let (a, d) = (i as f64 * 2.4, 8.0 + i as f64 * 2.0); pavement(&town, at.x + a.sin() * d, at.z + a.cos() * d, 1.8).filter(|s| folk.iter().all(|f| f.body.place.distance(*s) > 3.0)) });
     let spot = spot.unwrap_or_else(|| { let [x, z, _] = town.city.place_on_road(at.x, at.z).unwrap_or([at.x, at.z, 0.0]); DVec3::new(x, 0.0, z) });
     p.body.stand(spot, 0.0);
     me.dead = 0.0;
+}
+
+/// For trying things out: the people of the street stand in front of the player
+fn gather(world: &mut World, at: DVec3, heading: f32) {
+    let ahead = Quat::from_rotation_y(heading);
+    for (i, mut p) in world.query_filtered::<&mut Person, With<Passer>>().iter_mut(world).enumerate() { p.body.stand(at + (ahead * Vec3::new((i % 5) as f32 * 1.3 - 2.6, 0.0, 16.0 + (i / 5) as f32 * 9.0)).as_dvec3(), heading + 1.6); }
 }
