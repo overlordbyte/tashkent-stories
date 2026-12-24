@@ -141,14 +141,16 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
         aim |= d.aim;
         fire |= d.fire;
     }
-    if !on { (aim, fire, now, load, punch, quick, by, slot) = (false, false, false, false, false, false, 0, None); }
+    // no weapons in the metro, where E and M belong to the chart
+    let metro = town.metro.place(p.body.place.x, p.body.place.y, p.body.place.z).is_some();
+    if !on || metro { (aim, fire, now, load, punch, quick, by, slot) = (false, false, false, false, false, false, 0, None); }
     let b = &mut p.body;
     if let Some(n) = slot { hand.slot(f, b, n); }
     if by != 0 { hand.roll(f, b, by); }
     if quick { if hand.armed { hand.away(f, b); } else { let k = hand.last; hand.pick(f, b, if b.mode == Mode::Seat && !arm(k).short() { PISTOL } else { k }); } }
     if let Some(k) = take { if k == FISTS { hand.away(f, b); } else { hand.pick(f, b, k); } }
     let seated = b.mode == Mode::Seat && arm(f.put.unwrap_or(f.id)).short();
-    if b.in_car() && hand.armed && !seated { hand.away(f, b); hand.list = 0.0; }
+    if (b.in_car() && !seated || metro) && hand.armed { hand.away(f, b); hand.list = 0.0; }
     if hand.armed && f.put.is_none() && f.id == FISTS && hand.last != FISTS { hand.away(f, b); } // the last grenade is gone
     let drawn = hand.armed && b.alive && (b.mode == Mode::Walk || seated);
     let w: &Weapon = f.arm();
