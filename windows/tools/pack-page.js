@@ -3,17 +3,10 @@ import * as THREE from 'three';
 import { createLook, QUALITY } from '/game/look.js';
 import { createTrees, createPlanting } from '/game/trees.js';
 import { createTiles, Buf } from '/game/tiles.js';
+import { box, send } from './pack-box.js';
 
-const base = '/public/city/', send = (name, bytes) => fetch('/?name=' + encodeURIComponent(name), { method: 'POST', body: bytes });
+const base = '/public/city/';
 const json = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
-
-/** A list of number arrays behind a JSON header: [u32 header length][header][arrays, each starting at a multiple of 4] */
-function box(head, arrays) {
-  let at = 0; const where = arrays.map((a) => { const o = at; at += (a.byteLength + 3) & ~3; return [o, a.byteLength]; });
-  let h = new TextEncoder().encode(JSON.stringify({ ...head, arrays: where })); const pad = (4 - (h.length % 4)) % 4; if (pad) { const p = new Uint8Array(h.length + pad).fill(32); p.set(h); h = p; }
-  const out = new Uint8Array(4 + h.length + at); new DataView(out.buffer).setUint32(0, h.length, true); out.set(h, 4);
-  arrays.forEach((a, i) => out.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), 4 + h.length + where[i][0])); return out;
-}
 
 // ---------- ground layers. The browser paints them over each other at one height; with a depth buffer each needs its own height.
 // Every separate piece gets the lowest step (half a millimetre) that is above all earlier pieces it touches; neighbours of equal colour only need a different one.

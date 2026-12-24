@@ -1,0 +1,194 @@
+//! The game over the local network. Every game moves its own player, the vehicles they drove last and the people in the street around them, and tells the
+//! others; here the others' things are put on the stage and kept in step with the news.
+
+use crate::car::{self, Driving, Garage, Mine, Ride};
+use crate::city::Eye;
+use crate::look::Solid;
+use crate::people::{self, Moves, People, Person, body::{Body, HERO, Mode, Pace, Paces, STREET, Seat, Want}, crowd::Passer, hero::Me, looks::Looks};
+use crate::plate::Owner;
+use bevy::math::DVec3;
+use bevy::prelude::*;
+use shared::net::{CarState, Client, Host, Key, MAX_CROWD, MAX_VEHICLES, PersonState, PlayerState, RATE, VehicleState};
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+/// The game over the network; without one the player drives alone
+#[derive(Resource, Default)]
+pub struct Net { pub host: Option<Host>, pub client: Option<Client>, sent: Option<Instant>, crowd_sent: Option<Instant> }
+impl Net {
+    /// The number of this player
+    pub fn id(&self) -> u8 { self.client.as_ref().map_or(0, Client::id) }
+    fn ping(&self) -> f32 { self.client.as_ref().map_or(0.0, Client::ping) }
+}
+
+/// A vehicle that another player's game moves
+#[derive(Component)]
+pub struct Remote { key: Key, state: CarState, at: Instant, off: Vec3, off_turn: Quat }
+/// A person whom another player's game moves. `name` is empty for people in the street
+#[derive(Component)]
+pub struct Guest { key: Key, pub name: String, state: PersonState, at: Instant, apart: f32 }
+
+pub struct LanPlugin;
+impl Plugin for LanPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Net>()
+            .add_systems(Update, (vehicles, follow).chain().before(Driving))
+            .add_systems(Update, (guests, lead).chain().in_set(People::Think))
+            .add_systems(Update, send.after(People::Move).in_set(People::After));
+    }
+}
+
+const AHEAD: f32 = 0.25; // seconds that something is moved on without news
+
+/// Where a car is now, judged by its last news
+fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
+    let t = (at.elapsed().as_secs_f32() + ping / 2000.0).min(AHEAD);
+    (Vec3::from_array(s.place) + Vec3::from_array(s.speed) * t, Quat::from_scaled_axis(Vec3::from_array(s.spin) * t) * Quat::from_array(s.turn))
+}
+
+/// Vehicles come, go and change hands. Whoever takes a vehicle over gives it a new name and says what it was called; everybody else then gives theirs the new name,
+/// and the game that moved it lets go of it.
+fn vehicles(mut commands: Commands, net: Res<Net>, garage: Res<Garage>, mut store: ResMut<Assets<Solid>>, me: Option<ResMut<Me>>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>)>) {
+    let Some(client) = &net.client else { for (e, _, r, _) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
+    let (ping, id) = (client.ping(), client.id());
+    let mut news: HashMap<Key, (VehicleState, Instant, String)> = HashMap::new();
+    for (owner, o) in client.others() { if let Some(s) = o.state { for v in s.vehicles { news.insert(Key { owner, number: v.number }, (v, o.at, o.name.clone())); } } }
+    let taken: HashMap<Key, Key> = news.iter().filter_map(|(k, (v, ..))| v.was.map(|w| (w, *k))).collect();
+    let mut had: HashSet<Key> = HashSet::new();
+    for (e, mut ride, remote, mine) in &mut cars {
+        if let Some(m) = mine {
+            // somebody took it over; of two who take the same one, the lower number keeps it
+            let to = taken.get(&Key { owner: id, number: m.number }).or_else(|| m.was.and_then(|w| taken.get(&w)).filter(|k| k.owner < id));
+            let Some(to) = to else { continue };
+            let (v, at, _) = &news[to];
+            had.insert(*to);
+            ride.key = *to;
+            commands.entity(e).remove::<Mine>().insert(Remote { key: *to, state: v.car, at: *at, off: Vec3::ZERO, off_turn: Quat::IDENTITY });
+            continue;
+        }
+        let Some(mut r) = remote else { continue };
+        if let Some(to) = taken.get(&r.key) { r.key = *to; }
+        // the same vehicle twice while it changes hands: one of them goes
+        let Some((v, at, _)) = news.get(&r.key).filter(|_| had.insert(r.key)) else { commands.entity(e).despawn(); continue };
+        ride.key = r.key;
+        if *at != r.at { // the new truth differs a little from what was shown; the difference melts away
+            let (was, was_turn) = now(&r.state, r.at, ping);
+            let (p, q) = now(&v.car, *at, ping);
+            r.off += was - p;
+            r.off_turn = r.off_turn * was_turn * q.inverse();
+            if r.off.length() > 8.0 { r.off = Vec3::ZERO; r.off_turn = Quat::IDENTITY; }
+            (r.state, r.at) = (v.car, *at);
+        }
+    }
+    let own: HashSet<Key> = cars.iter().filter_map(|c| c.3.and_then(|m| m.was)).collect();
+    if me.is_none() { return; }
+    for (key, (v, at, name)) in news {
+        // one that was just taken over by this player is still in the other's news for a moment
+        if had.contains(&key) || own.contains(&key) || taken.contains_key(&key) { continue; }
+        let e = car::remote(&mut commands, &garage, &mut store, key, &v);
+        commands.entity(e).insert((Owner(name), Remote { key, state: v.car, at, off: Vec3::ZERO, off_turn: Quat::IDENTITY }));
+    }
+}
+
+fn follow(time: Res<Time>, net: Res<Net>, mut cars: Query<(&mut Ride, &mut Remote)>) {
+    let (ping, melt) = (net.ping(), (-time.delta_secs() / 0.06).exp());
+    for (mut ride, mut r) in &mut cars {
+        r.off *= melt;
+        r.off_turn = Quat::IDENTITY.slerp(r.off_turn, melt);
+        let (p, q) = now(&r.state, r.at, ping);
+        let s = &r.state;
+        let turn = (r.off_turn * q).normalize();
+        let ahead = turn * Vec3::Z;
+        (ride.vehicle.place, ride.vehicle.heading, ride.vehicle.speed) = ((p + r.off).as_dvec3(), ahead.x.atan2(ahead.z), s.speed.into());
+        (ride.turn, ride.spin) = (turn, s.spin.into());
+        (ride.steer, ride.gas, ride.rpm, ride.load, ride.braking) = (s.steer / ride.spec().steer_lock as f32, s.load, s.rpm, s.load, s.braking);
+    }
+}
+
+/// The other players and the people around them come and go
+fn guests(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<Res<Me>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut people: Query<(Entity, &mut Guest, &Person)>) {
+    let mut news: HashMap<Key, (PersonState, Instant, String)> = HashMap::new();
+    if let (Some(c), Some(_)) = (&net.client, me) {
+        for (owner, o) in c.others() {
+            if let Some(s) = o.state { news.insert(Key { owner, number: 0 }, (s.person, o.at, o.name)); }
+            for (number, p) in o.crowd { if Vec3::from_array(p.place).distance(eye.0) < 130.0 { news.insert(Key { owner, number }, (p, o.crowd_at, String::new())); } }
+        }
+    }
+    for (e, mut g, p) in &mut people {
+        match news.remove(&g.key) {
+            Some((s, at, name)) if s.look == p.look => { (g.state, g.at) = (s, at); if g.name != name { g.name = name; } }
+            _ => commands.entity(e).despawn(),
+        }
+    }
+    for (key, (s, at, name)) in news {
+        let player = key.number == 0;
+        let Some(model) = looks.get(s.look, player) else { continue };
+        let size = if player { 1.0 } else { people::crowd::size(s.look, key.number) };
+        let e = people::spawn(&mut commands, &moves, model, s.look, size, if player { HERO } else { STREET }, key.number as u32 * 16 + key.owner as u32, Vec3::from_array(s.place).as_dvec3(), s.heading);
+        commands.entity(e).insert(Guest { key, name, state: s, at, apart: 0.0 });
+    }
+}
+
+/// The bodies of the others do by themselves what the news says, so that their steps, falls and doors look like anybody's
+fn lead(time: Res<Time>, net: Res<Net>, rides: Query<(Entity, &Ride)>, mut people: Query<(&mut Guest, &mut Person)>) {
+    let (dt, ping) = (time.delta_secs(), net.ping());
+    for (mut g, mut p) in &mut people {
+        let p = &mut *p;
+        p.remote = true;
+        let b: &mut Body = &mut p.body;
+        let s = &g.state;
+        let speed = Vec3::from_array(s.speed);
+        let t = (g.at.elapsed().as_secs_f32() + ping / 2000.0).min(AHEAD);
+        let place = (Vec3::from_array(s.place) + speed.with_y(0.0) * t).as_dvec3();
+        let mode = Mode::ALL.get(s.mode as usize).copied().unwrap_or_default();
+        let seat = s.seat.and_then(|(k, n)| rides.iter().find(|(_, r)| r.key == k).map(|(e, r)| (Seat { car: e, n }, r)));
+        p.want = Want::default();
+        if b.alive && !s.alive { b.hurt(1000.0, speed.normalize_or_zero()); }
+        if !b.alive && s.alive { b.stand(place, s.heading); }
+        match (mode, seat) {
+            (Mode::Enter, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board(seat, r); }
+            (Mode::Seat, Some((seat, _))) if !b.in_car() || b.seat != Some(seat) => b.sit(seat),
+            (Mode::Exit, Some((seat, _))) if b.mode == Mode::Seat && b.seat == Some(seat) => { b.climb_out(); }
+            _ => {}
+        }
+        // how long what is shown has been different from what is told
+        let outside = matches!(mode, Mode::Walk | Mode::ToCar);
+        let same = b.mode == mode || outside && b.mode == Mode::Walk || !s.alive;
+        g.apart = if same { 0.0 } else { g.apart + dt };
+        let s = &g.state;
+        if mode == Mode::Fall && b.alive && matches!(b.mode, Mode::Walk | Mode::ToCar | Mode::Rise) && g.apart < 0.5 { b.knock(speed); }
+        if b.mode != Mode::Walk { if g.apart > if b.mode == Mode::Exit { 0.3 } else { 2.5 } && outside { b.stand(place, s.heading); } continue; }
+        // on foot: walks as told, and what is left of the difference melts away
+        let v = speed.with_y(0.0).length();
+        let paces: Paces = if g.name.is_empty() { STREET } else { HERO };
+        let pace = if v < paces.0[0] * 1.15 { 0 } else if v < paces.0[1] * 1.1 { 1 } else { 2 };
+        let go = Vec2::new(speed.x, speed.z) / paces.0[pace];
+        p.want = Want { go: if v > 0.1 && outside { go.clamp_length_max(1.0) } else { Vec2::ZERO }, pace: [Pace::Walk, Pace::Run, Pace::Sprint][pace], jump: !s.grounded && b.grounded && s.speed[1] > 1.0, face: (v < 0.1).then_some(s.heading), look_at: None };
+        let off: DVec3 = place - b.place;
+        if off.length() > 4.0 { b.stand(place, s.heading); } else { let k = (1.0 - (-dt * 7.0).exp()) as f64; b.place.x += off.x * k; b.place.z += off.z * k; if b.grounded { b.place.y += off.y * k; } }
+    }
+}
+
+fn state_of(p: &Person, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> PersonState {
+    let b = &p.body;
+    PersonState {
+        place: b.place.as_vec3().to_array(), speed: b.velocity.with_y(if b.grounded { 0.0 } else { b.up_speed }).to_array(), heading: b.heading, mode: b.mode as u8, look: p.look, alive: b.alive, grounded: b.grounded,
+        seat: b.seat.and_then(|s| rides.get(s.car).ok().map(|r| (r.1.key, s.n))),
+    }
+}
+
+/// Tells the others, up to 128 times a second; people in the street 20 times
+fn send(mut net: ResMut<Net>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>) {
+    let (Some(me), Net { client: Some(c), sent, crowd_sent, .. }) = (me, &mut *net) else { return };
+    let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
+    if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
+        *sent = Some(Instant::now());
+        let vehicles = rides.iter().filter_map(|(_, r, m)| m.map(|m| VehicleState { number: m.number, model: r.kind, colour: r.colour, car: r.state(), was: m.was })).take(MAX_VEHICLES).collect();
+        c.send(&PlayerState { person: state_of(p, &rides), vehicles });
+    }
+    if due(crowd_sent, 20.0) {
+        *crowd_sent = Some(Instant::now());
+        let list: Vec<_> = crowd.iter().map(|(n, p)| (n.number, state_of(p, &rides))).take(MAX_CROWD).collect();
+        c.send_crowd(&list);
+    }
+}

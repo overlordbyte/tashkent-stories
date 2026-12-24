@@ -1,7 +1,8 @@
 //! Sound of the cars, worked out from the physics sample by sample: carried over from `engine-worklet.js` and `oneshots.js` of the browser game.
-//! One source mixes everything: the player's car, the closest three others, and crashes.
+//! One source mixes everything: the player's car, the closest three others, crashes, and the steps, doors and falls of people.
 
-use crate::car::{Driving, Me, Paused, Rival};
+use crate::car::{Mine, Paused, Ride};
+use crate::people::{Happened, People, body::Event, hero::Me};
 use crate::city::Eye;
 use crate::ui::{Mode, Settings};
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
@@ -269,20 +270,61 @@ fn crash(power: f32, seed: u32) -> Vec<f32> {
     s.finish(0.9 + 0.8 * power, 0.45 + 0.5 * power)
 }
 
+/// A shoe on asphalt: the heel, then the sole rolls off
+fn step(n: u32) -> Vec<f32> {
+    let mut s = Shot::new(0.4, n * 331 + 5);
+    let (f, g) = (105.0 + s.roll() * 25.0, 0.10 + s.roll() * 0.03);
+    s.drop(f, 48.0, 0.03, 0.42);
+    s.burst(0.0, 0.020, 1.0, 60.0, 1700.0);
+    s.burst(0.0, 0.016, 1.3, 480.0, 1000.0);
+    s.burst(0.012, 0.012, 0.42, 1700.0, 3600.0);
+    s.burst(g, 0.018, 0.5, 200.0, 1300.0);
+    s.finish(1.0, 0.8)
+}
+/// A body on the ground
+fn thud(n: u32) -> Vec<f32> {
+    let mut s = Shot::new(0.7, n * 577 + 9);
+    let f = 85.0 + s.roll() * 20.0;
+    s.drop(f, 34.0, 0.07, 0.95);
+    s.burst(0.0, 0.05, 1.2, 40.0, 900.0);
+    s.burst(0.0, 0.04, 1.4, 380.0, 900.0);
+    s.burst(0.02, 0.06, 0.4, 900.0, 2200.0);
+    s.finish(1.2, 0.9)
+}
+/// The latch lets go, or the door falls shut
+fn door(opens: bool) -> Vec<f32> {
+    let mut s = Shot::new(0.6, 4242 + opens as u32);
+    if opens {
+        s.burst(0.0, 0.006, 1.6, 900.0, 5200.0);
+        s.burst(0.05, 0.010, 1.1, 500.0, 3200.0);
+        for (f, a) in [(310.0, 0.3), (740.0, 0.2), (1320.0, 0.12)] { s.mode(0.05, f, 0.03, a, 0.0); }
+    } else {
+        s.drop(128.0, 62.0, 0.075, 1.5);
+        s.burst(0.0, 0.030, 1.6, 90.0, 1100.0);
+        s.burst(0.004, 0.008, 0.9, 900.0, 4800.0);
+        for (f, a) in [(176.0, 0.5), (395.0, 0.28), (860.0, 0.14)] { s.mode(0.0, f, 0.05, a, 0.0); }
+        s.burst(0.045, 0.012, 0.35, 700.0, 3000.0);
+    }
+    s.finish(1.3, 0.85)
+}
+
 // ---------- everything together
 
 #[derive(Default)]
-struct Orders { cars: [Params; 4], crashes: Vec<(f32, f32)>, volume: f32 }
+struct Orders { cars: [Params; 4], crashes: Vec<(f32, f32)>, /// steps and the like: which one, loudness, side, how much faster it is played
+    shots: Vec<(Noise, f32, f32, f32)>, volume: f32 }
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Noise { Step, Thud, Open, Shut }
 
 #[derive(Asset, TypePath, Clone)]
 struct Mixer(Arc<Mutex<Orders>>);
-struct Playing { orders: Arc<Mutex<Orders>>, cars: [CarSynth; 4], bank: Vec<Vec<f32>>, shots: Vec<(usize, f32, f32, f32)>, echo: Vec<f32>, at: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize }
+struct Playing { orders: Arc<Mutex<Orders>>, cars: [CarSynth; 4], bank: Vec<Vec<f32>>, shots: Vec<(usize, f32, f32, f32, f32)>, echo: Vec<f32>, at: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize, step: usize }
 
 impl Decodable for Mixer {
     type Decoder = Playing;
     fn decoder(&self) -> Playing {
-        let bank = [0.08, 0.16, 0.22, 0.42, 0.5, 0.58, 0.9, 1.0, 1.0].iter().enumerate().map(|(i, p)| crash(*p, i as u32 + 1)).collect();
-        Playing { orders: self.0.clone(), cars: [1, 2, 3, 4].map(|s| CarSynth::new(s * 12345)), bank, shots: Vec::new(), echo: vec![0.0; 16384], at: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0 }
+        let bank = [0.08, 0.16, 0.22, 0.42, 0.5, 0.58, 0.9, 1.0, 1.0].iter().enumerate().map(|(i, p)| crash(*p, i as u32 + 1)).chain((0..4).map(step)).chain((0..3).map(thud)).chain([door(true), door(false)]).collect();
+        Playing { orders: self.0.clone(), cars: [1, 2, 3, 4].map(|s| CarSynth::new(s * 12345)), bank, shots: Vec::new(), echo: vec![0.0; 16384], at: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0, step: 0 }
     }
 }
 
@@ -293,7 +335,12 @@ impl Playing {
             for (power, pan) in o.crashes.drain(..) {
                 self.turn = (self.turn + 1) % 3;
                 let set = if power < 0.2 { 0 } else if power < 0.55 { 3 } else { 6 };
-                if self.shots.len() < 12 { self.shots.push((set + self.turn, 0.0, 0.35 + 0.75 * power, pan)); }
+                if self.shots.len() < 12 { self.shots.push((set + self.turn, 0.0, 0.35 + 0.75 * power, pan, 1.0)); }
+            }
+            for (noise, loud, pan, fast) in o.shots.drain(..) {
+                self.step = (self.step + 1) % 12;
+                let n = match noise { Noise::Step => 9 + self.step % 4, Noise::Thud => 13 + self.step % 3, Noise::Open => 16, Noise::Shut => 17 };
+                if self.shots.len() < 20 { self.shots.push((n, 0.0, loud, pan, fast)); }
             }
             (o.cars, o.volume)
         };
@@ -307,7 +354,7 @@ impl Playing {
                 let v = (v + (b.get(j + 1).unwrap_or(&0.0) - v) * s.1.fract()) * s.2;
                 o[0] += v * (1.0 - s.3.max(0.0) * 0.7);
                 o[1] += v * (1.0 + s.3.min(0.0) * 0.7);
-                s.1 += 1.0;
+                s.1 += s.4;
             }
         }
         self.shots.retain(|s| (s.1 as usize) < self.bank[s.0].len());
@@ -351,42 +398,56 @@ impl Plugin for SoundPlugin {
         let orders = Arc::new(Mutex::new(Orders::default()));
         app.add_audio_source::<Mixer>().insert_resource(Sound(orders.clone()))
             .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Mixer>>| { commands.spawn(AudioPlayer(all.add(Mixer(orders.clone())))); })
-            .add_systems(PostUpdate, listen.after(Driving));
+            .add_systems(PostUpdate, listen.after(People::After));
     }
 }
 
-fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<ResMut<Me>>, eye: Res<Eye>, camera: Query<&Transform, With<Camera3d>>, rivals: Query<&Rival>) {
+fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, eye: Res<Eye>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
     let mut o = sound.0.lock().unwrap_or_else(|e| e.into_inner());
     o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
-    let (Some(mut me), Ok(cam)) = (me, camera.single()) else { return };
+    let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); o.cars = default(); return };
     let place = |at: Vec3| { // loudness, side and dullness of a sound at some distance
         let d = (at.distance(eye.0) - 5.0).max(0.0);
         let side = (at - eye.0).normalize_or_zero().dot(*cam.right());
         (1.0 / (1.0 + d / 9.0), side * (d / 10.0).min(1.0), 18000.0 / (1.0 + d / 35.0))
     };
-    let car = &me.car;
-    let (mut skid, mut slide, mut loose) = ([0f32; 2], [0f32; 2], 0.0);
-    for w in &car.wheels {
-        let a = !w.front as usize;
-        if !w.contact { continue; }
-        if matches!(w.surface, Surface::Dirt | Surface::Grass) { loose += 0.25; }
-        let s = ((w.slip - 0.92) * 1.5).clamp(0.0, 1.0) * ((w.slip_speed - 0.7) / 3.2).clamp(0.0, 1.0) * (w.load / 2200.0).clamp(0.0, 1.2);
-        skid[a] = skid[a].max(s.min(1.0) as f32);
-        slide[a] = slide[a].max(w.slip_speed as f32);
+    o.cars[0] = Params::default();
+    let mut near: Vec<(f32, Params)> = Vec::new();
+    for (e, r, mine) in &mut cars {
+        let at = r.vehicle.place.as_vec3();
+        let speed = r.vehicle.speed.length();
+        let (gain, pan, muffle) = place(at + Vec3::Y);
+        let on = (r.rpm > 0.0) as u8 as f32;
+        let mut p = Params { rpm: r.rpm.max(700.0), load: r.load, throttle: r.load, speed, gear_hz: speed * 24.0, roll: 1.0, gain: gain * on.max((speed / 3.0).min(1.0) * 0.5), pan, muffle, ..default() };
+        if let Some(mut m) = mine {
+            for dv in m.crash.drain(..) { if dv > 0.5 { o.crashes.push(((dv / 11.0).min(1.0), pan)); } }
+            let car = &m.car;
+            let (mut skid, mut slide, mut loose) = ([0f32; 2], [0f32; 2], 0.0);
+            for w in &car.wheels {
+                let a = !w.front as usize;
+                if !w.contact { continue; }
+                if matches!(w.surface, Surface::Dirt | Surface::Grass) { loose += 0.25; }
+                let s = ((w.slip - 0.92) * 1.5).clamp(0.0, 1.0) * ((w.slip_speed - 0.7) / 3.2).clamp(0.0, 1.0) * (w.load / 2200.0).clamp(0.0, 1.2);
+                skid[a] = skid[a].max(s.min(1.0) as f32);
+                slide[a] = slide[a].max(w.slip_speed as f32);
+            }
+            p = Params { throttle: car.throttle as f32, gear_hz: car.speed().abs() as f32 * 24.0 * if car.gear < 0 { 1.8 } else { 1.0 }, skid, slide, loose, roll: car.grounded as f32 / 4.0, scrape: if car.scrape > 0.05 { car.scrape as f32 } else { 0.0 }, horn: r.horn as u8 as f32, ..p };
+        }
+        if me.rides == Some(e) { o.cars[0] = p; } else { near.push((at.distance_squared(eye.0), p)); }
     }
-    let speed = Vec3::from_array(car.v.map(|v| v as f32)).length();
-    let (gain, pan, muffle) = place(Vec3::from_array(car.origin().map(|v| v as f32)) + Vec3::Y);
-    o.cars[0] = Params { rpm: car.rpm as f32, load: car.engine_load as f32, throttle: car.throttle as f32, speed, gear_hz: car.speed().abs() as f32 * 24.0 * if car.gear < 0 { 1.8 } else { 1.0 }, skid, slide, loose,
-        roll: car.grounded as f32 / 4.0, scrape: if car.scrape > 0.05 { car.scrape as f32 } else { 0.0 }, horn: me.horn as u8 as f32, gain, pan, muffle };
-    for dv in me.crash.drain(..) { if dv > 0.5 { o.crashes.push(((dv / 11.0).min(1.0), 0.0)); } }
-    let mut near: Vec<&Rival> = rivals.iter().collect();
-    near.sort_by(|a, b| a.place.distance_squared(eye.0).total_cmp(&b.place.distance_squared(eye.0)));
-    for i in 0..3 {
-        o.cars[i + 1] = near.get(i).map_or(Params::default(), |r| {
-            let ((gain, pan, muffle), s) = (place(r.place), &r.state);
-            let speed = Vec3::from_array(s.speed).length();
-            Params { rpm: s.rpm, load: s.load, throttle: s.load, speed, gear_hz: speed * 24.0, roll: 1.0, gain, pan, muffle, ..default() }
-        });
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for i in 0..3 { o.cars[i + 1] = near.get(i).map_or(Params::default(), |n| n.1); }
+    for h in told.read() {
+        *dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        let any = 0.92 + (*dice >> 16) as f32 / 65536.0 * 0.16;
+        let (gain, pan, _) = place(h.at);
+        let (noise, loud) = match h.what {
+            Event::Foot(v) => (Noise::Step, (0.16 + v * 0.12).min(1.0) * 0.32),
+            Event::Thud(v) => (Noise::Thud, (v / 9.0).min(1.0) * 0.9),
+            Event::Door(open) => (if open { Noise::Open } else { Noise::Shut }, 0.55),
+            _ => continue,
+        };
+        if gain > 0.06 && o.shots.len() < 16 { o.shots.push((noise, loud * gain, pan, any)); }
     }
 }
 

@@ -1,4 +1,4 @@
-//! The city, cars and pictures, packed into the program itself by `tools/pack.mjs`.
+//! The city, cars, people and pictures, packed into the program itself by `tools/pack.mjs`.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -10,21 +10,23 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::LazyLock;
 
-static FILE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak"));
+static FILES: [&[u8]; 2] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak"))];
 
-/// name -> where it starts, its packed length, its real length
-static INDEX: LazyLock<(HashMap<String, (usize, usize, usize)>, &[u8])> = LazyLock::new(|| {
-    assert!(&FILE[..4] == b"TSH1", "assets/city.pak is damaged: run tools/pack.mjs again");
-    let n = u32::from_le_bytes(FILE[4..8].try_into().unwrap()) as usize;
-    (serde_json::from_slice(&FILE[8..8 + n]).expect("index of city.pak"), &FILE[8 + n..])
+/// name -> which file, where it starts there, its packed length, its real length
+static INDEX: LazyLock<HashMap<String, (&'static [u8], usize, usize)>> = LazyLock::new(|| {
+    FILES.iter().flat_map(|file| {
+        assert!(&file[..4] == b"TSH1", "a pack is damaged: run tools/pack.mjs again");
+        let n = u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize;
+        let list: HashMap<String, (usize, usize, usize)> = serde_json::from_slice(&file[8..8 + n]).expect("index of the pack");
+        list.into_iter().map(move |(name, (at, packed, len))| (name, (&file[8 + n + at..], packed, len)))
+    }).collect()
 });
 
-/// One part of the pack. The pack is inside the program, so a missing part is a mistake in the build, not in the player's computer.
+/// One part of the packs. They are inside the program, so a missing part is a mistake in the build, not in the player's computer.
 pub fn read(name: &str) -> Vec<u8> {
-    let (index, data) = &*INDEX;
-    let &(at, packed, len) = index.get(name).unwrap_or_else(|| panic!("{name} is not in city.pak"));
-    let b = &data[at..at + packed];
-    if packed == len && name.ends_with(".jpg") { return b.to_vec(); }
+    let &(data, packed, len) = INDEX.get(name).unwrap_or_else(|| panic!("{name} is not in the packs"));
+    let b = &data[..packed];
+    if packed == len && (name.ends_with(".jpg") || name.ends_with(".webp")) { return b.to_vec(); }
     let mut out = Vec::with_capacity(len);
     flate2::read::DeflateDecoder::new(b).read_to_end(&mut out).unwrap_or_else(|e| panic!("{name}: {e}"));
     out
@@ -88,7 +90,7 @@ fn unpack_index(b: &[u8]) -> Vec<u32> {
 }
 
 // Small number formats under the names and places that Bevy's own shaders read: a third of the memory of the usual ones
-const NORMAL: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Normal", 1, VertexFormat::Snorm8x4);
+pub const NORMAL: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Normal", 1, VertexFormat::Snorm8x4);
 const COLOR: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Color", 5, VertexFormat::Unorm8x4);
 
 pub fn bounds(places: &[[f32; 3]]) -> Aabb {

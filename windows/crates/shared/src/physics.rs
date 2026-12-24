@@ -283,6 +283,15 @@ pub struct Car {
     pub grounded: u32,
 }
 
+impl Spec {
+    /// Circles along the car, used against walls and other cars: radius and places along the car's length
+    pub fn circles(&self) -> (f64, [f64; 3]) {
+        let r = self.width / 2.0 - 0.02;
+        let reach = self.length / 2.0 - r;
+        (r, [reach, -reach, 0.0])
+    }
+}
+
 impl Car {
     pub fn new(world: &dyn World, spec: &'static Spec, x: f64, z: f64, heading: f64) -> Self {
         let l = spec.wheelbase;
@@ -458,12 +467,7 @@ impl Car {
         -vn
     }
 
-    /// Circles along the car, used against walls and other cars: radius and places along the car's length
-    pub fn circles(&self) -> (f64, [f64; 3]) {
-        let r = self.spec.width / 2.0 - 0.02;
-        let reach = self.spec.length / 2.0 - r;
-        (r, [reach, -reach, 0.0])
-    }
+    pub fn circles(&self) -> (f64, [f64; 3]) { self.spec.circles() }
 
     fn walls(&mut self, world: &dyn World) {
         let (r, along) = self.circles();

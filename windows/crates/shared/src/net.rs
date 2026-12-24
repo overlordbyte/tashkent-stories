@@ -1,6 +1,6 @@
 //! Play over a local network. One player hosts, from inside the same program; the others find the game by a broadcast or type its address.
 //!
-//! Every game works out its own car, so the wheel answers at once. It sends the car's state up to 128 times a second to the host,
+//! Every game works out its own player and the vehicles it moves, so the wheel answers at once. It sends their state up to 128 times a second to the host,
 //! which passes it on the moment it arrives, on a thread of its own that never waits for a picture to be drawn.
 //! The host's own game is an ordinary player that talks to it through the same door.
 
@@ -16,7 +16,7 @@ pub const PORT: u16 = 27115;
 pub const MAX_PLAYERS: usize = 16;
 /// States a second that a game sends at most
 pub const RATE: f64 = 128.0;
-const MAGIC: [u8; 4] = *b"TSH\x01"; // the last byte is the version: games of different versions do not meet
+const MAGIC: [u8; 4] = *b"TSH\x02"; // the last byte is the version: games of different versions do not meet
 const SILENT: Duration = Duration::from_secs(5);
 const NAME: usize = 20;
 
@@ -33,6 +33,7 @@ const LEAVE: u8 = 10;
 const PING: u8 = 11;
 const PONG: u8 = 12;
 const UNKNOWN: u8 = 13;
+const CROWD: u8 = 14;
 
 // ---------- writing and reading packets
 
@@ -40,6 +41,7 @@ struct Out(Vec<u8>);
 impl Out {
     fn new(kind: u8) -> Self { let mut v = MAGIC.to_vec(); v.push(kind); Out(v) }
     fn u8(mut self, v: u8) -> Self { self.0.push(v); self }
+    fn u16(mut self, v: u16) -> Self { self.0.extend(v.to_le_bytes()); self }
     fn u32(mut self, v: u32) -> Self { self.0.extend(v.to_le_bytes()); self }
     fn f32s(mut self, v: &[f32]) -> Self { for a in v { self.0.extend(a.to_le_bytes()); } self }
     fn i16s(mut self, v: &[f32], scale: f32) -> Self { for a in v { self.0.extend(((a * scale).clamp(-32767.0, 32767.0) as i16).to_le_bytes()); } self }
@@ -51,6 +53,7 @@ impl<'a> In<'a> {
     fn open(b: &'a [u8]) -> Option<(u8, In<'a>)> { (b.len() >= 5 && b[..4] == MAGIC).then(|| (b[4], In(&b[5..]))) }
     fn take(&mut self, n: usize) -> Option<&'a [u8]> { if self.0.len() < n { return None; } let (a, b) = self.0.split_at(n); self.0 = b; Some(a) }
     fn u8(&mut self) -> Option<u8> { Some(self.take(1)?[0]) }
+    fn u16(&mut self) -> Option<u16> { Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?)) }
     fn u32(&mut self) -> Option<u32> { Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?)) }
     fn f32s<const N: usize>(&mut self) -> Option<[f32; N]> {
         let mut o = [0.0; N];
@@ -101,9 +104,82 @@ impl CarState {
     }
 }
 
-/// A blow that one car gave another: the push (N s) and the place it hit, world axes
+/// The name of a vehicle that is the same in every game: the player whose game moves it, and a number that this game gave
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Key { pub owner: u8, pub number: u16 }
+
+/// A vehicle that a player's game moves: their own car, and everything else that they were the last to drive
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bump { pub from: u8, pub push: [f32; 3], pub at: [f32; 3] }
+pub struct VehicleState {
+    pub number: u16, pub model: u8, pub colour: u8, pub car: CarState,
+    /// The name it had before this player took it over; whoever moved it until then lets go when they read this
+    pub was: Option<Key>,
+}
+
+/// A person as the others see them
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PersonState {
+    pub place: [f32; 3],
+    pub speed: [f32; 3],
+    pub heading: f32,
+    /// Walking, sitting, falling ...: the numbers belong to the game
+    pub mode: u8,
+    pub look: u8,
+    pub alive: bool,
+    pub grounded: bool,
+    /// The vehicle they sit in or walk to, and the seat; 0 drives
+    pub seat: Option<(Key, u8)>,
+}
+
+/// Everything that one player's game moves
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerState { pub person: PersonState, pub vehicles: Vec<VehicleState> }
+/// So that a state always fits into one packet
+pub const MAX_VEHICLES: usize = 16;
+
+impl Out {
+    fn key(self, k: Option<Key>) -> Self { let k = k.unwrap_or(Key { owner: 255, number: 0 }); self.u8(k.owner).u16(k.number) }
+}
+impl In<'_> {
+    fn key(&mut self) -> Option<Option<Key>> { let k = Key { owner: self.u8()?, number: self.u16()? }; Some((k.owner != 255).then_some(k)) }
+}
+
+impl PersonState {
+    fn write(&self, o: Out) -> Out {
+        o.f32s(&self.place).i16s(&self.speed, 200.0).i16s(&[self.heading], 10000.0).u8(self.mode).u8(self.look).u8(self.alive as u8 | (self.grounded as u8) << 1).key(self.seat.map(|s| s.0)).u8(self.seat.map_or(0, |s| s.1))
+    }
+    fn read(i: &mut In) -> Option<Self> {
+        let place = i.f32s()?;
+        if place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
+        let (speed, [heading], mode, look, flags, car, n) = (i.i16s(200.0)?, i.i16s(10000.0)?, i.u8()?, i.u8()?, i.u8()?, i.key()?, i.u8()?);
+        Some(PersonState { place, speed, heading, mode, look, alive: flags & 1 != 0, grounded: flags & 2 != 0, seat: car.map(|k| (k, n)) })
+    }
+}
+
+impl PlayerState {
+    fn write(&self, o: Out) -> Out {
+        let list = &self.vehicles[..self.vehicles.len().min(MAX_VEHICLES)];
+        let mut o = self.person.write(o).u8(list.len() as u8);
+        for v in list { o = v.car.write(o.u16(v.number).u8(v.model).u8(v.colour).key(v.was)); }
+        o
+    }
+    fn read(i: &mut In) -> Option<Self> {
+        let (person, count) = (PersonState::read(i)?, i.u8()? as usize);
+        if count > MAX_VEHICLES { return None; }
+        let vehicles = (0..count).map(|_| { let (number, model, colour, was) = (i.u16()?, i.u8()?, i.u8()?, i.key()?); Some(VehicleState { number, model, colour, was, car: CarState::read(i)? }) }).collect::<Option<_>>()?;
+        Some(PlayerState { person, vehicles })
+    }
+}
+
+/// People in the street that a player's game moves, by their number there
+pub type Crowd = Vec<(u16, PersonState)>;
+pub const MAX_CROWD: usize = 32;
+fn write_crowd(c: &[(u16, PersonState)], o: Out) -> Out { let c = &c[..c.len().min(MAX_CROWD)]; c.iter().fold(o.u8(c.len() as u8), |o, (n, p)| p.write(o.u16(*n))) }
+fn read_crowd(i: &mut In) -> Option<Crowd> { let n = i.u8()? as usize; if n > MAX_CROWD { return None; } (0..n).map(|_| Some((i.u16()?, PersonState::read(i)?))).collect() }
+
+/// A blow that one vehicle gave another, number `car` of the player who gets this: the push (N s) and the place it hit, world axes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bump { pub from: u8, pub car: u16, pub push: [f32; 3], pub at: [f32; 3] }
 
 /// A lock that another thread broke by failing is still good to use: the data are plain numbers.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -185,15 +261,20 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
     g.heard = Instant::now();
     match kind {
         STATE => {
-            let (seq, state) = (i.u32()?, CarState::read(&mut i)?);
+            let (seq, state) = (i.u32()?, PlayerState::read(&mut i)?);
             if seq <= g.seq { return Some(false); } // overtaken by a newer one
             g.seq = seq;
             let o = state.write(Out::new(CAR).u8(id).u32(seq));
             for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
         }
+        CROWD => {
+            let (seq, crowd) = (i.u32()?, read_crowd(&mut i)?);
+            let o = write_crowd(&crowd, Out::new(CROWD).u8(id).u32(seq));
+            for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
+        }
         BUMP => {
-            let (to, n, push, at) = (i.u8()?, i.u32()?, i.f32s::<3>()?, i.f32s::<3>()?);
-            if let Some(g) = guests.get(&to) { send(&Out::new(BUMP).u8(id).u32(n).f32s(&push).f32s(&at), g.addr); }
+            let (to, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s::<3>()?, i.f32s::<3>()?);
+            if let Some(g) = guests.get(&to) { send(&Out::new(BUMP).u8(id).u32(n).u16(car).f32s(&push).f32s(&at), g.addr); }
         }
         PING => send(&Out::new(PONG).u32(i.u32()?), from),
         LEAVE => { guests.remove(&id); return Some(true); }
@@ -204,9 +285,10 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
 
 // ---------- a player
 
-/// Another player: the last news of their car, and how it is shown between two pieces of news
+/// Another player and the last news of them
 #[derive(Clone, Debug)]
-pub struct Other { pub name: String, pub colour: u8, pub state: Option<CarState>, pub at: Instant, seq: u32 }
+pub struct Other { pub name: String, pub colour: u8, pub state: Option<PlayerState>, pub at: Instant, seq: u32, /// The people around them
+    pub crowd: Crowd, pub crowd_at: Instant, crowd_seq: u32 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link { Joining, Playing, Full, Lost, Closed }
@@ -230,6 +312,7 @@ pub struct Client {
     thread: Option<JoinHandle<()>>,
     seq: u32,
     bumps: u32,
+    crowds: u32,
     start: Instant,
 }
 
@@ -243,7 +326,7 @@ impl Client {
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
-        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, start })
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, crowds: 0, start })
     }
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
@@ -256,18 +339,25 @@ impl Client {
 
     fn who(&self) -> Option<(u8, u32)> { let s = lock(&self.shared); (s.link == Link::Playing).then_some((s.id, s.key)) }
 
-    pub fn send(&mut self, state: &CarState) {
+    pub fn send(&mut self, state: &PlayerState) {
         let Some((id, key)) = self.who() else { return };
         // starts above anything sent before, also after joining again
         self.seq = (self.seq + 1).max(self.start.elapsed().as_millis() as u32 / 100);
         let _ = self.socket.send(&state.write(Out::new(STATE).u8(id).u32(key).u32(self.seq)).0);
     }
 
-    /// Tells another car that ours hit it. Sent three times, because a packet may get lost; the other side counts it once.
-    pub fn bump(&mut self, to: u8, push: [f32; 3], at: [f32; 3]) {
+    /// The people in the street; sent less often than the player
+    pub fn send_crowd(&mut self, crowd: &[(u16, PersonState)]) {
+        let Some((id, key)) = self.who() else { return };
+        self.crowds = (self.crowds + 1).max(self.start.elapsed().as_millis() as u32 / 100);
+        let _ = self.socket.send(&write_crowd(crowd, Out::new(CROWD).u8(id).u32(key).u32(self.crowds)).0);
+    }
+
+    /// Tells the game that moves vehicle `to` that ours hit it. Sent three times, because a packet may get lost; the other side counts it once.
+    pub fn bump(&mut self, to: Key, push: [f32; 3], at: [f32; 3]) {
         let Some((id, key)) = self.who() else { return };
         self.bumps += 1;
-        let o = Out::new(BUMP).u8(id).u32(key).u8(to).u32(self.bumps).f32s(&push).f32s(&at);
+        let o = Out::new(BUMP).u8(id).u32(key).u8(to.owner).u32(self.bumps).u16(to.number).f32s(&push).f32s(&at);
         for _ in 0..3 { let _ = self.socket.send(&o.0); }
     }
 }
@@ -314,9 +404,14 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
         UNKNOWN => return Some(s.link == Link::Playing && i.u32()? == s.key),
         LEAVE => { s.link = Link::Closed; s.others.clear(); }
         CAR => {
-            let (id, seq, state) = (i.u8()?, i.u32()?, CarState::read(&mut i)?);
+            let (id, seq, state) = (i.u8()?, i.u32()?, PlayerState::read(&mut i)?);
             let o = s.others.get_mut(&id)?;
             if seq > o.seq { (o.seq, o.state, o.at) = (seq, Some(state), Instant::now()); }
+        }
+        CROWD => {
+            let (id, seq, crowd) = (i.u8()?, i.u32()?, read_crowd(&mut i)?);
+            let o = s.others.get_mut(&id)?;
+            if seq > o.crowd_seq { (o.crowd_seq, o.crowd, o.crowd_at) = (seq, crowd, Instant::now()); }
         }
         ROSTER => {
             let mut now = HashMap::new();
@@ -324,16 +419,16 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
                 let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
                 if id == s.id && s.link == Link::Playing { continue; }
                 let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
-                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0 }));
+                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0 }));
             }
             s.others = now;
         }
         BUMP => {
-            let (from, n, push, at) = (i.u8()?, i.u32()?, i.f32s()?, i.f32s()?);
+            let (from, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s()?, i.f32s()?);
             if !s.seen.contains(&(from, n)) {
                 if s.seen.len() > 60 { s.seen.drain(..30); }
                 s.seen.push((from, n));
-                if s.bumps.len() < 32 { s.bumps.push(Bump { from, push, at }); }
+                if s.bumps.len() < 32 { s.bumps.push(Bump { from, car, push, at }); }
             }
         }
         PONG => { let ms = (start.elapsed().as_micros() as u32).wrapping_sub(i.u32()?) as f32 / 1000.0; if ms < 5000.0 { s.ping = if s.ping == 0.0 { ms } else { s.ping * 0.7 + ms * 0.3 }; } }
@@ -414,7 +509,8 @@ mod tests {
         while !f() { assert!(t.elapsed() < Duration::from_secs(8), "waited too long: {what}"); std::thread::sleep(Duration::from_millis(2)); }
     }
     fn local(h: &Host) -> SocketAddr { SocketAddr::from(([127, 0, 0, 1], h.port)) }
-    fn state(x: f32) -> CarState { CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true } }
+    fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true };
+        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, car, was: Some(Key { owner: 2, number: 77 }) }; MAX_VEHICLES] } }
 
     #[test]
     fn two_players_see_each_other() {
@@ -424,13 +520,19 @@ mod tests {
         wait("both in", || a.others().len() == 1 && b.others().len() == 1);
         let mut x = 0.0;
         wait("state", || { x += 1.0; a.send(&state(x)); b.others()[0].1.state.is_some() });
+        a.send_crowd(&[(9, state(4.0).person); MAX_CROWD]);
+        wait("crowd", || b.others()[0].1.crowd.len() == MAX_CROWD);
         let got = b.others()[0].1.clone();
-        let (s, want) = (got.state.unwrap(), state(0.0));
+        assert_eq!((got.crowd[31].0, got.crowd[31].1.place, got.state.as_ref().unwrap().vehicles[3].was), (9, state(4.0).person.place, Some(Key { owner: 2, number: 77 })));
+        let (got_all, want_all) = (got.state.unwrap(), state(0.0));
+        assert_eq!((got_all.vehicles.len(), got_all.vehicles[15].number, got_all.person.seat, got_all.person.look), (MAX_VEHICLES, 513, want_all.person.seat, 7));
+        assert!((got_all.person.heading + 2.5).abs() < 1e-3 && got_all.person.alive && !got_all.person.grounded);
+        let (s, want) = (got_all.vehicles[0].car, want_all.vehicles[0].car);
         assert_eq!(got.name, "Ali");
         assert!((s.turn[1] - want.turn[1]).abs() < 1e-3 && (s.speed[0] - 10.0).abs() < 0.01 && s.braking && (s.steer + 0.25).abs() < 1e-3);
         let (from, to) = (b.others()[0].0, a.others()[0].0);
-        b.bump(from, [1.0, 0.0, 2.0], [3.0, 0.0, 4.0]);
-        wait("bump", || a.bumps() == [Bump { from: to, push: [1.0, 0.0, 2.0], at: [3.0, 0.0, 4.0] }]);
+        b.bump(Key { owner: from, number: 513 }, [1.0, 0.0, 2.0], [3.0, 0.0, 4.0]);
+        wait("bump", || a.bumps() == [Bump { from: to, car: 513, push: [1.0, 0.0, 2.0], at: [3.0, 0.0, 4.0] }]);
         std::thread::sleep(Duration::from_millis(60));
         assert!(a.bumps().is_empty(), "a bump counts once");
         drop(b);
@@ -450,7 +552,7 @@ mod tests {
         for n in 1..200 {
             let t = Instant::now();
             a.send(&state(n as f32));
-            while b.others().first().and_then(|o| o.1.state).is_none_or(|s| s.place[0] != n as f32) { assert!(t.elapsed() < Duration::from_secs(2)); std::thread::yield_now(); }
+            while b.others().first().and_then(|o| o.1.state.clone()).is_none_or(|s| s.person.place[0] != n as f32) { assert!(t.elapsed() < Duration::from_secs(2)); std::thread::yield_now(); }
             times.push(t.elapsed());
         }
         times.sort();

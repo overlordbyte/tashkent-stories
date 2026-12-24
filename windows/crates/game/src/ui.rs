@@ -1,13 +1,16 @@
 //! Menus, settings and what is written over the picture while driving.
 
-use crate::car::{self, COLOURS, Cobalt, Me, Net, Paused, Rival};
+use crate::car::{COLOURS, Garage, Mine, Numbers, Paused, Ride};
 use crate::city::{Loading, Town};
+use crate::lan::{Guest, Net};
 use crate::look::{Level, Painted, Quality, Solid};
+use crate::people::{Moves, Person, hero::{self, Me}, looks::{Looks, WHO}};
 use crate::update::{self, State as News, Update as Newer};
 use crate::view::{Bench, Chase, Pace};
 use crate::warm::Warm;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use bevy::text::FontSource;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowMode};
@@ -23,10 +26,11 @@ pub enum Mode { #[default] Loading, Menu, Joining, Playing }
 
 #[derive(Resource, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
-pub struct Settings { pub name: String, pub colour: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
+pub struct Settings { pub name: String, pub colour: u8, /// which character
+    pub look: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
     pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32 }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80 } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80 } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -54,7 +58,7 @@ enum Page { Main, Settings, Report, Update }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Edit(Field), Settings, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Bench, Update, Fetch, Stop }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Look, Edit(Field), Settings, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Bench, Update, Fetch, Stop }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool }
@@ -86,7 +90,7 @@ const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
 const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
 const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
-const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashina: Chevrolet Cobalt LTZ, uzb_rx7 (Sketchfab), CC BY 4.0. Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
+const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashina: Chevrolet Cobalt LTZ, uzb_rx7 (Sketchfab), CC BY 4.0. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
 
 fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
 
@@ -115,8 +119,8 @@ fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     commands.insert_resource(face);
 }
 
-fn loading(mut commands: Commands, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
-    let ready = loading.done() && painted.0;
+fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
+    let ready = loading.done() && painted.0 && looks.begun();
     for mut b in &mut bar { b.width = percent(loading.share() * 85.0 + if ready { (*calm * 20.0).min(15.0) } else { 0.0 }); }
     // the first pictures are drawn behind this screen, so that every shader is ready before the player sees the city
     // a slow driver may need minutes for its first shaders: after one minute the rest is made while the game is on
@@ -166,7 +170,14 @@ struct Game<'w, 's> {
     next: ResMut<'w, NextState<Mode>>,
     me: Option<Res<'w, Me>>,
     town: Res<'w, Town>,
-    cobalt: Res<'w, Cobalt>,
+    garage: Res<'w, Garage>,
+    numbers: ResMut<'w, Numbers>,
+    moves: Res<'w, Moves>,
+    looks: ResMut<'w, Looks>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    images: ResMut<'w, Assets<Image>>,
+    binds: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
+    mine: Query<'w, 's, Entity, With<Mine>>,
     store: ResMut<'w, Assets<Solid>>,
     chase: ResMut<'w, Chase>,
     at: Res<'w, At>,
@@ -177,18 +188,26 @@ impl Game<'_, '_> {
         // every player gets a street corner of their own around the square
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
         let [x, z] = self.at.0.unwrap_or([a.sin() * r, a.cos() * r]);
-        if let Some(me) = &self.me { self.commands.entity(me.entity).despawn(); }
-        car::enter(&mut self.commands, &self.cobalt, &mut self.store, &self.town, self.settings.colour, &self.settings.name, [x, z]);
+        self.clear();
+        let look = self.settings.look.min(WHO.len() as u8 - 1);
+        let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);
+        let heading = hero::enter(&mut self.commands, &self.garage, &mut self.store, &self.town, &mut self.numbers, &self.moves, model, look, self.settings.colour, &self.settings.name, [x, z]);
         self.paused.0 = false;
         self.menu.edit = None;
         self.menu.fresh = true;
         self.next.set(Mode::Playing);
-        self.chase.behind(self.town.city.place_on_road(x, z).map_or(0.0, |p| p[2] as f32));
+        self.chase.behind(heading);
         self.settings.save();
+    }
+    /// The player and their vehicles leave the stage
+    fn clear(&mut self) {
+        if let Some(me) = &self.me { self.commands.entity(me.hero).despawn(); }
+        for e in &self.mine { self.commands.entity(e).despawn(); }
+        self.commands.remove_resource::<Me>();
     }
     fn leave(&mut self, note: &str) {
         *self.net = default();
-        if let Some(me) = &self.me { self.commands.entity(me.entity).despawn(); self.commands.remove_resource::<Me>(); }
+        self.clear();
         self.paused.0 = false;
         (self.menu.page, self.menu.note, self.menu.fresh) = (Page::Main, note.into(), true);
         self.next.set(Mode::Menu);
@@ -234,6 +253,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Join(a) => g.join(*a),
             Act::JoinTyped => match shared::net::parse_address(&g.settings.address) { Some(a) => { g.settings.save(); g.join(a) } None => g.menu.note = "Manzilni yozing, masalan 192.168.1.10".into() },
             Act::Colour(c) => { g.settings.colour = *c; g.settings.save(); }
+            Act::Look => { g.settings.look = (g.settings.look + 1) % WHO.len() as u8; let l = g.settings.look; g.looks.get(l, true); g.settings.save(); }
             Act::Edit(f) => g.menu.edit = Some(*f),
             Act::Settings => g.menu.page = Page::Settings,
             Act::Update => g.menu.page = Page::Update,
@@ -362,12 +382,15 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     button(p, Act::Settings, "Sozlamalar", None, false);
                     button(p, Act::Leave, "Bosh menyu", None, false);
                     button(p, Act::Quit, "O‘yindan chiqish", None, false);
-                    small(p, "W A S D yoki strelkalar: haydash. Bo‘sh joy: qo‘l tormozi. Sichqoncha: atrofga qarash. C: kamera. R: yo‘lga qaytish. H: signal. F3: tezlik ko‘rsatkichi");
+                    small(p, "Piyoda. W A S D: yurish. Shift: tez yugurish. Alt: sekin yurish. Bo‘sh joy: sakrash. F: mashinaga o‘tirish. R: mashinani chaqirish");
+                    small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
+                    small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
                 }
                 Page::Main => {
                     let busy = *mode.get() == Mode::Joining;
-                    small(p, "Ismingiz va mashina rangi");
+                    small(p, "Ismingiz, qahramon va mashina rangi");
                     entry(p, Field::Name, "Ism", &settings.name);
+                    if !busy { let w = &WHO[settings.look as usize % WHO.len()]; button(p, Act::Look, "Qahramon", Some(format!("{}, {}", w.name.replace(['ʻ', 'ʼ'], "‘"), w.about.replace(['ʻ', 'ʼ'], "‘"))), false); }
                     p.spawn(Node { column_gap: px(8), ..default() }).with_children(|p| for (i, (_, c)) in COLOURS.iter().enumerate() {
                         p.spawn((Touch::None, Act::Colour(i as u8), BackgroundColor(Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, *c as u8)), BorderColor::all(if settings.colour as usize == i { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.2) }),
                             Node { width: px(46), height: px(32), border: UiRect::all(px(3)), border_radius: BorderRadius::all(px(6)), ..default() }));
@@ -419,14 +442,14 @@ fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, w: Query<&Window, With<Pr
 pub struct Stats(pub bool);
 
 #[derive(Component)]
-enum Hud { Root, Speed, Gear, Rpm, Street, Stats }
+enum Hud { Root, Car, Speed, Gear, Rpm, Street, Stats, Hint, Life, Health, Dead }
 #[derive(Component)]
 struct Tag(Entity);
 
 fn hud_setup(mut commands: Commands, face: Res<Face>) {
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.7) };
     commands.spawn((Hud::Root, Visibility::Hidden, GlobalZIndex(5), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
-        p.spawn(Node { position_type: PositionType::Absolute, right: px(36), bottom: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..default() }).with_children(|p| {
+        p.spawn((Hud::Car, Visibility::Hidden, Node { position_type: PositionType::Absolute, right: px(36), bottom: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..default() })).with_children(|p| {
             p.spawn(Node { align_items: AlignItems::Baseline, column_gap: px(8), ..default() }).with_children(|p| {
                 p.spawn((Hud::Speed, Text::new("0"), font(&face, 62.0), shadow));
                 p.spawn((Text::new("km/soat"), font(&face, 17.0), TextColor(DIM), shadow));
@@ -437,11 +460,14 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
             });
         });
         p.spawn((Hud::Street, Text::new(""), font(&face, 24.0), shadow, Node { position_type: PositionType::Absolute, left: px(36), bottom: px(34), ..default() }));
+        p.spawn((Hud::Life, Visibility::Hidden, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)), Node { position_type: PositionType::Absolute, left: px(36), bottom: px(76), width: px(180), height: px(6), ..default() })).with_children(|p| { p.spawn((Hud::Health, Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.18)))); });
+        p.spawn((Hud::Hint, Text::new(""), font(&face, 20.0), shadow, TextLayout::justify(Justify::Center), Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(96), ..default() }));
+        p.spawn((Hud::Dead, Visibility::Hidden, Text::new("Halok bo‘ldingiz"), font(&face, 54.0), shadow, TextLayout::justify(Justify::Center), Node { position_type: PositionType::Absolute, width: percent(100), top: percent(38), ..default() }));
     });
     commands.spawn((Hud::Stats, Visibility::Hidden, GlobalZIndex(60), Text::new(""), font(&face, 15.0), shadow, Node { position_type: PositionType::Absolute, left: px(16), top: px(12), ..default() }));
 }
 
-fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: Option<Res<Me>>, net: Res<Net>, town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, rivals: Query<&Rival>,
+fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: Option<Res<Me>>, net: Res<Net>, town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, guests: Query<&Guest>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut all: Query<(&Hud, Option<&mut Text>, Option<&mut Node>, &mut Visibility)>, mut stats: ResMut<Stats>, mut st: Local<(f32, u32, f32, f32, f32)>) {
     let stats = &mut stats.0;
     let (sum, n, worst, street, fps) = &mut *st;
@@ -451,35 +477,44 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: O
     let line = (*sum > 0.5).then(|| {
         *fps = *n as f32 / *sum;
         let mut t = format!("{:.0} fps, eng uzun kadr {:.1} ms, {} x {} ({}), {}", *fps, *worst * 1000.0, pace.size.x, pace.size.y, format_args!("{:.0} %", pace.scale * 100.0), quality.0.name());
-        if let Some(c) = &net.client { t += &format!("\nping {:.1} ms, o‘yinchilar {}/{MAX_PLAYERS}", c.ping(), rivals.iter().count() + 1); }
+        if let Some(c) = &net.client { t += &format!("\nping {:.1} ms, o‘yinchilar {}/{MAX_PLAYERS}", c.ping(), guests.iter().filter(|g| !g.name.is_empty()).count() + 1); }
         if bench.on { t = format!("Tezlik o‘lchanmoqda: {:.0} %\n{t}", bench.progress() * 100.0); }
         (*sum, *n, *worst) = (0.0, 0, 0.0);
         t
     });
     let playing = *mode.get() == Mode::Playing && !paused.0 && !bench.on;
-    let at_street = (std::mem::take(street) > 0.3).then(|| me.as_ref().and_then(|m| town.city.road_at(m.car.p[0], m.car.p[2], m.car.p[1]))).map(|r| r.filter(|r| r.1 < r.0.width as f64 / 2.0 + 6.0));
+    let hero = me.as_ref().and_then(|m| people.get(m.hero).ok()).map(|p| &p.body);
+    let car = me.as_ref().and_then(|m| m.rides).and_then(|e| cars.get(e).ok());
+    let mine = car.and_then(|c| c.1).map(|m| &m.car);
+    let show = |on: bool, seen: &mut Mut<Visibility>| { let v = if on { Visibility::Inherited } else { Visibility::Hidden }; if **seen != v { **seen = v; } };
+    let at_street = (std::mem::take(street) > 0.3).then(|| hero.and_then(|b| town.city.road_at(b.place.x, b.place.z, b.place.y))).map(|r| r.filter(|r| r.1 < r.0.width as f64 / 2.0 + 9.0));
     if at_street.is_none() { *street += dt; }
     for (h, text, node, mut seen) in &mut all {
         match (h, text, node) {
             (Hud::Root, ..) => { let v = if playing { Visibility::Inherited } else { Visibility::Hidden }; if *seen != v { *seen = v; } }
             (Hud::Stats, Some(mut t), _) => { let v = if *stats || bench.on { Visibility::Inherited } else { Visibility::Hidden }; if *seen != v { *seen = v; } if let Some(l) = &line { t.0 = l.clone(); } }
-            (Hud::Speed, Some(mut t), _) => if let Some(m) = &me { let s = format!("{:.0}", (m.car.speed().abs() * 3.6).floor()); if t.0 != s { t.0 = s; } },
-            (Hud::Gear, Some(mut t), _) => if let Some(m) = &me { let s = if m.car.gear < 0 { "R".into() } else { m.car.gear.to_string() }; if t.0 != s { t.0 = s; } },
-            (Hud::Rpm, _, Some(mut n)) => if let Some(m) = &me { n.width = percent((m.car.rpm / m.car.spec.cut * 100.0).clamp(0.0, 100.0) as f32); },
+            (Hud::Car, ..) => show(car.is_some() && hero.is_some_and(|b| b.mode == crate::people::body::Mode::Seat), &mut seen),
+            (Hud::Life, ..) => show(hero.is_some_and(|b| b.health < 99.5), &mut seen),
+            (Hud::Health, _, Some(mut n)) => if let Some(b) = hero { let w = percent(b.health.round()); if n.width != w { n.width = w; } },
+            (Hud::Dead, ..) => show(me.as_ref().is_some_and(|m| m.dead > 1.0), &mut seen),
+            (Hud::Hint, Some(mut t), _) => { let s = me.as_ref().and_then(|m| m.hint).unwrap_or(""); if t.0 != s { t.0 = s.into(); } }
+            (Hud::Speed, Some(mut t), _) => if let Some((r, _)) = &car { let s = format!("{:.0}", (r.vehicle.speed.length() * 3.6).floor()); if t.0 != s { t.0 = s; } },
+            (Hud::Gear, Some(mut t), _) => if car.is_some() { let s = mine.map_or(String::new(), |c| if c.gear < 0 { "R".into() } else { c.gear.to_string() }); if t.0 != s { t.0 = s; } },
+            (Hud::Rpm, _, Some(mut n)) => if let Some((r, _)) = &car { n.width = percent((r.rpm / r.spec().cut as f32 * 100.0).clamp(0.0, 100.0)); },
             (Hud::Street, Some(mut t), _) => if let Some(r) = &at_street { let s = r.and_then(|r| town.names.get(usize::try_from(r.0.name).ok()?)).cloned().unwrap_or_default(); if t.0 != s { t.0 = s; } },
             _ => {}
         }
     }
 }
 
-/// Names over the cars of the others
-fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, rivals: Query<(Entity, &Rival)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
+/// Names over the heads of the others
+fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
     let (Some(face), Ok((camera, eye)), Ok(w)) = (face, camera.single(), w.single()) else { return };
-    let mut without: Vec<Entity> = rivals.iter().map(|r| r.0).collect();
+    let mut without: Vec<Entity> = guests.iter().filter(|g| !g.1.name.is_empty()).map(|g| g.0).collect();
     for (e, tag, mut node, mut text, mut seen) in &mut tags {
-        let Ok((_, r)) = rivals.get(tag.0) else { commands.entity(e).despawn(); continue };
+        let Ok((_, r, person)) = guests.get(tag.0) else { commands.entity(e).despawn(); continue };
         without.retain(|x| *x != tag.0);
-        let at = r.place + Vec3::Y * 2.0;
+        let at = person.body.chest().as_vec3() + Vec3::Y * if person.body.in_car() { 1.1 } else { 1.05 };
         let far = eye.translation().distance(at);
         let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0);
         *seen = if p.is_some() { Visibility::Inherited } else { Visibility::Hidden };

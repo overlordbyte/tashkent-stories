@@ -1,0 +1,280 @@
+//! People: the player, the others on the network and everybody in the street are all a `Person` and move by the same rules.
+//! Whoever wants a person to do something fills in `Person::want`, or calls `enter`, `leave`, `hurt` or `knock` of its `body`, before `Move`;
+//! what came of it is told afterwards by `Happened`.
+
+pub mod body;
+pub mod crowd;
+mod fall;
+pub mod hero;
+pub mod looks;
+mod motion;
+mod moves;
+mod rig;
+
+pub use crate::car::{Ride, Vehicle};
+use crate::car::{Driving, Shown};
+use crate::city::{Eye, Town};
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
+use bevy::math::DVec3;
+use bevy::prelude::*;
+use body::{Body, Event, Mode, Paces, Want};
+use looks::{Looks, Model, WHO};
+use moves::Library;
+use rig::Rig;
+use std::sync::Arc;
+
+/// Chance, the same after the same seed
+#[derive(Clone, Copy, Debug)]
+pub struct Dice(u32);
+impl Dice {
+    pub fn new(seed: u32) -> Dice { let mut d = Dice(seed.wrapping_mul(0x9e37_79b9) | 1); for _ in 0..3 { d.roll(); } d }
+    /// 0 to 1
+    pub fn roll(&mut self) -> f32 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 17; self.0 ^= self.0 << 5; (self.0 >> 8) as f32 / (1 << 24) as f32 }
+    pub fn between(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.roll() }
+    pub fn below(&mut self, n: usize) -> usize { ((self.roll() * n as f32) as usize).min(n - 1) }
+}
+
+/// Recordings and what was worked out from them, one copy for everybody
+#[derive(Resource)]
+pub struct Moves(pub Arc<Library>);
+
+#[derive(Component)]
+#[component(on_remove = forget)]
+pub struct Person {
+    pub body: Body, pub want: Want, pub look: u8,
+    /// Moved by another player's game: nothing here knocks them over
+    pub remote: bool,
+    joints: Vec<Entity>, /// kept so that the look is not forgotten while somebody has it
+    _model: Arc<Model>, late: f32,
+}
+/// The bones are not under the person in the scene, because they are placed directly; they go when the person goes
+fn forget(mut world: DeferredWorld, on: HookContext) {
+    let joints = std::mem::take(&mut world.get_mut::<Person>(on.entity).unwrap().joints);
+    let mut commands = world.commands();
+    for j in joints { commands.entity(j).despawn(); }
+}
+
+/// Something that a person did or that was done to them, in the last step
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Happened { pub who: Entity, pub at: Vec3, pub what: Event }
+
+/// Filling in what people want, then moving them, then using what came of it
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum People { Think, Move, After }
+
+pub struct PeoplePlugin;
+impl Plugin for PeoplePlugin {
+    fn build(&self, app: &mut App) {
+        let motion = motion::load();
+        // any grown person's joints do for what is worked out for everybody
+        let rig = Rig::new(&motion, &motion.rest, 1.0);
+        let library = Library::new(motion, &rig);
+        app.insert_resource(Moves(Arc::new(library))).init_resource::<Looks>().add_message::<Happened>()
+            .configure_sets(Update, (People::Think, People::Move, People::After).chain().after(Driving))
+            .add_systems(Update, (looks::arrive, warm).before(People::Think))
+            .add_systems(Update, (step, (show, doors)).chain().in_set(People::Move));
+        hero::plugin(app);
+        crowd::plugin(app);
+    }
+}
+
+/// Somebody new on the stage. `size`: 1 is 1.78 m
+pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8, size: f32, paces: Paces, seed: u32, place: DVec3, heading: f32) -> Entity {
+    let woman = WHO[look as usize % WHO.len()].woman();
+    let rig = Rig::new(&moves.0.motion, &model.joints, size);
+    let walks = &moves.0.walks[woman as usize];
+    let walk = (paces.0[1] < 4.0).then(|| walks[Dice::new(seed).below(walks.len())]);
+    let mut body = Body::new(&moves.0, rig, woman, walk, paces, seed);
+    body.stand(place, heading);
+    let joints: Vec<Entity> = (0..motion::N).map(|_| commands.spawn(GlobalTransform::default()).id()).collect();
+    let person = commands.spawn((Transform::from_translation(place.as_vec3()), Visibility::default())).id();
+    looks::wear(commands, person, &model, &joints);
+    commands.entity(person).insert(Person { body, want: default(), look, remote: false, joints, _model: model, late: 0.0 });
+    person
+}
+
+/// Everybody moves; far away or behind the camera less often, but by the same rules
+fn step(time: Res<Time>, town: Res<Town>, eye: Res<Eye>, camera: Query<&Transform, (With<Camera3d>, Without<Person>)>, rides: Query<(Entity, &Ride)>, mut people: Query<(Entity, &mut Person)>, mut told: MessageWriter<Happened>, mut frame: Local<u32>) {
+    let dt = time.delta_secs();
+    if dt <= 0.0 { return; }
+    *frame = frame.wrapping_add(1);
+    let cars: Vec<Vehicle> = rides.iter().map(|r| r.1.vehicle).collect();
+    let ahead = camera.single().map_or(Vec3::Z, |t| *t.forward());
+    let (city, eye, frame) = (&town.city, eye.0, *frame);
+    people.par_iter_mut().for_each(|(e, mut p)| {
+        let p = &mut *p;
+        p.late += dt;
+        let to = p.body.place.as_vec3() - eye;
+        let d = to.length();
+        let busy = p.body.in_car() || matches!(p.body.mode, Mode::Fall | Mode::ToCar) || p.remote;
+        let every = if busy || d < 8.0 { 1 } else if to.dot(ahead) < d * 0.3 { 6 } else if d > 45.0 { 3 } else if d > 25.0 { 2 } else { 1 };
+        if !(frame.wrapping_add(e.index_u32())).is_multiple_of(every) { return; }
+        let late = std::mem::take(&mut p.late);
+        let near: Vec<Vehicle> = if p.remote { Vec::new() } else { let at = p.body.chest(); cars.iter().filter(|c| c.place.distance_squared(at) < (c.size.y as f64 / 2.0 + 6.0 + c.speed.length() as f64 * 0.1).powi(2)).copied().collect() };
+        let ride = p.body.seat.and_then(|s| rides.get(s.car).ok()).map(|r| r.1);
+        p.body.near = d < 40.0;
+        p.body.step(late, &p.want, city, &near, ride);
+        p.want.jump = false;
+    });
+    for (who, mut p) in &mut people { if !p.body.events.is_empty() { let at = p.body.chest().as_vec3(); for what in p.body.events.drain(..) { told.write(Happened { who, at, what }); } } }
+}
+
+/// Bones to the graphics card
+fn show(mut people: Query<(&Person, &mut Transform)>, mut joints: Query<&mut GlobalTransform, Without<Person>>) {
+    for (p, mut t) in &mut people {
+        let (at, turn) = p.body.root;
+        *t = Transform::from_translation(at.as_vec3()).with_rotation(turn);
+        for (k, e) in p.joints.iter().enumerate() { if let Ok(mut j) = joints.get_mut(*e) { *j = GlobalTransform::from(*t * p.body.rig.joint(k, &p.body.shape)); } }
+    }
+}
+
+/// The driver's door follows the hand of whoever opens it
+fn doors(people: Query<&Person>, mut cars: Query<(Entity, &mut Shown)>) {
+    for (e, mut s) in &mut cars {
+        let to = people.iter().filter(|p| p.body.seat.is_some_and(|s| s.car == e && s.n == 0)).map(|p| p.body.door).fold(0.0, f32::max);
+        if s.door != to { s.door = to; }
+    }
+}
+
+/// Behind the loading screen two people stand before the camera, so that their shaders are ready before the game begins
+#[derive(Component)]
+struct Dummy;
+fn warm(mut commands: Commands, mode: Res<State<crate::ui::Mode>>, moves: Res<Moves>, mut looks: ResMut<Looks>, camera: Query<&Transform, With<Camera3d>>, mut dummies: Query<(Entity, &mut Person), With<Dummy>>) {
+    if *mode.get() != crate::ui::Mode::Loading { for (e, _) in &dummies { commands.entity(e).despawn(); } return; }
+    let Ok(t) = camera.single() else { return };
+    if dummies.is_empty() && let Some(m) = looks.get(0, true) {
+        for i in 0..2 { let e = spawn(&mut commands, &moves, m.clone(), 0, 1.0, body::HERO, i, DVec3::ZERO, 0.0); commands.entity(e).insert(Dummy); }
+    }
+    for (i, (_, mut p)) in dummies.iter_mut().enumerate() { let at = (t.translation + t.forward() * [4.0, 20.0][i % 2] - Vec3::Y).as_dvec3(); p.remote = true; p.body.stand(at, 0.0); }
+}
+impl Looks { /// The main character is there, so the game can begin
+    pub fn begun(&mut self) -> bool { self.get(0, true).is_some() } }
+
+/// A place on the pavement near a point: beside a road, free, on the ground. `side`: metres from the kerb
+pub fn pavement(town: &Town, x: f64, z: f64, side: f64) -> Option<DVec3> {
+    use shared::physics::World as _;
+    let (mut x, mut z) = (x, z);
+    for _ in 0..6 {
+        let e = edge(town, x, z)?;
+        if (e - side).abs() < 0.5 {
+            let y = town.city.height_at(x, z, 0.0);
+            return (y.abs() < 0.4 && town.city.collide(x, z, 0.5, y + 0.9).is_none()).then_some(DVec3::new(x, y, z));
+        }
+        let g = slope(town, x, z)?;
+        x += g[0] * (side - e);
+        z += g[1] * (side - e);
+    }
+    None
+}
+/// Metres outside the edge of the nearest road
+pub fn edge(town: &Town, x: f64, z: f64) -> Option<f64> { town.city.road_at(x, z, 0.0).map(|(r, d)| d - r.width as f64 / 2.0) }
+/// The way that leads away from the road
+pub fn slope(town: &Town, x: f64, z: f64) -> Option<[f64; 2]> {
+    const H: f64 = 0.6;
+    let (x, z) = (edge(town, x + H, z)? - edge(town, x - H, z)?, edge(town, x, z + H)? - edge(town, x, z - H)?);
+    let l = x.hypot(z);
+    (l > 0.15).then(|| [x / l, z / l])
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::KINDS;
+    use body::{HERO, Pace, Seat};
+    use shared::physics::{Hit, Surface, World as Ground};
+
+    struct Flat;
+    impl Ground for Flat {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+    const DT: f32 = 1.0 / 60.0;
+
+    fn somebody() -> Body {
+        let motion = motion::load();
+        let rig = Rig::new(&motion, &motion.rest, 1.0);
+        let lib = Arc::new(Library::new(motion, &rig));
+        let mut b = Body::new(&lib, rig, false, None, HERO, 5);
+        b.stand(DVec3::ZERO, 0.0);
+        b
+    }
+    fn whole(b: &Body) { for (p, d) in b.shape.p.iter().zip(&b.shape.d) { assert!(p.is_finite() && p.length() < 6.0 && (d.length() - 1.0).abs() < 1e-3, "{p} {d} in {:?}", b.mode); } }
+
+    #[test]
+    fn walks_runs_and_jumps() {
+        let mut b = somebody();
+        for (pace, speed) in [(Pace::Walk, 1.4), (Pace::Run, 4.7), (Pace::Sprint, 8.0)] {
+            let mut steps = 0;
+            let mut slip = Vec::new();
+            let mut was = [DVec3::ZERO; 2];
+            for i in 0..240 {
+                b.step(DT, &Want { go: Vec2::Y, pace, ..default() }, &Flat, &[], None);
+                whole(&b);
+                let toes = [bone_toe(&b, 0), bone_toe(&b, 1)];
+                // whichever foot is lower stands still on the ground
+                let low = (toes[1].y < toes[0].y) as usize;
+                if i > 120 && toes[low].y < 0.05 { slip.push(((toes[low] - was[low]).with_y(0.0).length() / DT as f64) as f32); }
+                was = toes;
+                if i > 120 { steps += b.events.iter().filter(|e| matches!(e, Event::Foot(_))).count(); }
+                b.events.clear();
+            }
+            slip.sort_by(f32::total_cmp);
+            println!("{pace:?}: {:.2} m/s, {steps} steps in 2 s, a standing foot moves {:.2} m/s", b.speed, slip[slip.len() / 2]);
+            assert!(slip[slip.len() / 2] < speed * 0.2);
+            assert!((b.speed - speed).abs() < 0.1 && (3..14).contains(&steps), "{pace:?} {} {steps}", b.speed);
+        }
+        let mut high = 0.0f64;
+        for i in 0..120 { b.step(DT, &Want { go: Vec2::Y, jump: i == 0, ..default() }, &Flat, &[], None); high = high.max(b.place.y); whole(&b); }
+        assert!((0.3..0.7).contains(&high) && b.grounded, "{high}");
+    }
+    fn bone_toe(b: &Body, s: usize) -> DVec3 { b.root.0 + (b.root.1 * b.shape.p[motion::bone::side(motion::bone::TOE, s)]).as_dvec3() }
+
+    #[test]
+    fn gets_in_and_out_in_time() {
+        let mut b = somebody();
+        let k = &KINDS[0];
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size };
+        for n in 0..4 {
+            let ride = Ride::test(vehicle);
+            let seat = Seat { car: Entity::PLACEHOLDER, n };
+            b.stand(ride.vehicle.outside(k.cabin.door(n) * 1.4), 0.0);
+            assert!(b.enter(seat, &ride));
+            let mut t = 0.0;
+            let mut door = 0.0f32;
+            while b.mode != Mode::Seat { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); door = door.max(b.door); t += DT; assert!(t < 4.0, "seat {n}: {:?} {}", b.mode, b.place); }
+            println!("seat {n}: in after {t:.2} s");
+            assert!(door > 0.95 && b.door == 0.0);
+            // the head is under the roof, the hands of the driver are on the wheel
+            let head = b.shape.p[motion::bone::HEAD];
+            assert!(head.y < k.cabin.size.z - 0.12 && head.x.abs() < 0.55 && head.x.signum() == k.cabin.side(n), "{head}");
+            if n == 0 { for s in 0..2 { let h = b.shape.p[motion::bone::side(motion::bone::HAND, s)]; assert!(h.distance(k.cabin.wheel) < 0.32, "{h}"); } }
+            assert!(b.leave(&ride));
+            let mut t = 0.0;
+            while b.mode != Mode::Walk { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); t += DT; }
+            assert!((1.0..1.5).contains(&t), "{t}");
+            assert!(vehicle.blocks(b.place).is_none() || b.place.distance(vehicle.outside(k.cabin.door(n))) < 0.1);
+        }
+    }
+
+    #[test]
+    fn a_car_knocks_over_and_people_get_up() {
+        for (speed, dies) in [(3.0, false), (8.0, false), (30.0, true)] {
+            let mut b = somebody();
+            let mut c = Vehicle { place: DVec3::new(0.2, 0.0, -8.0), heading: 0.0, speed: Vec3::Z * speed, size: KINDS[0].cabin.size };
+            let mut fell = false;
+            for i in 0..60 * 14 {
+                c.place.z += (c.speed.z * DT) as f64;
+                if c.place.z > -2.0 { c.speed.z = (c.speed.z - 7.0 * DT).max(0.0); }
+                b.step(DT, &default(), &Flat, &[c], None);
+                whole(&b);
+                fell |= b.mode == Mode::Fall;
+                if i > 60 * 12 && b.alive { assert_eq!(b.mode, Mode::Walk, "at {speed} m/s"); }
+            }
+            println!("{speed} m/s: fell {fell}, health {:.0}, {:.1} m away", b.health, b.place.length());
+            assert_eq!((fell, !b.alive), (speed > 3.2, dies), "at {speed} m/s, health {}", b.health);
+        }
+    }
+}

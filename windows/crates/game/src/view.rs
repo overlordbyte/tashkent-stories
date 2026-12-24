@@ -1,7 +1,8 @@
 //! The camera, the picture it draws into, and the choice of a size that the graphics card can keep up with.
 //! The city is drawn into a picture of its own size and shown on the window; the text above it always has full sharpness.
 
-use crate::car::{Driving, Me, Paused};
+use crate::car::{Mine, Paused, Ride};
+use crate::people::{People, Person, body::Mode as Body, hero::Me};
 use crate::city::{Eye, Loading, Town};
 use crate::look::{self, Level, Quality, SkyLight};
 use crate::ui::{Mode, Settings};
@@ -41,9 +42,9 @@ impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0
 pub struct Screen { material: Handle<ScreenMaterial> }
 
 #[derive(Resource)]
-pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, /// looks from this side only, for trying the game out
+pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
     pub fixed: Option<[f32; 2]> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, fixed: None } } }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None } } }
 impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
@@ -59,7 +60,7 @@ impl Plugin for ViewPlugin {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
             .add_systems(PostStartup, setup)
-            .add_systems(Update, (pace, resize, (chase, stroll, bench).after(Driving)).chain());
+            .add_systems(Update, (pace, resize, (chase, stroll, bench).after(People::Move)).chain());
     }
 }
 
@@ -129,65 +130,109 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
 
 fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 
-/// Behind the car, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>,
+/// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
+fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
+    let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
-    let car = &me.car;
-    let p = Vec3::from_array(car.origin().map(|v| v as f32));
-    let (heading, speed) = (car.heading() as f32, car.speed() as f32);
     if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
     let mut look = if paused.0 { Vec2::ZERO } else { mouse.delta * 0.0025 };
     for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4; } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
-    c.pitch = (c.pitch + look.y).clamp(-0.15, 1.2);
-    let ease = |k: f32| 1.0 - (-dt * k).exp();
-    if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (heading + yaw, pitch); } else if c.still > 1.3 {
-        let mut to = heading;
-        if speed > 6.0 { to += turn_to(heading, (car.v[0] as f32).atan2(car.v[2] as f32)) * 0.45; }
-        let k = if c.kind == 2 { 9.0 } else { 1.7 + speed.abs().min(30.0) * 0.15 };
-        let yaw = c.yaw;
-        c.yaw += turn_to(yaw, to) * ease(k);
-        c.pitch += (if c.kind == 2 { 0.03 } else { 0.15 } - c.pitch) * ease(2.0);
+    c.pitch = (c.pitch + look.y).clamp(-0.6, 1.2);
+    // the change from one to the other is a short glide, not a cut
+    let car = me.rides.and_then(|e| cars.get(e).ok()).filter(|_| person.body.mode != Body::Exit);
+    if c.in_car != car.is_some() { (c.in_car, c.glide, c.from, c.height, c.reach) = (car.is_some(), 1.0, (t.translation, t.rotation), None, 2.0f32.max(c.reach.min(5.0))); }
+    let fov;
+    let at = if let Some((ride, mine)) = car { fov = 58.0 + c.wide; c.behind_car(dt, time.elapsed_secs(), ride, mine, &town) } else { fov = 58.0; c.wide *= (-dt * 3.0).exp(); c.on_foot(dt, person, &town) };
+    if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(fov); }
+    c.glide = (c.glide - dt / 0.7).max(0.0);
+    let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
+    *t = if g > 0.0 { Transform::from_translation(at.translation.lerp(c.from.0, g)).with_rotation(at.rotation.slerp(c.from.1, g)) } else { at };
+    eye.0 = t.translation;
+}
+
+impl Chase {
+    pub fn yaw(&self) -> f32 { self.yaw }
+    fn forward(&self) -> Vec3 { let (s, k) = self.pitch.sin_cos(); Vec3::new(self.yaw.sin() * k, -s, self.yaw.cos() * k) }
+
+    /// How far back there is room, at most `want`
+    fn room(&mut self, town: &Town, focus: Vec3, forward: Vec3, want: f32, r: f64, ground: f32, k: f32) {
+        let mut free = want;
+        let mut d = if want > 4.0 { 1.4 } else { 0.4 };
+        while d < want {
+            let q = focus - forward * d;
+            if q.y - ground < 2.5 && town.city.collide(q.x as f64, q.z as f64, r, ground.max(0.0) as f64).is_some() { free = (d - 0.1).max(0.3); break; }
+            d += 0.25;
+        }
+        self.reach = if free < self.reach { free } else { self.reach + (free - self.reach) * k };
     }
-    let push = if dt > 0.0 { ((speed - c.was) / dt).clamp(-9.0, 9.0) } else { 0.0 };
-    c.was = speed;
-    c.surge += (push * 0.045 - c.surge) * ease(3.0); // falls back when the car pulls away
-    for v in &me.crash { c.bump = c.bump.max((v / 12.0).min(0.5)); }
-    c.bump *= (-dt * 7.0).exp();
-    let shake = Vec3::new((time.elapsed_secs() * 71.0).sin(), (time.elapsed_secs() * 93.0).sin(), 0.0) * c.bump * 0.25;
-    let (s, k) = c.pitch.sin_cos();
-    let forward = Vec3::new(c.yaw.sin() * k, -s, c.yaw.cos() * k);
-    let wide = (speed.abs() - 6.0).max(0.0) * 0.42;
-    c.wide += (wide.min(15.0) * if c.kind == 2 { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
-    if let Projection::Perspective(l) = &mut *lens { l.fov = (58.0 + c.wide).to_radians(); }
-    if c.kind == 2 { // on the bonnet
-        let turn = Quat::from_array(car.q.map(|v| v as f32));
-        let at = p + turn * Vec3::new(0.0, 1.32, 0.95);
-        *t = Transform::from_translation(at).looking_to(forward, Vec3::Y);
-        c.height = None;
-        eye.0 = at;
-        return;
+
+    fn on_foot(&mut self, dt: f32, person: &Person, town: &Town) -> Transform {
+        let c = self;
+        let b = &person.body;
+        let ease = |k: f32| 1.0 - (-dt * k).exp();
+        let falling = matches!(b.mode, Body::Fall | Body::Rise) || !b.alive;
+        let p = b.place.as_vec3();
+        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * 1.46 };
+        let focus = if c.focus.distance(to) > 3.0 || c.glide > 0.99 { to } else { c.focus.lerp(to, ease(if falling { 6.0 } else { 14.0 })) };
+        // up and down slower than along, so that kerbs and stairs do not shake the picture
+        let focus = if falling { focus } else { Vec3::new(to.x, focus.y, to.z) };
+        c.focus = focus;
+        if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (b.heading + yaw, pitch); }
+        else if c.still > 2.5 && b.speed > 1.0 { let d = turn_to(c.yaw, b.heading); if d.abs() < 2.4 { c.yaw += d * ease(0.9); } }
+        let want = [3.8, 6.8, 2.3][c.kind as usize] + (b.speed - 4.0).max(0.0) * 0.12;
+        let forward = c.forward();
+        let right = Vec3::new(-c.yaw.cos(), 0.0, c.yaw.sin());
+        let focus = focus + right * if c.kind == 1 { 0.0 } else { 0.4 };
+        c.room(town, focus, forward, want, 0.25, p.y, ease(5.0));
+        let mut at = focus - forward * c.reach;
+        at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.3);
+        c.bump = 0.0;
+        c.was = 0.0;
+        Transform::from_translation(at).looking_to(forward, Vec3::Y)
     }
-    let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
-    c.height = Some(y);
-    let focus = Vec3::new(p.x, y + 1.18, p.z);
-    let forward = if c.kind == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
-    let want = (if c.kind == 1 { 10.9 } else { 6.05 }) + c.surge + speed.abs() * 0.012;
-    let mut free = want;
-    let mut d = 1.4;
-    while d < want {
-        let q = focus - forward * d;
-        if q.y - p.y < 2.5 && town.city.collide(q.x as f64, q.z as f64, 0.4, p.y.max(0.0) as f64).is_some() { free = d; break; }
-        d += 0.4;
+
+    fn behind_car(&mut self, dt: f32, clock: f32, ride: &Ride, mine: Option<&Mine>, town: &Town) -> Transform {
+        let c = self;
+        let v = &ride.vehicle;
+        let p = v.place.as_vec3();
+        let (heading, speed) = (v.heading, v.speed.dot(ride.turn * Vec3::Z));
+        let ease = |k: f32| 1.0 - (-dt * k).exp();
+        c.pitch = c.pitch.max(-0.15);
+        if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (heading + yaw, pitch); } else if c.still > 1.3 {
+            let mut to = heading;
+            if speed > 6.0 { to += turn_to(heading, v.speed.x.atan2(v.speed.z)) * 0.45; }
+            let k = if c.kind == 2 { 9.0 } else { 1.7 + speed.abs().min(30.0) * 0.15 };
+            let yaw = c.yaw;
+            c.yaw += turn_to(yaw, to) * ease(k);
+            c.pitch += (if c.kind == 2 { 0.03 } else { 0.15 } - c.pitch) * ease(2.0);
+        }
+        let push = if dt > 0.0 { ((speed - c.was) / dt).clamp(-9.0, 9.0) } else { 0.0 };
+        c.was = speed;
+        c.surge += (push * 0.045 - c.surge) * ease(3.0); // falls back when the car pulls away
+        for v in mine.iter().flat_map(|m| &m.crash) { c.bump = c.bump.max((v / 12.0).min(0.5)); }
+        c.bump *= (-dt * 7.0).exp();
+        let shake = Vec3::new((clock * 71.0).sin(), (clock * 93.0).sin(), 0.0) * c.bump * 0.25;
+        let forward = c.forward();
+        let wide = (speed.abs() - 6.0).max(0.0) * 0.42;
+        c.wide += (wide.min(15.0) * if c.kind == 2 { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
+        if c.kind == 2 { // on the bonnet
+            c.height = None;
+            return Transform::from_translation(p + ride.turn * Vec3::new(0.0, 1.32, 0.95)).looking_to(forward, Vec3::Y);
+        }
+        let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
+        c.height = Some(y);
+        let focus = Vec3::new(p.x, y + 1.18, p.z);
+        let forward = if c.kind == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
+        let want = (if c.kind == 1 { 10.9 } else { 6.05 }) + c.surge + speed.abs() * 0.012;
+        c.room(town, focus, forward, want, 0.4, p.y, ease(4.0));
+        let mut at = focus - forward * c.reach;
+        at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
+        Transform::from_translation(at + shake).looking_at(focus + shake, Vec3::Y)
     }
-    c.reach = if free < c.reach { free } else { c.reach + (free - c.reach) * ease(4.0) };
-    let mut at = focus - forward * c.reach;
-    at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
-    *t = Transform::from_translation(at + shake).looking_at(focus + shake, Vec3::Y);
-    eye.0 = at;
 }
 
 /// Slow walk around the square behind the menu
