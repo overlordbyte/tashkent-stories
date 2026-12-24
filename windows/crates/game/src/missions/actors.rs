@@ -36,11 +36,12 @@ pub struct Actor {
     pub at: DVec3, pub mode: Mode, pub alive: bool, /// on the stage and moving
     pub ok: bool, pub facing: Option<DVec3>, pub speech: Speech,
     goal: Option<Goal>, /// set once at the end of a walk or of getting in: whether it worked
-    pub arrived: Option<bool>, boarding: Option<(Seat, f32)>, sit: Option<Seat>, pub out: bool, down: f32,
+    pub arrived: Option<bool>, boarding: Option<(Seat, f32)>, sit: Option<Seat>, pub out: bool, down: f32, /// the vehicle they sit in
+    pub ride: Option<Entity>,
 }
 impl Actor {
     pub fn new(look: u8, home: DVec3, heading: f32) -> Actor {
-        Actor { look, seed: (home.x * 7.0 + home.z * 13.0) as i64 as u32 ^ look as u32, home, heading, body: None, at: home, mode: Mode::Walk, alive: true, ok: false, facing: None, speech: Speech::None, goal: None, arrived: None, boarding: None, sit: None, out: false, down: 0.0 }
+        Actor { look, seed: (home.x * 7.0 + home.z * 13.0) as i64 as u32 ^ look as u32, home, heading, body: None, at: home, mode: Mode::Walk, alive: true, ok: false, facing: None, speech: Speech::None, goal: None, arrived: None, boarding: None, sit: None, out: false, down: 0.0, ride: None }
     }
     pub fn seated(look: u8, home: DVec3, seat: Seat) -> Actor { Actor { sit: Some(seat), ..Actor::new(look, home, 0.0) } }
     pub fn go(&mut self, x: f64, z: f64, pace: Pace, limit: f32) { (self.goal, self.arrived) = (Some(Goal { x, z, pace, limit, t: 0.0 }), None); }
@@ -89,7 +90,7 @@ impl Stage<'_, '_> {
         let b = &mut p.body;
         a.ok = true;
         if let Some(s) = a.sit { if let Ok((_, r, _)) = self.rides.get(s.car) { a.sit = None; b.sit(s); b.place = r.vehicle.outside(r.cabin.seats[s.n as usize].with_y(0.0)); b.root.0 = b.place; } }
-        (a.at, a.mode, a.alive) = (b.place, b.mode, b.alive);
+        (a.at, a.mode, a.alive, a.ride) = (b.place, b.mode, b.alive, b.seat.map(|s| s.car));
         if !b.alive { a.down += dt; if a.down > 9.0 && !b.in_car() { a.down = 0.0; b.stand(a.home, a.heading); } return; }
         a.down = 0.0;
         let acts = &self.moves.0.acts[woman];
