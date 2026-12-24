@@ -1,9 +1,9 @@
 // The feel of the big city around the game itself: clock and weather, rain, car radio, sounds of the street, names on the screen.
 // Plugin of the map game (plugins.json: "vibe/vibe.js"). Reads game.*, changes only the clock (game.clock) and its own things.
-import { createRadio, STATIONS } from './radio.js';
+import { createRadio, OWN, STATIONS } from './radio.js';
 
 const L0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
-export const credits = STATIONS.flatMap((s) => (s.songs || []).map(([, , title, author]) => ({ title: `Radio: ${title}`, author, source: 'https://opengameart.org/', license: 'CC0', licenseUrl: L0 })));
+export const credits = STATIONS.flatMap((s) => (s.songs || []).filter((q) => q[3] !== OWN).map(([, , title, author]) => ({ title: `Radio: ${title}`, author, source: 'https://opengameart.org/', license: 'CC0', licenseUrl: L0 })));
 
 const MIN = 2.2, NIGHT_SPEED = 1.7; // seconds for one minute of the city's clock; nights pass quicker
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
