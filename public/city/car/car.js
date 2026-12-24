@@ -5,6 +5,7 @@ import { createBike, BIKES } from './bike.js';
 import { lightRig } from './lights.js';
 import { Trailer } from './trailer.js';
 import { CATALOG } from './catalog.js';
+import { follow } from './door.js';
 import { createWeld, geometry, join, plain, shadowFrom, solidMaterial, unpack } from './weld.js';
 
 const HERE = new URL('.', import.meta.url).href;
@@ -35,13 +36,13 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
   const rig = lightRig(THREE, scene);
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(S.width * 1.5, S.length * 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob(THREE), transparent: true, depthWrite: false, color: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); shade.renderOrder = 2; scene.add(shade);
 
-  let puffT = 0, puffP = 0, mats = {}, parts = {}, panes = [], weld = null, rest = 0, posed = null, parted = false, meshes = [], dents = [], debris = [], lod = -1, clock = 0, crashT = -9, lastBig = 0, ignition = 0, door = 0, doorTo = 0, braking = false, lamps = false;
+  let puffT = 0, puffP = 0, mats = {}, parts = {}, panes = [], weld = null, rest = 0, posed = null, parted = false, meshes = [], dents = [], debris = [], lod = -1, clock = 0, crashT = -9, lastBig = 0, ignition = 0, door = { at: 0, speed: 0 }, doorTo = 0, braking = false, lamps = false;
   const me = {
     object, physics: phys, audio, effects: fx, position: object.position, velocity: new V3(), heading: 0, speed: 0, steer: 0, size: S, mass: spec.mass, seat: new V3(...cfg.seat), eye: new V3(...cfg.eye), wheel: cfg.wheel, hood: new V3(...cfg.hood), seats: cfg.seats, centre: mid, cabin: cfg.cabin !== false, name: cfg.name, credit: cfg.credit, electric: !!spec.electric, redline: spec.engine?.redline || spec.electric.topRpm,
     model, tough: cfg.tough || 1, // how many times more it takes than an ordinary car
     armor: 0, // 0..0.5: share of every loss that better bodywork takes away
     health: 100, burning: false, wrecked: false, camera, onCrash: null, onExplode: null,
-    step, reset, repair, launch: (v) => { phys.launch(v); me.velocity.set(...phys.v); me.speed = phys.speed; }, puncture: (i, s) => phys.puncture(i, s), applyImpulse, setDoor: (v) => { if (v !== doorTo && (v === 0 || v === 1)) setTimeout(() => audio?.play('clunk', .5, { rate: v ? 1.25 : .92 }), v ? 0 : 260); doorTo = clamp(v, 0, 1); },
+    step, reset, repair, launch: (v) => { phys.launch(v); me.velocity.set(...phys.v); me.speed = phys.speed; }, puncture: (i, s) => phys.puncture(i, s), applyImpulse, key: null, get door() { return door.at; }, setDoor: (v) => { if (!me.key && v !== doorTo && (v === 0 || v === 1)) setTimeout(() => audio?.play('clunk', .5, { rate: v ? 1.25 : .92 }), v ? 0 : 260); doorTo = clamp(v, 0, 1); },
     lights: (on) => { lamps = !!on; }, start: () => audio?.start(), damage: (sev, p = [0, .6, mid + half - .115], d = [0, 0, -1]) => hurt(sev, p, d), explode, dispose,
     get flats() { return phys.wheels.map((w) => w.flat); },
   };
@@ -226,7 +227,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
   // ------------------------------------------------------------------ drawn as one piece, or in parts
   // A hinged part is drawn by itself only while it hangs loose or stands open; wheels and steering wheel only while the car is not parked.
   function hinges() {
-    const own = { doorFL: door > .002 || doorTo > 0, bonnet: loose.bonnet > .02 || loose.angleB > .003, boot: loose.boot > .02 || loose.angleT > .003, bumpF: loose.bumpF > .35, bumpR: loose.bumpR > .35 }; for (const k in own) if (parts[k]) weld.live(k, own[k] || !parts[k].visible);
+    const own = { doorFL: door.at > .002 || doorTo > 0, bonnet: loose.bonnet > .02 || loose.angleB > .003, boot: loose.boot > .02 || loose.angleT > .003, bumpF: loose.bumpF > .35, bumpR: loose.bumpR > .35 }; for (const k in own) if (parts[k]) weld.live(k, own[k] || !parts[k].visible);
     weld.step();
   }
   const pose = () => [...phys.wheels.flatMap((w) => [w.y, w.angle * .5, w.steer * .5]), phys.steerAngle || 0];
@@ -278,7 +279,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
     const lift = clamp(v / 32, 0, 1) ** 2, moveHinge = (a, w, amount, open) => { const goal = amount > .02 ? amount * open * (.35 + .65 * lift + .10 * Math.sin(clock * 23) * lift) + (amount > .75 ? .3 : 0) : 0; w += ((goal - a) * 60 - w * 7) * dt; a = clamp(a + w * dt, 0, open + .25); return [a, w]; };
     [loose.angleB, loose.velB] = moveHinge(loose.angleB, loose.velB, loose.bonnet, .95); [loose.angleT, loose.velT] = moveHinge(loose.angleT, loose.velT, loose.boot, .9);
     if (parts.bonnet) parts.bonnet.rotation.x = -loose.angleB; if (parts.boot) parts.boot.rotation.x = loose.angleT; for (const [k, s] of [['bumpF', 1], ['bumpR', -1]]) if (parts[k]) { const q = clamp(loose[k] - .35, 0, .6); parts[k].rotation.z = q * .22 * (1 + .12 * Math.sin(clock * 31) * lift); parts[k].position.y = (parts[k].userData.home?.y || 0) - q * .12; }
-    door += (doorTo - door) * Math.min(1, dt * 11); if (parts.doorFL) parts.doorFL.rotation.y = -door * 1.12;
+    follow(door, doorTo, dt); if (parts.doorFL) parts.doorFL.rotation.y = -door.at * 1.12;
     if (parts.steer) { parts.steer.rotation.order = 'XYZ'; parts.steer.rotation.set(0, 0, 0); parts.steer.rotateOnAxis(AX, -phys.steerAngle * 11); }
     const br = !dead && (phys.brake > .03 || (phys.hold && !input.throttle)), on = lamps ? .5 : 0; for (const k of TAILS) if (mats[k]) mats[k].emissiveIntensity = dead ? 0 : br ? 2.4 : on; if (mats.brake) mats.brake.emissiveIntensity = br ? 3 : 0; if (van) for (const k of ['tailL', 'tailR', 'brake']) if (vanMats[k]) vanMats[k].emissiveIntensity = dead ? 0 : k === 'brake' ? (br ? 3 : 0) : br ? 2.4 : on; if (mats.head) mats.head.emissiveIntensity = lamps && !dead ? 2.5 : 0;
     if (mats.glass) { const o = me.inside ? .07 : me.wrecked ? 1 : .52; if (mats.glass.opacity !== o) { mats.glass.opacity = o; mats.glass.envMapIntensity = me.inside ? .25 : 1.6; } }
@@ -309,7 +310,7 @@ const near = me.camera ? me.camera.getWorldPosition(CP).distanceTo(object.positi
     if (cfg.voice?.air) { const b = input.brake || 0; if (puffP > .3 && b < .1 && av < 2) puffT = 1; puffP = b; puffT *= Math.exp(-dt * 3.2); leakNoise = Math.max(leakNoise, puffT * .7); }
     if (audio?.ready) {
       const cam = me.camera, dist = cam ? cam.getWorldPosition(CP).distanceTo(object.position) : 6, inside = me.inside ? 1 : 0;
-      audio.update({ rpm: phys.rpm, load: phys.engineLoad, throttle: phys.throttle, on: phys.engineOn ? 1 : 0, speed: vel.length(), gearHz: av * 24 * (phys.gear < 0 ? 1.8 : 1), skidF: skid[0], skidR: skid[1], slideF: slide[0], slideR: slide[1], loose: dirtW, roll: phys.grounded / 4, scrape: phys.scrape > .05 ? phys.scrape : 0, inside, fire, steam: !dead && hp < WEAK.steam ? .5 : 0, horn: input.horn && !dead ? 1 : 0, misfire: phys.misfire || 0, flat: Math.max(...W.map((w) => (w.rim ? 0 : w.flat * w.flat))) * Math.min(1, av / 8), wheelHz: av / (Math.PI * 2 * spec.wheel.radius), rim: rimNoise, hissAir: leakNoise }, dist, inside);
+      audio.update({ rpm: phys.rpm, load: phys.engineLoad, throttle: phys.throttle, on: me.key ? me.key.on : phys.engineOn ? 1 : 0, crank: me.key?.crank || 0, speed: vel.length(), gearHz: av * 24 * (phys.gear < 0 ? 1.8 : 1), skidF: skid[0], skidR: skid[1], slideF: slide[0], slideR: slide[1], loose: dirtW, roll: phys.grounded / 4, scrape: phys.scrape > .05 ? phys.scrape : 0, inside, fire, steam: !dead && hp < WEAK.steam ? .5 : 0, horn: input.horn && !dead ? 1 : 0, misfire: phys.misfire || 0, flat: Math.max(...W.map((w) => (w.rim ? 0 : w.flat * w.flat))) * Math.min(1, av / 8), wheelHz: av / (Math.PI * 2 * spec.wheel.radius), rim: rimNoise, hissAir: leakNoise }, dist, inside);
     }
     lastBig *= Math.exp(-dt * 4); me.jolt = lastBig; me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .05 : 0);
   }

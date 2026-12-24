@@ -23,8 +23,11 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | Radio musiqasi: CVP701 Jam, Chill lofi inspired, Lofi hip hop (omfgdude), A cup of tea, Bartender (TAD), Midnight Drive (congusbongus), Arabic / Eastern Electronic Synth (agent178), Space City (MintoDog), Slampe, Funky Disco Beats (Fupi), Midnight Cruiser, Wednesday Night, Rhythm Factory (Zane Little Music) | [OpenGameArt](https://opengameart.org), manzillari `public/city/vibe/CREDITS.txt` da | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Windows versiyasidagi shrift: [Golos Text](https://fonts.google.com/specimen/Golos+Text), `windows/assets/` | The Golos Text Project Authors (Paratype) | SIL OFL 1.1 |
 | Windows versiyasidagi metro shriftlari: [Oswald](https://fonts.google.com/specimen/Oswald), [Unbounded](https://fonts.google.com/specimen/Unbounded), `windows/assets/` | The Oswald Project Authors; The Unbounded Project Authors | SIL OFL 1.1 |
+| Binolardagi yozuv harflari: [Golos Text](https://fonts.google.com/specimen/Golos+Text), [Oswald](https://fonts.google.com/specimen/Oswald), [Unbounded](https://fonts.google.com/specimen/Unbounded), [Lobster](https://fonts.google.com/specimen/Lobster), [Playfair Display](https://fonts.google.com/specimen/Playfair+Display), [Nunito](https://fonts.google.com/specimen/Nunito), [Russo One](https://fonts.google.com/specimen/Russo+One), `public/city/tex/letters.webp` | shu shriftlar mualliflari (Google Fonts) | SIL OFL 1.1 |
+| Binolar shakli va joylar nomi: [Overture Maps](https://overturemaps.org) buildings, places | © OpenStreetMap contributors; Overture Maps Foundation, Meta, Foursquare | ODbL; CDLA-Permissive-2.0; Apache-2.0 |
 | Windows versiyasining dvijogi: [Bevy](https://bevy.org) | Bevy hissadorlari | MIT yoki Apache 2.0 |
 | [three.js](https://threejs.org) | three.js authors | MIT |
+| Mayda ovozlar (mashina eshigi, qoʻl tormozi, qadamlar, kiyim, kalit, qushlar, chigirtka; sayt va Windows): [OpenGameArt](https://opengameart.org) dagi 11 ta toʻplam, roʻyxati `foley.ogg` yonidagi CREDITS faylida | toʻplamlar mualliflari | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Mashhur joylar (landmarks/)
 Drawn for this game by `tashkent-map/pipeline/landmarks/`. Photographs on Wikimedia Commons were looked at for shape and colour; no photograph or part of one is included.
