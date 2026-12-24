@@ -76,13 +76,13 @@ impl Plugin for ViewPlugin {
 
 fn picture(size: UVec2) -> Image { Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)) }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>) {
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>, day: Res<crate::day::Day>) {
     let image = images.add(picture(UVec2::new(1280, 720)));
     let material = materials.add(ScreenMaterial { sharp: Vec4::ZERO, picture: image.clone() });
     commands.spawn((
         Camera3d::default(), bevy::camera::ShadowLodOrigin, Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(image.into()),
         Projection::Perspective(PerspectiveProjection { fov: 58f32.to_radians(), near: 0.12, far: 9000.0, ..default() }),
-        Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(), light.0.clone(), look::fog(quality.0.values().view), Msaa::Off,
+        Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(1.0), light.0.clone(), look::fog(quality.0.values().view, &day.light), Msaa::Off,
         Transform::from_xyz(0.0, 40.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera));

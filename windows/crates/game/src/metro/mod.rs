@@ -90,6 +90,11 @@ pub struct Clock(pub f64);
 const MORNING: f64 = 36000.0;
 /// Below this height the street cannot be seen: the halls with the gates are above it, the platforms below
 pub const DEEP: f64 = -6.0;
+/// The light of the metro is set
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Lit;
+/// How far the daylight is gone at this height: 0 in the street, 1 in a hall. The garage below the city has its own light
+pub fn depth(y: f32) -> f32 { if y < GARAGE as f32 { 0.0 } else { stage::smooth(-0.7, -4.2, y) } }
 
 /// Where the player looks at the metro from, and in which part of it they are
 #[derive(Resource, Default)]
@@ -202,7 +207,7 @@ fn grip(town: Res<Town>, mut aboard: ResMut<Aboard>, mut people: Query<(Entity, 
 }
 
 /// The hall of the garage is far below this height, and no part of the metro
-const GARAGE: f64 = -200.0;
+pub const GARAGE: f64 = -200.0;
 
 fn here(town: Res<Town>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, mut here: ResMut<Here>) {
     let p = me.and_then(|m| people.get(m.hero).ok()).map(|p| (p.body.place, p.body.in_car()));

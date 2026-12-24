@@ -63,6 +63,15 @@ Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, polits
 - **Jangni sinash:** `--fight "2:arm,9 3:aim 4:fire 5:rest"`, yaʼni soniya:ish. Hamma ishlar `arms/control.rs` da.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.
 
+## Kun, tun va ob-havo
+
+`day.rs` shahar soatini yuritadi: kunduzi bir soat 132 soniya, kechasi tezroq (jami taxminan 45 daqiqa). Jadval saytdagi `game/look.js` bilan bir xil, buni test tekshiradi. Yomgʻir ham soatdan kelib chiqadi, shuning uchun lokal tarmoqda hammada vaqt va ob-havo bir xil, tarmoqdan hech narsa yuborilmaydi. Boshqa modullar `Res<Day>` dan soʻraydi: `hour`, `rain`, `wet` (yoʻl sekin quriydi), `lamps` (chiroqlar qanchalik yongan), `flash`, `flashes` va `near` (chaqmoq), `clock()` (09:05). `pass(soat)` vaqtni oldinga suradi, faqat yakka oʻyinda ishlaydi.
+
+- Osmonning yorugʻligi boshqa oqimda qayta hisoblanadi (`bake`), kadrni ushlab turmaydi. Quyosh, tuman va shaderlar `apply` da yangilanadi, yer ostida metro va garajning oʻz yorugʻligi qoladi.
+- `lamps.rs`: shahardagi hamma chiroqning yerga tushgan yorugʻligi bitta 1024 x 1024 rasmda (2 m/nuqta), u oʻyinchi bilan birga siljiydi. `city.wesl` va `solid.wesl` uni bir marta oʻqiydi, shuning uchun chiroqlar soni tezlikka taʼsir qilmaydi. Haqiqiy chiroq faqat eng yaqin mashinalarning faralarida: sifatga qarab 1, 3 yoki 5 ta.
+- `rain.rs`: 2200 ta tomchi, bitta chizish. Hoʻl asfalt va koʻlmaklar `city.wesl` da.
+- Sinash: `--hour 22` soatni, `--rain 0.9` yomgʻirni toʻxtatib qoʻyadi.
+
 ## Missiyalar
 
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.

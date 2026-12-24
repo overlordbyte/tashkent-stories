@@ -5,6 +5,8 @@
 mod arms;
 mod car;
 mod city;
+mod day;
+mod lamps;
 mod garage;
 mod traffic;
 mod lan;
@@ -13,6 +15,7 @@ mod metro;
 mod missions;
 mod pak;
 mod people;
+mod rain;
 mod plate;
 mod sound;
 mod synth;
@@ -34,6 +37,7 @@ use std::num::NonZero;
 /// --stats, --look 1.5,0.2 (side and height to look from), --eye X,Y,Z,X,Y,Z (stand there, look there), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer),
 /// --fight "2:arm,9 3:aim 4:fire 5:rest" (weapon by number, aim on and off, trigger; also load, punch, face, car, look,YAW,PITCH, kerb,M and street,M to go to a vehicle),
 /// --tour STATION,STOPS,SIT (rides the metro by itself: number of the station, how many stops, 1 to sit down; 0 stops only stands on the platform),
+/// --hour 21.5 (the clock stands still there), --rain 0..1,
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
 fn main() {
@@ -41,7 +45,7 @@ fn main() {
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default());
-    let (mut trial, mut shop) = (missions::Trial::default(), tuning::Trial::default());
+    let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -64,6 +68,8 @@ fn main() {
             "--fight" => drill = arms::Drill::read(&value()),
             "--tour" => tour.plan = <[i32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<i32>>()).ok(),
             "--character" => settings.look = value().parse().unwrap_or(0),
+            "--hour" => hour.0 = value().parse().ok(),
+            "--rain" => hour.1 = value().parse().ok(),
             "--mission" => trial.id = Some(value()),
             "--play" => trial.play = true,
             "--tries" => { value(); }
@@ -91,7 +97,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -99,6 +105,7 @@ fn main() {
     app.insert_resource(ui::Stats(stats));
     if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
+    app.world_mut().resource_mut::<day::Day>().fixed = hour;
     app.insert_resource(plan);
     app.insert_resource(drill);
     app.insert_resource(tour);
