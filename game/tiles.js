@@ -5,6 +5,7 @@ import { corners } from './signs.js';
 import { createPlanting } from './trees.js';
 import { createWalls } from './walls.js';
 import { furnish } from './street.js';
+import { createFamous } from './famous.js';
 
 const WALLS = {
   0: ['#e9dfca', '#d9c7a4', '#efe9da', '#cdb892', '#d6c6ae', '#c9b8a0', '#b98a6c', '#a9b7a6', '#b7c3cc'],
@@ -155,6 +156,8 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     }
   }
 
+  const famous = createFamous({ rgb, cap });
+
   // ---------- roads
   function ribbon(buf, P, off, w, c, y = 0, sf = 0, lanes = 0) { // P: [x, z, h]; off: lateral offset
     const n = P.length; let pa = -1, pb = -1, run = 0; // on a road the third number is minus the distance along it (look.js: patches and cracks)
@@ -277,6 +280,10 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     const CH = 500, chunk = (x, z) => { const k = Math.floor(x / CH) + ',' + Math.floor(z / CH); let b = blocks.get(k); if (!b) blocks.set(k, (b = { buf: new Buf(), trees: [] })); return b; };
     let n = 0;
     for (const b of d.b) { if (!skip(b[3][0] / 10, b[3][1] / 10)) building(chunk(b[3][0] / 10, b[3][1] / 10).buf, b, t); if (++n % 60 === 0) yield; }
+    const letters = new Buf(); // named buildings: their outlines stand in d.b as kind 9, their looks here
+    for (const [i, b] of (d.f || []).entries()) { const [x, z] = b.r[0]; if (!skip(x / 10, z / 10)) famous.building(chunk(x / 10, z / 10).buf, letters, b, i, (w) => record(t, w)); if (i % 12 === 11) yield; }
+    for (const s of d.q || []) if (!skip(s.e[0], s.e[1])) famous.sign(chunk(s.e[0], s.e[1]).buf, letters, s.e, s);
+    yield; letters.pack(out, 'letters', { size: 250, far: q.poles }); yield;
     for (let i = 0; i < d.t.length; i += 2) { const x = d.t[i] / 10, z = d.t[i + 1] / 10; if (!skip(x, z)) chunk(x, z).trees.push([x, z, i]); }
     for (const b of blocks.values()) {
       b.buf.pack(out, 'walls'); yield;
