@@ -1,5 +1,6 @@
 //! How the city looks: pictures, materials, sky, sunlight, and the quality levels. After `look.js` of the browser game.
 
+use crate::day::{Day, Light};
 use crate::pak;
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -49,47 +50,37 @@ static VALUES: [Values; 4] = [
     Values { view: 3200.0, trees: 400.0, dress: 260.0, grass: 60.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
 ];
 
-// ---------- light. One hour for now: a clear early afternoon.
+// ---------- light. What it is at each hour stands in day.rs
 
-pub const SUN: f32 = 4.95;
-const ENV: f32 = 1.35;
-/// The sky is shown brighter than the light it gives, as a camera set for the street sees it
-const BRIGHT: f32 = 1.95; // light from the sky, with the web game's separate fill light added
-fn srgb(hex: u32) -> Vec3 { Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear().to_vec3() }
-fn top() -> Vec3 { srgb(0x437eef) }
-fn low() -> Vec3 { srgb(0xaecbf5) }
-pub fn sun_colour() -> Vec3 { srgb(0xffefdc) }
-pub fn sun_dir() -> Vec3 {
-    let u = std::f32::consts::PI * (14.4 - 5.6) / (19.0 - 5.6);
-    Vec3::new(u.cos(), u.sin() * 1.05, 0.2 + 0.34 * u.sin()).normalize()
-}
+pub fn srgb(hex: u32) -> Vec3 { Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear().to_vec3() }
 /// The browser's tone curve is the same one with the picture made 1/0.6 times brighter first
 /// (0.8: then the street is as bright on the screen as in the film of Tashkent that the look follows)
 pub const EXPOSURE: f32 = 0.8 / 0.6;
-pub fn exposure() -> bevy::camera::Exposure { bevy::camera::Exposure { ev100: -(EXPOSURE * 1.2).log2() } }
+/// `by`: 1 in clear daylight, 2 at night
+pub fn exposure(by: f32) -> bevy::camera::Exposure { bevy::camera::Exposure { ev100: -(EXPOSURE * by * 1.2).log2() } }
 
-pub fn fog(view: f32) -> DistanceFog {
-    let c = low() * EXPOSURE * BRIGHT;
-    DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: FogFalloff::Linear { start: view * 0.3, end: view * 0.99 }, ..default() }
+pub fn fog(view: f32, l: &Light) -> DistanceFog {
+    let c = l.low * EXPOSURE * l.exp * l.bright;
+    DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: FogFalloff::Linear { start: view * (0.3 - l.rain * 0.2), end: view * (0.99 - l.rain * 0.28) }, ..default() }
 }
 
 /// The sky without its sharp parts, for the light it throws on everything
-fn sky(v: Vec3) -> Vec3 {
+pub fn sky(v: Vec3, l: &Light) -> Vec3 {
     let y = v.y.max(0.0);
-    let m = v.dot(sun_dir()).max(0.0);
-    let c = low().lerp(top(), 1.0 - (-y * 4.2).exp());
-    let c = c.lerp(low() * 1.12, (-y * 16.0).exp() * 0.6) + sun_colour() * SUN * (m.powi(6) * 0.035 + m.powi(60) * 0.09);
-    let cloud = (y * 5.0).min(1.0) * 0.32;
-    let c = c.lerp(low() * 0.6 + sun_colour() * SUN * 0.18, cloud);
+    let m = v.dot(l.dir).max(0.0);
+    let c = l.low.lerp(l.top, 1.0 - (-y * 4.2).exp());
+    let c = c.lerp(l.low * 1.12, (-y * 16.0).exp() * 0.6) + l.sun * (m.powi(6) * 0.035 + m.powi(60) * 0.09) * (1.0 - l.night * 0.8);
+    let cloud = (y * 5.0).min(1.0) * (0.32 + (l.cloud - 0.3).max(0.0) * 0.8).min(0.8);
+    let c = c.lerp((l.low * 0.6 + l.sun * 0.18) * (1.0 - 0.72 * l.night * l.night), cloud);
     // near and below the horizon there are houses and asphalt, not sky
-    let street = (Vec3::new(0.16, 0.145, 0.12) * (sun_colour() * SUN * 0.16 + low() * 0.5)).lerp(low() * 0.4, 0.25);
+    let street = (Vec3::new(0.16, 0.145, 0.12) * (l.sun * 0.16 + l.low * 0.5)).lerp(l.low * 0.4, 0.25) * (1.0 - 0.65 * l.night);
     let c = street.lerp(c, ((v.y - 0.06) / 0.08).clamp(0.0, 1.0));
-    Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, 0.24) // a camera takes the blue out of the shade
+    Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, 0.24 + 0.66 * l.night) // a camera takes the blue out of the shade
 }
 
 /// The surrounding of a room underground
 pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intensity: f32) -> EnvironmentMapLight { lit(images, light_of(64, 64, sky), intensity) }
-fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight { lit(images, light_of(64, 64, &sky), ENV) }
+fn sky_light(images: &mut Assets<Image>, l: &Light) -> EnvironmentMapLight { lit(images, light_of(64, 64, &|v| sky(v, l)), l.env) }
 pub fn lit(images: &mut Assets<Image>, [soft, sharp]: [Image; 2], intensity: f32) -> EnvironmentMapLight {
     EnvironmentMapLight { diffuse_map: images.add(soft), specular_map: images.add(sharp), intensity, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
 }
@@ -163,7 +154,13 @@ pub struct CityExt {
     #[texture(105)]
     #[sampler(106)]
     noise: Handle<Image>,
+    #[texture(107)]
+    lamps: Handle<Image>,
     kind: Kind,
+}
+impl CityExt {
+    /// The numbers of the shader for this hour
+    pub fn lit(&mut self, l: &Light) { let n = &mut self.look; (n.sun, n.sun_dir, n.top, n.low) = (l.sun.extend(l.night), l.dir.extend(l.rain), l.top.extend(l.wet), l.low.extend(1.0)); }
 }
 impl From<&CityExt> for Kind { fn from(m: &CityExt) -> Kind { m.kind } }
 
@@ -179,9 +176,12 @@ pub type CityMaterial = ExtendedMaterial<StandardMaterial, CityExt>;
 
 /// Cars, posts and wires. With the soft shade on, Bevy takes the direction of a surface from the depth pass; that pass knows
 /// neither clear coat nor what is see-through, so paint lost its gloss and windows vanished. These use their own direction.
-#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
-pub struct Own { #[uniform(100)] unused: Vec4 }
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct Own { #[uniform(100)] unused: Vec4, /// light of the street lamps, see lamps.rs
+    #[texture(101)] #[sampler(102)] lamps: Handle<Image> }
+impl Default for Own { fn default() -> Self { Own { unused: Vec4::ZERO, lamps: crate::lamps::MAP } } }
 impl MaterialExtension for Own {
+    fn fragment_shader() -> ShaderRef { "embedded://toshkent/solid.wesl".into() }
     fn specialize(_: &MaterialExtensionPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         if let Some(f) = &mut d.fragment { f.shader_defs.retain(|s| *s != "LOAD_PREPASS_NORMALS".into()); }
         Ok(())
@@ -209,7 +209,11 @@ pub struct SkyMaterial {
     noise: Handle<Image>,
 }
 #[derive(Clone, ShaderType)]
-struct SkyNumbers { top: Vec4, low: Vec4, sun: Vec4, dir: Vec4 }
+struct SkyNumbers { top: Vec4, low: Vec4, sun: Vec4, dir: Vec4, /// night, time, lightning
+    more: Vec4 }
+impl SkyMaterial {
+    pub fn show(&mut self, l: &Light, time: f32, flash: f32) { self.sky = SkyNumbers { top: l.top.extend(l.bright), low: l.low.extend(1.0), sun: l.sun.extend(1.0), dir: l.dir.extend(l.cloud), more: Vec4::new(l.night, time, flash, l.rain) }; }
+}
 
 impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef { "embedded://toshkent/sky.wesl".into() }
@@ -238,7 +242,7 @@ pub struct Look {
     pub tea: Handle<Solid>,
     pub grass: Handle<Grass>,
 }
-impl Look { fn all(&self) -> [&Handle<CityMaterial>; 6] { [&self.walls, &self.ground, &self.deck, &self.bare, &self.leaf, &self.leaf_far] } }
+impl Look { pub fn all(&self) -> [&Handle<CityMaterial>; 6] { [&self.walls, &self.ground, &self.deck, &self.bare, &self.leaf, &self.leaf_far] } }
 
 /// The part of the sky that moves along with the camera
 #[derive(Component)]
@@ -391,6 +395,7 @@ impl Plugin for LookPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "city.wesl");
         embedded_asset!(app, "sky.wesl");
+        embedded_asset!(app, "solid.wesl");
         embedded_asset!(app, "grass.wesl");
         app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<Solid>::default(), MaterialPlugin::<Grass>::default(), MaterialPlugin::<SkyMaterial>::default()))
             .init_resource::<Painted>()
@@ -400,12 +405,12 @@ impl Plugin for LookPlugin {
     }
 }
 
-fn numbers(level: Level, mean: [Vec4; 8]) -> Numbers {
+fn numbers(level: Level, mean: [Vec4; 8], l: &Light) -> Numbers {
     let r = level.values().relief;
-    Numbers { mean, sun: (sun_colour() * SUN).extend(1.0), sun_dir: sun_dir().extend(0.0), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: top().extend(0.0), low: low().extend(0.0) }
+    Numbers { mean, sun: l.sun.extend(l.night), sun_dir: l.dir.extend(l.rain), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: l.top.extend(l.wet), low: l.low.extend(1.0) }
 }
 
-pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>,
+pub fn setup(mut commands: Commands, quality: Res<Quality>, day: Res<Day>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>,
     mut skies: ResMut<Assets<SkyMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
     let grey = images.add(Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![128; 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD));
     let greys = {
@@ -415,7 +420,7 @@ pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<A
     };
     let noise = grey.clone();
     let mut make = |kind, base: StandardMaterial| city.add(CityMaterial { base, extension: CityExt {
-        look: numbers(quality.0, [Vec4::splat(0.5); 8]), surf_c: greys.clone(), surf_n: greys.clone(), wall_c: greys.clone(), wall_n: greys.clone(), noise: grey.clone(), kind,
+        look: numbers(quality.0, [Vec4::splat(0.5); 8], &day.light), surf_c: greys.clone(), surf_n: greys.clone(), wall_c: greys.clone(), wall_n: greys.clone(), noise: grey.clone(), lamps: crate::lamps::MAP, kind,
     } });
     let plain = || StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.5, ..default() };
     let leaf = || StandardMaterial { alpha_mode: AlphaMode::Mask(0.45), cull_mode: None, double_sided: true, perceptual_roughness: 0.85, reflectance: 0.0, base_color: LEAF, ..default() };
@@ -438,12 +443,12 @@ pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<A
     let facade = quality.0.values().facade;
     commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn(async move { pictures(facade) })));
 
-    commands.spawn((Sun, DirectionalLight { color: LinearRgba::from_vec3(sun_colour()).into(), illuminance: SUN, shadow_maps_enabled: true, ..default() },
-        Transform::default().looking_to(-sun_dir(), Vec3::Y)));
+    commands.spawn((Sun, DirectionalLight { color: Color::WHITE, illuminance: 1.0, shadow_maps_enabled: true, ..default() },
+        Transform::default().looking_to(-day.light.dir, Vec3::Y)));
     commands.spawn((SkyDome, Mesh3d(meshes.add(Sphere::new(1.0).mesh().ico(4).unwrap())), NotShadowCaster, NotShadowReceiver, bevy::camera::visibility::NoFrustumCulling,
-        MeshMaterial3d(skies.add(SkyMaterial { noise, sky: SkyNumbers { top: top().extend(BRIGHT), low: low().extend(1.0), sun: (sun_colour() * SUN).extend(1.0), dir: sun_dir().extend(0.3) } })),
+        MeshMaterial3d(skies.add(SkyMaterial { noise, sky: SkyNumbers { top: Vec4::ONE, low: Vec4::ONE, sun: Vec4::ONE, dir: Vec4::Y, more: Vec4::ZERO } })),
         Transform::from_scale(Vec3::splat(6000.0))));
-    let light = sky_light(&mut images);
+    let light = sky_light(&mut images, &day.light);
     commands.insert_resource(SkyLight(light));
 }
 
@@ -451,7 +456,7 @@ pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<A
 #[derive(Resource)]
 pub struct SkyLight(pub EnvironmentMapLight);
 
-fn finish(mut commands: Commands, mut task: ResMut<Painting>, look: Res<Look>, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>,
+fn finish(mut commands: Commands, mut task: ResMut<Painting>, day: Res<Day>, look: Res<Look>, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>, mut solids: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>, mut painted: ResMut<Painted>) {
     let Some(p) = block_on(poll_once(&mut task.0)) else { return };
     commands.remove_resource::<Painting>();
@@ -460,20 +465,20 @@ fn finish(mut commands: Commands, mut task: ResMut<Painting>, look: Res<Look>, q
     for h in look.all() {
         let Some(mut m) = city.get_mut(h) else { continue };
         let size = m.extension.look.far.w;
-        m.extension.look = numbers(quality.0, p.mean);
+        m.extension.look = numbers(quality.0, p.mean, &day.light);
         m.extension.look.far.w = size;
         let e = &mut m.extension;
         (e.surf_c, e.surf_n, e.wall_c, e.wall_n, e.noise) = (surf_c.clone(), surf_n.clone(), wall_c.clone(), wall_n.clone(), noise.clone());
         if h == &look.leaf { m.extension.look.far.w = 2048.0; m.base.base_color_texture = Some(leaf.clone()); }
         if h == &look.leaf_far { m.base.base_color_texture = Some(leaf_far.clone()); m.extension.look.far.w = 512.0; }
     }
-    for (h, i) in [(&look.street, p.street), (&look.sign, p.sign), (&look.plate, p.plate), (&look.tea, p.tea)] { if let Some(mut m) = solids.get_mut(h) { m.base.base_color_texture = Some(images.add(i)); } }
+    for (h, i) in [(&look.street, p.street), (&look.sign, p.sign), (&look.plate, p.plate), (&look.tea, p.tea)] { if let Some(mut m) = solids.get_mut(h) { let i = images.add(i); if h == &look.street || h == &look.sign { m.base.emissive_texture = Some(i.clone()); } m.base.base_color_texture = Some(i); } }
     if let Some(mut m) = blades.get_mut(&look.grass) { m.base.base_color_texture = Some(images.add(p.grass)); }
-    if let Some(mut m) = solids.get_mut(&look.landmark) { let [c, r] = p.landmark.map(|i| images.add(i)); (m.base.base_color_texture, m.base.metallic_roughness_texture) = (Some(c), Some(r)); }
+    if let Some(mut m) = solids.get_mut(&look.landmark) { let [c, r] = p.landmark.map(|i| images.add(i)); m.base.emissive_texture = Some(c.clone()); (m.base.base_color_texture, m.base.metallic_roughness_texture) = (Some(c), Some(r)); }
     for (_, m) in skies.iter_mut() { m.noise = noise.clone(); }
 }
 
-fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>, mut city: ResMut<Assets<CityMaterial>>, mut blades: ResMut<Assets<Grass>>, sun: Query<Entity, With<Sun>>, cameras: Query<Entity, With<Camera3d>>, mut facade: Local<u32>) {
+fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>, mut city: ResMut<Assets<CityMaterial>>, mut blades: ResMut<Assets<Grass>>, sun: Query<Entity, With<Sun>>, mut facade: Local<u32>) {
     let v = quality.0.values();
     let Some(look) = look else { return };
     let size = std::mem::replace(&mut *facade, v.facade);
@@ -484,7 +489,6 @@ fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>
     for e in &sun {
         commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: v.cascades, minimum_distance: 0.3, maximum_distance: v.shadow, first_cascade_far_bound: if v.cascades == 1 { v.shadow } else { 22.0 }, overlap_proportion: 0.12 }.build());
     }
-    for e in &cameras { commands.entity(e).insert(fog(v.view)); }
 }
 
 fn sky_follows(camera: Query<&Transform, (With<Camera3d>, Without<SkyDome>)>, mut dome: Query<&mut Transform, With<SkyDome>>) {

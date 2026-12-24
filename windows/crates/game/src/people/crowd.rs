@@ -2,7 +2,7 @@
 //! panic when somebody is hit. They come and go out of sight around the player.
 
 use super::body::{Event, Mode, Pace, STREET, Want};
-use super::looks::{Looks, WHO};
+use super::looks::{FOLK, Looks, OFFICER, WHO};
 use super::{Dice, Happened, Moves, People, Person, Ride, edge, hero::Me, pavement, slope, spawn};
 use crate::city::{Eye, Town};
 use crate::lan::Guest;
@@ -55,13 +55,14 @@ pub fn plugin(app: &mut App) {
 
 /// Height as a share of 1.78 m; the same in every game
 pub fn size(look: u8, number: u16) -> f32 {
+    if look == *OFFICER { return 1.8 / 1.78; }
     let mut d = Dice::new(number as u32 * 7 + 3);
     if WHO[look as usize % WHO.len()].woman() { d.between(1.60, 1.72) / 1.78 } else { d.between(1.70, 1.86) / 1.78 }
 }
 
 /// Today's people: a few looks at a time, so that the graphics card holds few pictures; one of them changes now and then
 pub(super) fn today(s: &mut Street, n: usize) {
-    let pick = |s: &mut Street, i: usize| { let woman = i % 5 >= 3; for _ in 0..200 { let l = 1 + s.dice.below(WHO.len() - 1); if WHO[l].woman() == woman && !s.looks.contains(&(l as u8)) { return l as u8; } } 1 };
+    let pick = |s: &mut Street, i: usize| { let woman = i % 5 >= 3; for _ in 0..200 { let l = 1 + s.dice.below(*FOLK - 1); if WHO[l].woman() == woman && !s.looks.contains(&(l as u8)) { return l as u8; } } 1 };
     while s.looks.len() < n { let l = pick(s, s.looks.len()); s.looks.push(l); }
     if s.change > 45.0 { s.change = 0.0; let i = s.dice.below(n); let l = pick(s, i); s.looks[i] = l; }
 }

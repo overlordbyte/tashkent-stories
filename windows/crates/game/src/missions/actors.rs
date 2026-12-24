@@ -1,7 +1,7 @@
 //! People and cars with a part in a mission: they wait, turn to the player, walk up to a car, ride in it, run off, drive.
 
 use super::chime::{Chimes, Tune};
-use crate::car::{self, Auto, Mine, Numbers, Paused, Ride, Robot};
+use crate::car::{self, Auto, Mine, MissionCar, Numbers, Paused, Ride, Robot};
 use crate::city::Town;
 use crate::people::body::{Mode, Pace, STREET, Seat, Want};
 use crate::people::{Moves, Person, crowd::{self, Passer}, hero::Me, looks::{Looks, WHO}, spawn};
@@ -19,7 +19,7 @@ pub struct Stage<'w, 's> {
     pub commands: Commands<'w, 's>, pub time: Res<'w, Time>, pub keys: ResMut<'w, ButtonInput<KeyCode>>, pub mouse: Res<'w, ButtonInput<MouseButton>>, pub pads: Query<'w, 's, &'static Gamepad>,
     pub town: Res<'w, Town>, pub me: Option<ResMut<'w, Me>>, pub paused: Res<'w, Paused>, auto: ResMut<'w, Auto>, looks: ResMut<'w, Looks>, moves: Res<'w, Moves>, numbers: ResMut<'w, Numbers>,
     pub chase: ResMut<'w, Chase>, pub people: Query<'w, 's, &'static mut Person, Without<Passer>>, pub crowd: Query<'w, 's, (&'static Person, &'static mut Visibility), With<Passer>>,
-    pub rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, robots: Query<'w, 's, &'static mut Robot>, pub camera: Query<'w, 's, &'static Transform, With<Camera3d>>, pub chimes: ResMut<'w, Chimes>, pub cover: Res<'w, crate::ui::Cover>,
+    pub rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, robots: Query<'w, 's, &'static mut Robot>, pub camera: Query<'w, 's, &'static Transform, With<Camera3d>>, pub chimes: ResMut<'w, Chimes>, pub cover: Res<'w, crate::ui::Cover>, pub holding: ResMut<'w, crate::ui::Holding>,
 }
 
 /// Which way somebody at `a` sees `b`
@@ -146,7 +146,7 @@ impl Stage<'_, '_> {
     pub fn drone(&mut self, kind: &str, colour: u8, look: u8, mut pilot: Pilot, s: f64) -> Drone {
         let put = pilot.place(s);
         let (car, _) = car::put(&mut self.commands, &self.town, &mut self.numbers, car::kind(kind), colour, crate::plate::of_name(&format!("{kind} {colour} {look}")), put);
-        self.commands.entity(car).insert(Robot(STAND));
+        self.commands.entity(car).insert((Robot(STAND), MissionCar));
         let at = DVec3::new(put[0], 0.0, put[1]);
         Drone { car, pilot, man: Actor::seated(look, at, Seat { car, n: 0 }), put: Some(put), wait: false, ok: false, at, heading: put[2], speed: 0.0, flipped: false, health: 100.0, blow: default() }
     }

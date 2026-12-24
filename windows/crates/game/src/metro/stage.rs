@@ -456,26 +456,27 @@ fn details(town: Res<Town>, here: Res<Here>, shared: Res<Shared>, wagons: Query<
 
 // ---------- light
 
-fn smooth(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+pub fn smooth(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
 /// Below the ground the sky fades, then the reflections of a hall take its place; the city is not drawn at all from there
-fn light(mut commands: Commands, here: Res<Here>, sky: Res<SkyLight>, shared: Res<Shared>, quality: Res<Quality>, mut camera: Query<(Entity, &GlobalTransform, &Transform, &mut EnvironmentMapLight, &mut DistanceFog), With<Camera3d>>, mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<Camera3d>)>, mut was: Local<Option<(bool, bool, bool, f32)>>) {
+fn light(mut commands: Commands, here: Res<Here>, day: Res<crate::day::Day>, sky: Res<SkyLight>, shared: Res<Shared>, quality: Res<Quality>, mut camera: Query<(Entity, &GlobalTransform, &Transform, &mut EnvironmentMapLight, &mut DistanceFog), With<Camera3d>>, mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<Camera3d>)>, mut was: Local<Option<(bool, bool, bool, f32)>>) {
     let (Ok((e, _, t, mut env, mut fog)), Ok((mut sun, mut sun_at))) = (camera.single_mut(), sun.single_mut()) else { return };
     let y = if t.translation.y < super::GARAGE as f32 { 0.0 } else { t.translation.y }; // the garage has its own light
     let riding = matches!(here.place, Some(Place::Car(..)));
-    let k = if here.place.is_some() || y < -1.5 { smooth(-0.7, -4.2, y) } else { 0.0 };
+    let k = if here.place.is_some() || y < -1.5 { super::depth(y) } else { 0.0 };
     let now = Some((k > 0.5, k > 0.0 && y < -3.4 || riding, y < -6.6, k));
-    if *was == now { return; }
     let (deep, hidden, bottom, _) = now.unwrap();
+    // on the stairs the hour of the city still counts
+    if *was == now && (k == 0.0 || deep) { return; }
     // from a platform no stairs lead the eye to the sky: there it could only show through a gap beside a tunnel
     if was.is_none_or(|w| (w.1, w.2) != (hidden, bottom)) { commands.entity(e).insert(match (hidden, bottom) { (true, true) => RenderLayers::layer(1), (true, false) => RenderLayers::layer(1).with(2), _ => RenderLayers::layer(0) }); }
     *was = now;
     if deep { *env = shared.room.clone(); } else { *env = sky.0.clone(); env.intensity *= 1.0 - 0.8 * (k * 2.0).min(1.0); }
     // a weak light from above gives people below a shape
-    (sun.illuminance, sun.shadow_maps_enabled) = (if deep { 0.9 } else { look::SUN * (1.0 - k) }, !deep);
-    sun.color = LinearRgba::from_vec3(if deep { Vec3::new(1.0, 0.82, 0.62) } else { look::sun_colour() }).into();
-    *sun_at = Transform::default().looking_to(if deep { -Vec3::new(38.0, 120.0, 26.0).normalize() } else { -look::sun_dir() }, Vec3::Y);
-    let day = look::fog(quality.0.values().view);
+    (sun.illuminance, sun.shadow_maps_enabled) = (if deep { 0.9 } else { day.light.sun.max_element() * (1.0 - k) }, !deep);
+    sun.color = LinearRgba::from_vec3(if deep { Vec3::new(1.0, 0.82, 0.62) } else { day.light.sun / day.light.sun.max_element().max(1e-4) }).into();
+    *sun_at = Transform::default().looking_to(if deep { -Vec3::new(38.0, 120.0, 26.0).normalize() } else { -day.light.dir }, Vec3::Y);
+    let day = look::fog(quality.0.values().view, &day.light);
     *fog = if k > 0.0 {
         let FogFalloff::Linear { start, end } = day.falloff else { return };
         let c = day.color.to_linear() * (1.0 - k) + Color::srgb_u8(0x0d, 0x0e, 0x10).to_linear() * k;
@@ -507,5 +508,5 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Lit>::default()).init_resource::<Stage>()
         .add_systems(Startup, prepare)
         .add_systems(Update, (stations, clocks.run_if(bevy::time::common_conditions::on_timer(std::time::Duration::from_millis(200))), tunnels, trains, details, layers, warm).chain().in_set(crate::people::People::After).in_set(Drawn))
-        .add_systems(PostUpdate, light.before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, light.in_set(super::Lit).before(TransformSystems::Propagate));
 }

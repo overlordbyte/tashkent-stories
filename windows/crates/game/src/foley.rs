@@ -8,7 +8,7 @@ use crate::city::{Eye, Town};
 use crate::garage::Shown;
 use crate::people::{Dice, Happened, Person, body::{Event, Mode as Does}, hero::Me};
 use crate::ui::{Mode, Settings};
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
 use shared::physics::{Surface, World as _};
 use std::collections::HashMap;
@@ -61,11 +61,9 @@ impl Breeze {
     }
 }
 
-#[derive(Asset, TypePath, Clone)]
 struct Foley(Arc<Mutex<Orders>>);
 struct Playing { orders: Arc<Mutex<Orders>>, voices: Vec<Voice>, wind: Breeze, hum: Breeze, echo: Vec<f32>, e: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, turn: usize, dice: Dice }
-impl Decodable for Foley {
-    type Decoder = Playing;
+impl Foley {
     fn decoder(&self) -> Playing { Playing { orders: self.0.clone(), voices: Vec::new(), wind: Breeze::new(380.0, 2100.0, [0.071, 0.13, 0.29]), hum: Breeze::new(140.0, 620.0, [0.031, 0.083, 0.17]), echo: vec![0.0; 8192], e: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, turn: 0, dice: Dice::new(77) } }
 }
 impl Playing {
@@ -179,8 +177,9 @@ impl Plugin for FoleyPlugin {
     fn build(&self, app: &mut App) {
         let orders = Arc::new(Mutex::new(Orders::default()));
         std::thread::Builder::new().name("small sounds".into()).spawn(|| { BANK.get_or_init(bank); }).ok();
-        app.add_audio_source::<Foley>().insert_resource(Little { orders: orders.clone(), eye: Vec3::ZERO, right: Vec3::X, dice: Dice::new(5) }).init_resource::<Engines>()
-            .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Foley>>| { commands.spawn(AudioPlayer(all.add(Foley(orders.clone())))); })
+        let mine = Foley(orders.clone());
+        app.world_mut().get_resource_or_init::<crate::speaker::Speaker>().always(move || mine.decoder());
+        app.insert_resource(Little { orders: orders.clone(), eye: Vec3::ZERO, right: Vec3::X, dice: Dice::new(5) }).init_resource::<Engines>()
             .add_systems(PreUpdate, hear)
             .add_systems(PostUpdate, (cars, folk, cabin, air, shutter).chain().in_set(Heard).run_if(in_state(Mode::Playing)).run_if(resource_exists::<Me>));
     }
@@ -190,7 +189,7 @@ impl Plugin for FoleyPlugin {
 pub struct Heard;
 
 fn hear(mut ears: ResMut<Little>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, eye: Res<Eye>, camera: Query<&Transform, With<Camera3d>>) {
-    let volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
+    let volume = if *mode.get() == Mode::Playing { settings.volume as f32 * settings.effects as f32 / 1e4 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
     { let mut o = ears.orders.lock().unwrap_or_else(|e| e.into_inner()); o.volume = volume; if volume == 0.0 { (o.wind, o.hum) = (0.0, 0.0); o.list.clear(); } }
     ears.eye = eye.0;
     if let Ok(t) = camera.single() { ears.right = *t.right(); }

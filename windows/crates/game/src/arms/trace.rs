@@ -80,7 +80,7 @@ impl Shells {
         let k = kind as usize % KINDS.len();
         if self.ready.len() < KINDS.len() { self.ready.resize_with(KINDS.len(), || None); self.coming.resize_with(KINDS.len(), || None); }
         if self.ready[k].is_some() { return; }
-        let t = self.coming[k].get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async move { triangles(&KINDS[k].entry.id) }));
+        let t = self.coming[k].get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async move { triangles(KINDS[k].entry.file()) }));
         if let Some(s) = block_on(poll_once(t)) { (self.ready[k], self.coming[k]) = (Some(s), None); }
     }
 }
@@ -239,11 +239,11 @@ mod tests {
         assert_eq!(capsule(Vec3::new(0.2, 1.0, -5.0), Vec3::Z, 50.0, Vec3::ZERO, Vec3::Y * 2.0, 0.1), None);
         assert_eq!(cuboid(Vec3::new(0.0, 0.0, -5.0), Vec3::Z, Vec3::ONE, 50.0), Some((4.0, -Vec3::Z)));
         for k in KINDS.iter() {
-            let list = triangles(&k.entry.id);
-            assert!(list.len() > 500 && (k.entry.id == "boron" || list.iter().any(|t| t.glass)), // the open Boron has no windows
-                 "{}: {} triangles", k.entry.id, list.len());
+            let list = triangles(k.entry.file());
+            assert!(list.len() > 500 && (k.entry.file() == "boron" || list.iter().any(|t| t.glass)), // the open Boron has no windows
+                 "{}: {} triangles", k.entry.file(), list.len());
             let high = list.iter().map(|t| t.a.y).fold(0.0, f32::max);
-            assert!((high - k.cabin.size.z).abs() < 0.2, "{} is {high} m high", k.entry.id);
+            assert!((high - k.cabin.size.z).abs() < 0.2, "{} is {high} m high", k.entry.file());
         }
     }
 }

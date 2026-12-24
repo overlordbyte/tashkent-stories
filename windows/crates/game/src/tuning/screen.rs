@@ -6,7 +6,7 @@ use crate::car::{KINDS, OWN_COLOUR};
 use crate::garage::fits;
 use crate::missions::chime::Tune;
 use crate::missions::save::{Save, som};
-use crate::ui::{ACCENT, DIM, Face, Touch, font, short};
+use crate::ui::{ACCENT, DIM, Face, LastInput, PILL, Touch, font, pill, short};
 use bevy::prelude::*;
 use shared::style::{Part, REGIONS, Style, figures, plate_ok, tuned};
 
@@ -278,10 +278,12 @@ const LIGHT: Color = Color::srgb(0.953, 0.945, 0.918);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.07);
 fn c8([r, g, b]: Rgb) -> Color { Color::srgb_u8(r, g, b) }
 
-pub fn draw(mut commands: Commands, mut visit: ResMut<Visit>, save: Res<Save>, face: Res<Face>, old: Query<Entity, With<Root>>) {
+pub fn draw(mut commands: Commands, mut visit: ResMut<Visit>, save: Res<Save>, face: Res<Face>, last: Res<LastInput>, mut before: Local<LastInput>, old: Query<Entity, With<Root>>) {
+    let (pad, other) = (*last == LastInput::Pad, *before != *last);
+    *before = *last;
     let Some(open) = &mut visit.open else { for e in &old { commands.entity(e).despawn(); } return };
     let d = &mut open.desk;
-    if !std::mem::take(&mut d.fresh) { return; }
+    if !(std::mem::take(&mut d.fresh) || other) { return; }
     for e in &old { commands.entity(e).despawn(); }
     let rows = d.rows(&save, &open.came);
     let list: Vec<usize> = (0..rows.len()).filter(|i| !matches!(rows[*i].kind, Kind::Swatch | Kind::Button | Kind::Main | Kind::Bad)).collect();
@@ -365,7 +367,7 @@ pub fn draw(mut commands: Commands, mut visit: ResMut<Visit>, save: Res<Save>, f
                 });
             }
         });
-        p.spawn((Text::new("Yuqoriga va pastga: tanlash   Enter: ochish   Esc: orqaga   Sichqoncha: mashinani aylantirish"), font(&face, 14.0), TextColor(DIM), shadow, Node { position_type: PositionType::Absolute, right: px(36), bottom: px(28), ..default() }));
+        p.spawn((BackgroundColor(PILL), Node { position_type: PositionType::Absolute, right: px(24), bottom: px(20), ..pill() })).with_children(|p| { p.spawn((Text::new(if pad { "D-pad: tanlash   A: ochish   B: orqaga   O‘ng stik: mashinani aylantirish" } else { "Yuqoriga va pastga: tanlash   Enter: ochish   Esc: orqaga   Sichqoncha: mashinani aylantirish" }), font(&face, 15.0), shadow)); });
     });
 }
 /// The bar of a slider

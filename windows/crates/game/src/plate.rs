@@ -92,7 +92,7 @@ pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride,
         commands.spawn((Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), NotShadowCaster, Transform::from_xyz(x, y, z + if rear { -0.007 } else { 0.007 }).with_rotation(turn), ChildOf(car))).id()
     });
     let both = kind.plates.as_ref().map_or([None; 2], |p| [put(p.front, false), put(p.rear, true)]);
-    commands.entity(car).insert(Plated(both));
+    commands.entity(car).try_insert(Plated(both));
 }
 
 #[cfg(test)]

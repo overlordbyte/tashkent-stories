@@ -8,5 +8,6 @@ pub mod nav;
 pub mod net;
 pub mod pilot;
 pub mod physics;
+pub mod pursuit;
 pub mod style;
 pub mod traffic;

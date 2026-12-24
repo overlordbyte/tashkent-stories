@@ -131,8 +131,8 @@ impl Save {
     }
     /// A new car from the showroom; its id
     pub fn buy(&mut self, kind: u8, colour: [u8; 3]) -> Result<String, No> { self.add(price(kind), kind, Got::Shop, Style { colour, plate: any_plate(), ..Style::default() }) }
-    /// Papers for a car that was taken in the street
-    pub fn register(&mut self, kind: u8, style: Style) -> Result<String, No> { self.add(papers(kind), kind, Got::Street, style) }
+    /// Papers for a car that was taken in the street. Its tuning is taken off: nobody paid for it here, and selling it again would make money
+    pub fn register(&mut self, kind: u8, style: Style) -> Result<String, No> { self.add(papers(kind), kind, Got::Street, Style { parts: Style::default().parts, ..style }) }
     /// What the owner gets; the last car stays
     pub fn sell(&mut self, id: &str) -> Option<u64> {
         if self.garage.cars.len() < 2 { return None; }
@@ -176,7 +176,7 @@ mod tests {
             n += 1;
             assert_eq!(price(k as u8), p, "{id}");
         }
-        assert_eq!(n, KINDS.len());
+        assert_eq!(n, KINDS.iter().filter(|k| !k.entry.police()).count()); // a patrol car is not for sale
         let save = include_str!("../../../../../public/city/garage/save.js");
         for list in PRICES { assert!(save.contains(&format!("[{}]", list.iter().map(u64::to_string).collect::<Vec<_>>().join(", "))), "{list:?}"); }
         assert!(save.contains(&format!("PAINT = {PAINT}, PLATE = {PLATE}, PAPERS = 0.2, RESALE = 0.6, MAX_CARS = {MOST}")));
@@ -207,6 +207,10 @@ mod tests {
         assert_eq!(cost(&s.garage.own().style(), &look), 0);
         let street = s.register(kind("nexia"), Style::read("#111111/00000001A777AA")).unwrap();
         assert_eq!(s.money, 8_500_000 - 1_330_000 - 700_000);
+        let tuned = Style { parts: CHOICES.map(|n| n - 1), ..Style::read("#111111/00000001A777AB") };
+        let id = s.register(kind("nexia"), tuned).unwrap();
+        assert!(s.garage.get(&id).unwrap().resale() <= papers(kind("nexia")), "a friend's tuned car makes no money");
+        s.sell(&id);
         // all of it is there again after the game was closed
         let mut t = Save::read(Some(dir.clone()));
         assert_eq!(t, s);
