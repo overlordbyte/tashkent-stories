@@ -9,6 +9,16 @@ const SAMPLE: u64 = 4;
 /// Sideways grip as a share of the grip ahead; the extra part acts at the centre of mass and adds no roll.
 const SIDE: f64 = 1.45;
 const VECTOR: f64 = 0.3;
+/// Extra share of sideways grip up to 43 km/h, gone at 94: a street corner is only 8 to 12 m wide and is taken with keys.
+const TOWN: f64 = 0.4;
+/// Braking grip with the pedal down, as a share of the tyre's own; the extra part adds no dive.
+const BITE: f64 = 1.45;
+/// How fast the handbrake swings the car round with the wheel turned, rad/s
+const SWING: f64 = 1.9;
+/// Extra grip during and just after a handbrake turn, so that the car goes where it points
+const SCRUB: f64 = 0.7;
+/// The front wheels turn this much further than the real car's.
+const LOCK: f64 = 1.14;
 
 type V3 = [f64; 3];
 
@@ -260,6 +270,13 @@ pub struct Car {
     acc: f64,
     tick: u64,
     asked: f64,
+    /// Sideways and braking grip now, as shares of the tyre's own, and what the road can hold sideways, m/s2
+    side: f64,
+    bite: f64,
+    scrub: f64,
+    grasp: f64,
+    /// Seconds for which a handbrake turn still has an effect
+    slide: f64,
     tilted: bool,
     brake_released: bool,
     stopped: f64,
@@ -292,7 +309,7 @@ impl Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
             impacts: Vec::new(), rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
-            tick: 0, asked: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+            tick: 0, asked: 0.0, side: SIDE, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
         car.reset(world, x, z, heading, 1e3);
         car
@@ -315,6 +332,7 @@ impl Car {
         (self.shift, self.since_shift, self.throttle, self.brake, self.handbrake) = (0.0, 9.0, 0.0, 0.0, 0.0);
         (self.steer, self.steer_angle, self.air, self.lock, self.hold) = (0.0, 0.0, 0.0, 0.0, true);
         (self.engine_load, self.scrape, self.acc, self.tick) = (0.0, 0.0, 0.0, 0);
+        (self.asked, self.side, self.bite, self.scrub, self.grasp, self.slide) = (0.0, SIDE, 1.0, 1.0, G, 0.0);
         self.impacts.clear();
         self.to_matrix();
         self.sample(world);
@@ -538,27 +556,36 @@ impl Car {
     /// at speed it is what the tyres can hold. The hands ease off before the front pushes wide and catch the tail when it steps out.
     fn hands(&mut self, v: f64, lateral: f64, yaw: f64) -> f64 {
         let s = self.spec;
+        self.scrub = 1.0 + SCRUB * (self.slide * 2.0).min(1.0);
+        self.side = SIDE * (1.0 + TOWN * ((26.0 - v.abs()) / 14.0).clamp(0.0, 1.0)) * self.scrub;
+        self.bite = 1.0 + (BITE - 1.0) * self.brake;
+        let (side, lock) = (self.side, s.steer_lock * LOCK);
         let w = &self.wheels;
         let (l, a, b) = (s.wheelbase, w[0].z, -w[2].z);
         let road = w[0].surface.values().0;
         let (left, right) = (w[0].load + w[2].load, w[1].load + w[3].load);
         let tip = 1.0 - 0.6 * (((left - right).abs() / (left + right).max(1.0) - 0.74) / 0.26).clamp(0.0, 1.0);
-        let most = if v < 0.0 { 0.35 } else { 1.0 } * tip * 0.93 * s.mu * SIDE * road * G;
+        let most = if v < 0.0 { 0.35 } else { 1.0 } * tip * 0.93 * s.mu * side * road * G;
         let (push, way) = (self.steer.abs(), sign(self.steer));
         let part = push * (2.0 - push);
-        let slow = way * (s.steer_lock * push).min((l * most * part / (v * v).max(1.0)).atan() + 0.03 * push);
+        let slow = way * (lock * push).min((l * most * part / (v * v).max(1.0)).atan() + 0.03 * push);
         let k = ((v - 3.0) / 4.0).clamp(0.0, 1.0);
-        let mut rate = way * (v.abs() * (s.steer_lock * push).tan() / l).min(most * part / v.abs().max(1.0));
+        let mut rate = way * (v.abs() * (lock * push).tan() / l).min(most * part / v.abs().max(1.0));
         self.asked = rate;
+        self.grasp = most;
         if k == 0.0 { return slow; }
         let tail = (lateral - yaw * b).atan2(v);
-        let room = s.peak_angle * (1.05 + 4.5 * self.handbrake);
-        if tail.abs() > room { rate += 6.0 * (tail - sign(tail) * room); }
-        let grips = s.mu * SIDE * road * (w[0].load + w[1].load);
+        let room = s.peak_angle * (1.05 + 9.0 * self.handbrake);
+        if tail.abs() > room {
+            let back = rate + 6.0 * (tail - sign(tail) * room);
+            // after a handbrake turn the player who still holds the key wants the nose to stay round
+            rate = if self.slide > 0.0 && way * back < way * rate * 0.3 { rate * 0.3 } else { back };
+        }
+        let grips = s.mu * side * road * (w[0].load + w[1].load);
         let need = (s.mass * b / l * v * rate + s.inertia[1] * 7.0 * (rate - yaw) / a) / grips.max(s.mass);
         let r = need.clamp(-0.985, 0.985);
         let slip = sign(r) * (r.abs().asin() / 1.48).tan() / 1.786 * s.peak_angle;
-        let d = ((lateral + yaw * a).atan2(v) + slip).clamp(-s.steer_lock, s.steer_lock);
+        let d = ((lateral + yaw * a).atan2(v) + slip).clamp(-lock, lock);
         slow + (d - slow) * k
     }
 
@@ -570,7 +597,8 @@ impl Car {
         let av = v.abs();
         let pedal = |now: f64, want: f64, on: f64, off: f64| approach(now, want.clamp(0.0, 1.0), h * if want > now { on } else { off });
         self.throttle = pedal(self.throttle, ctl.throttle, 5.0, 8.0);
-        self.brake = pedal(self.brake, ctl.brake, 5.5, 9.0);
+        self.brake = pedal(self.brake, ctl.brake, 11.0, 12.0);
+        self.slide = if ctl.handbrake > 0.0 && self.steer != 0.0 { 1.2 } else { (self.slide - h).max(0.0) };
         self.handbrake = pedal(self.handbrake, ctl.handbrake, 9.0, 9.0);
         let want = ctl.steer.clamp(-1.0, 1.0);
         self.steer = approach(self.steer, want, h * if want.abs() < self.steer.abs() || want * self.steer < 0.0 { 8.0 } else { 5.0 });
@@ -657,22 +685,24 @@ impl Car {
                 if sl > most { let q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
                 let mu = s.mu * sf_mu * (1.0 - s.load_sens * (load / 2900.0 - 1.0)).max(0.6);
                 let q = if sl > 1e-6 { mu * load * grip(sl) / sl } else { 0.0 };
-                fx = a1 * q;
-                let mut fy = a2 * q * SIDE;
+                fx = a1 * q * if a1 * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
+                let mut fy = a2 * q * self.side;
                 let still = (1.0 - avx / 2.5).max(0.0); // tyre rubber damping, needed near standstill
                 if still > 0.0 {
                     fx += sx * 900.0 * still;
                     fy += sy * 1500.0 * still;
                     let (t, m) = (fx.hypot(fy), mu * load);
-                    if t > m * SIDE { fx *= m / t; fy *= m / t; }
+                    let m = m * self.side;
+                    if t > m { fx *= m / t; fy *= m / t; }
                 }
                 w.slip = sl;
                 w.slip_speed = sx.hypot(vy);
-                let fo = fy / SIDE;
-                let fe = fy - fo;
-                add([hd[0] * fx + ld[0] * fo, hd[1] * fx + ld[1] * fo, hd[2] * fx + ld[2] * fo], foot);
+                let bite = if fx * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
+                let (fo, ho) = (fy / self.side, fx / bite); // the tyre's own share acts at the road, the extra at the height of the centre of mass
+                let (fe, he) = (fy - fo, fx - ho);
+                add([hd[0] * ho + ld[0] * fo, hd[1] * ho + ld[1] * fo, hd[2] * ho + ld[2] * fo], foot);
                 let k = dot(foot, u);
-                add([ld[0] * fe, ld[1] * fe, ld[2] * fe], [foot[0] - u[0] * k, foot[1] - u[1] * k, foot[2] - u[2] * k]);
+                add([hd[0] * he + ld[0] * fe, hd[1] * he + ld[1] * fe, hd[2] * he + ld[2] * fe], [foot[0] - u[0] * k, foot[1] - u[1] * k, foot[2] - u[2] * k]);
                 // the normal force tilts with the ground: add its part across the strut
                 add([(n[0] - up * u[0]) * load, (n[1] - up * u[1]) * load, (n[2] - up * u[2]) * load], foot);
             } else {
@@ -687,8 +717,8 @@ impl Car {
             w.abs = if self.brake > 0.05 && avx > 1.8 {
                 if slip_r < -0.13 { (w.abs - h * 14.0).max(0.12) } else { (w.abs + h * 5.0).min(1.0) }
             } else { 1.0 };
-            let mut tb = self.brake * s.brake_torque * if w.front { s.brake_front } else { 1.0 - s.brake_front } / 2.0 * w.abs
-                + if w.front { 0.0 } else { self.handbrake * s.handbrake_torque };
+            let mut tb = self.brake * self.bite * 1.1 * s.brake_torque * if w.front { s.brake_front } else { 1.0 - s.brake_front } / 2.0 * w.abs
+                + if w.front { 0.0 } else { self.handbrake * self.scrub * s.handbrake_torque };
             if self.hold { tb += 700.0; }
             tb += s.rolling * sf_roll * load * rad;
             let stop = tb / i_w * h;
@@ -716,10 +746,13 @@ impl Car {
         }
 
         // the driven wheels help the car to the rate of turn the steering asks for and damp any swing
-        if self.grounded > 2 && av > 4.0 && self.handbrake == 0.0 {
-            let most = s.mu * s.mass * G * s.half_track * 0.55 * VECTOR;
-            let rate = (self.asked * sign(v)).clamp(-2.2, 2.2);
-            let m = ((rate - yaw) * s.inertia[1] * 7.0 * VECTOR).clamp(-most, most);
+        if self.grounded > 2 && av > 4.0 {
+            let hb = self.handbrake;
+            let whirl = self.steer * hb * SWING * ((av - 4.0) / 4.0).clamp(0.0, 1.0);
+            let aid = VECTOR + hb;
+            let most = s.mu * s.mass * G * s.half_track * 0.55 * aid * (1.0 + hb);
+            let rate = (if hb > 0.1 { whirl } else { self.asked } * sign(v)).clamp(-2.2, 2.2);
+            let m = if hb > 0.1 && self.steer == 0.0 { 0.0 } else { ((rate - yaw) * s.inertia[1] * 7.0 * aid).clamp(-most, most) };
             for k in 0..3 { t[k] += u[k] * m; }
         }
 
@@ -759,6 +792,11 @@ impl Car {
         }
         let (throttle, brake) = if self.gear < 0 { (back, if v > 0.6 { go.max(back) } else { go }) } else { (go, back) };
         if throttle > 0.03 || v.abs() > 0.6 { self.hold = false; } else if v.abs() < 0.25 && length(self.v) < 0.5 { self.hold = true; }
+        // the brake wins over the throttle: a player often keeps W down while braking; and a car held on full lock lifts off by itself
+        let throttle = if self.gear > 0 && v > 0.6 {
+            let near = (((v * self.w[1]).abs() / self.grasp - 0.55) / 0.3).clamp(0.0, 1.0) * ((30.0 - v) / 8.0).clamp(0.0, 1.0);
+            throttle * (1.0 - (brake * 1.5).min(1.0)) * (1.0 - 0.8 * near * self.steer.abs().min(1.0))
+        } else { throttle };
         Controls { throttle, brake, steer: input.steer, handbrake: input.handbrake }
     }
 
@@ -842,5 +880,50 @@ mod tests {
         let mut c = Car::new(&world, &COBALT, 0.0, 0.0, 0.0);
         run(&mut c, &world, 8.0, GO);
         assert!(c.origin()[2] + COBALT.length / 2.0 < 60.2 && c.impacts.iter().any(|i| i.dv > 5.0));
+    }
+
+    fn at(kmh: f64) -> Car {
+        let mut c = Car::new(&FREE, &COBALT, 0.0, 0.0, 0.0);
+        while c.speed() < kmh / 3.6 { run(&mut c, &FREE, 1.0 / 60.0, GO); }
+        c
+    }
+    /// Metres until the car stands
+    fn stop(kmh: f64, throttle: f64) -> f64 {
+        let mut c = at(kmh);
+        let (z, mut n) = (c.p[2], 0);
+        while c.speed() > 0.3 && n < 600 { run(&mut c, &FREE, 1.0 / 60.0, Controls { throttle, brake: 1.0, ..Default::default() }); n += 1; }
+        c.p[2] - z
+    }
+    /// Metres run ahead until the car has turned 95 degrees. The keys: brake until 4 m/s, handbrake for half a second.
+    fn corner(kmh: f64, brake: bool, hand: bool) -> f64 {
+        let mut c = at(kmh);
+        let (z, mut far, mut t) = (c.p[2], 0.0f64, 0.0);
+        while c.heading() < 95f64.to_radians() && t < 7.0 {
+            let on = |b: bool| if b { 1.0 } else { 0.0 };
+            let keys = Controls { throttle: 0.0, brake: on(brake && c.speed() > 4.0), steer: 1.0, handbrake: on(hand && t < 0.5) };
+            run(&mut c, &FREE, 1.0 / 60.0, keys);
+            t += 1.0 / 60.0;
+            far = far.max(c.p[2] - z);
+        }
+        assert!(t < 7.0 && !c.upside_down());
+        far
+    }
+
+    /// The browser game's figures for the same keys (car/physics.js), metres
+    #[test]
+    fn brakes_and_corners_like_the_browser_game() {
+        let near = |what: &str, is: f64, want: f64| { println!("{what}: {is:.2}, browser {want:.2}"); assert!((is - want).abs() < 0.5, "{what}: {is:.2} m, not {want:.2}"); };
+        near("60 to 0", stop(60.0, 0.0), 12.17);
+        near("60 to 0 with W held", stop(60.0, 1.0), 12.17);
+        near("100 to 0", stop(100.0, 0.0), 30.89);
+        near("40 A", corner(40.0, false, false), 9.75);
+        near("40 S+A", corner(40.0, true, false), 6.15);
+        near("40 Space+A", corner(40.0, false, true), 6.40);
+        near("60 A", corner(60.0, false, false), 20.38);
+        near("60 S+A", corner(60.0, true, false), 12.59);
+        near("60 Space+A", corner(60.0, false, true), 13.61);
+        near("80 A", corner(80.0, false, false), 36.61);
+        near("80 S+A", corner(80.0, true, false), 20.59);
+        near("80 Space+A", corner(80.0, false, true), 25.00);
     }
 }
