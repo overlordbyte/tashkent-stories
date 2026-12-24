@@ -27,5 +27,13 @@ export const REWARDS = {
   "yashirin-kuzatuv": {
     "first": 1500000,
     "repeat": 750000
+  },
+  "kuryer": {
+    "first": 90000,
+    "repeat": 90000
+  },
+  "dostlar-oyini": {
+    "first": 100000,
+    "repeat": 100000
   }
 };

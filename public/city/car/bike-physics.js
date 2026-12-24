@@ -20,16 +20,18 @@ export const JAWA = {
 
 export class BikePhysics extends CarPhysics {
   constructor(world, spec = JAWA) {
-    super(world, { ...spec }); const s = this.spec, cz = this.cg[2], w0 = this.wheels[0], w2 = this.wheels[2];
+    super(world, { ...spec }); this.full = spec; const s = this.spec, cz = this.cg[2], w0 = this.wheels[0], w2 = this.wheels[2];
     this.wheels = [w0, w2]; for (const w of this.wheels) { w.side = 1; w.x = 0; }
     // what touches the road when it lies down: grips, pegs, tank, tail, lamp, engine, saddle and mudguard
+    // written for the JAWA, stretched to the size of this one
+    const kx = s.size.width / JAWA.size.width, ky = s.size.height / JAWA.size.height, kz = s.size.length / JAWA.size.length; this.end = .78 * kz;
     this.points = [[.36, 1.04, .24], [-.36, 1.04, .24], [.25, .30, -.15], [-.25, .30, -.15], [.17, .82, .2], [-.17, .82, .2], [.10, .74, -.60], [-.10, .74, -.60], [.09, .88, .62], [-.09, .88, .62], [.16, .22, -.05], [-.16, .22, -.05], [0, .82, -.3], [0, 1.06, .33]]
-      .map(([x, y, z]) => ({ x, y: y - s.cgHeight, z: z - cz, h: 0, was: false }));
+      .map(([x, y, z]) => ({ x: x * kx, y: y * ky - s.cgHeight, z: z * kz - cz, h: 0, was: false }));
     this.rider = true; this.reset(0, 0, 0);
   }
 
   set rider(on) { on = !!on; if (this.on === on) return; this.on = on; this.park = !on && !this.fallen && Math.abs(this.speed) < 3 && Math.abs(this.lean) < .5 ? 2.5 : 0; // getting off while it still rolls: brake and put the side stand down
-    const s = this.spec; s.mass = on ? JAWA.mass : JAWA.ownMass; const k = on ? 1 : .72; s.inertia = JAWA.inertia.map((v) => v * k); for (const w of this.wheels) { const f = w.front ? s.frontWeight : 1 - s.frontWeight; w.preload = s.mass * f * G - s.wheel.mass * G; } }
+    const s = this.spec; const S = this.full; s.mass = on ? S.mass : S.ownMass || S.mass - 80; const k = on ? 1 : .72; s.inertia = S.inertia.map((v) => v * k); for (const w of this.wheels) { const f = w.front ? s.frontWeight : 1 - s.frontWeight; w.preload = s.mass * f * G - s.wheel.mass * G; } }
   get rider() { return this.on; }
   // lean to the left of upright, radians, seen along the bike
   get lean() { const R = this.R; return Math.atan2(-R[3], Math.hypot(R[4], 1e-6) * Math.sign(R[4] || 1)); }
@@ -63,7 +65,7 @@ export class BikePhysics extends CarPhysics {
 
   walls() { // narrow body: three small circles low down, plus the bars when leaning
     const col = this.world.collide; if (!col) return; const r = .2;
-    for (const z of [.78, -.78, 0]) {
+    for (const z of [this.end, -this.end, 0]) {
       const a = this.dir(0, (z ? -.3 : -.1), z - this.cg[2]), x = this.p[0] + a[0], zz = this.p[2] + a[2], c = col.call(this.world, x, zz, r, this.p[1] - this.cg[1]); if (!c) continue;
       const d = Math.hypot(c.x - x, c.z - zz), l = Math.hypot(c.nx, c.nz) || 1, nx = c.nx / l, nz = c.nz / l; this.p[0] += c.x - x; this.p[2] += c.z - zz; this.bounce([nx, 0, nz], [a[0] - nx * (r - d), a[1], a[2] - nz * (r - d)], .35);
     }
@@ -89,7 +91,11 @@ export class BikePhysics extends CarPhysics {
     if (this.park > 0) this.park = this.fallen || av > 3.6 ? 0 : this.park - h;
 
     const share = on ? Math.sqrt(Math.max(.12, 1 - (Math.tan(Math.min(1, Math.abs(phi))) / (s.tyre.mu * road)) ** 2)) : 1; // what the bend leaves of the grip: a rider brakes and opens the gas less while leaning
-    const bite = (i, q) => q * s.tyre.mu * road * W[i].load * s.wheel.radius * share + 6; axle = clamp(axle, -bite(1, .35), bite(1, .85));
+    if (s.tc && axle > 0) { // strong engines: never more pull than the weight can hold down, less while the front wheel is already up or the rear one spins
+      const slope = (W[0].h - W[1].h) / s.wheelbase, nose = Math.asin(clamp(R[5], -1, 1)) - slope, rate = -(w[0] * R[0] + w[1] * R[3] + w[2] * R[6]), most = s.mass * G * s.frontWeight * s.wheelbase / s.cgHeight * s.wheel.radius * clamp(1.05 - .25 * s.tc - Math.max(0, nose - .05) * 6 - Math.max(0, rate) * .5, .05, 1), spin = clamp(1 - (W[1].slip - .8) * 1.2, .2, 1);
+      axle = Math.min(axle * (1 - s.tc * (1 - spin)), most);
+    }
+    const bite = (i, q) => q * s.tyre.mu * road * W[i].load * s.wheel.radius * share + 6; axle = clamp(axle, -bite(1, .35), bite(1, s.tc ? 1 : .85));
     let fx = 0, fy = -s.mass * G, fz = 0, tx = 0, ty = 0, tz = 0;
     const add = (ax, ay, az, rx, ry, rz) => { fx += ax; fy += ay; fz += az; tx += ry * az - rz * ay; ty += rz * ax - rx * az; tz += rx * ay - ry * ax; };
     const sp = Math.hypot(...this.v), drag = .6 * s.dragArea * sp; add(-drag * this.v[0], -drag * this.v[1], -drag * this.v[2], R[1] * .12, R[4] * .12, R[7] * .12);

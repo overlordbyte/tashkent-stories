@@ -1,9 +1,13 @@
-// Real-time car sound: three- or four-cylinder engine or electric motor, exhaust, intake, tyres, wind, scraping, fire, horn.
+// Real-time car sound: engine with any number of cylinders (petrol, diesel, turbo) or electric motor, exhaust, intake, tyres, wind, scraping, fire, horn.
 // Everything is computed from the physics, sample by sample, so there are no loops or crossfades to hear.
 // Runs as an AudioWorklet; CarSynth can also be run offline.
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// Small differences between cylinders: firing offset, strength, header length. Later cylinders repeat them a little changed.
+const OFF = [0, .0035, -.003, .002], GAIN = [1, .93, 1.05, .96], HEAD = [.0021, .0024, .0023, .0026];
+const BANK = [0, 1, 1, 0, 1, 0, 0, 1]; // which side of a V8 with a cross-plane crank fires next
 
 class Band { // two-pole band-pass (state variable)
   constructor(sr) { this.sr = sr; this.a = 0; this.b = 0; this.set(500, 1); }
@@ -19,12 +23,15 @@ class Pipe { // open-ended pipe: the wave travels, reflects inverted and loses i
 export const PARAMS = { rpm: 0, load: 0, throttle: 0, on: 0, crank: 0, speed: 0, gearHz: 0, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: 1, scrape: 0, inside: 0, fire: 0, steam: 0, horn: 0, misfire: 0, wind: 1, flat: 0, wheelHz: 0, rim: 0, hissAir: 0 };
 
 export class CarSynth {
+  // voice also takes diesel 0..1 (combustion clatter), turbo 0..1 (whistle, rush of air, blow-off), burble 0..1 (the uneven beat of a big V8)
+  // and top, the red line in rpm, so that the turbo knows when the engine is working hard
   // voice: stroke 2 for a two-stroke, tone (exhaust pitch), rough (unevenness), horn [Hz, Hz], whine (electric motor pitch); cylinders 0 means electric
-  constructor(sr, cylinders = 4, { tone = 1, rough = 1, horn = [418, 522], whine = 1, stroke = 4 } = {}) {
+  constructor(sr, cylinders = 4, { tone = 1, rough = 1, horn = [418, 522], whine = 1, stroke = 4, diesel = 0, turbo = 0, burble = 0, top = 6000 } = {}) {
+    Object.assign(this, { diesel, turbo, burble, top }); this.even = (4 / Math.max(4, cylinders)) ** .2; this.big = 1 + .055 * Math.max(0, cylinders - 4) + .25 * burble; // more cylinders: about the same loudness
     this.sr = sr; this.nc = cylinders; this.tone = tone; this.two = stroke === 2; this.rough = rough; this.hornHz = horn; this.whine = whine; this.motor = [0, 0, 0, 0, 0]; this.motorLow = new Low(sr, 1500); this.t = { ...PARAMS }; this.p = { ...PARAMS };
-    this.ph = 0; this.cyl = [0, 1, 2, 3].slice(0, cylinders).map((i) => ({ off: i / cylinders + [0, .0035, -.003, .002][i], gain: [1, .93, 1.05, .96][i], amp: 1, last: 0, fire: 0 }));
+    this.ph = 0; this.cyl = Array.from({ length: cylinders }, (_, i) => ({ off: i / cylinders + OFF[i % 4] * (i < 4 ? 1 : .8), gain: GAIN[(i + (i >> 2)) % 4] * (1 - .5 * burble * BANK[i % 8]), amp: 1, last: 0, fire: 0 }));
     const B = (f, q) => new Band(sr).set(f, q);
-    this.header = [.0021, .0024, .0023, .0026].map((s) => new Pipe(sr, s / tone, -.42, 3500));
+    this.header = Array.from({ length: Math.max(4, cylinders) }, (_, i) => new Pipe(sr, HEAD[i % 4] * (1 + .07 * (i >> 2) + .25 * burble * BANK[i % 8]) / tone, -.42, 3500));
     this.pipe1 = new Pipe(sr, .0061 / tone, -.52, 1700); this.pipe2 = new Pipe(sr, .0113 / tone, -.44, 1000);
     this.muff = [B(92 * tone, 1.1), B(205 * tone, 1.3), B(430 * tone, 1.5), B(880 * tone, 1.6)]; this.muffLow = new Low(sr, 900); this.muffLow2 = new Low(sr, 1500); this.dc = new Low(sr, 18);
     this.hiss = B(1500, .7);
@@ -39,10 +46,11 @@ export class CarSynth {
     this.fl = new Low(sr, 220); this.fb = B(420, .6); this.pop = 0; this.popB = B(1700, 1.5); this.stm = B(5200, .7);
     this.hornPh = [0, 0]; this.hornB = B(2100, 1.1); this.hornEnv = 0;
     this.flap = new Low(sr, 190); this.seed = 12345; this.flutter = 0;
+    this.spool = 0; this.turboPh = 0; this.blow = 0; this.armed = false; this.rush = B(3000, 1.2); this.blowB = B(2300, .9); this.clat = [B(720, 3), B(1450, 3.5), B(2900, 4)];
   }
   rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0; return this.seed / 2147483648; }
 
-  heal() { const { sr, nc, t } = this, voice = { stroke: this.two ? 2 : 4, tone: this.tone, rough: this.rough, horn: this.hornHz, whine: this.whine }; Object.assign(this, new CarSynth(sr, nc, voice), { t }); }
+  heal() { const { sr, nc, t } = this, voice = { stroke: this.two ? 2 : 4, tone: this.tone, rough: this.rough, horn: this.hornHz, whine: this.whine, diesel: this.diesel, turbo: this.turbo, burble: this.burble, top: this.top }; Object.assign(this, new CarSynth(sr, nc, voice), { t }); }
 
   // Values from the game; anything that is not a finite number is ignored, because one NaN would silence the filters for good
   set(o) { for (const k in PARAMS) if (Number.isFinite(o[k])) this.t[k] = o[k]; }
@@ -55,6 +63,7 @@ export class CarSynth {
     for (const s of [this.L, this.Rr]) { const f = 160 + spd * 19; s.wind.set(f); s.wind2.set(f * 1.6); }
     for (const [i, s] of this.sq.entries()) { const slide = i ? p.slideR : p.slideF; s.f = (640 + i * 70) * (1 + .16 * Math.min(1, slide / 14)); }
     const rpmHz = p.rpm / 60, high = clamp((p.rpm - 2500) / 3500, 0, 1);
+    const rn = p.rpm / this.top; if (this.turbo) { this.rush.set(1800 + 5200 * this.spool, 1.2); this.blowB.set(1300 + 1700 * this.blow, .9); }
     for (let i = 0; i < n; i++) {
       for (const k in p) p[k] += (t[k] - p[k]) * (k === 'horn' ? sm * 3 : sm);
       const w1 = this.rnd(), w2 = this.rnd(), ins = p.inside, out = 1 - ins;
@@ -69,7 +78,7 @@ export class CarSynth {
         eng = whine * 2.2 + d * .003 * pull * turn + hum + this.motorLow.run(w2) * .012 * pull * turn; cab = whine * 1.7 + hum * .6;
       } else if (p.rpm > 20) {
         this.ph += p.rpm / (this.two ? 60 : 120) / sr; if (this.ph >= 1) this.ph -= 1;
-        let col = 0, suck = 0, knock = 0; const live = p.on;
+        let col = 0, suck = 0, knock = 0, clat = 0; const live = p.on;
         for (let c = 0; c < this.nc; c++) {
           const y = this.cyl[c]; let a = this.ph - y.off; a -= Math.floor(a);
           if (a < y.last) { y.amp = y.gain * (1 + this.rnd() * (.05 + .10 * (1 - p.load)) * this.rough) * (Math.abs(this.rnd()) < p.misfire ? .1 : 1); } // new cycle, never quite equal
@@ -78,33 +87,44 @@ export class CarSynth {
           let e = 0;
           if (a < .33) { const rise = Math.min(1, a / .009); e = force * rise * Math.exp(-a / (.036 + .02 * high)) + .20 * force * Math.sin(Math.PI * a / .33) + w1 * .10 * force * p.load * Math.exp(-a / .08); }
           col += this.header[c].run(e);
+          if (this.diesel && a < .05) clat += y.amp * (.75 + .35 * p.load) * live * Math.exp(-a / .0045) * (1 + w1 * .9); // the fuel goes off all at once
           let v = a - .5; if (v < 0) v += 1; if (v < .27) suck -= Math.sin(Math.PI * v / .27) * (.25 + .75 * p.throttle) * y.amp;
           if (this.two) { // the port opens abruptly every turn and the expansion chamber answers: ring, ding, ding
             if (a < .4) { const q = force * Math.min(1, a / .012) * Math.exp(-a / .07); col += q * (.62 + .4 * high) + w1 * .22 * q * p.load; } if (p.load < .15 && this.rnd() > .99985) y.amp *= .15; continue;
           }
           let f = a - .74; if (f < 0) f += 1; if (f < .02) knock += y.amp * (.25 + .75 * p.load) * live * Math.exp(-f / .004);
         }
+        if (this.nc > 4) { col *= this.even; suck *= this.even; clat *= this.even; }
         const g1 = this.pipe1.run(col), g2 = this.pipe2.run(g1 + w2 * .02 * p.load * high);
         let x = this.muffLow.run(g2 * .55 + g1 * .45); x = x - this.dc.run(x);
         let ex = this.muffLow2.run(x) * .55; for (const m of this.muff) ex += m.run(x) * .55;
         ex += this.hiss.run(w1 * Math.abs(x)) * .5 * (.2 + load);
         // decelerating: small pops in the pipe
-        if (p.throttle < .06 && p.rpm > 2600 && p.on > .5 && this.rnd() > .99993) this.pop = .5 + .5 * Math.abs(this.rnd());
+        if (!this.diesel && p.throttle < .06 && p.rpm > 2600 && p.on > .5 && this.rnd() > .99993) this.pop = .5 + .5 * Math.abs(this.rnd());
         this.pop *= .996; ex += this.pop * w2 * .12;
-        ex = Math.tanh(ex * 1.7) * .62;
+        ex = Math.tanh(ex * 1.7 * this.big) * .62;
         let it = 0; const flow = .15 + .85 * p.throttle; for (const m of this.intake) it += m.run(suck); it = it * .34 * flow + this.inNoise.run(w2 * Math.abs(suck)) * .16 * flow * (.3 + high);
         this.tick += p.rpm / 60 * 4 / sr; if (this.tick >= 1) { this.tick -= 1; knock += (.18 + .1 * Math.abs(this.rnd())) * p.on; }
         let me = 0; for (const m of this.block) me += m.run(knock * (1 + w1 * .5)); me *= .30 * (.45 + .55 * high);
+        if (this.diesel) { let q = 0; for (const m of this.clat) q += m.run(clat); me += q * .9 * this.diesel * (1 - .35 * Math.min(1, rn)); }
         this.gearPh += p.gearHz / sr; if (this.gearPh > 1) this.gearPh -= 1;
         const whine = (Math.sin(TAU * this.gearPh) + .4 * Math.sin(TAU * 2 * this.gearPh)) * .010 * (.3 + Math.abs(p.load)) * Math.min(1, p.gearHz / 300);
         const o = TAU * this.ph * this.nc, ord = Math.sin(o) * (.5 + .5 * p.load) + .35 * Math.sin(o * 2 + 1) + .16 * Math.sin(o * 3 + 2) + .10 * Math.sin(o * .5) * (p.load + (this.nc === 3 ? .8 : 0));
         eng = ex * 1.0 + it * .75 + me * .8 + whine;
-        let bo = 0; for (const m of this.cabin) bo += m.run(ord); cab = bo * .20 + this.cabLow2.run(this.cabLow.run(ex * .7 + it * .9)) * .95 + me * .16 + whine * .9;
+        let bo = 0; for (const m of this.cabin) bo += m.run(ord); 
+        cab = bo * .20 + this.cabLow2.run(this.cabLow.run(ex * .7 + it * .9)) * .95 + me * .16 + whine * .9;
         // Laptop and phone speakers drop everything under about 250 Hz, where a small engine has its weight.
         // Folding the low notes over gives their overtones, and the ear puts the missing note back.
         const low = this.exLow.run(eng), lowIn = this.exLowIn.run(cab), fold = this.exBand.run(Math.abs(low) * 1.6 + Math.max(0, low)) , foldIn = this.exBandIn.run(Math.abs(lowIn) * 1.6 + Math.max(0, lowIn));
         eng += fold * 2.2 + me * .5 * (1 - high); cab += foldIn * 1.8;
         const quiet = 1 - Math.min(1, p.rpm / 4200), gain = 1.05 + 1.35 * quiet * quiet; eng *= gain; cab *= gain * 1.05;
+        if (this.turbo) { // spins up under load, sings, and lets the pressure go when the throttle shuts
+          const aim = clamp(rn * 1.7, 0, 1) * clamp(p.load * 1.15, .12, 1) * p.on; this.spool += (aim - this.spool) * (aim > this.spool ? 1.7 : 1.1) / sr;
+          const s2 = this.spool * this.spool; this.turboPh += (1500 + 6300 * this.spool * (1 - .35 * this.diesel)) / sr; if (this.turboPh > 1) this.turboPh -= 1;
+          if (p.throttle > .5 && this.spool > .45) this.armed = true; else if (this.armed && p.throttle < .2) { this.armed = false; this.blow = Math.min(1, this.spool * 1.2); }
+          this.blow *= 1 - 5.5 / sr; const air = (Math.sin(TAU * this.turboPh) * .030 + this.rush.run(w2) * .10) * s2 + this.blowB.run(w1) * this.blow * this.blow * .42 * (1 - .6 * this.diesel);
+          eng += air * this.turbo; cab += air * this.turbo * .45;
+        }
         if (p.crank > .01) { this.crankPh += (430 + 60 * Math.sin(TAU * this.ph * 4)) / sr; const s = (this.crankPh % 1) * 2 - 1; const st = this.sc[1].run(s * .5 + w1 * .3) * p.crank * .22; eng += st; cab += st * .5; }
       }
       const E = eng * out + cab * ins; // engine or motor

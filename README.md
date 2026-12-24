@@ -34,7 +34,7 @@ Oʻynash uchun akkaunt kerak, yaʼni baza ishlab turishi shart. Bazasiz sinash u
 
 ## Baza
 - `lib/migrations.js`: jadvallar. Server birinchi soʻrovda ularni oʻzi yaratadi. Oʻzgartirish uchun roʻyxat oxiriga yangisini qoʻshing, eskisini tahrirlamang.
-- `players`: ism, parol (scrypt bilan yashirilgan) va tiklash kodining izi. `login_fails`: notoʻgʻri urinishlar, 10 tadan keyin 10 daqiqa kutiladi. `sessions`: kirishlar, 30 kun. `saves`: pul, missiyalar, turgan joy.
+- `players`: ism, parol (scrypt bilan yashirilgan) va tiklash kodining izi. `login_fails`: notoʻgʻri urinishlar, 10 tadan keyin 10 daqiqa kutiladi. `sessions`: kirishlar, 30 kun. `saves`: pul, missiyalar, garaj, tanlangan personaj, turgan joy.
 - `app/api/`: `auth/register`, `auth/login`, `auth/logout`, `auth/reset`, `auth/code`, `me`, `save`, `top`, `health`.
 - `app/sync.js`: oʻyin holatini har 15 soniyada va missiya tugaganda saqlaydi.
 - Parol unutilsa: roʻyxatdan oʻtganda bir marta koʻrsatiladigan tiklash kodi bilan yangilanadi (`auth/reset`). Email soʻralmaydi.

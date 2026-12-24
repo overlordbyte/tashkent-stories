@@ -71,7 +71,7 @@ export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = '
     for (const p of [...list]) { if (!p.ok) continue; const c = p.c, pos = c.position, d = Math.hypot(pos.x - center.x, pos.z - center.z);
       if (d > far * 1.25 || (d > 30 && !seen(pos.x, pos.z) && (!c.alive || d > far))) { drop(p); continue; } if (!c.alive && (p.gone += dt) > 60 && !seen(pos.x, pos.z)) { drop(p); continue; }
       // far or hidden people move just as well, but are worked out less often
-      p.dt += dt; const vis = seen(pos.x, pos.z), every = c.mode === 'ragdoll' ? 1 : !vis ? 6 : d > 45 ? 3 : d > 25 ? 2 : 1; if ((frame + list.indexOf(p)) % every) continue; const t = Math.min(p.dt, 0.1); p.dt = 0;
+      p.dt += dt; const vis = seen(pos.x, pos.z), every = c.mode === 'ragdoll' || c.car ? 1 : !vis ? 6 : d > 45 ? 3 : d > 25 ? 2 : 1; if ((frame + list.indexOf(p)) % every) continue; const t = Math.min(p.dt, 0.1); p.dt = 0;
       if ((p.think -= t) < 0) { p.think = rnd(0.18, 0.28); think(p, cars, hero); }
       p.stop = Math.max(0, p.stop - t); p.flee = Math.max(0, p.flee - t); const run = p.flee > 0, go = run || p.stop <= 0; c.cars = cars;
       if (hero && !hero.car && c.mode === 'move' && hero.mode === 'move') { const dx = pos.x - hero.position.x, dz = pos.z - hero.position.z, q = Math.hypot(dx, dz); if (q < 0.5 && q > 0.01) { pos.x += dx / q * (0.5 - q); pos.z += dz / q * (0.5 - q); } }

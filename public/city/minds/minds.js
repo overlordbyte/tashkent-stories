@@ -56,7 +56,7 @@ export async function create({ THREE: T, game, base }) {
 
   // out of the car: from now on the driver is one of the street people, and the car waits for them
   const descriptor = (p) => ({ name: p.look, wear: p.wear, height: p.height, pace: p.pace, person: p });
-  function getOut(v, why, d = null) { if (!crowd || v.empty || v.bus) return null; const p = v.who; if (!p) return null; const s = Math.sin(v.heading), k = Math.cos(v.heading), q = crowd.add({ x: v.position.x + k * 1.4, z: v.position.z - s * 1.4, face: v.heading }, descriptor(p)); if (!q) return null;
+  function getOut(v, why, d = null) { if (!crowd || v.empty || v.bus || v.two) return null; const p = v.who; /* couriers are led by courier/ */ if (!p) return null; const s = Math.sin(v.heading), k = Math.cos(v.heading), q = crowd.add({ x: v.position.x + k * 1.4, z: v.position.z - s * 1.4, face: v.heading }, descriptor(p)); if (!q) return null;
     v.empty = true; if (v.traffic) { v.stalled = true; traffic.release(v); } const b = { p: q, who: p, v, why, d, state: 'seat', t: 0, act: 0, wait: 0, buf: [], hp0: 100, foe0: game.hero?.health ?? 100, dealt: 0, lost: 0, fx: 0, fz: 0, seen: null, said: 0 }; q.bout = b; bouts.push(b);
     q.c.ready.then(() => { if (dead || q.dead) return; const c = q.c; c.car = v; c.mode = 'seat'; c.cars = game.cars; }); return b; }
   function backIn(b) { const v = b.v; if (v && !v.gone) { v.empty = false; if (v.traffic) v.stalled = v.health < 45 || v.burning || v.wrecked; } }

@@ -11,14 +11,14 @@ export const credits = [
 export async function create({ THREE, GLTFLoader, game, base }) {
   const carBase = new URL((game.base || './') + 'car/', document.baseURI).href, [specs, cars] = await Promise.all([import(/* webpackIgnore: true */ /* turbopackIgnore: true */ carBase + 'physics.js'), import(/* webpackIgnore: true */ /* turbopackIgnore: true */ carBase + 'car.js')]);
   const traffic = createTraffic({ THREE, GLTFLoader, scene: game.scene, city: game.city, camera: game.camera, specs, base, carBase, count: game.touch ? 14 : 34, reach: game.touch ? 170 : 230, shadows: !game.touch });
-  traffic.skip = (a, b) => (a.remote === true && b === game.car) || (b.remote === true && a === game.car); // multiplayer/contact.js settles player against player
+  traffic.skip = (a, b) => (a.remote === true && (b === game.car || traffic.share?.covers(a))) || (b.remote === true && (a === game.car || traffic.share?.covers(b))); // multiplayer/contact.js settles player against player
   await traffic.net.ready; const NIGHT = { day: 0, evening: 0.4, night: 1 }; let lent = null, wait = 0, quiet = null;
 
   // A stopped car next to the player on foot is swapped for a full one that can be driven away
   function offer(dt) {
     const hero = game.hero; if (!hero || !hero.alive) return;
     if (lent) { const c = lent.car; if (c.taken) { lent = null; return; } if (lent.ready) { c.step(dt, { handbrake: 1, brake: 1 }); if (hero.mode === 'move' && c.position.distanceTo(hero.position) > 9) { const o = { model: lent.model, color: lent.color, x: c.position.x, y: c.position.y, z: c.position.z, heading: c.heading }; if (c.health > 70) traffic.give(o); drop(); } } return; }
-    if (hero.mode !== 'move' || (wait -= dt) > 0) return; wait = 0.15; let v = null, best = 3.4; for (const q of traffic.vehicles) { if (q.bus || q.own || q.empty || q.speed > 0.8 || q.stalled || !q.onRails) continue; const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } } if (!v) return;
+    if (hero.mode !== 'move' || (wait -= dt) > 0) return; wait = 0.15; let v = null, best = 3.4; for (const q of traffic.vehicles) { if (q.bus || q.two || q.own || q.empty || q.speed > 0.8 || q.stalled || !q.onRails) continue; const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } } if (!v) return;
     const me = (lent = { model: v.type, color: v.color, ready: false, car: null }); me.car = cars.createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: v.type, color: v.color, camera: game.camera }); me.car.color = v.color; me.car.object.visible = false; me.car.reset(0, 0, 0); v.dwell = 9;
     me.car.ready.then(() => { if (lent !== me) return; if (v.gone || !v.onRails) return drop(); const o = traffic.take(v); me.car.reset(o.x, o.z, o.heading); me.car.object.visible = true; me.car.step(0.016, { handbrake: 1 }); me.car.lights(NIGHT[game.time] > 0.2); me.ready = true; game.cars.push(me.car); }).catch(() => { if (lent === me) lent = null; });
   }
@@ -34,7 +34,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
       const p = game.player, hero = game.hero, foot = hero && !(hero.car && hero.mode !== 'toCar') ? hero : null; offer(dt);
       const others = new Set(game.cars.filter((c) => !c.traffic)); for (const q of game.plugins || []) for (const c of q.cars || []) others.add(c); if (lent && !lent.ready) others.delete(lent.car);
       if (!traffic.sound.on && game.started) traffic.sound.start(game.car?.audio?.ctx); if (quiet !== game.quiet) traffic.sound.mute((quiet = game.quiet));
-      traffic.step(dt, { center: p.position, cars: [...others], people: (game.crowd?.list || []).map((q) => q.c), hero: foot, night: NIGHT[game.time] ?? 0, fx: game.car?.effects }); sync();
+      traffic.step(dt, { center: p.position, cars: [...others], people: (game.crowd?.list || []).filter((q) => !q.c.car).map((q) => q.c), hero: foot, night: NIGHT[game.time] ?? 0, fx: game.car?.effects }); sync();
     },
     onReset() { traffic.reset(); if (lent) drop(); sync(); },
     dispose() { if (lent) drop(); traffic.dispose(); if (game.traffic === plugin) game.traffic = null; },

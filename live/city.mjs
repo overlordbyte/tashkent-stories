@@ -146,7 +146,7 @@ export function createCity({ bus = null, secret = randomBytes(32), life = 0, max
       me.shots -= 0.5; tell(v, { t: 'dent', id: me.id, weapon: d.weapon, at: d.at, n: num(d.n, 1, 12) ? Math.round(d.n) : 1 });
     } else if (d?.t === 'bump') { // half of a crash between two cars; `at` is a place on the other car
       const v = players.get(d.to), pair = (a, m) => Array.isArray(a) && a.length === 2 && all(a, 0, 2, -m, m); if (!me.packed || !v?.placed || v === me || v.world !== me.world || me.shots < 2) return;
-      if (!num(d.impulse, 0, 4e5) || !num(d.speed, 0, 100) || !pair(d.dir, 1.01) || !pair(d.at, 8) || Math.hypot(v.cx - me.cx, v.cz - me.cz) > 40) return;
+      if (!num(d.impulse, 0, 4e5) || !num(d.speed, 0, 300) || !pair(d.dir, 1.01) || !pair(d.at, 8) || Math.hypot(v.cx - me.cx, v.cz - me.cz) > 80) return;
       me.shots -= 2; tell(v, { t: 'bump', id: me.id, impulse: d.impulse, speed: d.speed, dir: d.dir, at: d.at });
     } else if (d?.t === 'c') {
       const m = cleanText(d.m); if (!m) return;

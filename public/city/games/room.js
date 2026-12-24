@@ -32,7 +32,10 @@ export function createRooms({ link, modes, emit = () => {}, random = Math.random
   /** Settings the mode offers; anything else is dropped, a missing one takes its first value. */
   function clean(m, given) { return Object.fromEntries((m.options || []).map((o) => { const all = o.values.map((v) => (v !== null && typeof v === 'object' ? v.value : v)); return [o.key, all.includes(given?.[o.key]) ? given[o.key] : o.default ?? all[0]]; })); }
   function add(i, name) { const m = { id: i, name, ready: false, team: null, score: 0, loaded: false }; room.members.push(m); m.team = freeTeam(m); }
-  function freeTeam(m) { const t = modes.get(room.mode)?.teams; if (!t) return null; const n = Array(t.count).fill(0); for (const q of room.members) if (q !== m && q.team !== null && q.team < t.count) n[q.team]++; return n.indexOf(Math.min(...n)); }
+  const squad = (t) => t.size?.(room.options) || MAX, inTeam = (n, but) => room.members.filter((q) => q !== but && q.team === n).length;
+  /** With teams.size friends go together until a team is full; otherwise the teams are kept even. */
+  function freeTeam(m) { const t = modes.get(room.mode)?.teams; if (!t) return null; const n = Array.from({ length: t.count }, (_, i) => inTeam(i, m)); if (t.size) { const i = n.findIndex((k) => k < squad(t)); if (i >= 0) return i; } return n.indexOf(Math.min(...n)); }
+  function deal() { for (const q of room.members) q.team = null; for (const q of room.members) q.team = freeTeam(q); }
   function join(c) {
     c = String(c).trim().toUpperCase(); if (room?.code === c) return true; const h = [...link.players.values()].find((p) => p.tag?.r === c && p.tag.h); if (!h) return say('Bunday xona topilmadi'), false;
     if (room) leave(); asking = { code: c, host: h.id, at: link.now() }; invites.delete(c); link.send([h.id], { g: 'join', code: c }); emit('invites', [...invites.values()]); return true;
@@ -48,8 +51,8 @@ export function createRooms({ link, modes, emit = () => {}, random = Math.random
   // ---------- what the host decides
   const hostOnly = (f) => (...a) => { if (!mine()) return false; const r = f(...a); if (r !== false) publish(); return r !== false; };
   const inLobby = (f) => hostOnly((...a) => (room.phase !== 'lobby' ? false : f(...a)));
-  const setMode = inLobby((mode, options = {}) => { const m = modes.get(mode); if (!m) return false; room.mode = mode; room.options = clean(m, options); for (const q of room.members) { q.ready = false; q.team = null; } for (const q of room.members) q.team = freeTeam(q); });
-  const setOptions = inLobby((o) => { room.options = clean(modes.get(room.mode), { ...room.options, ...o }); });
+  const setMode = inLobby((mode, options = {}) => { const m = modes.get(mode); if (!m) return false; room.mode = mode; room.options = clean(m, options); for (const q of room.members) q.ready = false; deal(); });
+  const setOptions = inLobby((o) => { const m = modes.get(room.mode), was = m.teams?.size?.(room.options); room.options = clean(m, { ...room.options, ...o }); if (was !== m.teams?.size?.(room.options)) deal(); });
   const setOpen = hostOnly((on) => { room.open = !!on; });
   const kick = hostOnly((i) => { if (i === id() || !room.members.some((m) => m.id === i)) return false; banned.add(i); link.send([i], { g: 'out', code: room.code }); drop(i); });
   function drop(i) { room.members = room.members.filter((m) => m.id !== i); }
@@ -60,7 +63,7 @@ export function createRooms({ link, modes, emit = () => {}, random = Math.random
   });
   function ready(on = true) { if (!room) return; if (mine()) { self().ready = !!on; publish(); } else link.send([room.host], { g: 'ready', on: !!on }); }
   function team(n, i = id()) { if (!room) return; if (mine()) { if (setTeam(i, n)) publish(); } else if (i === id()) link.send([room.host], { g: 'team', n }); }
-  function setTeam(i, n) { const t = modes.get(room.mode)?.teams, m = room.members.find((q) => q.id === i); if (!t || !m || room.phase !== 'lobby' || !Number.isInteger(n) || n < 0 || n >= t.count) return false; m.team = n; return true; }
+  function setTeam(i, n) { const t = modes.get(room.mode)?.teams, m = room.members.find((q) => q.id === i); if (!t || !m || room.phase !== 'lobby' || !Number.isInteger(n) || n < 0 || n >= t.count || inTeam(n, m) >= squad(t)) return false; m.team = n; return true; }
 
   // ---------- a match, the same on every member's side
   function follow() { // start or stop the mode so that it agrees with the room

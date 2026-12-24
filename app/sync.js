@@ -13,7 +13,7 @@ export async function call(path, method = 'GET', data, keepalive = false) {
 }
 
 export function createSync({ onSignedOut }) {
-  let game = null, missions = null, name = null, last = null, rev = 0, pending = null, travelTo = null, sent = '', busy = null, soon = 0;
+  let game = null, missions = null, wardrobe = null, look = null, dressing = null, unhear = null, name = null, last = null, rev = 0, pending = null, travelTo = null, sent = '', busy = null, soon = 0;
 
   const started = () => !!game && game.api.mode !== 'intro';
   const progress = () => (missions ? cleanProgress(missions.progress()) : null);
@@ -33,22 +33,33 @@ export function createSync({ onSignedOut }) {
     pending = null;
   }
 
+  // `look`: a choice of character that the server does not have yet. `dressing`: after a sign-in, until the wardrobe has the saved look on.
+  const soonSave = () => { clearTimeout(soon); soon = setTimeout(save, 1000); };
+
   function tick() {
     if (!missions && game?.api?.missions?.progress) {
       missions = game.api.missions;
       const before = missions.onChange;
-      missions.onChange = (p) => { before?.(p); clearTimeout(soon); soon = setTimeout(save, 1000); };
+      missions.onChange = (p) => { before?.(p); soonSave(); };
       if (name && pending) merge(pending.missions);
+    }
+    if (!wardrobe && game?.api?.wardrobe) {
+      wardrobe = game.api.wardrobe;
+      unhear = wardrobe.onChange((value, byPlayer) => { if (byPlayer && name) { look = value; soonSave(); } });
+    }
+    if (wardrobe && dressing) {
+      if (dressing.look) wardrobe.set(dressing.look); else look = wardrobe.value; // nothing saved yet: keep what was chosen in this browser
+      dressing = null;
     }
     if (travelTo && started()) { const p = travelTo; travelTo = null; game.travel(p.x, p.z); }
   }
 
   async function send(keepalive) {
-    const state = { missions: progress(), place: place() }, key = JSON.stringify(state);
-    if (key === sent || (!state.missions && !state.place)) return;
-    const who = name, r = await call('save', 'PUT', { rev, ...state }, keepalive);
+    const state = { missions: progress(), place: place() }, key = JSON.stringify(state), wear = look;
+    if (!wear && (key === sent || (!state.missions && !state.place))) return;
+    const who = name, r = await call('save', 'PUT', { rev, ...state, look: wear }, keepalive);
     if (who !== name) return;
-    if (r.ok) { rev = r.data.rev; sent = key; }
+    if (r.ok) { rev = r.data.rev; sent = key; if (look === wear) look = null; }
     else if (r.status === 409) { rev = r.data.save.rev; sent = ''; merge(r.data.save.missions); }
     else if (r.status === 401) { name = null; onSignedOut(); }
   }
@@ -65,7 +76,7 @@ export function createSync({ onSignedOut }) {
     signedIn(player) {
       name = player.name; rev = player.save.rev; sent = ''; pending = player.save;
       if (name !== last) travelTo = player.save.place; // signing in again during play leaves the player where they are
-      last = name;
+      last = name; look = null; dressing = { look: player.save.look };
       if (missions) merge(player.save.missions);
       tick(); save();
     },
@@ -76,6 +87,6 @@ export function createSync({ onSignedOut }) {
       name = null; clearTimeout(soon); missions?.restore(emptyProgress()); owner.set(null);
       return true;
     },
-    stop() { clearInterval(ticker); clearInterval(saver); clearTimeout(soon); window.removeEventListener('pagehide', leave); },
+    stop() { unhear?.(); clearInterval(ticker); clearInterval(saver); clearTimeout(soon); window.removeEventListener('pagehide', leave); },
   };
 }

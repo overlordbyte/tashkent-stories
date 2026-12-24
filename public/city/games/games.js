@@ -11,7 +11,10 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const modes = new Map(), hooks = new Map(), root = new URL(game.base, document.baseURI).href, query = new URLSearchParams(location.search);
   let rooms = null, link = null, before = null, frozen = false, moving = null, lent = [], tidy = null, ask = query.get('xona'), key = 0;
   const on = (type, f) => { if (!hooks.has(type)) hooks.set(type, new Set()); hooks.get(type).add(f); return () => hooks.get(type).delete(f); };
-  const emit = (type, v) => { if (type === 'match') enter(v); if (type === 'over') exit(v); for (const f of hooks.get(type) || []) try { f(v); } catch (e) { console.warn('games', type, e); } if (type === 'trouble' && !hooks.get(type)?.size) game.say(v.text, 4); };
+  const emit = (type, v) => { if (type === 'match') enter(v); if (type === 'over') { exit(v); pay(v); } for (const f of hooks.get(type) || []) try { f(v); } catch (e) { console.warn('games', type, e); } if (type === 'trouble' && !hooks.get(type)?.size) game.say(v.text, 4); };
+
+  // result.rewards: { playerId: so'm }; a match alone pays nothing, and missions/rewards.js holds the most for one match
+  function pay({ match, why, result }) { const n = why === 'end' && match.players.length > 1 && result?.rewards?.[match.me]; if (n > 0) game.missions?.earn?.('dostlar-oyini', n); }
 
   const online = () => game.plugins.find((p) => p.ghosts); let guest = null;
   function connect() {
@@ -61,6 +64,8 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     together: (id) => (rooms ? rooms.together(id) : true),
     /** May attacker hurt victim now? Team mates may not, unless the mode says so. */
     allowed(a, b) { const m = me.match; if (!m) return true; if (m.play?.allowed) return m.play.allowed(a, b); if (!m.started) return false; const t = (i) => m.players.find((q) => q.id === i)?.team ?? null; return t(a) === null || t(a) !== t(b); },
+    /** false: this player's name and map dot are hidden from me (enemies in a match) */
+    shows: (id) => me.match?.play?.shows?.(id),
     /** multiplayer/ reports what happened to me: { by, weapon, region, damage, killed } */
     hurt(e) { me.match?.play?.hurt?.(e); emit('hurt', e); },
     onDown() { const m = me.match; if (!m || m.rules?.respawn === 'city') return false; m.play?.down?.(); return true; }, // true: respawn.js stays out of it

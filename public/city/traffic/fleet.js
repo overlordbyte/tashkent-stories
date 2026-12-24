@@ -1,10 +1,14 @@
 // Draws all traffic with few draw calls: every model becomes one solid and one glass mesh, shared by all copies (instancing).
 // Colours, lamps and roughness are baked into the points of the mesh. The light copies (lod2) load first; lod1 only when one comes near.
+const SCOOTER = { wheelbase: 1.3, halfTrack: 0, wheel: { radius: 0.235 }, size: { length: 1.89, width: 0.73, height: 1.65 }, mass: 205, bodyCentre: -0.03 };
 export const TYPES = {
   // share: how common; paints: body colours. Size, wheels and weight come from car/physics.js
   cobalt: { spec: 'COBALT', share: 34, paints: ['#e9e9e6', '#e9e9e6', '#dfe0de', '#8f9396', '#3a3d40', '#14161a', '#7a1f1f', '#24415f'], seat: [0.33, 0.47, -0.12], credit: { title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7' } },
   nexia: { spec: 'NEXIA', share: 38, paints: ['#e6e6e2', '#e6e6e2', '#c9ccce', '#9aa0a4', '#2d3033', '#5b1f22', '#27405a', '#6d7a5e'], seat: [0.34, 0.44, -0.12] },
   tico: { spec: 'TICO', share: 16, paints: ['#ffffff', '#ffffff', '#c8d4dc', '#d8c27a', '#a33a32', '#4d7a68'], seat: [0.3, 0.42, -0.1] },
+  // couriers on scooters (courier/): `two` = two wheels, `most` = how many at once. In their files the rider is a node of his own.
+  kuryer1: { data: SCOOTER, share: 8, most: 2, two: true, brand: 1, paints: ['#ffffff', '#ffffff', '#d8dcdf', '#2b2f35'], seat: [0, 0.745, -0.3] },
+  kuryer2: { data: SCOOTER, share: 8, most: 2, two: true, brand: 2, paints: ['#ffffff', '#ffffff', '#d8dcdf', '#2b2f35'], seat: [0, 0.745, -0.3] },
   bus: { spec: 'BUS', share: 7, paints: ['#ffffff'], bus: true, seat: [0.62, 1.25, 5.0] },
 };
 const KIND = { paint: 1, head: 2, lamps: 5, tailL: 3, tailR: 3, brake: 3, lampsR: 3, redlens: 3, orange: 4 }, GLASS = /^(glass|lens|redlens)$/, FAR = 36;
@@ -35,8 +39,8 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
     if (!map?.image) return null; let d = pics.get(map); if (!d) { const im = map.image, w = Math.min(256, im.width), h = Math.min(256, im.height), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); pics.set(map, (d = { w, h, p: g.getImageData(0, 0, w, h).data })); }
     const f = (v) => v - Math.floor(v), lin = (v) => { v /= 255; return v < 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return (u, v) => { const x = Math.min(d.w - 1, (f(u) * d.w) | 0), y = Math.min(d.h - 1, (f(map.flipY ? 1 - v : v) * d.h) | 0), i = (y * d.w + x) * 4; return [lin(d.p[i]), lin(d.p[i + 1]), lin(d.p[i + 2])]; };
   }
-  function pack(list, far) { // meshes -> {solid, glass} geometry in car space
-    const make = () => ({ p: [], n: [], c: [], a: [], i: [] }), out = { solid: make(), glass: make() }, v = new THREE.Vector3(), N = new THREE.Matrix3();
+  function pack(list, far, out = null) { // meshes -> {solid, glass} geometry in car space
+    const make = () => ({ p: [], n: [], c: [], a: [], i: [] }); out ||= { solid: make(), glass: make() }; const v = new THREE.Vector3(), N = new THREE.Matrix3();
     for (const o of list) {
       const g = o.geometry, m = o.material, name = m.name, isGlass = GLASS.test(name) && !far, b = isGlass ? out.glass : out.solid; if (far && name === 'lens') continue;
       const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, tex = uv && sampler(m.map), kind = KIND[name] || 0, met = m.metalness ?? 0, col = [m.color.r, m.color.g, m.color.b], white = kind === 1 && !tex, base = b.p.length / 3, ix = g.index.array; N.getNormalMatrix(o.matrixWorld);
@@ -64,15 +68,15 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
   }
   let chain = Promise.resolve();
   const load = (name, lod) => (chain = chain.then(() => loader.loadAsync(`${carBase}${name}.lod${lod}.glb`)).then((f) => {
-    const root = f.scene, parts = { body: [], wheel: [], wheelR: [] }, far = lod === 2; root.updateMatrixWorld(true);
-    root.traverse((o) => { if (!o.isMesh) return; let q = o, k = 'body'; while (q) { if (q.name === 'wheel' || q.name === 'wheelR') k = q.name; q = q.parent; } parts[k].push(o); });
+    const root = f.scene, parts = { body: [], rider: [], wheel: [], wheelR: [] }, far = lod === 2; root.updateMatrixWorld(true);
+    root.traverse((o) => { if (!o.isMesh) return; let q = o, k = 'body'; while (q) { if (q.name === 'wheel' || q.name === 'wheelR' || q.name === 'rider') k = q.name; q = q.parent; } parts[k].push(o); });
     const hub = (list) => { if (!list.length) return null; const b = new THREE.Box3(); list.forEach((o) => b.union(new THREE.Box3().setFromObject(o))); const c = b.getCenter(new THREE.Vector3()); list.forEach((o) => { o.matrixWorld = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z).multiply(o.matrixWorld); }); return pack(list, true).solid; };
-    const body = pack(parts.body, far); if (!far) person(body.solid, TYPES[name].seat, TYPES[name].bus);
+    const body = pack(parts.body, far); if (parts.rider.length) { const from = body.solid.p.length / 3; pack(parts.rider, far, body); body.solid.figure = [from, body.solid.p.length / 3]; } else if (!far) person(body.solid, TYPES[name].seat, TYPES[name].bus);
     const w = geometry(hub(parts.wheel)), wr = parts.wheelR.length ? geometry(hub(parts.wheelR)) : null, n = far ? max : 28;
     models[name].lod[lod] = { solid: batch(geometry(body.solid), solid, n, true), glass: batch(geometry(body.glass), glass, n), wheel: batch(w, solid, n * 4, !far), wheelR: batch(wr, solid, n * 2, !far) };
     root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const t of Object.values(o.material)) if (t?.isTexture) { pics.delete(t); t.dispose(); t.image?.close?.(); } o.material.dispose(); } });
   }).catch((e) => { console.warn('traffic model', name, lod, e); models[name].failed = true; }));
-  for (const t of types) { models[t] = { lod: {}, spec: specs[TYPES[t].spec], asked: false }; load(t, 2); }
+  for (const t of types) { models[t] = { lod: {}, spec: TYPES[t].data || specs[TYPES[t].spec], two: !!TYPES[t].two, asked: !!TYPES[t].two }; load(t, 2); if (TYPES[t].two) load(t, 1); }
 
   // soft shadow under each car and light on the road in front at night
   const spot = (stops, add) => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); stops.forEach(([a, b]) => r.addColorStop(a, b)); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...(add ? { blending: THREE.AdditiveBlending, color: '#ffdf9e', fog: false } : { color: '#000' }) }); };
@@ -83,7 +87,7 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
   // ---------- dents: a damaged car gets its own copy of the body
   function copy(v) { const L = models[v.type].lod[1]; if (!L?.solid) return false; if (!v.own) { const own = (m, mat) => { if (!m) return null; const g = m.geometry.clone(); return batch(g, mat, 1, true); }; v.own = { solid: own(L.solid, solid), glass: own(L.glass, glass) }; v.own.rest = v.own.solid.geometry.attributes.position.array.slice(); } return true; }
   // the driver has got out (v.empty): his figure is folded away in this car's own copy, and unfolded when he is back
-  function vacate(v) { if (!copy(v)) return; v.hid = !!v.empty; const g = v.own.solid.geometry, f = g.userData.figure, a = g.attributes.position.array; if (!f) return; const s = TYPES[v.type].seat; for (let i = f[0]; i < f[1]; i++) { a[i * 3] = v.hid ? s[0] : v.own.rest[i * 3]; a[i * 3 + 1] = v.hid ? s[1] - 0.12 : v.own.rest[i * 3 + 1]; a[i * 3 + 2] = v.hid ? s[2] : v.own.rest[i * 3 + 2]; } g.attributes.position.needsUpdate = true; }
+  function vacate(v) { if (!copy(v)) return; v.hid = !!(v.empty || v.man); const g = v.own.solid.geometry, f = g.userData.figure, a = g.attributes.position.array; if (!f) return; const s = TYPES[v.type].seat; for (let i = f[0]; i < f[1]; i++) { a[i * 3] = v.hid ? s[0] : v.own.rest[i * 3]; a[i * 3 + 1] = v.hid ? s[1] - 0.12 : v.own.rest[i * 3 + 1]; a[i * 3 + 2] = v.hid ? s[2] : v.own.rest[i * 3 + 2]; } g.attributes.position.needsUpdate = true; }
   function dent(v, p, d, sev) {
     if (!copy(v)) return;
     const depth = 0.05 + 0.34 * Math.min(1, sev), r = 0.5 + 0.8 * Math.min(1, sev), seed = Math.random() * 9;
@@ -98,9 +102,9 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, shadows 
     const set = (m, mat, v) => { const i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, mat); m.geometry.attributes.iPaint.setXYZ(i, v.paint.r, v.paint.g, v.paint.b); m.geometry.attributes.iLamp.setXYZW(i, v.lamp[0], v.lamp[1], v.lamp[2], v.lamp[3]); m.count = i + 1; };
     for (const v of vehicles) {
       const o = v.object, len = v.size.length, d = o.position.distanceTo(eye); ball.center.copy(o.position); ball.radius = len * 0.6 + 1; v.seen = frustum.intersectsSphere(ball) && d < 420; v.eyeDist = d; if (v.own) for (const k of ['solid', 'glass']) if (v.own[k]) v.own[k].count = 0; if (!v.seen && d > 40) continue;
-      const X = models[v.type], near = d < FAR * (v.bus ? 1.5 : 1) * (v.fine ? 1.1 : 1); if (near && !X.asked) { X.asked = true; load(v.type, 1); } if (near && !!v.empty !== !!v.hid) vacate(v); const L = (near && X.lod[1]) || X.lod[2]; if (!L) continue; v.fine = near; stat.drawn++; if (near) stat.near++;
+      const X = models[v.type], near = d < FAR * (v.bus ? 1.5 : 1) * (v.fine ? 1.1 : 1); if (near && !X.asked) { X.asked = true; load(v.type, 1); } if ((near || X.two) && !!(v.empty || v.man) !== !!v.hid) vacate(v); const L = (near && X.lod[1]) || X.lod[2]; if (!L) continue; v.fine = near; stat.drawn++; if (near) stat.near++;
       o.updateMatrixWorld(); if (v.own) { for (const k of ['solid', 'glass']) if (v.own[k]) { set(v.own[k], o.matrixWorld, v); up(v.own[k]); } } else { set(L.solid, o.matrixWorld, v); if (L.glass) set(L.glass, o.matrixWorld, v); }
-      const s = X.spec, r = s.wheel.radius; for (let i = 0; i < 4; i++) { const f = i < 2, left = i % 2 === 0, t = f ? s.halfTrack : s.halfTrackRear || s.halfTrack; E.set((left ? -1 : 1) * v.roll, (f ? v.wheelTurn : 0) + (left ? Math.PI : 0), 0); W.compose(P.set(left ? t : -t, r + v.drop[i], (f ? 1 : -1) * s.wheelbase / 2), Q.setFromEuler(E), ONE).premultiply(v.chassis); set(!f && L.wheelR ? L.wheelR : L.wheel, W, v); }
+      const s = X.spec, r = s.wheel.radius; for (let i = 0; i < 4; i += X.two ? 2 : 1) { const f = i < 2, left = i % 2 === 0, t = f ? s.halfTrack : s.halfTrackRear || s.halfTrack; E.set((left ? -1 : 1) * v.roll, (f ? v.wheelTurn : 0) + (left ? Math.PI : 0), 0); W.compose(P.set(left ? t : -t, r + v.drop[i], (f ? 1 : -1) * s.wheelbase / 2), Q.setFromEuler(E), ONE).premultiply(X.two ? o.matrixWorld : v.chassis); set(!f && L.wheelR ? L.wheelR : L.wheel, W, v); }
       if (under.count < max) { under.setMatrixAt(under.count++, W.compose(P.set(0, 0.03, s.bodyCentre || 0), Q.identity(), S.set(v.size.width * 1.45, 1, len * 1.16)).premultiply(v.chassis)); if (night > 0.2 && v.lamp[0]) beams.setMatrixAt(beams.count++, W.compose(P.set(0, 0.05, len / 2 + 7.5), Q, S.set(6.5, 1, 17)).premultiply(v.chassis)); }
     }
     beams.material.opacity = night * 0.55; const all = [under, beams]; for (const t of types) for (const l of [1, 2]) { const L = models[t].lod[l]; if (L) for (const k of ['solid', 'glass', 'wheel', 'wheelR']) if (L[k]) all.push(L[k]); } for (const m of all) { m.visible = m.count > 0; if (m.visible) up(m); }

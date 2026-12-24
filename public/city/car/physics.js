@@ -1,15 +1,16 @@
-// Vehicle dynamics for a front-wheel-drive saloon. No dependencies, SI units.
+// Vehicle dynamics: front-, rear- or all-wheel drive, from a small hatchback to a lorry with a trailer. No dependencies, SI units.
 // Axes: x = left, y = up, z = forward in the car; world is y-up, right-handed.
 // The body is a 6-DOF rigid body. Each wheel has its own vertical motion (tyre spring under a
 // suspension spring), spin, and a tyre that deflects before it slides (relaxation length + combined slip).
 
-// Health (of 100) a crash costs, from the change of speed it causes in m/s. Below 15 km/h only the bodywork suffers;
-// 30 km/h into a wall costs about 3, 50 about 14, 70 about 34, 100 about 75.
-export const crashLoss = (dv) => 0.11 * Math.max(0, dv - 4) ** 2;
+// Health (of 100) a crash costs, from the change of speed it causes in m/s. Cars are tough on purpose (the player asked for it):
+// up to about 25 km/h into a wall only the bodywork suffers, 50 costs about 3, 100 about 15.
+export const crashLoss = (dv) => 0.028 * Math.max(0, dv - 7) ** 2;
 // One crash is many contacts in a row: they are added up as one blow instead of being charged separately.
 // hit(dv, now) returns the extra loss; .dv is the size of the blow so far.
 export class Blow { constructor() { this.t = -9; this.dv = 0; } hit(dv, now) { if (now - this.t > 0.7) this.dv = 0; const old = this.dv; this.t = now; this.dv = Math.hypot(old, dv); return crashLoss(this.dv) - crashLoss(old); } }
-export const FIRE_BLOW = 32; // m/s, a little over 100 km/h into a wall: hard enough to set an engine on fire at once
+export const FIRE_BLOW = 52; // m/s, over 170 km/h into a wall: hard enough to set an engine on fire at once
+export const WEAK = { steam: 30, smoke: 16, misfire: 14, fire: 8, fireBlow: 24 }; // health below which each sign of damage shows; a car below fire burns after a blow above fireBlow
 
 export const G = 9.81, H = 1 / 480, SAMPLE = 4; // 480 Hz dynamics, ground and walls sampled at 120 Hz
 
@@ -41,11 +42,13 @@ export function vehicle(o) {
   const sf = m * f / 2 - u, sr = m * (1 - f) / 2 - u, kf = sf * w2(hf), kr = sr * w2(hr), damp = (k, s, z) => 2 * Math.sqrt(k * s) * z, t = o.halfTrack, scale = m / 1180;
   // anti-roll bars bring body roll to about o.roll radians per g
   const need = Math.max(0, m * G * o.cgHeight / (o.roll || .08) - 2 * (kf + kr) * t * t), bar = need / (4 * t * t), { length: l, width: w, height: h } = o.size;
+  // a diesel lorry turns slowly: its converter has to grip at lower speed than a car's
+  const slow = o.engine && (o.engine.redline || 6000) < 3600, conv = slow ? o.peakTorque * 1.15 / (.55 * o.engine.redline * Math.PI / 30) ** 2 : .0021 * o.peakTorque / 134;
   return {
     inertia: [m * (l * l * .066 + h * h * .06), m * (l * l * .070 + w * w * .075), m * (w * w * .10 + h * h * .035)],
     spring: [kf, kr], bump: [damp(kf, sf, .26), damp(kr, sr, .27)], rebound: [damp(kf, sf, .48), damp(kr, sr, .49)], antiRoll: [bar * .72, bar * .28],
     travel: [-.1, .065], tyre: { ...COBALT.tyre, mu: o.mu || .95 }, steerLock: .62, tyreDrop: o.wheel.radius * .16, brakeTorque: m * G * 1.13 * o.wheel.radius, brakeFront: .68, handbrakeTorque: 1900 * scale * o.wheel.radius / .318, burstLoad: 23500 * scale,
-    rolling: .012, efficiency: .95, converter: .0021 * o.peakTorque / 134, reverse: 3.4, ...o,
+    rolling: .012, efficiency: .95, converter: conv, implicit: !!o.engine && (slow || o.peakTorque > 400), reverse: 3.4, ...o,
     wheel: { stiffness: 205000 * scale ** .8, damping: 700 * scale ** .5, inertia: u * o.wheel.radius ** 2 * .33 + .15, ...o.wheel }, engine: o.engine && { inertia: .16 * o.peakTorque / 134, idle: 800, redline: 6000, cut: 6200, ...o.engine },
   };
 }
@@ -117,6 +120,7 @@ export class CarPhysics {
     this.points = [[.745, .24, 2.12], [-.745, .24, 2.12], [.745, .25, -2.12], [-.745, .25, -2.12], [.845, .24, 0], [-.845, .24, 0],
       [.725, .8, 2], [-.725, .8, 2], [.695, .98, -2.05], [-.695, .98, -2.05], [.865, .85, 0], [-.865, .85, 0],
       [.56, 1.44, .45], [-.56, 1.44, .45], [.58, 1.49, -.7], [-.58, 1.49, -.7]].map(([x, y, z]) => ({ x: x * kx, y: y * ky - spec.cgHeight, z: z * kz + mid - cz, h: 0, was: false }));
+    this.tow = null; // a Trailer (trailer.js)
     this.events = []; this.time = 0;
     this.enginePower = 1; this.engineOn = true;
     this.reset(0, 0, 0);
@@ -132,9 +136,9 @@ export class CarPhysics {
     this.enginePower = 1; this.engineOn = true;
     this.rpm = s.electric ? 0 : s.engine.idle; this.we = this.rpm * Math.PI / 30; this.gear = 1; this.ratio = s.gears[0]; this.shift = 0; this.sinceShift = 9;
     this.throttle = 0; this.brake = 0; this.handbrake = 0; this.steer = 0; this.air = 0; this.lock = 0; this.hold = true;
-    this.engineLoad = 0; this.scrape = 0; this.acc = 0; this.tick = 0; this.airTime = 0; this.G = [0, 0, 0]; this.events.length = 0;
+    this.engineLoad = 0; this.scrape = 0; this.acc = 0; this.tick = 0; this.airTime = 0; this.G = [0, 0, 0]; this.events.length = 0; this.cutTc = 1;
     this.toMatrix(); this.sample();
-    this.settle(h);
+    this.settle(h); this.tow?.reset(this);
   }
 
   // Lay the car on the slope it was placed on
@@ -227,13 +231,18 @@ export class CarPhysics {
 
   // Automatic gearbox: picks the gear from road speed and pedal, like the real 6-speed
   gearbox(turbineBase, dt) {
+    if (this.spec.cvt) { // belt drive, cvt: [low, high]: it slides to the ratio that keeps the engine at the speed the throttle asks for
+      const [lo, hi] = this.spec.cvt, E = this.spec.engine, want = lerp(E.idle * 2.2, E.redline * .88, Math.min(1, this.throttle * 1.15)) * Math.PI / 30;
+      this.ratio = this.gear < 0 ? -this.spec.reverse : approach(this.ratio < 0 ? lo : this.ratio, clamp(want / Math.max(turbineBase, 1), hi, lo), dt * lo * 1.2); return;
+    }
     const s = this.spec, th = this.throttle, n = s.gears.length; this.sinceShift += dt;
     const target = this.gear < 0 ? -s.reverse : s.gears[this.gear - 1];
     if (this.shift > 0) { this.shift -= dt; this.ratio = lerp(target, this.from, clamp(this.shift / 0.28, 0, 1) ** 1.6); if (this.shift <= 0) { this.ratio = target; this.shift = 0; } return; }
     this.ratio = target;
     if (this.gear < 0 || this.sinceShift < (th > .8 ? .55 : .9)) return;
     const rpm = (g) => turbineBase * s.gears[g - 1] * 30 / Math.PI, k = s.engine.redline / 6300; // shift points follow the engine's own range
-    const up = (1750 + 4400 * th ** 1.5) * k, down = (1080 + 3300 * Math.max(0, th - .3) ** 1.25) * k;
+    const low = s.engine.redline < 3600 ? s.engine.idle * (1 - th) : 0; // a lorry keeps well above its high idle
+    const up = (1750 + 4400 * th ** 1.5) * k + low * .9, down = (1080 + 3300 * Math.max(0, th - .3) ** 1.25) * k + low * .75;
     let g = this.gear;
     if (g < n && rpm(g) > up && rpm(g + 1) > down * 1.08) g++;
     else if (g > 1 && rpm(g) < down && rpm(g - 1) < 5900 * k) { g--; while (th > .85 && g > 1 && rpm(g - 1) < 5000 * k) g--; }
@@ -260,9 +269,11 @@ export class CarPhysics {
     let pump, turb;
     if (sr <= 1) { pump = cap * this.we * this.we * Math.min(1, (1 - sr) / .2); turb = pump * Math.max(1, 1.95 - 1.1 * sr); }
     else { pump = -cap * wt * wt * Math.min(1, (sr - 1) / .3) * .55; turb = pump; }
-    const lockable = this.gear >= 2 && this.shift <= 0 && wt > 125 && this.throttle < .92 && sr > .8;
+    const lockable = this.gear >= (s.cvt ? 1 : 2) && this.shift <= 0 && wt > 125 * Math.min(1, s.engine.redline / 4000) && this.throttle < .92 && sr > .8;
     this.lock = approach(this.lock, lockable ? 1 : 0, h * (lockable ? 2.2 : 10));
     if (this.lock > 0) { const c = clamp((this.we - wt) * 9, -1.3 * s.peakTorque, 1.3 * s.peakTorque) * this.lock; pump = pump * (1 - this.lock) + c; turb = turb * (1 - this.lock) + c; }
+    // how stiffly the driveline answers wheel speed: short gears on a strong engine need an implicit step
+    this.stiff = s.implicit || s.peakTorque > 400 ? (this.lock * 9 + (1 - this.lock) * 5.5 * cap * Math.max(this.we, wt)) * (this.ratio * s.finalDrive) ** 2 : 0;
     this.we = Math.max(0, this.we + (te - pump) / E.inertia * h); this.rpm = this.we * 30 / Math.PI;
     return turb * this.ratio * s.finalDrive * (turb > 0 ? s.efficiency : 1);
   }
@@ -285,20 +296,29 @@ export class CarPhysics {
     const want = clamp(ctl.steer || 0, -1, 1);
     this.steer = approach(this.steer, want, h * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 4.6 : 3.1) / (1 + av * .012));
     const lateral = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = this.w[0] * R[1] + this.w[1] * R[4] + this.w[2] * R[7];
-    const reachable = Math.min(s.steerLock, Math.atan(s.wheelbase * 8.2 / Math.max(v * v, 1)) + 0.085);
+    const calm = (s.calm || 1) * (this.tow ? .55 : 1), reachable = Math.min(s.steerLock, Math.atan(s.wheelbase * 8.2 * calm / Math.max(v * v, 1)) + 0.085 * calm); // calm below 1: a tall vehicle that must not be thrown about
     // caster turns the wheels toward the direction of travel, as when the driver lets the wheel slide in a skid
     const drift = v > 4 ? clamp(Math.atan2(lateral + yaw * W[0].z, v), -.5, .5) * Math.min(1, (v - 4) / 6) : 0;
     const d = clamp(this.steer * reachable + drift * .6, -s.steerLock, s.steerLock);
     this.steerAngle = d;
 
     // ---- engine and gearbox
-    const dA = s.drive === 'rear' ? 2 : 0, axle = this.engineTorque((W[dA].omega + W[dA + 1].omega) / 2, h);
+    // front: the share of the torque that goes to the front axle
+    const front = s.drive === 'all' ? s.driveFront ?? .5 : s.drive === 'rear' ? 0 : 1, oF = (W[0].omega + W[1].omega) / 2, oR = (W[2].omega + W[3].omega) / 2, all = front > 0 && front < 1;
+    this.stiff = 0; let axle = this.engineTorque(all ? oF * front + oR * (1 - front) : front ? oF : oR, h); const lsd = s.lsd || 2.2;
+    this.esc = 0;
+    if (s.tc) { // traction control (tc 0..1) eases the engine when driven wheels spin or the tail steps out
+      let spin = 0; for (const w of W) if (w.front ? front : front < 1) spin = Math.max(spin, (w.omega * w.ride - av) / Math.max(av, 4)); const tail = av > 6 ? Math.max(0, Math.abs(Math.atan2(lateral + yaw * W[2].z, av)) - .09) * 3 : 0;
+      if (tail && av > 8) this.esc = clamp(tail * 1.6, 0, 1) * Math.sign(yaw) * s.tc; else this.esc = 0;
+      this.cutTc = approach(this.cutTc, clamp(1 - (spin - .10) * 5 - tail, 1 - s.tc, 1), h * (spin > .1 || tail ? 14 : 2.5)); if (axle > 0) axle *= this.cutTc;
+    }
 
     // ---- forces on the body, gathered as force + torque
     let fx = 0, fy = -s.mass * G, fz = 0, tx = 0, ty = 0, tz = 0;
     const add = (ax, ay, az, rx, ry, rz) => { fx += ax; fy += ay; fz += az; tx += ry * az - rz * ay; ty += rz * ax - rx * az; tz += rx * ay - ry * ax; };
     const sp = Math.hypot(...this.v), drag = .5 * 1.2 * s.dragArea * sp;
     fx -= drag * this.v[0]; fy -= drag * this.v[1]; fz -= drag * this.v[2];
+    if (s.downforce) { const N = s.downforce * v * v; for (const [w, k] of [[W[0], s.downFront ?? .45], [W[2], 1 - (s.downFront ?? .45)]]) { const f = -N * k; add(R[1] * f, R[4] * f, R[7] * f, R[2] * w.z, R[5] * w.z, R[8] * w.z); } }
     const ux = R[1], uy = R[4], uz = R[7], lk = s.mass / 1180; let grounded = 0;
     for (let i = 0; i < 4; i++) {
       const w = W[i], a = w.front ? 0 : 1, o = W[i ^ 1];
@@ -341,7 +361,7 @@ export class CarPhysics {
         let a1 = w.ux / T.relaxX / T.peakSlip, a2 = w.uy / T.relaxY / ang, sl = Math.hypot(a1, a2);
         const most = 1 + 9 * Math.min(1, Math.hypot(avx, w.omega * re, vy) / 2.5);
         if (sl > most) { const q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
-        const mu = T.mu * sf.mu * Math.max(.6, 1 - T.loadSens * (load / (2900 * lk) - 1)) * (1 - soft * .30 - w.rim * .28);
+        const mu = T.mu * (w.front ? 1 : s.rearGrip || 1) * sf.mu * Math.max(.6, 1 - T.loadSens * (load / (2900 * lk) - 1)) * (1 - soft * .30 - w.rim * .28);
         const F = mu * load * grip(sl), q = sl > 1e-6 ? F / sl : 0; Fx = a1 * q; Fy = a2 * q;
         const still = Math.max(0, 1 - avx / 2.5); // tyre rubber damping, needed near standstill
         if (still > 0) { Fx += sx * 900 * lk * still; Fy += sy * 1500 * lk * still; const t = Math.hypot(Fx, Fy), m = mu * load; if (t > m) { Fx *= m / t; Fy *= m / t; } }
@@ -352,11 +372,12 @@ export class CarPhysics {
       } else { w.ux *= .98; w.uy *= .98; w.slip = 0; w.slipSpeed = 0; w.power = 0; }
       w.ride = Math.max(rad - .07, rad - Math.max(0, pen)); w.px = p[0] + ax; w.py = p[1] + ay; w.pz = p[2] + az; w.nx = nx; w.ny = ny; w.nz = nz;
       // wheel spin
-      const I = s.wheel.inertia + (w.front === (dA === 0) ? .25 : 0);
-      w.omega += ((w.front === (dA === 0) ? axle / 2 - (w.omega - o.omega) * 2.2 * lk : 0) - Fx * re) / I * h;
+      const share = w.front ? front : 1 - front, I = s.wheel.inertia + (share ? .25 + this.stiff * share * share / 2 * h : 0);
+      w.omega += ((share ? axle * share / 2 - (w.omega - o.omega) * lsd * lk - (all ? (w.front ? oF - oR : oR - oF) * 3 * lk : 0) : 0) - Fx * re) / I * h;
       const slipR = (w.omega * re - vx) / Math.max(avx, 1);
       if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.13 ? Math.max(.12, w.abs - h * 14) : Math.min(1, w.abs + h * 5); else w.abs = 1;
       let tb = this.brake * s.brakeTorque * (w.front ? s.brakeFront : 1 - s.brakeFront) / 2 * w.abs + (w.front ? 0 : this.handbrake * s.handbrakeTorque);
+      if (this.esc && w.front && w.side * this.esc < 0) tb += Math.abs(this.esc) * s.brakeTorque * .34; // stability control brakes the outer front wheel
       if (this.hold) tb += 700 * lk;
       tb += (s.rolling * sf.rolling + soft * .045 + w.rim * .03) * load * re + w.drag * 260 * lk;
       const stop = tb / I * h; w.omega = Math.abs(w.omega) <= stop ? 0 : w.omega - Math.sign(w.omega) * stop;
@@ -376,6 +397,7 @@ export class CarPhysics {
       add(-u[0] * m, N, -u[2] * m, rx, ry, rz); this.scrape = Math.max(this.scrape, Math.min(1, t / 10) * Math.min(1, N / (5000 * lk)));
     }
 
+    this.tow?.pull(this, add, fx, fz);
     // ---- integrate
     const m = s.mass, I = s.inertia, V = this.v;
     this.G[0] += ((R[0] * fx + R[3] * fy + R[6] * fz) / m - this.G[0]) * h * 12; this.G[2] += ((R[2] * fx + R[5] * fy + R[8] * fz) / m - this.G[2]) * h * 12;
@@ -415,7 +437,7 @@ export class CarPhysics {
     const ctl = this.pedals(input); this.scrape *= Math.exp(-dt * 14);
     this.acc = Math.min(this.acc + dt, .1);
     while (this.acc >= H) {
-      if (this.tick % SAMPLE === 0) { this.walls(); this.sample(); }
+      if (this.tick % SAMPLE === 0) { this.walls(); this.sample(); this.tow?.follow(this, H * SAMPLE); }
       this.substep(ctl); this.tick++; this.acc -= H; this.time += H;
     }
   }
