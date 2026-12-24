@@ -629,7 +629,7 @@ impl Car {
             pump = pump * (1.0 - self.lock) + c;
             turb = turb * (1.0 - self.lock) + c;
         }
-        self.stiff = if s.implicit || s.peak_torque > 400.0 { (self.lock * 9.0 + (1.0 - self.lock) * 5.5 * cap * self.we.max(wt)) * (self.ratio * s.final_drive).powi(2) } else { 0.0 };
+        self.stiff = (self.lock * 9.0 + (1.0 - self.lock) * 5.5 * cap * self.we.max(wt)) * (self.ratio * s.final_drive).powi(2);
         self.we = (self.we + (te - pump) / s.engine_inertia * h).max(0.0);
         self.rpm = self.we * 30.0 / std::f64::consts::PI;
         turb * self.ratio * s.final_drive * if turb > 0.0 { s.efficiency } else { 1.0 }
@@ -812,7 +812,9 @@ impl Car {
             w.ride = (rad - 0.07).max(rad - pen.max(0.0));
             // wheel spin
             let share = if w.front { front } else { 1.0 - front };
-            let i_w = s.wheel_inertia + if share > 0.0 { 0.25 + self.stiff * share * share / 2.0 * h } else { 0.0 };
+            // `calm` slows the wheel's answer to the driveline: always for strong engines, for others only where one step would overshoot
+            let (own, calm) = (s.wheel_inertia + if share > 0.0 { 0.25 } else { 0.0 }, self.stiff * share * share / 2.0 * h);
+            let i_w = own + if s.implicit || s.peak_torque > 400.0 { calm } else { (calm - own).max(0.0) };
             let drive = if share > 0.0 {
                 axle * share / 2.0 - (w.omega - o.omega) * s.lsd * lk - if all { (if w.front { of - or } else { or - of }) * 3.0 * lk } else { 0.0 }
             } else { 0.0 };

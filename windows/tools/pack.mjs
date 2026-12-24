@@ -10,6 +10,6 @@ for (const n of ['asphalt', 'paving', 'grass', 'soil', 'concrete', 'plaster', 'r
 blobs.set('tex/leaves.webp', await readFile(join(ROOT, 'public/city/tex/leaves.webp')));
 blobs.set('tex/landmarks.webp', await readFile(join(ROOT, 'public/city/landmarks/landmarks.webp')));
 blobs.set('tex/noise.jpg', await readFile(join(ROOT, 'public/city/tex/noise.jpg')));
-for (const f of ['cobalt.lod0.glb', 'cobalt.lod1.glb', 'cobalt.lod2.glb']) blobs.set(`car/${f}`, await readFile(join(ROOT, 'public/city/car', f)));
 await save(join(ROOT, 'windows/assets/city.pak'), blobs);
 await import('./pack-people.mjs');
+await import('./pack-cars.mjs');

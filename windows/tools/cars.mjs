@@ -24,8 +24,6 @@ const street = (t) => t && { share: t.share, core: !!t.core, group: t.group || '
 
 const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_OUT.includes(k) && !c.bike && c.spec).map(([id, c]) => {
   const s = c.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine, heavy = s.mass > 5000;
-  // How hard the engine answers wheel speed in the shortest gear; above 2 the plain calculation runs away until the car vanishes (the buggy in reverse did)
-  const part = s.drive === 'all' ? Math.max(s.driveFront ?? .5, 1 - (s.driveFront ?? .5)) : 1, stiff = e ? 5.5 * s.converter * e.cut * Math.PI / 30 * (Math.max(s.reverse, ...s.gears) * s.finalDrive * part) ** 2 / 960 / (w.inertia + .25) : 0;
   const [x, y, d] = c.seat, seats = c.seats || (z.length < 6 ? [[-Math.abs(x), y, d], [Math.abs(x) * .95, y + .02, d - .8], [-Math.abs(x) * .95, y + .02, d - .8]] : []);
   return {
     id, name: c.name, type: c.type || (id === 'bus' ? 'avtobus' : 'sedan'), top: c.top || 0, price: c.price || 0, tough: c.tough || 1, paint: c.paint || null,
@@ -42,7 +40,7 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
       engineInertia: e?.inertia ?? 0, idle: e?.idle ?? 0, redline: e?.redline ?? 0, cut: e?.cut ?? 0, curve: e?.curve ?? [], electric: s.electric ? [s.electric.power, s.electric.topRpm] : null, cvt: s.cvt ?? null,
       gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
       front: s.drive === 'all' ? s.driveFront ?? .5 : s.drive === 'rear' ? 0 : 1, lsd: s.lsd || 2.2, tc: s.tc || 0, vector: s.vector ?? .3, calm: s.calm || 1, rearGrip: s.rearGrip || 1,
-      downforce: s.downforce || 0, downFront: s.downFront ?? .45, sideGrip: s.sideGrip ?? (heavy ? 1.35 : 1.45), brakeGrip: s.brakeGrip ?? 1.45, implicit: !!s.implicit || stiff > 2.2,
+      downforce: s.downforce || 0, downFront: s.downFront ?? .45, sideGrip: s.sideGrip ?? (heavy ? 1.35 : 1.45), brakeGrip: s.brakeGrip ?? 1.45, implicit: !!s.implicit,
     },
   };
 });

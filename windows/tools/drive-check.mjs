@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const P = await import('data:text/javascript;base64,' + readFileSync(here('../../public/city/car/physics.js')).toString('base64'));
+const P = await import('data:text/javascript;base64,' + readFileSync(process.env.PHYSICS || here('../../public/city/car/physics.js')).toString('base64'));
 const list = JSON.parse(readFileSync(here('../crates/shared/src/cars.json')));
 // Uneven ground with grass on one side. --rough adds a kerb and a wall: every knock there multiplies the last digits, in which two
 // languages' sines always differ, so after some seconds the ways part although the rules are the same; that run is only to be looked at.

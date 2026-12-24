@@ -1,7 +1,7 @@
 //! The camera, the picture it draws into, and the choice of a size that the graphics card can keep up with.
 //! The city is drawn into a picture of its own size and shown on the window; the text above it always has full sharpness.
 
-use crate::car::{Mine, Paused, Ride};
+use crate::car::{KINDS, Mine, Paused, Ride};
 use crate::people::{People, Person, body::Mode as Body, hero::Me};
 use crate::city::{Eye, Loading, Town};
 use crate::look::{self, Level, Quality, SkyLight};
@@ -44,9 +44,9 @@ pub struct Screen { material: Handle<ScreenMaterial> }
 #[derive(Resource)]
 pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
     pub fixed: Option<[f32; 2]>, /// stands at the first three numbers and looks at the last three
-    pub post: Option<[f32; 6]> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: None } } }
-impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: self.post, ..default() }; } }
+    pub post: Vec<[f32; 6]> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new() } } }
+impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
 #[derive(Resource, Default)]
@@ -132,7 +132,7 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
 fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
@@ -152,7 +152,7 @@ fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Re
     c.glide = (c.glide - dt / 0.7).max(0.0);
     let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
     *t = if g > 0.0 { Transform::from_translation(at.translation.lerp(c.from.0, g)).with_rotation(at.rotation.slerp(c.from.1, g)) } else { at };
-    if let Some([x, y, z, a, b, d]) = c.post { *t = Transform::from_xyz(x, y, z).looking_at(Vec3::new(a, b, d), Vec3::Y); }
+    if let Some([x, y, z, a, b, d]) = c.post.get((clock.elapsed_secs() / 6.0) as usize % c.post.len().max(1)).copied() { *t = Transform::from_xyz(x, y, z).looking_at(Vec3::new(a, b, d), Vec3::Y); }
     eye.0 = t.translation;
 }
 
@@ -200,7 +200,7 @@ impl Chase {
     fn behind_car(&mut self, dt: f32, clock: f32, ride: &Ride, mine: Option<&Mine>, town: &Town) -> Transform {
         let c = self;
         let v = &ride.vehicle;
-        let p = v.place.as_vec3();
+        let p = v.place.as_vec3() + v.mid * Vec3::new(v.heading.sin(), 0.0, v.heading.cos());
         let (heading, speed) = (v.heading, v.speed.dot(ride.turn * Vec3::Z));
         let ease = |k: f32| 1.0 - (-dt * k).exp();
         c.pitch = c.pitch.max(-0.15);
@@ -223,13 +223,13 @@ impl Chase {
         c.wide += (wide.min(15.0) * if c.kind == 2 { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
         if c.kind == 2 { // on the bonnet
             c.height = None;
-            return Transform::from_translation(p + ride.turn * Vec3::new(0.0, 1.32, 0.95)).looking_to(forward, Vec3::Y);
+            return Transform::from_translation(p + ride.turn * if v.size.y > 6.0 { Vec3::new(0.0, KINDS[ride.kind as usize].entry.eye[1] as f32, v.size.y / 2.0 - 0.15) } else { Vec3::new(0.0, 1.35f32.max(v.size.z * 0.82), 1.0 - v.mid) }).looking_to(forward, Vec3::Y);
         }
         let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
         c.height = Some(y);
-        let focus = Vec3::new(p.x, y + 1.18, p.z);
+        let focus = Vec3::new(p.x, y + (v.size.z * 0.78).max(1.05), p.z);
         let forward = if c.kind == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
-        let want = (if c.kind == 1 { 10.9 } else { 6.05 }) + c.surge + speed.abs() * 0.012;
+        let want = (v.size.y * if c.kind == 1 { 2.3 } else { 1.22 } + 0.6).max(4.1) + c.surge + speed.abs() * 0.012;
         c.room(town, focus, forward, want, 0.4, p.y, ease(4.0));
         let mut at = focus - forward * c.reach;
         at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);

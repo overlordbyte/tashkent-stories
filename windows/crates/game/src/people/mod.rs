@@ -12,7 +12,8 @@ mod moves;
 mod rig;
 
 pub use crate::car::{Ride, Vehicle};
-use crate::car::{Driving, Shown};
+use crate::car::Driving;
+use crate::garage::Shown;
 use crate::city::{Eye, Town};
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
@@ -236,9 +237,9 @@ mod tests {
     fn gets_in_and_out_in_time() {
         let mut b = somebody();
         let k = &KINDS[0];
-        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size };
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
         for n in 0..4 {
-            let ride = Ride::test(vehicle);
+            let ride = Ride::test(vehicle, 0);
             let seat = Seat { car: Entity::PLACEHOLDER, n };
             b.stand(ride.vehicle.outside(k.cabin.door(n) * 1.4), 0.0);
             assert!(b.enter(seat, &ride));
@@ -263,7 +264,7 @@ mod tests {
     fn a_car_knocks_over_and_people_get_up() {
         for (speed, dies) in [(3.0, false), (8.0, false), (30.0, true)] {
             let mut b = somebody();
-            let mut c = Vehicle { place: DVec3::new(0.2, 0.0, -8.0), heading: 0.0, speed: Vec3::Z * speed, size: KINDS[0].cabin.size };
+            let mut c = Vehicle { place: DVec3::new(0.2, 0.0, -8.0), heading: 0.0, speed: Vec3::Z * speed, size: KINDS[0].cabin.size, mid: 0.0 };
             let mut fell = false;
             for i in 0..60 * 14 {
                 c.place.z += (c.speed.z * DT) as f64;
@@ -284,7 +285,7 @@ mod tests {
         for (dx, dz, turn) in [(-1.3, 0.0, 0.0f32), (-1.3, -1.6, 0.0), (-1.4, -2.0, 2.0), (0.0, -2.9, 1.0), (-1.0, 2.0, 3.0), (-1.2, 0.8, 4.0)] {
             let mut b = somebody();
             b.stand(DVec3::ZERO, turn);
-            let car = Vehicle { place: DVec3::new(-dx, 0.0, -dz), heading: 0.0, speed: Vec3::ZERO, size: KINDS[0].cabin.size };
+            let car = Vehicle { place: DVec3::new(-dx, 0.0, -dz), heading: 0.0, speed: Vec3::ZERO, size: KINDS[0].cabin.size, mid: 0.0 };
             b.knock(Vec3::new(-dx as f32, 0.3, -dz as f32).normalize() * 3.7);
             let (mut wild, mut high, mut up) = (0.0f32, 0.0f64, 0);
             for i in 0..60 * 14 {

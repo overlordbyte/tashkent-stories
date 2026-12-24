@@ -4,6 +4,7 @@
 
 mod car;
 mod city;
+mod garage;
 mod lan;
 mod look;
 mod pak;
@@ -24,14 +25,14 @@ use bevy::window::{PresentMode, WindowMode, WindowResolution};
 use shared::physics::Controls;
 use std::num::NonZero;
 
-/// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --window 1280x720, --quality 0..3, --scale PERCENT,
+/// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --car NAME (from cars.json), --window 1280x720, --quality 0..3, --scale PERCENT,
 /// --stats, --look 1.5,0.2 (side and height to look from), --eye X,Y,Z,X,Y,Z (stand there, look there), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
-    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut plan) = (None, None, None, false, false, None, None, None, people::hero::Plan::default());
+    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -41,11 +42,13 @@ fn main() {
             "--join" => start = shared::net::parse_address(&value()).map(ui::Start::Join),
             "--name" => settings.name = shared::net::clean_name(&value()),
             "--colour" => settings.colour = value().parse().unwrap_or(0),
+            "--car" => { let v = value(); settings.car = car::KINDS.iter().position(|k| k.entry.id == v).or(v.parse().ok()).unwrap_or(0) as u8; }
             "--quality" => settings.quality = value().parse().ok().and_then(|i: usize| look::Level::ALL.get(i).copied()).unwrap_or_default(),
             "--scale" => settings.scale = value().parse().unwrap_or(0),
             "--window" => { size = value().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))); settings.full_screen = false; }
             "--look" => side = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
-            "--eye" => post = <[f32; 6]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok(),
+            "--eye" => post = value().split(';').filter_map(|e| <[f32; 6]>::try_from(e.split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok()).collect(),
+            "--fleet" => fleet = value().split_once(',').and_then(|(a, b)| Some(car::Fleet([a.parse().ok()?, b.parse().ok()?]))),
             "--at" => at = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--walk" => plan = people::hero::Plan::read(&value()),
             "--character" => settings.look = value().parse().unwrap_or(0),
@@ -80,6 +83,7 @@ fn main() {
     app.insert_resource(trouble::drawing_errors());
     if let Some(s) = start { app.insert_resource(s); }
     app.insert_resource(ui::Stats(stats));
+    if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
     app.insert_resource(plan);
     app.add_systems(Update, plate::put_on);

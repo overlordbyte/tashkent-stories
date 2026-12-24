@@ -160,8 +160,10 @@ impl Body {
             let (seat, c) = (self.seat.unwrap(), r.cabin);
             let sd = c.side(seat.n);
             let mut p = r.vehicle.inside(self.place);
+            let mid = Vec3::Z * c.mid;
+            p -= mid; // round the middle of the body
             let (hw, hl) = (c.size.x / 2.0, c.size.y / 2.0);
-            let door = Vec3::new(c.door_x(), 0.0, c.door_z(seat.n));
+            let door = Vec3::new(c.door_x(), 0.0, c.door_z(seat.n)) - mid;
             p.x *= sd;
             let mut g = door;
             if p.x < hw + 0.12 { let e = p.z.signum() * (hl + 0.5); g = if p.z.abs() < hl + 0.25 { Vec3::new(p.x.min(-hw - 0.5), 0.0, e) } else { Vec3::new(hw + 0.55, 0.0, e) }; }
@@ -289,7 +291,7 @@ impl Body {
     /// Only the car's own speed can hurt: running into a parked car is a bump, a slow car shoves, a faster one knocks over
     fn meets(&mut self, c: &Vehicle) {
         const R: f32 = 0.27;
-        let mut p = c.inside(self.place);
+        let mut p = c.inside(self.place) - Vec3::Z * c.mid;
         let (hw, hl) = (c.size.x / 2.0 + R, c.size.y / 2.0 + R);
         if p.x.abs() > hw || p.z.abs() > hl || p.y > c.size.z || p.y < -1.7 { return; }
         let (ox, oz) = (hw - p.x.abs(), hl - p.z.abs());
@@ -297,7 +299,7 @@ impl Body {
         let frontal = rl.z.abs() > 1.5 && oz < rl.z.abs() * 0.12 + 0.3;
         let n = if frontal || oz < ox { Vec3::Z * p.z.signum() } else { Vec3::X * p.x.signum() };
         if n.z != 0.0 { p.z = n.z * hl; } else { p.x = n.x * hw; }
-        let w = c.outside(p);
+        let w = c.outside(p + Vec3::Z * c.mid);
         (self.place.x, self.place.z) = (w.x, w.z);
         let vn = rl.dot(n);
         let nw = ry(c.heading) * n;
@@ -769,7 +771,7 @@ impl Body {
         self.rig.work_out(&self.pose, &mut self.shape);
         // hands: the door, then the wheel. The wrist sits behind the rim, the palm on it
         let g = (r.steer * 1.35).clamp(-1.15, 1.15);
-        let wheel = |sg: f32| if guest { s + Vec3::new(sg * 0.12, 0.19, if back { 0.3 } else { 0.34 }) } else { let a = sg * 1.6 + g; c.wheel + Vec3::new(a.sin() * c.wheel_r, a.cos() * c.wheel_r * 0.9 + 0.02, a.cos() * c.wheel_r * 0.42 - 0.1) };
+        let wheel = |sg: f32| if guest { s + Vec3::new(sg * 0.12, 0.19, if back { 0.3 } else { 0.34 }) } else { let a = sg * 1.6 + g; c.wheel + Vec3::new(a.sin() * c.wheel_r, a.cos() * c.wheel_r * 0.9 + 0.02, a.cos() * c.wheel_r * c.tilt.tan().min(1.4) * 0.94 - 0.1) };
         let door = Vec3::new(lerp(c.size.x / 2.0 + 0.03, x0 - 0.2, 1.0 - h.1), 0.88, z0 - 0.13);
         if h.0 > 0.0 { self.hand(1, door, h.0, Some(Vec3::new(-0.2, -0.8, -0.6))); }
         self.hand(1, wheel(-1.0), ss(0.3, 0.75, u), Some(Vec3::new(-0.6, -0.8, -0.1)));

@@ -3,11 +3,11 @@
 use super::body::{Event, HERO, Mode, Pace, Seat, Want};
 use super::crowd::Passer;
 use super::{Happened, Moves, People, Person, Ride, looks::Model, pavement, spawn};
-use crate::car::{self, Garage, Mine, Numbers, Paused};
+use crate::car::{self, KINDS, Mine, Numbers, Paused};
 use crate::city::Town;
 use crate::lan::{Guest, Net};
-use crate::look::Solid;
-use crate::plate::Owner;
+use crate::plate;
+use crate::ui::Settings;
 use crate::view::Chase;
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -21,7 +21,7 @@ pub struct Me {
     pub own: Entity, /// the vehicle they sit in, and the one they drive
     pub rides: Option<Entity>, pub drives: Option<Entity>,
     /// Wants to get out: the car brakes first
-    pub leaving: bool, name: String, colour: u8, /// Seconds since the death
+    pub leaving: bool, name: String, /// Seconds since the death
     pub dead: f32, /// What F would do now
     pub hint: Option<&'static str>,
 }
@@ -48,16 +48,15 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Puts the player on the street beside their car
-pub fn enter(commands: &mut Commands, garage: &Garage, store: &mut Assets<Solid>, town: &Town, numbers: &mut Numbers, moves: &Moves, model: Arc<Model>, look: u8, colour: u8, name: &str, place: [f64; 2]) -> f32 {
-    let name = shared::net::clean_name(name);
-    let (own, ride) = car::park(commands, garage, store, town, numbers, 0, colour, place);
-    commands.entity(own).insert(Owner(name.clone()));
+pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves: &Moves, model: Arc<Model>, look: u8, settings: &Settings, place: [f64; 2]) -> f32 {
+    let name = shared::net::clean_name(&settings.name);
+    let (own, ride) = car::park(commands, town, numbers, settings.car, settings.colour, plate::of_name(&name), place);
     let door = ride.cabin.door(0);
     let at = ride.vehicle.outside(Vec3::new(door.x + 0.5, 0.0, door.z - 1.6));
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, colour, dead: 0.0, hint: None });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None });
     heading
 }
 
@@ -77,7 +76,7 @@ pub fn seat_near(at: DVec3, rides: impl Iterator<Item = (Entity, Ride)>) -> Opti
 }
 
 fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>)>>,
-    mut commands: Commands, town: Res<Town>, garage: Res<Garage>, mut store: ResMut<Assets<Solid>>, mut numbers: ResMut<Numbers>) {
+    mut commands: Commands, town: Res<Town>, settings: Res<Settings>, mut numbers: ResMut<Numbers>) {
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     let any = |a: KeyCode, b: KeyCode| (keys.pressed(a) || keys.pressed(b)) as i8 as f32;
     let mut stick = Vec2::new(any(KeyCode::KeyD, KeyCode::ArrowRight) - any(KeyCode::KeyA, KeyCode::ArrowLeft), any(KeyCode::KeyW, KeyCode::ArrowUp) - any(KeyCode::KeyS, KeyCode::ArrowDown));
@@ -124,12 +123,11 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
                 let spots = (0..60).filter_map(|i| { let (a, d) = (chase.yaw() as f64 + (i % 12) as f64 * TAU / 12.0, 7.0 + (i / 12) as f64 * 5.0); town.city.place_on_road(at.x + a.sin() * d, at.z + a.cos() * d) });
                 // free of people and other cars, near, and better in sight than behind the back
                 let cost = |s: &[f64; 3]| { let d = Vec2::new((s[0] - at.x) as f32, (s[1] - at.z) as f32); d.length() + 5.0 * (1.0 - d.normalize_or_zero().dot(Vec2::from_angle(-chase.yaw()).perp())) };
-                let free = |s: &[f64; 3]| (s[0] - at.x).hypot(s[1] - at.z) > 4.0 && others.iter().all(|o| (s[0] - o.x).hypot(s[1] - o.z) > 4.8);
+                let free = |s: &[f64; 3]| (s[0] - at.x).hypot(s[1] - at.z) > 4.0 && others.iter().all(|o| (s[0] - o.x).hypot(s[1] - o.z) > 2.6 + KINDS[settings.car as usize].cabin.size.y as f64 / 2.0);
                 let Some(spot) = spots.filter(free).min_by(|a, b| cost(a).total_cmp(&cost(b))) else { return };
                 commands.entity(me.own).try_despawn();
-                let (e, _) = car::park(&mut commands, &garage, &mut store, &town, &mut numbers, 0, me.colour, [spot[0], spot[1]]);
+                let (e, _) = car::park(&mut commands, &town, &mut numbers, settings.car, settings.colour, plate::of_name(&me.name), [spot[0], spot[1]]);
                 info!("the car waits at {:.0}, {:.0}, {:.0} m away", spot[0], spot[1], (spot[0] - at.x).hypot(spot[1] - at.z));
-                commands.entity(e).insert(Owner(me.name.clone()));
                 me.own = e;
             }
         }
