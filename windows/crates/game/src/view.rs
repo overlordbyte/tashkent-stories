@@ -36,8 +36,9 @@ impl UiMaterial for ScreenMaterial {
 
 /// How large the picture is drawn, as a share of the window
 #[derive(Resource)]
-pub struct Pace { pub scale: f32, sum: f32, n: u32, calm: f32, hold: f32, before: Option<f32>, pub size: UVec2 }
-impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0, calm: 0.0, hold: 0.0, before: None, size: UVec2::ONE } } }
+pub struct Pace { pub scale: f32, sum: f32, n: u32, calm: f32, hold: f32, before: Option<f32>, /// the size before a larger one was tried, and how long to wait before the next try
+    tried: Option<f32>, wait: f32, pub size: UVec2 }
+impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0, calm: 0.0, hold: 0.0, before: None, tried: None, wait: 6.0, size: UVec2::ONE } } }
 
 #[derive(Resource)]
 pub struct Screen { material: Handle<ScreenMaterial> }
@@ -100,9 +101,19 @@ fn pace(time: Res<Time<Real>>, settings: Res<Settings>, bench: Res<Bench>, loadi
     if p.sum < 0.7 { return; }
     let mean = p.sum / p.n as f32;
     (p.sum, p.n) = (0.0, 0);
+    p.step(mean);
+}
+impl Pace {
+  /// `mean`: seconds a picture took on average over the last 0.7 s
+  fn step(&mut self, mean: f32) {
+    let p = self;
     if let Some(was) = p.before.take() && mean > was * 0.96 { p.scale = (p.scale + 0.1).min(1.0); p.hold = 25.0; return; } // a smaller picture did not help: something else is slow
     const LEAST: f32 = 0.6; // smaller than this is no longer sharp: then the quality level is too high for this card
     const GOAL: f32 = 1.0 / 62.0;
+    if let Some(was) = p.tried.take() {
+        if mean > GOAL * 1.06 { (p.scale, p.calm, p.wait) = (was, 0.0, (p.wait * 2.0).min(120.0)); return; }
+        p.wait = 6.0;
+    }
     if mean > GOAL * 1.12 && p.scale > LEAST && p.hold <= 0.0 {
         p.before = Some(mean);
         p.scale = ((p.scale * (GOAL / mean).sqrt().max(0.75)) * 20.0).floor() / 20.0;
@@ -111,7 +122,12 @@ fn pace(time: Res<Time<Real>>, settings: Res<Settings>, bench: Res<Bench>, loadi
     } else if mean < GOAL * 0.8 && p.scale < 1.0 {
         p.calm += 0.7;
         if p.calm > 2.5 { p.scale = (p.scale + 0.05).min(1.0); p.calm = 0.0; }
+    } else if mean < GOAL * 1.06 && p.scale < 1.0 {
+        // the screen sets the pace and hides how much time is left: a little larger is tried, and taken back when it was too much
+        p.calm += 0.7;
+        if p.calm > p.wait { p.tried = Some(p.scale); p.scale = (p.scale + 0.05).min(1.0); p.calm = 0.0; }
     } else { p.calm = 0.0; }
+  }
 }
 
 fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, mut p: ResMut<Pace>, bench: Res<Bench>, quality: Res<Quality>, screen: Res<Screen>, mut materials: ResMut<Assets<ScreenMaterial>>,
@@ -125,7 +141,9 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
         // soft shade in corners, under trees and cars; it needs the picture's depth first, which costs a little
         let shade = |quality_level, radius| ScreenSpaceAmbientOcclusion { quality_level, radius, constant_object_thickness: 0.35 };
         match quality.0 {
-            Level::Low | Level::Medium => { commands.entity(e).remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>(); }
+            Level::Low => { commands.entity(e).remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>(); }
+            // leaves and houses cover each other three to five times over: with the depth first, each place is coloured once
+            Level::Medium => { commands.entity(e).remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>().insert(DepthPrepass); }
             Level::High => { commands.entity(e).insert(shade(ScreenSpaceAmbientOcclusionQualityLevel::Medium, 1.6)); }
             Level::Ultra => { commands.entity(e).insert(shade(ScreenSpaceAmbientOcclusionQualityLevel::High, 1.8)); }
         }
@@ -134,7 +152,7 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
     if want == p.size { return; }
     p.size = want;
     let image = images.add(picture(want));
-    if let Some(mut m) = materials.get_mut(&screen.material) { m.picture = image.clone(); m.sharp.x = if want.x < full.x { 0.4 } else { 0.2 }; }
+    if let Some(mut m) = materials.get_mut(&screen.material) { m.picture = image.clone(); m.sharp.x = if want.x < full.x { 0.5 } else { 0.12 }; }
     *target = RenderTarget::Image(image.into());
 }
 
@@ -358,4 +376,24 @@ fn bench(time: Res<Time<Real>>, mut b: ResMut<Bench>, mut quality: ResMut<Qualit
     let mean = n as f32 / times.iter().sum::<f32>().max(1e-6);
     let low = 1.0 / times.get(n * 99 / 100).copied().unwrap_or(1.0).max(1e-6);
     b.rows.push((level, pace.size, mean, low));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A card that is fast enough up to `fits` of the window, behind a screen of 60 pictures a second
+    fn play(fits: f32, from: f32, seconds: f32) -> (f32, u32) {
+        let mut p = Pace { scale: from, ..default() };
+        let (mut t, mut slow) = (0.0, 0);
+        while t < seconds { let need = 1.0 / 60.0 * (p.scale / fits).powi(2); let late = need > 1.0 / 60.0; slow += late as u32; p.hold -= 0.7; p.step(if late { need.max(1.0 / 45.0) } else { 1.0 / 60.0 }); t += 0.7; }
+        (p.scale, slow)
+    }
+    #[test]
+    fn grows_behind_a_screen_that_waits() {
+        assert!(play(1.2, 0.6, 90.0).0 > 0.99);
+        let (scale, slow) = play(0.83, 0.6, 600.0);
+        assert!((0.78..0.87).contains(&scale), "{scale}");
+        assert!(slow < 14, "too many tries: {slow}");
+        assert!(play(0.7, 1.0, 60.0).0 < 0.76);
+    }
 }
