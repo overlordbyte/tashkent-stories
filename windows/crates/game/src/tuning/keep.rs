@@ -176,7 +176,7 @@ mod tests {
             n += 1;
             assert_eq!(price(k as u8), p, "{id}");
         }
-        assert_eq!(n, KINDS.len());
+        assert_eq!(n, KINDS.iter().filter(|k| !k.entry.police()).count()); // a patrol car is not for sale
         let save = include_str!("../../../../../public/city/garage/save.js");
         for list in PRICES { assert!(save.contains(&format!("[{}]", list.iter().map(u64::to_string).collect::<Vec<_>>().join(", "))), "{list:?}"); }
         assert!(save.contains(&format!("PAINT = {PAINT}, PLATE = {PLATE}, PAPERS = 0.2, RESALE = 0.6, MAX_CARS = {MOST}")));

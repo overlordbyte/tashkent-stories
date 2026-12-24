@@ -177,6 +177,12 @@ pub struct Entry {
     pub voice: VoiceOf,
     pub spec: Spec,
 }
+impl Entry {
+    /// A patrol car: somebody else's model with its own livery and lights on the roof
+    pub fn police(&self) -> bool { self.r#type == "politsiya" }
+    /// The name of its files in the packs
+    pub fn file(&self) -> &str { if self.police() { "cobalt" } else { &self.id } }
+}
 #[derive(Deserialize, Debug, Clone, Copy)]
 pub struct SteeringWheel { pub x: f64, pub y: f64, pub z: f64, pub r: f64 }
 /// x, y, z and how far it leans back
@@ -414,6 +420,7 @@ impl Car {
         self.w = [0.0; 3];
         for w in &mut self.wheels {
             (w.y, w.vy, w.omega, w.ux, w.uy, w.steer, w.abs) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+            (w.flat, w.leak) = (0.0, 0.0);
         }
         self.rpm = s.idle;
         self.we = s.idle * std::f64::consts::PI / 30.0;
@@ -1129,5 +1136,22 @@ mod tests {
             }).collect()
         }).collect();
         std::fs::write("/tmp/drive-trace.json", serde_json::to_vec(&all).unwrap()).unwrap();
+    }
+
+    /// Spikes in the road: the car goes on, but slower and lower
+    #[test]
+    fn flat_tyres_slow_a_car_down() {
+        let run = |flat: bool| {
+            let w = Flat { wall: None };
+            let mut c = Car::new(&w, &car("cobalt").spec, 0.0, 0.0, 0.0);
+            for i in 0..60 * 20 {
+                if i == 600 && flat { for k in 0..4 { c.puncture(k, 0.8); } }
+                c.step(&w, 1.0 / 60.0, &Controls { throttle: 1.0, ..Default::default() });
+            }
+            (c.speed(), c.wheels[0].flat, c.origin()[1])
+        };
+        let (a, b) = (run(false), run(true));
+        println!("{a:?} {b:?}");
+        assert!(a.1 == 0.0 && b.1 == 1.0 && b.0 < a.0 * 0.93 && b.0 > 8.0 && b.2 < a.2 - 0.02);
     }
 }

@@ -47,5 +47,8 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
     },
   };
 });
+// the police drive a Cobalt of their own livery, with lights on its roof (garage.rs dresses it) and a stronger engine
+const cobalt = list.find((c) => c.id === 'cobalt');
+list.push({ ...cobalt, spec: { ...cobalt.spec, peakTorque: cobalt.spec.peakTorque * 1.3 }, id: 'ppx', name: 'PPX Cobalt', type: 'politsiya', price: 0, paint: '#ffffff', street: null });
 writeFileSync(here('../crates/shared/src/cars.json'), '[\n' + list.map((c) => JSON.stringify(c, (_, v) => (typeof v === 'number' ? +v.toPrecision(15) : v))).join(',\n') + '\n]\n');
 console.log(`${list.length} vehicles`);

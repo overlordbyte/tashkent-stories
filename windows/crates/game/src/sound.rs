@@ -6,7 +6,7 @@ use crate::people::{Happened, body::Event, hero::Me};
 use crate::city::Eye;
 use crate::damage::{Bang, Damage, Noises};
 use shared::damage::STEAM;
-use crate::synth::{self, BLOCK, CarSynth, Low, Params, Voice};
+use crate::synth::{self, BLOCK, CarSynth, Low, Params, Siren, Voice, Wail};
 use crate::ui::{Mode, Settings};
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
@@ -140,26 +140,26 @@ fn boom() -> Vec<f32> {
 // ---------- everything together
 
 #[derive(Default)]
-struct Orders { cars: Vec<Heard>, /// falls and the like: which one, loudness, side, how much faster it is played
+struct Orders { cars: Vec<Heard>, sirens: Vec<(Entity, Wail)>, /// falls and the like: which one, loudness, side, how much faster it is played
     shots: Vec<(Noise, f32, f32, f32)>, volume: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Noise { Thud, Car(Bang) }
 
 #[derive(Asset, TypePath, Clone)]
 struct Mixer(Arc<Mutex<Orders>>);
-struct Playing { orders: Arc<Mutex<Orders>>, cars: Vec<Singer>, bank: Vec<Vec<f32>>, shots: Vec<(usize, f32, f32, f32, f32)>, echo: Vec<f32>, at: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize, step: usize }
+struct Playing { orders: Arc<Mutex<Orders>>, cars: Vec<Singer>, sirens: Vec<(Entity, Siren, Wail)>, bank: Vec<Vec<f32>>, shots: Vec<(usize, f32, f32, f32, f32)>, echo: Vec<f32>, at: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize, step: usize }
 
 impl Decodable for Mixer {
     type Decoder = Playing;
     fn decoder(&self) -> Playing {
         let bank = [0.08, 0.16, 0.22, 0.42, 0.5, 0.58, 0.9, 1.0, 1.0].iter().enumerate().map(|(i, p)| crash(*p, i as u32 + 1)).chain((0..3).map(thud)).chain([panes(), thump(), boom()]).collect();
-        Playing { orders: self.0.clone(), cars: Vec::new(), bank, shots: Vec::new(), echo: vec![0.0; 16384], at: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0, step: 0 }
+        Playing { orders: self.0.clone(), cars: Vec::new(), sirens: Vec::new(), bank, shots: Vec::new(), echo: vec![0.0; 16384], at: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0, step: 0 }
     }
 }
 
 impl Playing {
     fn fill(&mut self) {
-        let (cars, volume) = {
+        let (cars, sirens, volume) = {
             let mut o = self.orders.lock().unwrap_or_else(|e| e.into_inner());
             for (noise, loud, pan, fast) in o.shots.drain(..) {
                 self.step = (self.step + 1) % 12;
@@ -167,7 +167,7 @@ impl Playing {
                     Noise::Car(Bang::Crash(p)) => { self.turn = (self.turn + 1) % 3; self.turn + if p < 0.2 { 0 } else if p < 0.55 { 3 } else { 6 } } };
                 if self.shots.len() < 20 { self.shots.push((n, 0.0, loud, pan, fast)); }
             }
-            (o.cars.clone(), o.volume)
+            (o.cars.clone(), o.sirens.clone(), o.volume)
         };
         self.block = [[0.0; 2]; BLOCK];
         for c in &mut self.cars { c.gain[1] = 0.0; }
@@ -178,6 +178,10 @@ impl Playing {
         }
         self.cars.retain(|c| c.gain[0].max(c.gain[1]) > 0.002); // those that drove away fade out first
         for c in &mut self.cars { c.add(&mut self.block); }
+        for s in &mut self.sirens { s.2.gain = 0.0; }
+        for (who, w) in sirens { if let Some(s) = self.sirens.iter_mut().find(|s| s.0 == who) { s.2 = w; } else { self.sirens.push((who, Siren::new(who.index_u32()), w)); } }
+        for (_, s, w) in &mut self.sirens { s.add(w, &mut self.block); }
+        self.sirens.retain(|s| s.2.gain > 0.0 || !s.1.silent());
         for s in &mut self.shots {
             let b = &self.bank[s.0];
             for o in &mut self.block {
@@ -237,7 +241,7 @@ impl Plugin for SoundPlugin {
 fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, (eye, engines): (Res<Eye>, Res<crate::foley::Engines>), mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
     let mut o = sound.0.lock().unwrap_or_else(|e| e.into_inner());
     o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
-    let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); noises.0.clear(); o.cars.clear(); return };
+    let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); noises.0.clear(); o.cars.clear(); o.sirens.clear(); return };
     let place = |at: Vec3| { // loudness, side and dullness of a sound at some distance
         let d = (at.distance(eye.0) - 5.0).max(0.0);
         let side = (at - eye.0).normalize_or_zero().dot(*cam.right());
@@ -246,10 +250,16 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
         (1.0 / (1.0 + d / 9.0) * (1.0 - 0.97 * under), side * (d / 10.0).min(1.0), 18000.0 / (1.0 + d / 35.0) * (1.0 - 0.95 * under))
     };
     let mut near: Vec<(f32, Heard)> = Vec::new();
+    let mut sirens: Vec<(Entity, Wail)> = Vec::new();
     for (e, r, mine, damage) in &mut cars {
         let at = r.vehicle.place.as_vec3();
         let speed = r.vehicle.speed.length();
         let (gain, pan, muffle) = place(at + Vec3::Y);
+        let far = at.distance(eye.0);
+        if r.wail && r.rpm > 0.0 && far < 420.0 {
+            let way = (at - eye.0).normalize_or_zero();
+            sirens.push((e, Wail { d: far as f64, away: r.vehicle.speed.dot(way) as f64, gain: 0.3 / (1.0 + far as f64 / 22.0), pan: way.dot(*cam.right()).clamp(-0.8, 0.8) as f64 }));
+        }
         let (runs, crank) = engines.of(e); // the driver sits first, then turns the key
         let on = (r.rpm > 0.0) as u8 as f64 * runs;
         let mut p = Params { rpm: r.rpm as f64, load: r.load as f64, throttle: r.load as f64, on, crank, speed: speed as f64, gear_hz: speed as f64 * 24.0, roll: 1.0, wind: 1.0, horn: r.horn as u8 as f64, ..default() };
@@ -284,6 +294,11 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
         let gain = loud * if n == Bang::Boom { gain.sqrt() } else { gain }; // that one carries far
         if gain > 0.02 && o.shots.len() < 16 { o.shots.push((Noise::Car(n), gain, pan, fast)); }
     }
+    // two at most, the second one softer
+    sirens.sort_by(|a, b| a.1.d.total_cmp(&b.1.d));
+    sirens.truncate(2);
+    if let Some(s) = sirens.get_mut(1) { s.1.gain *= 0.6; }
+    o.sirens = sirens;
     for h in told.read() {
         *dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12345);
         let any = 0.92 + (*dice >> 16) as f32 / 65536.0 * 0.16;

@@ -95,12 +95,14 @@ pub struct CarState {
     pub rpm: f32,
     pub load: f32,
     pub braking: bool, pub horn: bool, /// indicators: 1 left, 2 right, 3 both
-    pub blink: u8,
+    pub blink: u8, /// siren and lights of a patrol car
+    pub siren: bool, /// and whether it is heard
+    pub wail: bool,
 }
 
 impl CarState {
     fn write(&self, o: Out) -> Out {
-        o.f32s(&self.place).i16s(&self.turn, 32767.0).i16s(&self.speed, 200.0).i16s(&self.spin, 1000.0).i16s(&[self.steer, self.load], 16000.0).i16s(&[self.rpm], 1.0).u8(self.braking as u8 | (self.horn as u8) << 1 | (self.blink & 3) << 2)
+        o.f32s(&self.place).i16s(&self.turn, 32767.0).i16s(&self.speed, 200.0).i16s(&self.spin, 1000.0).i16s(&[self.steer, self.load], 16000.0).i16s(&[self.rpm], 1.0).u8(self.braking as u8 | (self.horn as u8) << 1 | (self.blink & 3) << 2 | (self.siren as u8) << 4 | (self.wail as u8) << 5)
     }
     fn read(i: &mut In) -> Option<Self> {
         let place = i.f32s()?;
@@ -109,7 +111,7 @@ impl CarState {
         if l < 0.5 || place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
         let (speed, spin, [steer, load], [rpm]) = (i.i16s(200.0)?, i.i16s(1000.0)?, i.i16s(16000.0)?, i.i16s(1.0)?);
         let f = i.u8()?;
-        Some(CarState { place, turn: turn.map(|a| a / l), speed, spin, steer, load, rpm, braking: f & 1 != 0, horn: f & 2 != 0, blink: f >> 2 & 3 })
+        Some(CarState { place, turn: turn.map(|a| a / l), speed, spin, steer, load, rpm, braking: f & 1 != 0, horn: f & 2 != 0, blink: f >> 2 & 3, siren: f & 16 != 0, wail: f & 32 != 0 })
     }
 }
 
@@ -141,6 +143,8 @@ pub struct PersonState {
     pub grounded: bool,
     /// The vehicle they sit in or walk to, and the seat; 0 drives
     pub seat: Option<(Key, u8)>,
+    /// Of a player: how many stars the police give them. Of an officer: how far the fine is written, 1 to 251
+    pub note: u8,
 }
 
 /// Everything that one player's game moves
@@ -158,13 +162,13 @@ impl In<'_> {
 
 impl PersonState {
     fn write(&self, o: Out) -> Out {
-        o.f32s(&self.place).i16s(&self.speed, 200.0).i16s(&[self.heading], 10000.0).u8(self.mode).u8(self.look).u8(self.alive as u8 | (self.grounded as u8) << 1).key(self.seat.map(|s| s.0)).u8(self.seat.map_or(0, |s| s.1))
+        o.f32s(&self.place).i16s(&self.speed, 200.0).i16s(&[self.heading], 10000.0).u8(self.mode).u8(self.look).u8(self.alive as u8 | (self.grounded as u8) << 1).key(self.seat.map(|s| s.0)).u8(self.seat.map_or(0, |s| s.1)).u8(self.note)
     }
     fn read(i: &mut In) -> Option<Self> {
         let place = i.f32s()?;
         if place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
-        let (speed, [heading], mode, look, flags, car, n) = (i.i16s(200.0)?, i.i16s(10000.0)?, i.u8()?, i.u8()?, i.u8()?, i.key()?, i.u8()?);
-        Some(PersonState { place, speed, heading, mode, look, alive: flags & 1 != 0, grounded: flags & 2 != 0, seat: car.map(|k| (k, n)) })
+        let (speed, [heading], mode, look, flags, car, n, note) = (i.i16s(200.0)?, i.i16s(10000.0)?, i.u8()?, i.u8()?, i.u8()?, i.key()?, i.u8()?, i.u8()?);
+        Some(PersonState { place, speed, heading, mode, look, alive: flags & 1 != 0, grounded: flags & 2 != 0, seat: car.map(|k| (k, n)), note })
     }
 }
 
@@ -711,8 +715,8 @@ mod tests {
         while !f() { assert!(t.elapsed() < Duration::from_secs(8), "waited too long: {what}"); std::thread::sleep(Duration::from_millis(2)); }
     }
     fn local(h: &Host) -> SocketAddr { SocketAddr::from(([127, 0, 0, 1], h.port)) }
-    fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true, horn: true, blink: 2 };
-        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }), style: Some(Style::read("#c81e1e/23513201A123BC")) }; MAX_VEHICLES] } }
+    fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true, horn: true, blink: 2, siren: true, wail: true };
+        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, note: 4, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }), style: Some(Style::read("#c81e1e/23513201A123BC")) }; MAX_VEHICLES] } }
 
     #[test]
     fn a_full_state_fits_into_one_packet() {

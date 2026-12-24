@@ -7,7 +7,7 @@ use crate::lan::{Guest, Net};
 use crate::look::{Level, Painted, Quality, Solid};
 use crate::missions::{hud::Show, save::{Save, som}};
 use crate::tuning::Trial;
-use crate::people::{Moves, Person, hero::{self, Me}, looks::{Looks, WHO}};
+use crate::people::{Moves, Person, hero::{self, Me}, looks::{FOLK, Looks, WHO}};
 use crate::update::{self, State as News, Update as Newer};
 use crate::view::{Bench, Chase, Pace};
 use crate::warm::Warm;
@@ -201,7 +201,7 @@ impl Game<'_, '_> {
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
         let [x, z] = self.at.0.unwrap_or([a.sin() * r, a.cos() * r]);
         self.clear();
-        let look = self.settings.look.min(WHO.len() as u8 - 1);
+        let look = self.settings.look.min(*FOLK as u8 - 1);
         let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);
         let heading = hero::enter(&mut self.commands, &self.town, &mut self.numbers, &self.moves, model, look, &self.trial.own(&self.save), [x, z]);
         self.paused.0 = false;
@@ -266,7 +266,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::JoinTyped => match shared::net::parse_address(&g.settings.address) { Some(a) => { g.settings.save(); g.join(a) } None => g.menu.note = "Manzilni yozing, masalan 192.168.1.10".into() },
             Act::Cars => g.menu.page = Page::Cars,
             Act::Car(id) => { g.save.take(id); g.trial.car = None; let k = g.save.garage.own().kind(); g.garage.get(k); }
-            Act::Look => { g.settings.look = (g.settings.look + 1) % WHO.len() as u8; let l = g.settings.look; g.looks.get(l, true); g.settings.save(); }
+            Act::Look => { g.settings.look = (g.settings.look + 1) % *FOLK as u8; let l = g.settings.look; g.looks.get(l, true); g.settings.save(); }
             Act::Edit(f) => g.menu.edit = Some(*f),
             Act::Settings => g.menu.page = Page::Settings,
             Act::Missions => g.menu.page = Page::Missions,

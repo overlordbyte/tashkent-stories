@@ -49,7 +49,6 @@ impl Save {
         self.write();
     }
     /// Takes money away if there is enough
-    #[allow(dead_code)] // for the garage and the police
     pub fn spend(&mut self, n: u64) -> bool { if self.money < n { return false; } self.money -= n; self.write(); true }
 }
 

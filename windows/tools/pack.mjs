@@ -15,3 +15,4 @@ await import('./pack-people.mjs');
 await import('./pack-cars.mjs');
 await import('./pack-arms.mjs');
 await import('./pack-metro.mjs');
+await import('./pack-police.mjs');

@@ -22,7 +22,8 @@ pub struct Me {
     pub own: Entity, /// the vehicle they sit in, and the one they drive
     pub rides: Option<Entity>, pub drives: Option<Entity>,
     /// Wants to get out: the car brakes first
-    pub leaving: bool, /// Seconds since the death
+    pub leaving: bool, /// Arrested: does nothing by themselves until let go
+    pub caught: bool, /// Seconds since the death
     pub dead: f32, /// What F would do now
     pub hint: Option<&'static str>, /// F was pressed and no car took it
     pub act: bool, /// A gun is in the hands: R loads it, and the right trigger fires
@@ -35,19 +36,21 @@ pub struct Me {
 #[derive(Clone, Copy, Debug)]
 pub enum Step { Go(f32, f32, Pace), Use, Jump, Call, /// to the closest car that is not the own one
     Friend, Knock, Die, Crowd, /// to the closest car that waits with its driver in it
-    Steal, /// stays close behind another player and looks on
+    Steal, /// the same with the closest patrol car, which he stops by standing in front of it
+    Rob, /// stays close behind another player and looks on
     Watch }
 #[derive(Resource, Default)]
 pub struct Plan(pub Vec<(f32, Step)>, f32, usize, /// the car to steal, and since when the hero stands beside it
-    Option<(Entity, f32)>);
+    Option<(Entity, f32)>, /// a patrol car
+    bool);
 impl Plan {
     /// "0:0,1,1 3:use 9:jump"
     pub fn read(text: &str) -> Plan {
         Plan(text.split_whitespace().filter_map(|p| {
             let (t, s) = p.split_once(':')?;
-            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, "crowd" => Step::Crowd, "steal" => Step::Steal, "watch" => Step::Watch, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
+            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, "crowd" => Step::Crowd, "steal" => Step::Steal, "rob" => Step::Rob, "watch" => Step::Watch, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
             Some((t.parse().ok()?, step))
-        }).collect(), 0.0, 0, None)
+        }).collect(), 0.0, 0, None, false)
     }
 }
 
@@ -63,7 +66,7 @@ pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves:
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, dead: 0.0, hint: None, act: false, armed: false, hold: false });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, caught: false, dead: 0.0, hint: None, act: false, armed: false, hold: false });
     heading
 }
 
@@ -102,10 +105,10 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
     let mut friend = false;
     if !plan.0.is_empty() {
         plan.1 += time.delta_secs();
-        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Steal => plan.3 = Some((Entity::PLACEHOLDER, 0.0)), Step::Watch => {}, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
+        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Steal => plan.3 = Some((Entity::PLACEHOLDER, 0.0)), Step::Rob => (plan.3, plan.4) = (Some((Entity::PLACEHOLDER, 0.0)), true), Step::Watch => {}, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
-    if paused.0 || chart.open || me.hold { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
+    if paused.0 || chart.open || me.hold || me.caught { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
     let stick = stick.clamp_length_max(1.0);
     let (s, k) = chase.yaw().sin_cos();
     // ahead is where the camera looks; its right is -x when it looks along +z
@@ -126,18 +129,22 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
         match rides.get(car).ok().filter(|r| r.1.manned() && r.1.vehicle.speed.length() < 0.3 && b.mode == Mode::Walk) {
             Some((_, r, _)) => { let t = if r.at_wheel.is_some() { t + time.delta_secs() } else { t }; act = t > 1.0; plan.3 = (!act).then_some((car, t)); }
             None => {
-                let next = rides.iter().filter(|(_, r, l)| r.manned() && r.reachable() && l.is_none() && r.vehicle.speed.length() < 0.2).min_by(|a, c| a.1.vehicle.place.distance(b.place).total_cmp(&c.1.vehicle.place.distance(b.place)));
-                if let Some((e, r, _)) = next { let at = r.cabin.door(0); b.stand(r.vehicle.outside(at + Vec3::new(0.5, 0.0, -0.8)), 0.0); plan.3 = Some((e, 0.0)); info!("goes to steal {} at {:.0}, {:.0}", KINDS[r.kind as usize].entry.id, r.vehicle.place.x, r.vehicle.place.z); }
+                let next = rides.iter().filter(|(_, r, l)| r.manned() && r.reachable() && l.is_none() && (plan.4 || r.vehicle.speed.length() < 0.2) && (!plan.4 || KINDS[r.kind as usize].entry.police())).min_by(|a, c| a.1.vehicle.place.distance(b.place).total_cmp(&c.1.vehicle.place.distance(b.place)));
+                if let Some((_, r, _)) = next.filter(|n| n.1.vehicle.speed.length() >= 0.2) {
+                    let front = r.vehicle.place + (r.turn * Vec3::Z * 8.5).as_dvec3();
+                    if front.distance(b.place) > 5.0 && b.mode == Mode::Walk { b.stand(front, r.vehicle.heading + std::f32::consts::PI); }
+                } else if let Some((e, r, _)) = next { let at = r.cabin.door(0); b.stand(r.vehicle.outside(at + Vec3::new(0.5, 0.0, -0.8)), 0.0); plan.3 = Some((e, 0.0)); info!("goes to steal {} at {:.0}, {:.0}", KINDS[r.kind as usize].entry.id, r.vehicle.place.x, r.vehicle.place.z); }
             }
         }
     }
     (me.hint, me.act) = (None, act);
     match b.mode {
-        Mode::Walk if b.alive && !me.hold => {
+        Mode::Walk if b.alive && !me.hold && !me.caught => {
             if let Some(seat) = seat_near(b.place, rides.iter().map(|(e, r, _)| (e, r.clone()))) {
                 let (_, ride, locked) = rides.get(seat.car).unwrap();
                 let locked = locked.filter(|_| seat.n == 0 && ride.manned());
-                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else { "F: mashinaga o‘tirish" });
+                let police = KINDS[ride.kind as usize].entry.police();
+                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() && police { "F: politsiyachini tushirib, mashinani olish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else if police { "F: politsiya mashinasiga o‘tirish" } else { "F: mashinaga o‘tirish" });
                 if act { if locked.is_none() { b.enter(seat, ride); } me.act = false; }
             }
             if call && b.place.y > -0.5 { // the own car comes to the street nearby, wherever it was left
