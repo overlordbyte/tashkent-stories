@@ -79,6 +79,7 @@ fn picture(name: &str, repeat: bool, size: u32) -> Image {
     im.texture_descriptor.mip_level_count = mips;
     let edge = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: edge, address_mode_v: edge, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default() });
+    crate::bc::press(&mut im, 1, false);
     im
 }
 
@@ -183,7 +184,8 @@ struct Built { top: Entity, deep: Entity, clocks: [Handle<Lit>; 2], shown: [u32;
 
 /// All that stands around the player now
 #[derive(Resource, Default)]
-pub struct Stage { built: HashMap<usize, Built>, asked: HashMap<usize, Task<Opened>>, tunnels: HashMap<(usize, usize), Entity>, trains: HashMap<(usize, usize), TrainHere>, pictures: HashMap<String, Handle<Image>> }
+pub struct Stage { built: HashMap<usize, Built>, asked: HashMap<usize, Task<Opened>>, tunnels: HashMap<(usize, usize), Entity>, trains: HashMap<(usize, usize), TrainHere>, pictures: HashMap<String, Handle<Image>>, /// a station has gone, and perhaps its pictures with it
+    stale: bool }
 impl Stage {
     /// Stands everything there that somebody on this platform sees?
     pub fn ready(&self, station: usize) -> bool { self.built.contains_key(&station) }
@@ -198,9 +200,11 @@ fn stations(mut commands: Commands, town: Res<Town>, here: Res<Here>, quality: R
     let far = |s: &shared::metro::Station| (s.x - at.x).hypot(s.z - at.z);
     let stage = &mut *stage;
     let gone: Vec<usize> = stage.built.keys().copied().filter(|i| far(&town.metro.stations[*i]) > 620.0).collect();
+    stage.stale |= !gone.is_empty();
     for i in gone { let b = stage.built.remove(&i).unwrap(); for e in [b.top, b.deep] { commands.entity(e).despawn(); } }
     stage.asked.retain(|i, _| far(&town.metro.stations[*i]) < 700.0);
-    if stage.pictures.len() > 200 { let used: HashSet<&String> = stage.built.values().flat_map(|b| &b.pictures).collect(); stage.pictures.retain(|k, _| used.contains(k)); }
+    // a station that is being read counts on the pictures that were there when it was asked for
+    if stage.asked.is_empty() && std::mem::take(&mut stage.stale) { let used: HashSet<&String> = stage.built.values().flat_map(|b| &b.pictures).collect(); stage.pictures.retain(|k, _| used.contains(k)); }
     // one new station at a time, the closest first
     if stage.asked.is_empty() && let Some((i, _)) = town.metro.stations.iter().enumerate().filter(|(i, s)| !stage.built.contains_key(i) && far(s) < 460.0 && (s.open || below)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))) {
         let have: HashSet<String> = stage.pictures.keys().cloned().collect();
