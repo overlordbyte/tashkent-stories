@@ -2,12 +2,12 @@
 
 Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
-**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, lokal tarmoqda 16 kishigacha. Missiyalar, politsiya, qurol va metro hali yoʻq.
+**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, lokal tarmoqda 16 kishigacha. Missiyalar, politsiya va metro hali yoʻq.
 
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -17,7 +17,7 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/rele
 | `crates/game` | Oʻyinning oʻzi: grafika, ovoz, menyu, boshqaruv, yangilanish. Oʻyin ochgan odamning serveri ham shu faylning ichida |
 | `crates/shared` | Haydash fizikasi, shahar (yer, devorlar, koʻchalar) va tarmoq; oynasiz sinaladi |
 | `assets` | Faqat Windows versiyasiga kerak fayllar va yigʻilgan shahar |
-| `tools` | `pack.mjs` shahar, odamlar va mashinalarni uchta faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
+| `tools` | `pack.mjs` shahar, odamlar, mashinalar va qurollarni toʻrtta faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni, `pack-arms.mjs` faqat qurollarni), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
 
 ## Yigʻish
 [Rust](https://rustup.rs) va Node.js kerak. Repo papkasida:
@@ -28,7 +28,7 @@ node windows/tools/pack.mjs
 cd windows
 cargo build --release
 ```
-`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (77 MB) `assets/people.pak` (29 MB) hamda `assets/cars.pak` (29 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
+`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (77 MB) `assets/people.pak` (29 MB), `assets/cars.pak` (29 MB) hamda `assets/arms.pak` (5 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
 
 Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`. `--eye X,Y,Z,X,Y,Z` kamerani bir joyga qoʻyadi (qayerda turadi, qayerga qaraydi), `;` bilan bir nechta joy yozilsa, har birida 6 soniya turadi. `--walk` qahramonni oʻzi yurgizadi, `--car burgut` mashinani tanlaydi, `--fleet X,Z` hamma mashinani qatorga qoʻyadi. `RUST_LOG=toshkent=debug` jurnalga koʻcha harakatini ham yozadi. Dvigatel ovozi `public/city/car/engine-worklet.js` bilan bir xil boʻlishi kerak: `node windows/tools/synth-check.mjs`.
 
@@ -49,6 +49,8 @@ Koʻcha harakati, politsiya, qurol va missiyalar shu qismlar ustiga quriladi.
 - **Mashina** (`car.rs`): har bir mashinada `Ride` bor (turi, joyi, tezligi, kim qaysi oʻrindiqda). `Mine`: uni shu kompyuter harakatlantiradi, `Remote`: boshqasi. `Robot(Controls)` qoʻyilgan `Mine` ni kod haydaydi. Turlari `cars.json` dan (`car::kind("nexia")`), tarmoqda tartib raqami yuboriladi. Koʻrinishi `garage.rs` da, raqam belgisi `plate.rs` da.
 - **Koʻcha harakati** (`traffic.rs`, `shared/traffic.rs`, `shared/lanes.rs`): haydovchilar yoʻl qatori boʻylab arzon yuradi (`Passing`), tegilgan zahoti toʻliq fizikali mashinaga aylanadi va keyin yoʻliga qaytadi. Tarmoqda har bir oʻyin oʻziga yaqin koʻchalarni yuritadi, svetofor vaqti oʻyin ochgan kompyuterniki. Chetda turganlar (`Parked`) hamma oʻyinda bir xil hisoblanadi va tegilgandagina yuboriladi.
 - **Odam** (`people/`): `Person` qahramonga, doʻstlarga va koʻchadagilarga umumiy (`body.rs` harakat, `fall.rs` yiqilish, `hero.rs` oʻyinchi, qolganlari koʻchadagi odamlar). Boʻlgan ishlar `Happened` xabari bilan aytiladi: qadam, eshik, yiqilish; ovoz shuni eshitadi.
-- **Kadrdagi tartib:** tarmoq → `Driving` → `People::Think` → `People::Move` → `People::After` → kamera va ovoz.
+- **Kadrdagi tartib:** tarmoq → `Driving` → `People::Think` → `arms::Control` → `People::Move` → `People::After` (`arms::Fight` shu yerda) → kamera va ovoz.
 - **Tarmoq** (`lan.rs`, `shared/net.rs`): har bir oʻyin oʻz odami va mashinasini hisoblab yuboradi. Birovning boʻsh mashinasiga oʻtirgan odam uni oʻziga oladi.
+- **Qurol va jang** (`arms/`): `kinds.rs` qurollar jadvali (test uni saytdagi jadval bilan solishtiradi), `hold.rs` ushlash, `control.rs` tugmalar, `mod.rs` qoidalar, `trace.rs` oʻq nimaga tekkani, `throws.rs` granata, `fx.rs` va `blood.rs` koʻrinish, `ears.rs` ovoz, `link.rs` tarmoq. Koʻchadagi yoki turgan mashinani itarish uchun `Streets::jolts` ga yoziladi, u toʻliq mashinaga aylanadi. Oʻqning zararini tekkan odamning oʻz kompyuteri hisoblaydi, qoʻshilgandan keyin 5 soniya himoya bor. Qon sozlamalarda oʻchiriladi.
+- **Jangni sinash:** `--fight "2:arm,9 3:aim 4:fire 5:rest"`, yaʼni soniya:ish. Hamma ishlar `arms/control.rs` da.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.

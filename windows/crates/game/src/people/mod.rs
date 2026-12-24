@@ -7,9 +7,9 @@ pub mod crowd;
 mod fall;
 pub mod hero;
 pub mod looks;
-mod motion;
+pub mod motion;
 mod moves;
-mod rig;
+pub mod rig;
 
 pub use crate::car::{Ride, Vehicle};
 use crate::car::Driving;
@@ -180,7 +180,7 @@ pub fn slope(town: &Town, x: f64, z: f64) -> Option<[f64; 2]> {
 
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::car::KINDS;
     use body::{HERO, Pace, Seat};
@@ -194,7 +194,7 @@ mod tests {
     }
     const DT: f32 = 1.0 / 60.0;
 
-    fn somebody() -> Body {
+    pub fn somebody() -> Body {
         let motion = motion::load();
         let rig = Rig::new(&motion, &motion.rest, 1.0);
         let lib = Arc::new(Library::new(motion, &rig));

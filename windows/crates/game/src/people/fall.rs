@@ -75,6 +75,14 @@ impl Fall {
         Fall { x, was, ground: [0.0; J], side_len: l(HIP, SHOULDER), rest, ties, sides, arms, legs, arm_len, leg_len, stance, muscle, pull: [(Vec3::ZERO, 0.0); 2], neck: (Vec3::ZERO, 0.0), origin, left: 0.0, time: 0.0, still: 0.0, energy: 0.0, knocks: Vec::new() }
     }
 
+    /// A blow on the body: the nearest joints take it
+    pub fn push(&mut self, dir: Vec3, at: DVec3, push: f32) {
+        let at = (at - self.origin).as_vec3();
+        for j in 0..J { let k = (-self.x[j].distance_squared(at) * 14.0).exp(); if k > 0.03 { self.was[j] -= dir * push / MASS[j] * k * H * 0.55; } }
+        self.still = 0.0;
+    }
+    pub fn joints(&self) -> [DVec3; J] { self.x.map(|p| p.as_dvec3() + self.origin) }
+
     /// No strength is left to protect the head
     pub fn let_go(&mut self) { self.muscle.brace = 0.0; }
     /// Between the hips, in the world

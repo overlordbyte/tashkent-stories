@@ -27,7 +27,7 @@ impl Net {
 pub struct Remote { key: Key, state: CarState, at: Instant, off: Vec3, off_turn: Quat }
 /// A person whom another player's game moves. `name` is empty for people in the street
 #[derive(Component)]
-pub struct Guest { key: Key, pub name: String, state: PersonState, at: Instant, apart: f32 }
+pub struct Guest { pub key: Key, pub name: String, state: PersonState, at: Instant, apart: f32 }
 
 pub struct LanPlugin;
 impl Plugin for LanPlugin {

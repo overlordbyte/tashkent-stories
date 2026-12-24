@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 const REACH: f64 = 230.0;
 /// In names of parked cars this stands for the player: they are the same in every game, and nobody's until somebody touches one
-const KERB: u8 = 250;
+pub const KERB: u8 = 250;
 
 /// A vehicle of the street: `driver` is its number in the traffic, 0 when nobody drives it. It comes and goes with the street
 #[derive(Component, Debug)]
@@ -37,7 +37,8 @@ pub struct Parked;
 pub struct Borrowed;
 
 #[derive(Resource)]
-pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: HashMap<usize, Vec<Spot>>, used: HashSet<u32>, look: f32, /// what other games say was taken from the kerb
+pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: HashMap<usize, Vec<Spot>>, used: HashSet<u32>, look: f32, /// blows to vehicles that have no physics yet: which, N s, where
+    pub jolts: Vec<(Entity, Vec3, Vec3)>, /// what other games say was taken from the kerb
     pub taken: HashSet<Key>, pub on: bool }
 /// One place at the kerb. `at` is None while it has not been looked at; `free` whether a car can stand there
 struct Spot { gid: u32, kind: u8, colour: u8, lane: Arc<Lane>, s: f64, side: f64, turn: f64, at: [f64; 2], free: Option<Option<[f64; 4]>>, here: Option<Entity> }
@@ -55,7 +56,7 @@ fn open(mut commands: Commands, town: Res<Town>) {
         if let Err(e) = net.add([i, j], &pak::read(&format!("nav/{i}_{j}.json")), low.map(|v| v + 25.0), high.map(|v| v - 25.0)) { error!("the lanes {i} {j} cannot be read: {e}"); }
     } }
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
-    commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, taken: HashSet::new(), on: true });
+    commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, jolts: Vec::new(), taken: HashSet::new(), on: true });
 }
 
 fn body(who: Who, r: &Ride) -> Solid {
@@ -68,6 +69,7 @@ fn body(who: Who, r: &Ride) -> Solid {
 pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Net>, me: Res<Me>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, mut numbers: ResMut<Numbers>, camera: Query<&Frustum, With<Camera3d>>,
     people: Query<(Entity, &Person, Option<&Guest>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>)>) {
     let s = &mut *streets;
+    let jolts = std::mem::take(&mut s.jolts);
     let (dt, id) = (time.delta_secs(), net.id());
     let Ok((_, hero, _)) = people.get(me.hero) else { return };
     let Ok(frustum) = camera.single() else { return };
@@ -83,7 +85,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             if remote && ride.rpm > 0.0 && ride.driver().is_none() && ride.vehicle.place.distance(centre) < REACH { guests += 1; }
             others.push(body(Who::Other(e.to_bits()), &ride));
             // somebody's car touches a parked one
-            if parked && touched(e, &ride, &movers, dt) { let Some(spot) = s.rows.values_mut().flatten().find(|q| q.here == Some(e)) else { continue }; spot.here = None; s.used.insert(spot.gid); wake(&mut commands, &town, e, &ride, Passing { driver: 0, number: numbers.next(), was: Some(ride.key), rest: 0.0, calm: 0.0 }); }
+            if parked && (jolts.iter().any(|j| j.0 == e) || touched(e, &ride, &movers, dt)) { let Some(spot) = s.rows.values_mut().flatten().find(|q| q.here == Some(e)) else { continue }; spot.here = None; s.used.insert(spot.gid); wake(&mut commands, &town, e, &ride, Passing { driver: 0, number: numbers.next(), was: Some(ride.key), rest: 0.0, calm: 0.0 }, &jolts); }
             continue;
         };
         if ride.driver().is_some() { // a person took it: from now on it is a vehicle like the player's own
@@ -99,12 +101,12 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             continue;
         };
         if d.rails {
-            if !touched(e, &ride, &movers, dt) { continue; }
+            if !jolts.iter().any(|j| j.0 == e) && !touched(e, &ride, &movers, dt) { continue; }
             d.rails = false;
             (p.rest, p.calm) = (0.0, 0.0);
             debug!("{} {} was touched", KINDS[ride.kind as usize].entry.id, d.id);
             let (number, was) = (p.number, p.was);
-            commands.entity(e).insert((Mine::from_ride(number, &town, &ride).instead_of(was), Robot(Controls { throttle: 0.0, brake: 0.3, steer: 0.0, handbrake: 0.0 })));
+            commands.entity(e).insert((loose(number, &town, e, &ride, was, &jolts), Robot(Controls { throttle: 0.0, brake: 0.3, steer: 0.0, handbrake: 0.0 })));
             continue;
         }
         // loose: the driver brakes, looks around and drives on
@@ -177,9 +179,15 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     }
 }
 
-fn wake(commands: &mut Commands, town: &Town, e: Entity, r: &Ride, p: Passing) {
+/// The full car that takes over from one on rails or at the kerb, with the blows it got
+fn loose(number: u16, town: &Town, e: Entity, r: &Ride, was: Option<Key>, jolts: &[(Entity, Vec3, Vec3)]) -> Mine {
+    let mut m = Mine::from_ride(number, town, r).instead_of(was);
+    for (_, push, at) in jolts.iter().filter(|j| j.0 == e) { m.jolt(*push, *at); }
+    m
+}
+fn wake(commands: &mut Commands, town: &Town, e: Entity, r: &Ride, p: Passing, jolts: &[(Entity, Vec3, Vec3)]) {
     debug!("parked {} was touched", KINDS[r.kind as usize].entry.id);
-    let mine = Mine::from_ride(p.number, town, r).instead_of(p.was);
+    let mine = loose(p.number, town, e, r, p.was, jolts);
     commands.entity(e).remove::<Parked>().insert((mine, p));
 }
 

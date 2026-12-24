@@ -23,7 +23,8 @@ pub struct Me {
     /// Wants to get out: the car brakes first
     pub leaving: bool, name: String, /// Seconds since the death
     pub dead: f32, /// What F would do now
-    pub hint: Option<&'static str>,
+    pub hint: Option<&'static str>, /// A gun is in the hands: R loads it, and the right trigger fires
+    pub armed: bool,
 }
 
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
@@ -56,7 +57,7 @@ pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves:
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None, armed: false });
     heading
 }
 
@@ -86,11 +87,12 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
     for g in &pads {
         let s = g.left_stick();
         if s.length() > 0.15 { stick = s; if s.length() < 0.55 { pace = Pace::Walk; stick = s.normalize(); } }
-        if g.pressed(GamepadButton::LeftThumb) || g.pressed(GamepadButton::RightTrigger2) { pace = Pace::Sprint; }
+        if g.pressed(GamepadButton::LeftThumb) || g.pressed(GamepadButton::RightTrigger2) && !me.armed { pace = Pace::Sprint; }
         act |= g.just_pressed(GamepadButton::North);
         jump |= g.just_pressed(GamepadButton::South);
         call |= g.just_pressed(GamepadButton::DPadDown);
     }
+    call &= !me.armed;
     let mut friend = false;
     if !plan.0.is_empty() {
         plan.1 += time.delta_secs();

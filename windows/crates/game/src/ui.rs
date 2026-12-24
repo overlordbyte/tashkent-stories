@@ -30,9 +30,10 @@ pub enum Mode { #[default] Loading, Menu, Joining, Playing }
 pub struct Settings { pub name: String, pub colour: u8, /// which vehicle
     pub car: u8, /// which character
     pub look: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
-    pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32 }
+    pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32, /// blood is shown
+    pub blood: bool }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, car: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80 } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, car: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -60,7 +61,7 @@ enum Page { Main, Cars, Settings, Report, Update }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Cars, Car(u8), Look, Edit(Field), Settings, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Bench, Update, Fetch, Stop }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Cars, Car(u8), Look, Edit(Field), Settings, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Blood, Bench, Update, Fetch, Stop }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool }
@@ -86,18 +87,18 @@ struct Bar;
 struct LoadingRoot;
 
 #[derive(Resource, Clone)]
-pub struct Face(Handle<Font>);
+pub struct Face(pub Handle<Font>);
 
-const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
+pub const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
 const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
-const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
+pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
 const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
 
 const GROUPS: [(&str, &[&str]); 4] = [("Yengil mashinalar", &["sedan", "hetchbek", "universal"]), ("Superkar, sport va kabriolet", &["superkar", "sport", "kabriolet"]), ("Krossover, jip va pikap", &["krossover", "jip", "pikap"]), ("Furgon, avtobus va yuk", &["miniven", "furgon", "avtobus", "yuk", "fura"])];
 fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }
-fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
+pub fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
 
 pub struct UiPlugin;
 impl Plugin for UiPlugin {
@@ -275,6 +276,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Full => { g.settings.full_screen = !g.settings.full_screen; g.settings.save(); }
             Act::Sync => { g.settings.sync = !g.settings.sync; g.settings.save(); }
             Act::Volume => { g.settings.volume = if g.settings.volume >= 100 { 0 } else { g.settings.volume + 20 }; g.settings.save(); }
+            Act::Blood => { g.settings.blood = !g.settings.blood; g.settings.save(); }
             Act::Bench => { bench.begin(); g.menu.page = Page::Main; }
         }
     }
@@ -400,6 +402,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     button(p, Act::Full, "To‘liq ekran (F11)", Some(if settings.full_screen { "Ha" } else { "Yo‘q" }.into()), false);
                     button(p, Act::Sync, "Ekran bilan bir maromda (VSync)", Some(if settings.sync { "Ha" } else { "Yo‘q" }.into()), false);
                     button(p, Act::Volume, "Ovoz", Some(format!("{} %", settings.volume)), false);
+                    button(p, Act::Blood, "Qon", Some(if settings.blood { "Yoniq" } else { "O‘chiq" }.into()), false);
                     if !playing { button(p, Act::Bench, "Tezlikni o‘lchash", Some("1,5 daqiqa".into()), false); }
                     button(p, Act::Back, "Orqaga", None, true);
                 }
@@ -414,6 +417,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     button(p, Act::Leave, "Bosh menyu", None, false);
                     button(p, Act::Quit, "O‘yindan chiqish", None, false);
                     small(p, "Piyoda. W A S D: yurish. Shift: tez yugurish. Alt: sekin yurish. Bo‘sh joy: sakrash. F: mashinaga o‘tirish. R: mashinani chaqirish");
+                    small(p, "Qurol. 1 dan 6 gacha yoki g‘ildirak: tanlash. Q: olish va yashirish. O‘ng tugma: nishonga olish. Chap tugma: otish, urish, uloqtirish. R: o‘qlash. E: musht");
                     small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
                     small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
                 }

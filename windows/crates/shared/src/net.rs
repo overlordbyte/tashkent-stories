@@ -35,6 +35,8 @@ const PONG: u8 = 12;
 const UNKNOWN: u8 = 13;
 const CROWD: u8 = 14;
 const TRAFFIC: u8 = 15;
+const ARMED: u8 = 16;
+const DEED: u8 = 17;
 
 // ---------- writing and reading packets
 
@@ -195,6 +197,48 @@ fn read_traffic(i: &mut In) -> Option<Vec<VehicleState>> { let n = i.u8()? as us
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bump { pub from: u8, pub car: u16, pub push: [f32; 3], pub at: [f32; 3] }
 
+/// The weapon in a player's hands and what they do with it
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Armed { pub weapon: u8, pub aiming: bool, pub guarding: bool, pub loading: bool, pub target: [f32; 3] }
+impl Armed {
+    fn write(&self, o: Out) -> Out { o.u8(self.weapon).u8(self.aiming as u8 | (self.guarding as u8) << 1 | (self.loading as u8) << 2).f32s(&self.target) }
+    fn read(i: &mut In) -> Option<Self> { let (weapon, f, target) = (i.u8()?, i.u8()?, i.f32s()?); Some(Armed { weapon, aiming: f & 1 != 0, guarding: f & 2 != 0, loading: f & 4 != 0, target }) }
+}
+
+/// Something done with a weapon
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Deed {
+    /// `seed` spreads the pellets the same way in every game
+    Shot { weapon: u8, from: [f32; 3], dir: [f32; 3], seed: u32 },
+    Strike { right: bool },
+    Throw { weapon: u8, from: [f32; 3], speed: [f32; 3], fuse: f32 },
+    /// Person number `to` of the player who gets this is hit; their game takes the health
+    Hit { to: u16, part: u8, weapon: u8, damage: f32, push: f32, dir: [f32; 3], at: [f32; 3] },
+    /// The answer: it was their last
+    Down { who: u16 },
+}
+impl Deed {
+    fn write(&self, o: Out) -> Out {
+        match self {
+            Deed::Shot { weapon, from, dir, seed } => o.u8(0).u8(*weapon).f32s(from).f32s(dir).u32(*seed),
+            Deed::Strike { right } => o.u8(1).u8(*right as u8),
+            Deed::Throw { weapon, from, speed, fuse } => o.u8(2).u8(*weapon).f32s(from).f32s(speed).f32s(&[*fuse]),
+            Deed::Hit { to, part, weapon, damage, push, dir, at } => o.u8(3).u16(*to).u8(*part).u8(*weapon).f32s(&[*damage, *push]).f32s(dir).f32s(at),
+            Deed::Down { who } => o.u8(4).u16(*who),
+        }
+    }
+    fn read(i: &mut In) -> Option<Self> {
+        Some(match i.u8()? {
+            0 => Deed::Shot { weapon: i.u8()?, from: i.f32s()?, dir: i.f32s()?, seed: i.u32()? },
+            1 => Deed::Strike { right: i.u8()? != 0 },
+            2 => { let (weapon, from, speed, [fuse]) = (i.u8()?, i.f32s()?, i.f32s()?, i.f32s()?); Deed::Throw { weapon, from, speed, fuse } }
+            3 => { let (to, part, weapon, [damage, push]) = (i.u16()?, i.u8()?, i.u8()?, i.f32s()?); Deed::Hit { to, part, weapon, damage, push, dir: i.f32s()?, at: i.f32s()? } }
+            4 => Deed::Down { who: i.u16()? },
+            _ => return None,
+        })
+    }
+}
+
 /// A lock that another thread broke by failing is still good to use: the data are plain numbers.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -298,6 +342,16 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
             let (to, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s::<3>()?, i.f32s::<3>()?);
             if let Some(g) = guests.get(&to) { send(&Out::new(BUMP).u8(id).u32(n).u16(car).f32s(&push).f32s(&at), g.addr); }
         }
+        ARMED => {
+            let (seq, armed) = (i.u32()?, Armed::read(&mut i)?);
+            let o = armed.write(Out::new(ARMED).u8(id).u32(seq));
+            for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
+        }
+        DEED => {
+            let (to, n, deed) = (i.u8()?, i.u32()?, Deed::read(&mut i)?);
+            let o = deed.write(Out::new(DEED).u8(id).u32(n));
+            for (k, g) in guests.iter() { if *k == to || to == 255 && *k != id { send(&o, g.addr); } }
+        }
         PING => send(&Out::new(PONG).u32(i.u32()?).u32(START.elapsed().as_millis() as u32), from),
         LEAVE => { guests.remove(&id); return Some(true); }
         _ => {}
@@ -311,7 +365,7 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
 #[derive(Clone, Debug)]
 pub struct Other { pub name: String, pub colour: u8, pub state: Option<PlayerState>, pub at: Instant, seq: u32, /// The people around them
     pub crowd: Crowd, pub crowd_at: Instant, crowd_seq: u32, /// The vehicles of the street that their game moves, by number: the last news, when it came and in which packet
-    pub traffic: HashMap<u16, (VehicleState, Instant, u32)> }
+    pub traffic: HashMap<u16, (VehicleState, Instant, u32)>, pub armed: Option<Armed>, armed_seq: u32 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link { Joining, Playing, Full, Lost, Closed }
@@ -323,6 +377,8 @@ struct Shared {
     others: HashMap<u8, Other>,
     bumps: Vec<Bump>,
     seen: Vec<(u8, u32)>,
+    deeds: Vec<(u8, Deed)>,
+    done: Vec<(u8, u32)>,
     heard: Instant,
     /// There and back, milliseconds
     ping: f32,
@@ -339,6 +395,8 @@ pub struct Client {
     bumps: u32,
     crowds: u32,
     parts: u32,
+    armed: u32,
+    deeds: u32,
     start: Instant,
 }
 
@@ -348,11 +406,11 @@ impl Client {
         socket.connect(host)?; // only the host's packets come through
         socket.set_read_timeout(Some(Duration::from_millis(50)))?;
         let start = Instant::now();
-        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), heard: start, ping: 0.0, clock: None }));
+        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), deeds: Vec::new(), done: Vec::new(), heard: start, ping: 0.0, clock: None }));
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
-        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, crowds: 0, parts: 0, start })
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, crowds: 0, parts: 0, armed: 0, deeds: 0, start })
     }
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
@@ -396,6 +454,22 @@ impl Client {
         let o = Out::new(BUMP).u8(id).u32(key).u8(to.owner).u32(self.bumps).u16(to.number).f32s(&push).f32s(&at);
         for _ in 0..3 { let _ = self.socket.send(&o.0); }
     }
+
+    /// The weapon in the hands; sent about 30 times a second
+    pub fn send_armed(&mut self, armed: &Armed) {
+        let Some((id, key)) = self.who() else { return };
+        self.armed = (self.armed + 1).max(self.start.elapsed().as_millis() as u32 / 100);
+        let _ = self.socket.send(&armed.write(Out::new(ARMED).u8(id).u32(key).u32(self.armed)).0);
+    }
+    /// A shot, a blow or a hit, to one player or to everybody else; three times like a bump, and counted once
+    pub fn tell(&mut self, to: Option<u8>, deed: &Deed) {
+        let Some((id, key)) = self.who() else { return };
+        self.deeds += 1;
+        let o = deed.write(Out::new(DEED).u8(id).u32(key).u8(to.unwrap_or(255)).u32(self.deeds));
+        for _ in 0..3 { let _ = self.socket.send(&o.0); }
+    }
+    /// What the others did since the last call
+    pub fn deeds(&self) -> Vec<(u8, Deed)> { std::mem::take(&mut lock(&self.shared).deeds) }
 }
 impl Drop for Client {
     fn drop(&mut self) {
@@ -462,7 +536,7 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
                 let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
                 if id == s.id && s.link == Link::Playing { continue; }
                 let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
-                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new() }));
+                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0 }));
             }
             s.others = now;
         }
@@ -472,6 +546,19 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
                 if s.seen.len() > 60 { s.seen.drain(..30); }
                 s.seen.push((from, n));
                 if s.bumps.len() < 32 { s.bumps.push(Bump { from, car, push, at }); }
+            }
+        }
+        ARMED => {
+            let (id, seq, armed) = (i.u8()?, i.u32()?, Armed::read(&mut i)?);
+            let o = s.others.get_mut(&id)?;
+            if seq > o.armed_seq { (o.armed_seq, o.armed) = (seq, Some(armed)); }
+        }
+        DEED => {
+            let (from, n, deed) = (i.u8()?, i.u32()?, Deed::read(&mut i)?);
+            if !s.done.contains(&(from, n)) {
+                if s.done.len() > 600 { s.done.drain(..300); }
+                s.done.push((from, n));
+                if s.deeds.len() < 256 { s.deeds.push((from, deed)); }
             }
         }
         PONG => { let (sent, host) = (i.u32()?, i.u32()?); let ms = (start.elapsed().as_micros() as u32).wrapping_sub(sent) as f32 / 1000.0; if ms < 5000.0 {
@@ -587,6 +674,17 @@ mod tests {
         wait("bump", || a.bumps() == [Bump { from: to, car: 513, push: [1.0, 0.0, 2.0], at: [3.0, 0.0, 4.0] }]);
         std::thread::sleep(Duration::from_millis(60));
         assert!(a.bumps().is_empty(), "a bump counts once");
+        let armed = Armed { weapon: 9, aiming: true, guarding: false, loading: true, target: [1.0, 2.0, 3.0] };
+        b.send_armed(&armed);
+        wait("armed", || a.others()[0].1.armed == Some(armed));
+        let deeds = [Deed::Shot { weapon: 4, from: [1.0; 3], dir: [0.0, 0.0, 1.0], seed: 77 }, Deed::Strike { right: true }, Deed::Throw { weapon: 15, from: [2.0; 3], speed: [3.0; 3], fuse: 1.5 }, Deed::Hit { to: 600, part: 2, weapon: 9, damage: 33.5, push: 40.0, dir: [1.0, 0.0, 0.0], at: [5.0; 3] }, Deed::Down { who: 600 }];
+        for (i, d) in deeds.iter().enumerate() { b.tell((i % 2 == 0).then_some(from), d); }
+        let mut got = Vec::new();
+        wait("deeds", || { got.extend(a.deeds()); got.len() >= deeds.len() });
+        std::thread::sleep(Duration::from_millis(60));
+        got.extend(a.deeds());
+        assert_eq!(got, deeds.map(|d| (to, d)), "each once, in order");
+        assert!(b.deeds().is_empty());
         drop(b);
         wait("left", || a.others().is_empty());
         drop(host);
@@ -616,7 +714,7 @@ mod tests {
     fn finds_the_game_and_survives_rubbish() {
         let host = Host::start("Ali o‘yini", 0).unwrap();
         let s = UdpSocket::bind("127.0.0.1:0").unwrap();
-        for n in 0..300u32 { let len = (n * 7 % 60) as usize; let mut b: Vec<u8> = (0..len).map(|k| (n as usize * 31 + k * 17) as u8).collect(); if n % 2 == 0 && len > 5 { b[..4].copy_from_slice(&MAGIC); b[4] = (n % 15) as u8; } let _ = s.send_to(&b, local(&host)); }
+        for n in 0..300u32 { let len = (n * 7 % 60) as usize; let mut b: Vec<u8> = (0..len).map(|k| (n as usize * 31 + k * 17) as u8).collect(); if n % 2 == 0 && len > 5 { b[..4].copy_from_slice(&MAGIC); b[4] = (n % 17) as u8; } let _ = s.send_to(&b, local(&host)); }
         let f = Finder::start(host.port).unwrap();
         wait("found", || f.list().iter().any(|g| g.name == "Ali o‘yini" && g.most == 16));
     }

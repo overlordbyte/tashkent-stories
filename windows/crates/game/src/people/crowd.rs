@@ -180,6 +180,16 @@ fn decide(w: &mut Passer, p: &mut Person, town: &Town, moves: &Moves, cars: &[(D
     w.go = to;
 }
 
+impl Passer {
+    /// Runs away from a place for so many seconds
+    pub fn run_from(&mut self, p: &mut Person, at: DVec3, seconds: f32) {
+        let d = (p.body.place - at).as_vec3().xz();
+        self.away = d.try_normalize().unwrap_or(Vec2::Y);
+        (self.flee, self.stop) = (seconds, 0.0);
+        part(self, p);
+    }
+}
+
 /// Everybody close by runs away from a place where somebody was struck
 fn scare(mut told: MessageReader<Happened>, mut people: Query<(Entity, &mut Passer, &mut Person)>) {
     for h in told.read() {

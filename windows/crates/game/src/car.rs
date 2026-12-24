@@ -183,6 +183,13 @@ impl Mine {
     pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), blow: 0.0, stuck: 0.0, still: 0.0, touched: HashMap::new() } }
     /// Another game knows this vehicle by that name
     pub fn instead_of(self, was: Option<Key>) -> Mine { Mine { was, ..self } }
+    /// A blow from outside, N s, that is also heard and felt by the driver
+    pub fn jolt(&mut self, push: Vec3, at: Vec3) {
+        let arm = std::array::from_fn(|i| (at.to_array()[i] as f64 - self.car.p[i]).clamp(-2.5, 2.5));
+        self.car.kick(push.to_array().map(f64::from), arm);
+        self.crash.push(push.length() / self.car.spec.mass as f32);
+        self.still = 0.0;
+    }
     /// Whether a blow was felt in the last step
     pub fn struck(&self) -> bool { self.blow > 0.3 }
     /// Works on a physics body that takes over from what was seen of a vehicle
@@ -317,11 +324,13 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
 struct Body { e: Entity, key: Key, mine: bool, place: Vec3, ahead: DVec3, speed: Vec3, spin: Vec3, mass: f64, round: Circles }
 
 /// Vehicles of this game answer at once and never wait for the network
-fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query<(Entity, &mut Ride, Option<&mut Mine>, Has<Robot>)>) {
+fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: ResMut<crate::traffic::Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Mine>, Has<Robot>)>) {
     let (clock, dt) = (time.elapsed_secs_f64(), time.delta_secs_f64());
     let id = net.id();
     let all: Vec<Body> = cars.iter().map(|(e, r, m, _)| Body { e, key: r.key, mine: m.is_some(), place: r.vehicle.place.as_vec3(), ahead: (r.turn * Vec3::Z).as_dvec3(), speed: r.vehicle.speed, spin: r.spin, mass: r.spec().mass, round: r.spec().circles() }).collect();
     let blows: Vec<Bump> = net.client.as_ref().map_or(Vec::new(), Client::bumps);
+    // one that still runs on rails becomes a full car first
+    for b in &blows { if b.push.iter().all(|v| v.abs() < 90000.0) && let Some(o) = all.iter().find(|o| !o.mine && o.key == Key { owner: id, number: b.car }) { streets.jolts.push((o.e, b.push.into(), b.at.into())); } }
     let mut back: Vec<(Entity, [f64; 3], Vec3)> = Vec::new(); // blows to other vehicles of this game
     for (e, ride, mine, _) in &mut cars {
         let Some(mut mine) = mine else { continue };

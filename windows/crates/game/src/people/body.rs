@@ -6,6 +6,7 @@ use super::moves::{Gait, Library, More};
 use super::motion::{ClipId, N, Pose, bone::{side as of, *}, lerp, ss, swap, turn_of};
 use super::rig::{Rig, Shape};
 use super::{Dice, Ride, Vehicle};
+use crate::arms::hold::{Bones, Hold};
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use shared::physics::World as City;
@@ -36,7 +37,8 @@ pub const STREET: Paces = Paces([1.4, 3.05, 6.0]);
 
 /// What happened during a step, for the ears and for the game
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event { Foot(f32), Thud(f32), Jump, Door(bool), Seated, Left, Struck(f32), Died }
+pub enum Event { Foot(f32), Thud(f32), Jump, Door(bool), Seated, Left, Struck(f32), Died, /// a fall, a crash or a car took this much health
+    Hurt(f32) }
 
 #[derive(Clone, Copy, Default)]
 struct Plant { on: bool, at: DVec2, yaw: f32, off: Vec2, turn: f32, step: f32, last: f32, from: Vec2, from_turn: f32, lift: f32 }
@@ -61,6 +63,9 @@ pub struct Body {
     drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, air: f32, jump_t: f32, jumped: bool, lead: f32, foot_h: [f32; 2], look: Vec2, sway: Vec2,
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
     snap: Pose, mix: (f32, f32), pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32,
+    /// What the hands do with a weapon
+    pub hold: Option<Box<Hold>>, /// the way the last blow went
+    pub blow: Vec3,
 }
 
 fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }
@@ -82,7 +87,7 @@ impl Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, events: Vec::new(), act: None, near: true,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, a: 0.0, rest: true, blend: (gaits[1].clip, gaits[1].clip, 0.0), goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, air: 0.0, jump_t: -1.0, jumped: false, lead: 0.0, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, hold: None, blow: Vec3::ZERO,
         };
         b.locomotion(0.0);
         b.rig.work_out(&b.pose, &mut b.shape);
@@ -123,6 +128,12 @@ impl Body {
             (_, Some(r)) => self.in_cabin(dt, want, city, r),
             (_, None) => { let (p, h) = (self.place, self.heading); let w = (self.health, self.alive); self.stand(p, h); (self.health, self.alive) = w; } // the car is gone
         }
+        let Some(mut h) = self.hold.take() else { return };
+        let seat = self.seat.filter(|_| self.mode == Mode::Seat).map(|s| s.n);
+        if matches!(self.mode, Mode::Walk | Mode::ToCar) || seat.is_some() && h.arm().short() {
+            h.layer(dt, &mut Bones { rig: &self.rig, pose: &mut self.pose, s: &mut self.shape, motion: &self.lib.motion, root: self.root, speed: self.speed, able: self.alive && self.mode != Mode::ToCar, seat });
+        } else { h.rest(&self.shape, self.in_car()); }
+        self.hold = Some(h);
     }
 
     fn vitals(&mut self, dt: f32) {
@@ -137,6 +148,12 @@ impl Body {
 
     /// Takes health away. `dir`: the way the blow goes
     pub fn hurt(&mut self, amount: f32, dir: Vec3) {
+        if !self.alive || amount <= 0.0 { return; }
+        if amount > 5.0 { self.blow = dir; self.events.push(Event::Hurt(amount)); }
+        self.wound(amount, dir);
+    }
+    /// The same from a weapon, which tells about it itself
+    pub fn wound(&mut self, amount: f32, dir: Vec3) {
         if !self.alive || amount <= 0.0 { return; }
         self.health = (self.health - amount).max(0.0);
         self.regain = -8.0;
@@ -330,6 +347,24 @@ impl Body {
 
     /// Falls over with a push
     pub fn knock(&mut self, v: Vec3) { let (y, own) = (self.place.y, self.velocity); let m = Muscle { legs: [self.dice.between(0.2, 0.5), self.dice.between(0.2, 0.5)], core: 0.9, brace: self.alive as u8 as f32 }; self.fall_down(m, move |p| own + v * (0.5 + (p.y - y) as f32 * 0.5)); }
+
+    /// A bullet or a fist at a point of the body: `push` in N s. Somebody who lies there is moved at the nearest joints, somebody who stands is shoved or thrown down.
+    pub fn hit(&mut self, dir: Vec3, at: DVec3, push: f32) {
+        if self.in_car() { return; }
+        if let Some(f) = &mut self.fall { f.push(dir, at, push); return; }
+        let dv = dir * push / 78.0;
+        let (v, l) = (dv.length(), ry(-self.heading) * dv);
+        self.flinch_v.x += l.z * 2.4;
+        self.flinch_v.z -= l.x * 2.4;
+        if v > 2.2 { let (y, own) = ((at.y - self.place.y) as f32, self.velocity); let y0 = self.place.y; let m = Muscle { legs: [self.dice.between(0.25, 0.5), self.dice.between(0.25, 0.5)], core: 0.9, brace: self.alive as u8 as f32 }; self.fall_down(m, move |p| own + dv * (0.5 + 0.9 * (-((p.y - y0) as f32 - y).powi(2) * 6.0).exp())); }
+        else { self.velocity += dv.with_y(0.0); self.push = 0.45; }
+    }
+    /// Joints of the falling body in the world: middle, right and left hip, neck, shoulders, head, elbows, hands, knees, feet; none on their feet
+    pub fn lying(&self) -> Option<[DVec3; 15]> { self.fall.as_ref().map(Fall::joints) }
+    /// Seconds since the falling body came to rest
+    pub fn still(&self) -> Option<f32> { self.fall.as_ref().map(|f| f.still) }
+    /// A joint of somebody who stands or sits, in the world
+    pub fn joint(&self, k: usize) -> DVec3 { self.root.0 + (self.root.1 * self.shape.p[k]).as_dvec3() }
 
     fn awake(&mut self) -> Muscle { Muscle { legs: [self.dice.between(0.1, 0.3), self.dice.between(0.1, 0.3)], core: if self.alive { 0.8 } else { 0.3 }, brace: self.alive as u8 as f32 } }
 
