@@ -92,7 +92,7 @@ const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
 const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
 const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
-const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashina: Chevrolet Cobalt LTZ, uzb_rx7 (Sketchfab), CC BY 4.0. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
+const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
 
 const GROUPS: [(&str, &[&str]); 4] = [("Yengil mashinalar", &["sedan", "hetchbek", "universal"]), ("Superkar, sport va kabriolet", &["superkar", "sport", "kabriolet"]), ("Krossover, jip va pikap", &["krossover", "jip", "pikap"]), ("Furgon, avtobus va yuk", &["miniven", "furgon", "avtobus", "yuk", "fura"])];
 fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }

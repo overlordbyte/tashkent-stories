@@ -32,6 +32,10 @@ pub struct Passing { driver: u32, pub number: u16, pub was: Option<Key>, rest: f
 #[derive(Component)]
 pub struct Parked;
 
+/// Taken from the street by the player; it is forgotten once it is empty and far away
+#[derive(Component)]
+pub struct Borrowed;
+
 #[derive(Resource)]
 pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: HashMap<usize, Vec<Spot>>, used: HashSet<u32>, look: f32, /// what other games say was taken from the kerb
     pub taken: HashSet<Key>, pub on: bool }
@@ -185,9 +189,14 @@ fn touched(e: Entity, r: &Ride, movers: &[(Entity, Vec3, Vec3, shared::physics::
     let ways = |h: f32| Vec3::new(h.sin(), 0.0, h.cos());
     movers.iter().any(|(o, place, speed, circles, heading)| {
         if *o == e || (at.y - place.y).abs() > 1.4 { return false; }
-        let near = (circles.r + round.r) as f32 + 0.04 + (*speed - r.vehicle.speed).length() * dt.max(0.008) * 1.5;
-        if at.distance(*place) > near + (circles.reach + round.reach + circles.mid.abs() + round.mid.abs()) as f32 { return false; }
-        circles.along().any(|a| round.along().any(|b| (*place + ways(*heading) * a as f32 - at - ways(r.vehicle.heading) * b as f32).xz().length() < near))
+        let (near, ahead) = ((circles.r + round.r) as f32 + 0.04, dt.max(0.008) * 1.5);
+        let way = (*speed - r.vehicle.speed).xz();
+        if at.distance(*place) > near + way.length() * ahead + (circles.reach + round.reach + circles.mid.abs() + round.mid.abs()) as f32 { return false; }
+        circles.along().any(|a| round.along().any(|b| {
+            let p = (*place + ways(*heading) * a as f32 - at - ways(r.vehicle.heading) * b as f32).xz();
+            let t = (-p.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, ahead); // when they are closest
+            (p + way * t).length() < near
+        }))
     })
 }
 
@@ -272,7 +281,7 @@ fn look(net: &Network, town: &Town, p: &Spot) -> Option<[f64; 4]> {
     (1..12).any(|i| { let d = i as f64 * 4.0; town.city.collide(x + rx * d, z + rz * d, 2.2, 0.5).is_some() }).then_some([x, y, z, o.dx.atan2(o.dz) + p.turn])
 }
 
-fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, parked: Query<Entity, With<Parked>>, passing: Query<Entity, With<Passing>>) {
+fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, parked: Query<Entity, With<Parked>>, passing: Query<Entity, With<Passing>>, borrowed: Query<(Entity, &Ride), (With<Borrowed>, With<Mine>)>) {
     let s = &mut *streets;
     if me.is_none() || !s.on {
         for e in parked.iter().chain(&passing) { commands.entity(e).despawn(); }
@@ -283,6 +292,7 @@ fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res
     s.look -= time.delta_secs();
     if s.look > 0.0 { return; }
     s.look = 0.2;
+    for (e, r) in &borrowed { if r.people.iter().all(Option::is_none) && r.vehicle.place.as_vec3().distance(eye.0) > 260.0 { commands.entity(e).despawn(); } }
     let (x, z) = (eye.0.x as f64, eye.0.z as f64);
     let Streets { traffic, rows, used, taken, .. } = s;
     let net = &mut traffic.net;

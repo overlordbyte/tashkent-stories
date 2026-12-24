@@ -148,7 +148,7 @@ fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<N
     let other = ride.people[0].is_some_and(|e| e != me.hero);
     if seat.n == 0 {
         if other && mine.is_none() { b.climb_out(); return; } // somebody else was quicker
-        if mine.is_none() { commands.entity(seat.car).remove::<crate::lan::Remote>().remove::<(crate::traffic::Parked, crate::traffic::Passing)>().insert(Mine::from_ride(numbers.next(), &town, ride)); info!("takes over {:?} as player {}", ride.key, net.id()); }
+        if mine.is_none() { commands.entity(seat.car).remove::<crate::lan::Remote>().remove::<(crate::traffic::Parked, crate::traffic::Passing)>().insert((Mine::from_ride(numbers.next(), &town, ride), crate::traffic::Borrowed)); info!("takes over {:?} as player {}", ride.key, net.id()); }
         if b.alive { me.drives = Some(seat.car); }
     }
     if let Some(m) = mine { for dv in &m.crash { b.crash(*dv); } }
