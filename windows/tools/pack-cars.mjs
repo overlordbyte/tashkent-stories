@@ -6,7 +6,7 @@ import { lighten } from './lighten.mjs';
 import { ROOT, save } from './pak.mjs';
 
 /** Triangles of the closest copy where the browser game's one is far heavier than all others */
-const MOST = { cobalt: 45000, nexia: 40000 };
+const MOST = { cobalt: 60000, nexia: 40000 };
 
 const blobs = new Map(), list = JSON.parse(await readFile(join(ROOT, 'windows/crates/shared/src/cars.json')));
 for (const n of ['-1_-1', '-1_0', '0_-1', '0_0']) blobs.set(`nav/${n}.json`, await readFile(join(ROOT, `public/city/traffic/nav/${n}.json`))); // the lanes of the 6 x 6 km

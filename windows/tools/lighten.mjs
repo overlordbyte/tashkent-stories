@@ -10,7 +10,7 @@ export async function lighten(file, most) {
   const long = file.readUInt32LE(12), j = JSON.parse(file.subarray(20, 20 + long)), data = file.subarray(28 + long);
   const look = (i) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], n = WIDE[a.type], [, size] = KIND[a.componentType]; return { a, n, size, at: (v.byteOffset || 0) + (a.byteOffset || 0), step: v.byteStride || n * size }; };
   const read = (i) => { const { a, n, size, at, step } = look(i), [how, , top] = KIND[a.componentType], out = new Float32Array(a.count * n); for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) out[k * n + c] = data[how](at + k * step + c * size) / (a.normalized ? top : 1); return out; };
-  const parts = [];
+  const parts = [], shiny = j.materials.map((m) => m.name === 'paint' || m.name === 'glass');
   for (const node of j.nodes) {
     if (node.mesh == null) continue;
     const scale = node.scale || [1, 1, 1], met = new Map(), here = j.meshes[node.mesh].primitives.map((p) => ({ p, index: Uint32Array.from(read(p.indices)), places: read(p.attributes.POSITION).map((v, i) => v * scale[i % 3]), normals: read(p.attributes.NORMAL) }));
@@ -19,7 +19,7 @@ export async function lighten(file, most) {
     for (const h of here) h.lock = Uint8Array.from({ length: h.places.length / 3 }, (_, i) => +(met.get(key(h, i)) === -1));
     parts.push(...here);
   }
-  const all = (off) => parts.map((h) => simple.simplifyWithAttributes(h.index, h.places, 3, h.normals, 3, [NORMAL, NORMAL, NORMAL], h.lock, 0, off, ['ErrorAbsolute'])[0]), sum = (l) => l.reduce((a, i) => a + i.length / 3, 0);
+  const all = (off) => parts.map((h) => simple.simplifyWithAttributes(h.index, h.places, 3, h.normals, 3, Array(3).fill(shiny[h.p.material] ? SHINY : REST), h.lock, 0, shiny[h.p.material] ? off / 4 : off, ['ErrorAbsolute'])[0]), sum = (l) => l.reduce((a, i) => a + i.length / 3, 0);
   let low = 0, high = 0.05, best = parts.map((h) => h.index);
   const was = sum(best);
   for (let k = 0; k < 14; k++) { const mid = (low + high) / 2, now = all(mid); if (sum(now) > most) low = mid; else { high = mid; best = now; } }
@@ -44,5 +44,5 @@ export async function lighten(file, most) {
   mark.writeUInt32LE(at, 0); mark.write('BIN\0', 4, 'latin1');
   return { file: Buffer.concat([head, text, mark, ...bytes]), was, now: sum(best), off: high };
 }
-/** How much a turned normal weighs beside a moved point */
-const NORMAL = 0.02;
+/** How much a turned normal weighs beside a moved point: more on paint and glass, where every dent shows in what they reflect; those also move only a quarter as far as seats, grilles and tyres */
+const SHINY = 0.05, REST = 0.005;
