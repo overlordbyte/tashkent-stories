@@ -1,7 +1,7 @@
 /* The race screen, in the style of game/hud.css: near black, warm yellow, the city stays the picture. */
 .rc{position:absolute;inset:0;z-index:3;pointer-events:none;color:#fff;font:400 17px/1.35 "Oswald","Golos Text",system-ui,sans-serif;font-variant-numeric:tabular-nums}.rc [hidden]{display:none!important}
 .rc h2,.rc p,.rc ol,.rc ul,.rc dl,.rc dd{margin:0;padding:0;list-style:none}
-.tg-race .ms,.tg-race .vb-clock,.tg-race .vb-car,.tg-race .tp-stars,.tg-race .tc,.tg-race .tg-keys,.tg-race #tg-use,.tg-race .tg-sign,.tg-race .tg-land,.tg-race-menu .tg-touch,.tg-race-menu .tg-speed,.tg-race-menu .tg-credit{visibility:hidden!important}
+.tg-race .ms,.tg-race .vb-clock,.tg-race .tp-stars,.tg-race .tc,.tg-race .tg-keys,.tg-race #tg-use,.tg-race .tg-sign,.tg-race .tg-land,.tg-race-menu .tg-touch,.tg-race-menu .tg-speed,.tg-race-menu .tg-credit{visibility:hidden!important}
 .tg-paused .rc,.tg-drop .rc{visibility:hidden}
 .rc-top{position:absolute;top:18px;right:26px;width:250px;text-align:right;text-shadow:0 1px 2px #000,0 0 12px rgba(0,0,0,.75)}
 .rc-place b{font:700 78px/.95 "Unbounded",sans-serif;letter-spacing:-.04em;color:#ffc65c}.rc-place span{font-size:32px;font-weight:500}
