@@ -1,0 +1,14 @@
+The recordings in foley.ogg come from these packs on opengameart.org, all CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+They were cut, filtered and mixed with worked-out noises by windows/tools/sounds.py.
+
+https://opengameart.org/content/car-sound-effects-pack-low-quality    car doors, bonnet, parking brake
+https://opengameart.org/content/fantozzis-footsteps-grasssand-stone   steps
+https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud   steps in leaves
+https://opengameart.org/content/fabric-rustling                       clothes
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx            belt lock, shutter
+https://opengameart.org/content/mechanical-sounds                     squeak of the door handle
+https://opengameart.org/content/10-clicks-and-switches                door handle
+https://opengameart.org/content/87-clickety-clips                     gear lever and other clicks
+https://opengameart.org/content/various-sound-effects                 keys
+https://opengameart.org/content/ambient-bird-sounds                   birds (isaiah658)
+https://opengameart.org/content/crickets-ambient-noise-loopable       crickets
