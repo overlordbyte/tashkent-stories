@@ -181,7 +181,7 @@ impl Plugin for FoleyPlugin {
         app.add_audio_source::<Foley>().insert_resource(Little { orders: orders.clone(), eye: Vec3::ZERO, right: Vec3::X, dice: Dice::new(5) }).init_resource::<Engines>()
             .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Foley>>| { commands.spawn(AudioPlayer(all.add(Foley(orders.clone())))); })
             .add_systems(PreUpdate, hear)
-            .add_systems(PostUpdate, (cars, folk, cabin, air).chain().in_set(Heard).run_if(in_state(Mode::Playing)).run_if(resource_exists::<Me>));
+            .add_systems(PostUpdate, (cars, folk, cabin, air, shutter).chain().in_set(Heard).run_if(in_state(Mode::Playing)).run_if(resource_exists::<Me>));
     }
 }
 /// Before `sound.rs` listens
@@ -290,6 +290,9 @@ fn cabin(time: Res<Time>, me: Res<Me>, paused: Res<Paused>, mut ears: ResMut<Lit
     let flash = r.blink != 0 && time.elapsed_secs() % 0.76 < 0.4;
     if flash != h.flash { h.flash = flash; ears.close(if flash { Small::Tick } else { Small::Tock }, 0.8, 0.0); }
 }
+
+/// The garage opens and closes behind the dark screen
+fn shutter(visit: Res<crate::tuning::Visit>, mut ears: ResMut<Little>, mut was: Local<bool>) { let now = visit.moves(); if now && !*was { ears.close(Small::Shutter, 0.8, 0.0); } *was = now; }
 
 /// Wind and birds where it is green, far traffic near big streets. Nothing of it below the ground
 fn air(time: Res<Time>, town: Res<Town>, me: Res<Me>, mut ears: ResMut<Little>, rides: Query<&Ride>, mut next: Local<(f32, f32, f32)>) {

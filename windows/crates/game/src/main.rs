@@ -5,6 +5,8 @@
 mod arms;
 mod car;
 mod city;
+mod crumple;
+mod damage;
 mod foley;
 mod garage;
 mod traffic;
@@ -44,6 +46,7 @@ fn main() {
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default());
     let (mut trial, mut shop) = (missions::Trial::default(), tuning::Trial::default());
     let mut args = std::env::args().skip(1);
+    let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
         match a.as_str() {
@@ -65,6 +68,7 @@ fn main() {
             "--fight" => drill = arms::Drill::read(&value()),
             "--tour" => tour.plan = <[i32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<i32>>()).ok(),
             "--character" => settings.look = value().parse().unwrap_or(0),
+            "--hurt" => hurt = damage::Trouble::read(&value()),
             "--mission" => trial.id = Some(value()),
             "--play" => trial.play = true,
             "--tries" => { value(); }
@@ -92,7 +96,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin), missions::MissionsPlugin, tuning::TuningPlugin));
+        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin), missions::MissionsPlugin, tuning::TuningPlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -101,6 +105,7 @@ fn main() {
     if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
     app.insert_resource(plan);
+    app.insert_resource(hurt);
     app.insert_resource(drill);
     app.insert_resource(tour);
     app.insert_resource(trial);

@@ -64,6 +64,17 @@ Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, polits
 - **Jangni sinash:** `--fight "2:arm,9 3:aim 4:fire 5:rest"`, yaʼni soniya:ish. Hamma ishlar `arms/control.rs` da.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.
 
+## Mashina shikastlanishi
+
+Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil ishlaydi. Qoidalar `crates/shared/src/damage.rs` da (`Wear`: sogʻliq, olov, balonlar, pachoqlar, singan oynalar), test ularni sayt raqamlari bilan solishtiradi. `crates/game/src/damage.rs` zarbalarni yigʻadi, tutun, olov va ovozni chiqaradi, `crumple.rs` kuzovni egadi.
+
+- Zarba qanchalik qattiq boʻlsa, shikast shunchalik katta. Oddiy urilishdan mashina yonmaydi, superkarlar besh baravar chidamli (`tough`, `cars.json`).
+- Kuzov faqat haqiqatan urilgan va 110 m dan yaqin mashinada, faqat oʻzgargan qismlar uchun oʻz shaklini oladi. Buni boshqa oqim hisoblaydi (taxminan 10 ms), qolgan mashinalar umumiy shaklda qoladi.
+- Shikastni mashinani yurgizayotgan oʻyin hal qiladi va `WearState` paketi bilan aytadi. Boshqalar tutun, ovoz va uchqunni eski va yangi holat farqidan chiqaradi.
+- Qurollar uchun bitta joy bor: `Blows` ga mashina, nuqta va kuchni yozing. Politsiya yoki missiya ham shu orqali zarar yetkazadi. `Damage::fit()` haydovchi yoʻlida davom eta olishini aytadi.
+- R mashinani toʻliq tuzatadi. Zirh garajda sotiladi.
+- Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12).
+
 ## Missiyalar
 
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.
@@ -82,7 +93,7 @@ Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida
 - Oʻyinchi oq Cobalt bilan boshlaydi, qolganini missiya puliga oladi. Pauzadagi “Mashinalarim” sahifasida faqat uning oʻz mashinalari turadi. Koʻchadan olingan mashinani garajda rasmiylashtirish mumkin.
 - Zal shaharning 1500 m ostida quriladi, faqat ichkarida turganda bor. Garaj ochiq payt `ui::Cover` ekrandagi yozuvlarni yashiradi va qahramonni toʻxtatadi: yangi yozuv qoʻshsangiz, unga ham qarang.
 - Uzunligi 7 m dan katta mashina eshik oldiga sigʻmaydi, u eng yaqin yoʻlga chiqadi.
-- Saytdagi zirh bu yerda sotilmaydi, chunki mashinalar hali shikast olmaydi. Shikast qoʻshilganda `screen.rs` ga qoʻshiladi, saqlash faylida joyi (`armor`) bor.
+- Zirh (`Part::Armour`) har bir zarbaning 15, 30 yoki 45 foizini oladi.
 - Joylar 6 × 6 km markaz uchun tanlangan (“Markaz” saytdagi bilan bir xil). Shahar fayli oʻzgarsa, `garages_stand_on_free_ground` testi garaj devor, daraxt yoki yoʻl ustida qolmaganini tekshiradi. Yangi joyni `cargo test -p toshkent find_places -- --ignored --nocapture` topib beradi.
 - `VehicleState.style` tarmoq xabarini oʻzgartirdi: 0.1.3 bilan birga oʻynab boʻlmaydi, chiqarishdan oldin `MAGIC` oshirilishi kerak.
 - Zalning rasmlari saytdagi kod bilan chizilgan: `public/city/garage/room.js` oʻzgarsa, `node windows/tools/garage.mjs` ni ishga tushiring.
