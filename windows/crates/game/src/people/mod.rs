@@ -4,6 +4,7 @@
 
 pub mod body;
 pub mod crowd;
+pub mod doors;
 mod fall;
 pub mod hero;
 pub mod looks;

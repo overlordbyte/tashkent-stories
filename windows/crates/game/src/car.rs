@@ -4,6 +4,7 @@
 use crate::synth::{self, Voice};
 use crate::city::Town;
 use crate::lan::Net;
+use crate::damage::Damage;
 use crate::garage::{self, Garage, Shown};
 use crate::look::Solid;
 use crate::tuning::keep::Own;
@@ -12,7 +13,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::net::{Bump, CarState, Client, Key, VehicleState};
 use shared::style::{self, Style};
-use shared::physics::{CARS, World, Car, Circles, Controls, Entry, Spec};
+use shared::physics::{CARS, World, Car, Circles, Controls, Entry, Impact, Spec};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -130,6 +131,7 @@ impl Ride {
     }
     #[cfg(test)]
     pub fn test(v: Vehicle, kind: u8) -> Ride { let mut r = Ride::at(Key::default(), kind, 0, 0, v.place.as_vec3(), Quat::from_rotation_y(v.heading)); r.vehicle = v; r }
+    pub fn voice(&self) -> &'static Voice { &KINDS[self.kind as usize].voice }
     pub fn spec(&self) -> &'static Spec { KINDS[self.kind as usize].spec }
     /// How this very vehicle drives, with a stronger engine and better tyres if it has them
     pub fn tuned(&self) -> &'static Spec { self.style.as_ref().map_or(self.spec(), |s| style::tuned(KINDS[self.kind as usize].entry, s)) }
@@ -137,7 +139,7 @@ impl Ride {
 
 /// Puts a vehicle on the stage; it gets its body as soon as its model has been read
 pub fn show(commands: &mut Commands, ride: Ride) -> Entity {
-    commands.spawn((Transform::from_translation(ride.vehicle.place.as_vec3()).with_rotation(ride.turn), Visibility::default(), Shown::default(), ride)).id()
+    commands.spawn((Transform::from_translation(ride.vehicle.place.as_vec3()).with_rotation(ride.turn), Visibility::default(), Shown::default(), Damage::default(), ride)).id()
 }
 
 /// Places everything on the stage as the rides say
@@ -169,7 +171,7 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
         }
         let manned = r.rpm > 0.0 && r.driver().is_none() && r.at_wheel.is_none();
         if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
-        s.opened += (s.door - s.opened) * (dt * 16.0).min(1.0);
+        { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
         garage::lamps(&mut s, &garage, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
@@ -184,18 +186,28 @@ pub struct Mine {
     pub was: Option<Key>, pub car: Car, pub controls: Controls, pub horn: bool,
     /// Blows since the last picture, metres a second
     pub crash: Vec<f32>, /// the hardest of them, for whoever looks before the next step
-    blow: f32, stuck: f32, still: f32, touched: HashMap<Entity, f64>,
+    blow: f32, stuck: f32, pub still: f32, touched: HashMap<Entity, f64>,
+    /// The same blows for the bodywork: where and which way. `damage.rs` takes them
+    pub hits: Vec<Impact>, /// to be made as new, with a burning engine nobody drives on
+    pub mend: bool, pub halt: bool,
 }
 impl Mine {
-    pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), blow: 0.0, stuck: 0.0, still: 0.0, touched: HashMap::new() } }
+    pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), blow: 0.0, stuck: 0.0, still: 0.0, touched: HashMap::new(), hits: Vec::new(), mend: false, halt: false } }
     /// Another game knows this vehicle by that name
     pub fn instead_of(self, was: Option<Key>) -> Mine { Mine { was, ..self } }
     /// A blow from outside, N s, that is also heard and felt by the driver
     pub fn jolt(&mut self, push: Vec3, at: Vec3) {
-        let arm = std::array::from_fn(|i| (at.to_array()[i] as f64 - self.car.p[i]).clamp(-2.5, 2.5));
-        self.car.kick(push.to_array().map(f64::from), arm);
-        self.crash.push(push.length() / self.car.spec.mass as f32);
+        self.pushed(push.to_array().map(f64::from), at.to_array().map(f64::from));
+    }
+    fn pushed(&mut self, push: [f64; 3], at: [f64; 3]) {
+        let car = &mut self.car;
+        car.kick(push, std::array::from_fn(|i| (at[i] - car.p[i]).clamp(-2.5, 2.5)));
+        let l = push.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let (dv, o) = (l / car.spec.mass, car.origin());
+        self.crash.push(dv as f32);
         self.still = 0.0;
+        // whoever gave the blow is heard already, so this one has no speed
+        if dv > 0.7 && self.hits.len() < 16 { self.hits.push(Impact { dv, speed: 0.0, point: car.local(std::array::from_fn(|i| at[i] - o[i])), dir: car.local(push.map(|v| v / l)), ground: false }); }
     }
     /// Whether a blow was felt in the last step
     pub fn struck(&self) -> bool { self.blow > 0.3 }
@@ -215,6 +227,7 @@ impl Mine {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Robot(pub Controls);
 const PARKED: Controls = Controls { throttle: 0.0, brake: 0.0, steer: 0.0, handbrake: 1.0 };
+const WRECK: Controls = Controls { handbrake: 0.4, ..PARKED };
 
 /// Numbers for vehicles and people that this game puts into the city; never used twice
 #[derive(Resource, Default)]
@@ -235,7 +248,7 @@ impl Plugin for CarPlugin {
             .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, save: Res<crate::missions::save::Save>| { let mut g = Garage::new(&mut store, &mut images, &mut meshes); g.get(save.garage.own().kind()); commands.insert_resource(g); })
             .add_systems(Update, fleet.run_if(resource_exists::<Fleet>).run_if(in_state(crate::ui::Mode::Playing)))
             .add_systems(PreUpdate, (garage::arrive, garage::dress).chain())
-            .add_systems(Update, (seats, controls, crate::traffic::run, drive).chain().run_if(resource_exists::<Me>).in_set(Driving))
+            .add_systems(Update, (seats, controls, crate::traffic::run, drive, crate::damage::work).chain().run_if(resource_exists::<Me>).in_set(Driving))
             .add_systems(Update, stage.after(People::Move).in_set(People::After));
     }
 }
@@ -327,6 +340,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
             let (p, h) = (m.car.p, m.car.heading());
             let to = town.city.place_on_road(p[0], p[2]).unwrap_or([p[0], p[2], h]);
             m.car.reset(&town.city, to[0], to[1], to[2], 1e3);
+            m.mend |= driven && fix;
             m.stuck = 0.0;
         }
     }
@@ -344,21 +358,21 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
     // one that still runs on rails becomes a full car first
     for b in &blows { if b.push.iter().all(|v| v.abs() < 90000.0) && let Some(o) = all.iter().find(|o| !o.mine && o.key == Key { owner: id, number: b.car }) { streets.jolts.push((o.e, b.push.into(), b.at.into())); } }
     let mut back: Vec<(Entity, [f64; 3], Vec3)> = Vec::new(); // blows to other vehicles of this game
-    for (e, ride, mine, _) in &mut cars {
+    for (e, ride, mine, robot) in &mut cars {
         let Some(mut mine) = mine else { continue };
-        let Mine { car, controls, crash, still, touched, number, .. } = &mut *mine;
         // blows that another game has noticed first
-        for b in blows.iter().filter(|b| b.car == *number) {
-            let seen = all.iter().any(|o| o.key.owner == b.from && !o.mine && touched.get(&o.e).is_some_and(|t| clock - t < 0.15));
+        let number = mine.number;
+        for b in blows.iter().filter(|b| b.car == number) {
+            let seen = all.iter().any(|o| o.key.owner == b.from && !o.mine && mine.touched.get(&o.e).is_some_and(|t| clock - t < 0.15));
             if seen || b.push.iter().any(|v| v.abs() > 90000.0) { continue; }
             let j = b.push.map(f64::from);
-            car.kick(j, std::array::from_fn(|i| (b.at[i] as f64 - car.p[i]).clamp(-2.5, 2.5)));
-            crash.push((j.iter().map(|v| v * v).sum::<f64>().sqrt() / car.spec.mass) as f32);
-            *still = 0.0;
+            mine.pushed(j, b.at.map(f64::from));
         }
+        let halt = if !mine.car.alive { Some(WRECK) } else if mine.halt && robot { Some(Controls { brake: if mine.car.speed() > 0.5 { 1.0 } else { 0.0 }, ..PARKED }) } else { None };
+        let Mine { car, controls, crash, still, touched, hits, .. } = &mut *mine;
         // whatever stands with nobody in it sleeps until something touches it
         *still = if ride.driver().is_none() && car.v.iter().chain(&car.w).all(|v| v.abs() < 0.03) { *still + dt as f32 } else { 0.0 };
-        if *still < 1.5 { car.step(&town.city, dt, controls); }
+        if *still < 1.5 { car.step(&town.city, dt, halt.as_ref().unwrap_or(controls)); }
 
         let round = car.circles();
         let r = round.r;
@@ -393,20 +407,16 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
             touched.insert(o.e, clock);
         }
         touched.retain(|_, t| clock - *t < 1.0);
-        for i in car.impacts.drain(..) { crash.push(i.dv as f32); }
+        for i in car.impacts.drain(..) { crash.push(i.dv as f32); hits.push(i); }
     }
     for (to, push, at) in back {
         let Ok((_, _, Some(mut m), _)) = cars.get_mut(to) else { continue };
-        let arm = std::array::from_fn(|i| (at.to_array()[i] as f64 - m.car.p[i]).clamp(-2.5, 2.5));
-        m.car.kick(push, arm);
-        m.still = 0.0;
-        let dv = push.iter().map(|v| v * v).sum::<f64>().sqrt() / m.car.spec.mass;
-        m.crash.push(dv as f32);
+        m.pushed(push, at.to_array().map(f64::from));
     }
     for (_, mut r, m, robot) in &mut cars {
         let Some(mut m) = m else { continue };
         m.blow = m.crash.iter().copied().fold(0.0, f32::max);
-        let (car, on) = (&m.car, robot || r.driver().is_some());
+        let (car, on) = (&m.car, m.car.alive && (robot || r.driver().is_some()));
         r.key = Key { owner: id, number: m.number };
         r.vehicle.place = DVec3::from_array(car.origin());
         r.vehicle.heading = car.heading() as f32;

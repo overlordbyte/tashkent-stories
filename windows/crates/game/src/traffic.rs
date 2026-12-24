@@ -4,6 +4,7 @@
 //! to its own player, and a vehicle that comes closer to another player changes hands.
 
 use crate::car::{self, KINDS, Mine, Numbers, Robot};
+use crate::damage::Damage;
 use crate::city::{Eye, Town};
 use crate::garage::Garage;
 use crate::lan::{Guest, Net, Remote};
@@ -71,7 +72,7 @@ fn body(who: Who, r: &Ride) -> Solid {
 
 /// Drives everybody one step on and settles who is touched, who can go on and who changes hands
 pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Net>, me: Res<Me>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, mut numbers: ResMut<Numbers>, camera: Query<&Frustum, With<Camera3d>>,
-    people: Query<(Entity, &Person, Option<&Guest>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>)>) {
+    people: Query<(Entity, &Person, Option<&Guest>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>, &Damage)>) {
     let s = &mut *streets;
     let jolts = std::mem::take(&mut s.jolts);
     let (dt, id) = (time.delta_secs(), net.id());
@@ -88,7 +89,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     let mut others: Vec<Solid> = Vec::new();
     let mut guests = 0;
     let movers: Vec<(Entity, Vec3, Vec3, shared::physics::Circles, f32)> = cars.iter().filter(|c| c.3.is_some()).map(|(e, r, ..)| (e, r.vehicle.place.as_vec3(), r.vehicle.speed, r.spec().circles(), r.vehicle.heading)).collect();
-    for (e, mut ride, passing, mine, robot, remote, parked) in &mut cars {
+    for (e, mut ride, passing, mine, robot, remote, parked, damage) in &mut cars {
         let Some(mut p) = passing else {
             if remote && ride.rpm > 0.0 && ride.driver().is_none() && ride.vehicle.place.distance(centre) < REACH { guests += 1; }
             others.push(body(Who::Other(e.to_bits()), &ride));
@@ -128,7 +129,8 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         if hit { p.rest += dt; }
         if let Some(mut r) = robot { r.0 = Controls { throttle: 0.0, brake: if !hit { 0.0 } else if speed > 0.4 { 0.9 } else { 0.0 }, steer: 0.0, handbrake: if hit && speed.abs() < 1.0 { 1.0 } else { 0.0 } }; }
         let (id, stands) = (d.id, v.speed.length() < 0.3 && ride.turn.mul_vec3(Vec3::Y).y > 0.8);
-        ride.blink = if hit { 3 } else { 0 };
+        if !damage.fit() { d.stalled = true; }
+        ride.blink = if hit || d.stalled { 3 } else { 0 };
         if !d.stalled && !wanted.contains(&e) && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
             if s.traffic.rejoin(id) { debug!("{id} drives on after {:.1} s", p.rest); commands.entity(e).remove::<(Mine, Robot)>(); } else { p.rest = 0.5; }
         }
@@ -173,8 +175,8 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
 
     // ---------- vehicles of other games that are nearer to this player
     if players.is_empty() { return; }
-    for (e, mut r, passing, _, _, remote, _) in &mut cars {
-        if !remote || passing.is_some() || r.rpm <= 0.0 || r.driver().is_some() { continue; }
+    for (e, mut r, passing, _, _, remote, _, damage) in &mut cars {
+        if !remote || passing.is_some() || r.rpm <= 0.0 || r.driver().is_some() || !damage.fit() { continue; }
         let at = r.vehicle.place;
         let own = at.distance(centre);
         // clearly nearer, so that a vehicle between two players does not go to and fro

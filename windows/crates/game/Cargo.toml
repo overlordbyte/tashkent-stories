@@ -9,6 +9,7 @@ shared.workspace = true
 bytemuck = "1"
 flate2 = "1"
 half = "2"
+lewton = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
