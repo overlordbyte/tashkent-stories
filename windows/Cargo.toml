@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/client", "crates/host", "crates/shared"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+shared = { path = "crates/shared" }
