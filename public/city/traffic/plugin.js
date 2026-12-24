@@ -17,7 +17,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
   // A stopped car next to the player on foot is swapped for a full one that can be driven away
   function offer(dt) {
     const hero = game.hero; if (!hero || !hero.alive) return;
-    if (lent) { const c = lent.car; if (c.taken) { lent = null; return; } if (lent.ready) { c.step(dt, { handbrake: 1, brake: 1 }); if (hero.mode === 'move' && c.position.distanceTo(hero.position) > 9) { const o = { gid: lent.gid, model: lent.model, color: lent.color, x: c.position.x, y: c.position.y, z: c.position.z, heading: c.heading }; if (c.health > 70) traffic.give(o); drop(); } } return; }
+    if (lent) { const c = lent.car; if (c.taken) { lent = null; return; } if (lent.ready) { c.step(dt, { handbrake: 1 }); if (hero.mode === 'move' && c.position.distanceTo(hero.position) > 9) { const o = { gid: lent.gid, model: lent.model, color: lent.color, x: c.position.x, y: c.position.y, z: c.position.z, heading: c.heading }; if (c.health > 70) traffic.give(o); drop(); } } return; }
     if (hero.mode !== 'move' || (wait -= dt) > 0) return; wait = 0.15; let v = null, best = 3.4; for (const q of traffic.vehicles) { if (q.bus || q.two || q.own || q.empty || q.speed > 0.8 || q.stalled || !q.onRails) continue; const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } } if (!v) return;
     const me = (lent = { model: v.type, color: v.color, ready: false, car: null }); me.car = cars.createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: v.type, color: v.color, camera: game.camera }); me.car.color = v.color; me.car.object.visible = false; me.car.reset(0, 0, 0); v.dwell = 9;
     me.car.ready.then(() => { if (lent !== me) return; if (v.gone || !v.onRails) return drop(); const o = traffic.take(v); me.gid = o.gid; Object.assign(me.car, { plate: o.plate, streetType: v.type }); if (o.plate) traffic.fleet.tags.add(me.car); me.car.reset(o.x, o.z, o.heading); me.car.object.visible = true; me.car.step(0.016, { handbrake: 1 }); me.car.lights(NIGHT[game.time] > 0.2); me.ready = true; game.cars.push(me.car); }).catch(() => { if (lent === me) lent = null; });
@@ -28,11 +28,17 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     const C = game.cars; for (const c of traffic.fleet.tags) if (c.owned || (c !== game.car && !C.includes(c))) traffic.fleet.tags.delete(c); // the garage draws the plate of an owned car
     for (let i = C.length - 1; i >= 0; i--) if (C[i].traffic && C[i].gone) C.splice(i, 1); for (const v of traffic.vehicles) if (!v.listed) { v.listed = true; C.push(v); }
   }
+  // a motorcyclist comes off: he becomes a person who falls, gets up and walks away
+  const thrown = []; traffic.onThrow = (v, vel, dv) => {
+    v.empty = true; const s = Math.sin(v.heading), k = Math.cos(v.heading), p = game.crowd?.add?.({ x: v.position.x + k * 0.4 * v.side0, z: v.position.z - s * 0.4 * v.side0, face: v.heading }, { name: 'm2', wear: [] }); if (p) thrown.push({ p, vel: vel.multiplyScalar(dv > 9 ? 1 : 0.7), t: 1.5 });
+  };
+  function falls(dt) { for (let i = thrown.length - 1; i >= 0; i--) { const q = thrown[i]; if (q.p.ok && !q.p.dead) q.p.c.knockDown(q.vel); else if ((q.t -= dt) > 0 && !q.p.dead) continue; thrown.splice(i, 1); } }
+
   const plugin = {
     traffic, vehicles: traffic.vehicles, contact: true, credits,
     set onRedLight(f) { traffic.onRedLight = f; }, get onRedLight() { return traffic.onRedLight; }, set onHit(f) { traffic.onHit = f; }, get onHit() { return traffic.onHit; },
     step(dt) {
-      const p = game.player, hero = game.hero, foot = hero && !(hero.car && hero.mode !== 'toCar') ? hero : null; offer(dt);
+      const p = game.player, hero = game.hero, foot = hero && !(hero.car && hero.mode !== 'toCar') ? hero : null; offer(dt); falls(dt);
       const others = new Set(game.cars.filter((c) => !c.traffic)); for (const q of game.plugins || []) for (const c of q.cars || []) others.add(c); if (lent && !lent.ready) others.delete(lent.car);
       if (!traffic.sound.on && game.started) traffic.sound.start(game.car?.audio?.ctx); if (quiet !== game.quiet) traffic.sound.mute((quiet = game.quiet));
       traffic.step(dt, { center: p.position, cars: [...others], people: [...(game.crowd?.list || []).filter((q) => !q.c.car).map((q) => q.c), ...(game.others || []).filter((c) => !c.car && !c.riding && c.object.visible && game.modes?.together?.(c.playerId) !== false)], hero: foot, night: NIGHT[game.time] ?? 0, fx: game.car?.effects }); sync();
