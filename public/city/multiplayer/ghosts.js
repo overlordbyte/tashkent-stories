@@ -18,7 +18,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
   const file = (model, i) => { const u = `${root}car/${model}.lod${i}.glb`; if (!files.has(u)) files.set(u, loader.loadAsync(u).then((g) => g.scene, (e) => { console.warn('multiplayer car', e.message); return null; })); return files.get(u); };
   function buildCar(from, cfg, color) {
     const view = new T.Group(), src = from.clone(true), mats = new Map(), wheels = [], S = cfg.spec, own = (m) => { let c = mats.get(m); if (!c) { c = m.clone(); mats.set(m, c);
-      if (m.name === 'glass') Object.assign(c, { transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.6 }); if (m.name === 'paint' && color) c.color.set(color.slice(0, 7)); if (/^(tail|brake|lampsR)/.test(m.name)) { c.emissive = new T.Color('#ff1503'); c.emissiveIntensity = 0; } } return c; };
+      if (m.name === 'glass') Object.assign(c, { transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.6 }); if (m.name === 'paint' && color && color !== '#ppx') c.color.set(color.slice(0, 7)); if (/^(tail|brake|lampsR)/.test(m.name)) { c.emissive = new T.Color('#ff1503'); c.emissiveIntensity = 0; } } return c; };
     src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) { o.material = own(o.material); o.castShadow = !/glass|lens/.test(o.material.name); o.receiveShadow = true; } });
     if (cfg.bike) { // the front fork and wheel turn with the bars
       const part = {}, H = new T.Vector3(...cfg.pivots.steer); for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) { const n = src.getObjectByName(k), g = (part[k] = new T.Group()); if (!n) continue; const at = new T.Vector3(...cfg.pivots[k]); n.removeFromParent(); n.position.sub(at); g.add(n); g.position.copy(at); }
@@ -31,7 +31,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     return { view, wheels, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } }; // geometry is shared by all copies
   }
   /** What the owner changed in the garage: the plugin garage/ draws it on this copy. */
-  function dressed(built, model, color, level) { if (!built || !color || color.length < 8 || !game.garage?.dress) return built; try { const undo = game.garage.dress({ view: built.view, wheels: built.wheels.map((w) => w.spin), model, code: color, level }), free = built.free; built.free = () => { undo?.(); free(); }; } catch (e) { console.warn('multiplayer garage', e); } return built; }
+  function dressed(built, model, color, level) { if (built && color === '#ppx') { try { game.police.fleet.wear(built.view); } catch (e) { console.warn('multiplayer police', e); } return built; } if (!built || !color || color.length < 8 || !game.garage?.dress) return built; try { const undo = game.garage.dress({ view: built.view, wheels: built.wheels.map((w) => w.spin), model, code: color, level }), free = built.free; built.free = () => { undo?.(); free(); }; } catch (e) { console.warn('multiplayer garage', e); } return built; }
   function createGhostCar(id, model, color) {
     const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, dead = false, burnt = false, puff = 0, audio = null;
     const c = { object, position: object.position, velocity: new T.Vector3(), heading: 0, speed: 0, steer: 0, size: S.size, mass: S.mass, centre: S.bodyCentre || 0, seat: new T.Vector3(...cfg.seat), eye: new T.Vector3(...cfg.eye), wheel: cfg.wheel, health: 100, burning: false, wrecked: false, horn: false, braking: false, engine: false, remote: true, locked: true, onCrash: null, hitT: 0,
@@ -152,5 +152,5 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     const cars = [...list.values()].map((g) => g.car).filter(Boolean).sort((a, b) => a.distance - b.distance); cars.forEach((c, i) => c.listen(i < 2 && c.distance < 80 && (c.engine || c.burning)));
     fx?.update(dt);
   }
-  return { list, people, step, receive, remove, rename, dress, dispose() { for (const id of [...list.keys()]) remove(id); fx?.dispose(); } };
+  return { list, people, makeCar: createGhostCar, step, receive, remove, rename, dress, dispose() { for (const id of [...list.keys()]) remove(id); fx?.dispose(); } };
 }

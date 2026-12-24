@@ -17,8 +17,9 @@ async function give(name, request) {
   const list = await remember(); if (!list[name]) return fetch(request);
   const k = key(name), store = await caches.open(STORE), have = await store.match(k); if (have) return have;
   if (!under.has(k)) under.set(k, (async () => {
-    const r = await fetch(k); if (!r.ok) return r;
-    const b = await r.arrayBuffer(), out = new Response(b, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } });
+    let r = await fetch(k), b = r.ok && await r.arrayBuffer();
+    if (b?.byteLength !== list[name][1]) { r = await fetch(k, { cache: 'reload' }); if (!r.ok) return r; b = await r.arrayBuffer(); } // caught between two versions: the browser may hold the wrong answer for a year
+    const out = new Response(b, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } });
     if (b.byteLength === list[name][1]) await store.put(k, out.clone()).catch(() => {}); // a full disk is no reason to stop
     return out;
   })().finally(() => under.delete(k)));

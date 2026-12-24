@@ -1,0 +1,14 @@
+/* Games with friends of coop/: look as in game/hud.css */
+.cp{position:absolute;inset:0;pointer-events:none;color:#fff;font-family:"Oswald","Golos Text",sans-serif}
+.cp-top{position:absolute;left:50%;top:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:min(620px,46vw);padding:7px 16px;background:rgba(0,0,0,.72);border-radius:2px}
+.cp-time{font-size:26px;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums;color:#ffc65c}.cp-time:empty{display:none}.cp-time.low{color:#ff8a78}
+.cp-goal{margin:0;font-size:17px;line-height:1.3;text-wrap:balance}
+.cp-list{position:absolute;right:26px;top:112px;width:250px;margin:0;padding:0;list-style:none;display:grid;gap:3px}
+.cp-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:5px 12px;background:rgba(0,0,0,.6);border-radius:2px;font-size:16px;line-height:1.3}
+.cp-list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cp-list small{font-size:14px;color:#d8d9d6;white-space:nowrap}
+.cp-list li.on{box-shadow:inset 3px 0 #ffc65c}.cp-list li.done{opacity:.62}.cp-list li.done small{color:#9be08a}
+.cp-list i{grid-column:1/-1;height:4px;background:linear-gradient(90deg,#ff8a78 calc(var(--v)*100%),rgba(255,255,255,.2) 0)}
+.cp-note{position:absolute;left:50%;top:37%;transform:translateX(-50%);margin:0;padding:6px 18px;background:rgba(0,0,0,.72);border-radius:2px;font-size:22px;opacity:0;transition:opacity .2s;white-space:nowrap}
+.cp-note.on{opacity:1}.cp-note.good{color:#9be08a}.cp-note.bad{color:#ff8a78}
+@media(max-width:900px){.cp-list{width:190px;right:12px;top:84px}.cp-list li{font-size:14px;padding:3px 8px}.cp-list small{font-size:12px}.cp-goal{font-size:14px}.cp-time{font-size:20px}.cp-top{top:8px;padding:5px 10px}.cp-note{font-size:17px;white-space:normal;width:80vw;text-align:center}}
+@media(prefers-reduced-motion:reduce){.cp-note{transition:none}}

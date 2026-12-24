@@ -8,6 +8,7 @@ import { createOnline } from './online.js';
 import { createPeers } from './peers.js';
 import { createVoice } from './voice.js';
 import { createRide } from './ride.js';
+import { createCops } from './cops.js';
 import { createShare, shareCrowd, shareSky, shareTraffic } from './share.js';
 
 const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4, within = (v, a, b) => Math.min(b, Math.max(a, v || 0));
@@ -27,11 +28,11 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const ride = createRide({ THREE, game, ghosts, online, names });
   // everybody in my world with their place, and one city shared with them
   const world = new Map(), around = () => { world.clear(); for (const [id, p] of where) if (together(id)) world.set(id, ghosts.list.get(id) || p); for (const [id, g] of ghosts.list) if (!world.has(id)) world.set(id, g); return world; };
-  const share = createShare({ online, peers, me: () => me?.id, players: () => world, position: () => (game.player || game.car).position }); peers.hooks.message = share.message; let streets = null, walkers = null; const sky = shareSky({ game, online });
+  const share = createShare({ online, peers, me: () => me?.id, players: () => world, position: () => (game.player || game.car).position }); peers.hooks.message = share.message; let streets = null, walkers = null, cops = null; const sky = shareSky({ game, online });
   function shareCity(dt) { around(); const t = game.traffic?.traffic; if (t?.guest && t !== streets?.of) { streets?.stop(); streets = { of: t, ...shareTraffic({ share, traffic: t, types: t.fleet.types, riders: () => game.couriers?.riders, player: { me: () => me?.id, linked: peers.up } }) }; }
-    const c = game.crowd; if (c?.looks && c !== walkers?.of) { walkers?.stop(); walkers = { of: c, ...shareCrowd({ share, crowd: c, player: { at: () => game.player.position, linked: peers.up } }) }; } sky.step(dt, !!me && world.size > 0); if (me) share.step(dt); }
+    const c = game.crowd; if (c?.looks && c !== walkers?.of) { walkers?.stop(); walkers = { of: c, ...shareCrowd({ share, crowd: c, player: { at: () => game.player.position, linked: peers.up } }) }; } sky.step(dt, !!me && world.size > 0); if (game.police?.fleet && !cops) cops = createCops({ THREE, game, ghosts, online, share, me: () => me?.id }); cops?.step(dt); if (me) share.step(dt); }
   const hide = () => { if (document.hidden) share.leave(); }; document.addEventListener('visibilitychange', hide);
-  const lines = setInterval(() => { if (!me || !game.started) return; const p = game.player.position, ids = voice.wants(); [...world].map(([id, q]) => [id, Math.hypot(q.x - p.x, q.z - p.z)]).filter(([, d]) => d < 320).sort((a, b) => a[1] - b[1]).slice(0, 8).forEach(([id]) => ids.add(id)); peers.want(ids); }, 500);
+  const lines = setInterval(() => { if (!me || !game.started) return; const p = game.player.position, ids = voice.wants(); if (game.modes?.match) for (const p of game.modes.match.players) if (p.id !== me.id) ids.add(p.id); [...world].map(([id, q]) => [id, Math.hypot(q.x - p.x, q.z - p.z)]).filter(([, d]) => d < 320).sort((a, b) => a[1] - b[1]).slice(0, 8).forEach(([id]) => ids.add(id)); peers.want(ids); }, 500);
   const keyed = (e) => { if (e.code === 'KeyN' && !e.repeat && game.started && !/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) { const was = voice.live; voice.toggle().then((on) => { if (on || was) game.say(on ? 'Mikrofon yoqildi' : 'Mikrofon oʻchirildi'); }); }; }; addEventListener('keydown', keyed);
 
   line = connect(url, (d) => {
@@ -69,7 +70,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     c.on('hit', (e) => mine(e) && landed(e)); c.on('melee', (e) => mine(e) && landed(e));
   }
   function landed(e) { // all pellets of one shotgun blast travel as one message for each target
-    const t = e.target; if (!t?.remote) return; if (!pellets) { pellets = new Map(); queueMicrotask(() => { for (const m of pellets.values()) line.send(m); pellets = null; }); }
+    const t = e.target; if (!t?.remote) return; if (typeof t.playerId !== 'number') return void t.struck?.(e); if (!pellets) { pellets = new Map(); queueMicrotask(() => { for (const m of pellets.values()) line.send(m); pellets = null; }); }
     if (e.kind === 'person') { const m = pellets.get(t); if (m) m.damage = Math.min(100, m.damage + e.damage); else pellets.set(t, { t: 'hit', to: t.playerId, region: e.region, damage: Math.min(100, Math.max(0, e.damage)), weapon: e.weapon }); }
     else if (e.position) { const m = pellets.get(t); if (m) m.n++; else { t.object.updateMatrixWorld(); pellets.set(t, { t: 'dent', to: t.playerId, weapon: e.weapon, at: t.object.worldToLocal(e.position.clone()).toArray().map(r2), n: 1 }); } }
   }
@@ -148,7 +149,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const renamed = () => line.again(); addEventListener('tg-account', renamed);
   const dots = (g, X, Y, r, label) => { for (const [id, p] of where) { if (!together(id) || game.modes?.shows?.(id) === false) continue; const q = ghosts.list.get(id) || p, x = X(q.x), y = Y(q.z); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = '#7b3fe4'; g.strokeStyle = '#fff'; g.lineWidth = r / 3; g.fill(); g.stroke(); if (label) { g.font = '600 14px "Golos Text", sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(names.get(id) || '', x, y - 13); g.fillStyle = '#4b1fa6'; g.fillText(names.get(id) || '', x, y - 13); } } };
   return {
-    ghosts, share, peers, get me() { return me; }, names, where, line,
+    ghosts, share, peers, get cops() { return cops; }, get me() { return me; }, names, where, line,
     step(dt) {
       arms(); wear(); if (!placed) { placed = true; const now = performance.now(); safe = now + 5000; arrive(now); } settle(performance.now()); for (const id of [...ghosts.list.keys()]) if (!together(id)) ghosts.remove(id); ghosts.step(dt, performance.now()); voice.step(dt); ride.step(dt); shareCity(dt); const car = game.car, hero = game.hero;
       for (const g of ghosts.list.values()) {
@@ -157,7 +158,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
       }
     },
     onReset() { placed = false; }, onUse: ride.onUse, useHint: ride.useHint, camera: ride.camera,
-    drawMini(g, X, Y, k) { dots(g, X, Y, 9 / k); }, drawMap(g, X, Y) { dots(g, X, Y, 7, true); },
-    dispose() { clearInterval(ticker); removeEventListener('tg-account', renamed); clearInterval(lines); removeEventListener('keydown', keyed); document.removeEventListener('visibilitychange', hide); streets?.stop(); walkers?.stop(); share.close(); ride.dispose(); voice.close(); peers.close(); looks?.(); if (game.voiceChat === voice) game.voiceChat = null; line.stop(); online.close(); if (game.online === online) game.online = null; ghosts.dispose(); panel.dispose(); },
+    drawMini(g, X, Y, k) { dots(g, X, Y, 9 / k); cops?.drawMini(g, X, Y); }, drawMap(g, X, Y) { dots(g, X, Y, 7, true); },
+    dispose() { clearInterval(ticker); removeEventListener('tg-account', renamed); clearInterval(lines); removeEventListener('keydown', keyed); document.removeEventListener('visibilitychange', hide); streets?.stop(); walkers?.stop(); cops?.dispose(); share.close(); ride.dispose(); voice.close(); peers.close(); looks?.(); if (game.voiceChat === voice) game.voiceChat = null; line.stop(); online.close(); if (game.online === online) game.online = null; ghosts.dispose(); panel.dispose(); },
   };
 }

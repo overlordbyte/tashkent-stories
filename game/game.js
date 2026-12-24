@@ -234,8 +234,13 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. ' + FIX : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. ' + FIX : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
   }
   // The car and the person are separate modules with their own files; without them the map still works with a simple car.
+  // While a new version goes online a file can be missing for a moment: ask again after a while. The query is there because a browser may remember that a module failed.
+  async function load(u) {
+    for (let n = 0; ; n++) try { return await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u + (n ? '?again=' + n : ''), document.baseURI).href); }
+    catch (e) { if (n === 2 || e instanceof SyntaxError) throw e; console.warn('again', u, e); await new Promise((ok) => setTimeout(ok, n ? 4000 : 1500)); }
+  }
   async function cast() {
-    const load = (u) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), o = { THREE, GLTFLoader, scene, city, camera: cam, light: quality === 'low' };
+    const o = { THREE, GLTFLoader, scene, city, camera: cam, light: quality === 'low' };
     const [a, b] = await Promise.allSettled([
       (async () => { const c = makeCar ? makeCar({ ...o, base }) : (await load('car/car.js')).createCar(o); await c.ready; return c; })(),
       (async () => { const [m, v] = await Promise.all([load('character/character.js'), load('character/sound.js')]); voice = v.createCharacterSound(); const h = m.createCharacter({ ...o, base: base + 'character/', sound: voice }); await h.ready; return h; })()]);
@@ -249,7 +254,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const api = { carry(x, y, z, turn = 0) { focus.x += x; focus.y += y; focus.z += z; yaw += turn; }, below: false, THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, menu, say, travel, take, release, shed, steady, free: () => free(), grab: () => grab(), setTime, clock, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; } };
   async function extras() {
     const list = await fetch(base + 'plugins.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    for (const u of list) try { const m = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
+    for (const u of list) try { const m = await load(u), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
   }
   let staff = false, turns = 0, shown = -1; const LOOKS = 12;
   async function shaders() {

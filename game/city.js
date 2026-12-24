@@ -250,7 +250,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, collide, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     get choyxona() { return tea; },

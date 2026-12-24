@@ -22,7 +22,7 @@ export function createShare({ online, peers, me, players, position }) {
   function send() {
     const t = now(), all = [...players()]; if (!all.length) return;
     for (const kind of kinds.values()) {
-      const out = []; for (const o of kind.list()) { if (o.guest || o.gone || o.lone) continue; o.gid ||= fresh(); o.epoch ??= 1; const p = kind.at(o), still = Math.hypot(p.x - (o.toldX ?? 1e9), p.z - (o.toldZ ?? 1e9)) < 0.02 && kind.mark(o) === o.toldMark; if (still && t - o.told < SLOW * 1000) continue; o.now = t; out.push(o); }
+      const out = []; for (const o of kind.list()) { if (o.guest || o.gone === true || o.lone) continue; o.gid ||= fresh(); o.epoch ??= 1; const p = kind.at(o), still = Math.hypot(p.x - (o.toldX ?? 1e9), p.z - (o.toldZ ?? 1e9)) < 0.02 && kind.mark(o) === o.toldMark; if (still && t - o.told < SLOW * 1000) continue; o.now = t; out.push(o); }
       for (const [id, q] of all) {
         const list = out.filter((o) => dist(kind.at(o), q) < (kind.see || SEE)); if (!list.length) continue; const most = Math.floor(1100 / (6 + kind.size));
         if (peers.up(id)) { for (let i = 0; i < list.length; i += most) put(id, state(kind, list.slice(i, i + most), q.x, q.z)); }

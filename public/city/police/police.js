@@ -24,11 +24,11 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   // ---------- on screen
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = url(base + 'police.css'); document.head.append(css);
   const hud = document.createElement('div'); hud.className = 'tp-stars'; hud.setAttribute('role', 'status'); hud.innerHTML = `<div aria-hidden="true">${STAR.repeat(5)}</div><span></span>`; const panel = document.createElement('div'); panel.className = 'tp-bust'; panel.innerHTML = '<b></b><span></span>'; game.hud.append(panel, hud); let popT = 0;
-  function showStars() { hud.classList.toggle('on', stars > 0 && !bust); hud.classList.toggle('lost', stars > 0 && hidden > 1.5); hud.querySelectorAll('svg').forEach((s, i) => s.classList.toggle('lit', i < stars)); const t = !stars ? '' : hidden > 1.5 ? 'Politsiya sizni qidiryapti' : `Qidiruv darajasi: ${stars}`; if (hud.lastChild.textContent !== t) hud.lastChild.textContent = t; }
+  function showStars() { const own = stars, away = own ? null : me.driver?.(); if (away) { hud.classList.toggle('on', !bust); hud.classList.remove('lost'); hud.querySelectorAll('svg').forEach((s, i) => s.classList.toggle('lit', i < away)); const t = `Qidiruv darajasi: ${away}`; if (hud.lastChild.textContent !== t) hud.lastChild.textContent = t; return; } hud.classList.toggle('on', stars > 0 && !bust); hud.classList.toggle('lost', stars > 0 && hidden > 1.5); hud.querySelectorAll('svg').forEach((s, i) => s.classList.toggle('lit', i < stars)); const t = !stars ? '' : hidden > 1.5 ? 'Politsiya sizni qidiryapti' : `Qidiruv darajasi: ${stars}`; if (hud.lastChild.textContent !== t) hud.lastChild.textContent = t; }
 
   // ---------- breaking the rules
   function crime(points = 1, atLeast = 1, text = '') {
-    if (!enabled || bust || !game.started || !game.hero?.alive) return; const was = stars; heat = Math.min(5, Math.max(heat + points, atLeast)); stars = Math.max(stars, Math.floor(heat + 1e-6)); hidden = 0; if (stars > was) { if (!was) { chase = 0; blockT = 14; wait = 0; mark(); } hud.classList.add('up'); popT = 0.5; if (text) game.say(text, 3.5); } showStars(); }
+    if (!enabled || bust || !game.started || !game.hero?.alive || me.passOn?.(points, atLeast, text)) return; const was = stars; heat = Math.min(5, Math.max(heat + points, atLeast)); stars = Math.max(stars, Math.floor(heat + 1e-6)); hidden = 0; if (stars > was) { if (!was) { chase = 0; blockT = 14; wait = 0; mark(); } hud.classList.add('up'); popT = 0.5; if (text) game.say(text, 3.5); } showStars(); }
   function clear() { ticket = null; heat = stars = 0; hidden = 0; trail.clear(); lift(); for (const u of units) { u.job = 'leave'; u.car.siren = false; } showStars(); }
   function mark() { const p = game.player; last.x = p.position.x; last.z = p.position.z; last.heading = p.heading; last.v = Math.abs(p.speed || 0); }
   // may this unit's crew see the player? a short walk along the line of sight
@@ -54,7 +54,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function addUnit(job) { const r = job === 'patrol' ? spot(85, 170) : spot(95, 190); if (!r) return false; const car = pool.pop(), u = { car, job, driver: createDriver(car, { city }), route: null, routeT: Math.random(), slot: units.length, man: null, lostT: 0, sight: false, goal: null, lod: -1, vx: 0, vz: 0 }; put(u, r, job === 'patrol' ? 10 : 14); units.push(u); if (job === 'patrol') u.lookT = 0; return true; }
   function dropUnit(u) { const i = units.indexOf(u); if (i >= 0) units.splice(i, 1); if (u.man) { u.man.object.visible = false; men.push(u.man); u.man = null; } u.car.siren = false; show(u.car, false); u.car.reset(u.car.position.x, u.car.position.z, 0); pool.push(u.car); }
   function manage(dt) {
-    const p = game.player.position, table = game.touch ? UNITS_PHONE : UNITS, need = !enabled ? 0 : table[stars];
+    const p = game.player.position, table = game.touch ? UNITS_PHONE : UNITS, need = !enabled || (!stars && me.covered?.()) ? 0 : table[stars];
     for (const u of [...units]) { const d = gap(u.car.position, p), far = d > (stars ? (u.sight ? 260 : 185) : 230), shown = onScreen(u.car.position.x, u.car.position.z) && d < 230;
       if (u.car.wrecked && (u.deadT = (u.deadT || 0) + dt) > 25 && !shown) { dropUnit(u); u.deadT = 0; continue; }
       if (u.job === 'leave' && !u.man && d > 70 && !shown) { dropUnit(u); continue; }
@@ -167,7 +167,10 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   const dot = (g, x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = r * 0.45; g.fill(); g.stroke(); };
   function drawMini(g, X, Y, k) { if (stars && hidden > 1.5) { g.beginPath(); g.arc(X(last.x), Y(last.z), Math.min(60, (90 + hidden * 5) * 0.075), 0, 7); g.fillStyle = 'rgba(42,99,255,.28)'; g.fill(); } for (const u of units) if (!u.car.wrecked && u.job !== 'patrol') dot(g, X(u.car.position.x), Y(u.car.position.z), 3.4, u.job === 'leave' ? '#5b76b8' : Math.floor(clock * 3 + u.slot) % 2 ? '#d8322a' : '#1f55e0'); }
 
-  const me = { step, drawMini, crime, clear, drawMap(g, X, Y) { for (const u of units) if (stars && !u.car.wrecked) dot(g, X(u.car.position.x), Y(u.car.position.z), 7, '#1f55e0'); },
+  // For multiplayer/cops.js, which shows my units to others and theirs to me. passOn(points, atLeast, text): I sit in a friend's car, the stars are theirs;
+  // driver(): stars of whoever drives me; covered(): another player's patrol is here already
+  const me = { units, fleet, passOn: null, driver: null, covered: null, hire: () => createOfficer({ THREE: T, GLTFLoader, clone, scene, city, base: game.base + 'character/' }),
+    step, drawMini, crime, clear, drawMap(g, X, Y) { for (const u of units) if (stars && !u.car.wrecked) dot(g, X(u.car.position.x), Y(u.car.position.z), 7, '#1f55e0'); },
     canTravel() { if (!stars && !bust) return true; game.say('Politsiya quvyapti, hozir boshqa joyga oʻtib boʻlmaydi', 3); return false; },
     onReset() { trail.clear(); for (const u of units) u.routeT = 0; },
     camera(dt) { if (!bust || bust.moved) return false; const p = game.player.position; bust.a += dt * 0.16; let r = 6.5; for (let k = 2; k < 6.6; k += 0.5) if (city.collide(p.x + Math.sin(bust.a) * k, p.z + Math.cos(bust.a) * k, 0.4, 1.5)) { r = k - 0.5; break; } camera.position.set(p.x + Math.sin(bust.a) * r, p.y + 2.6, p.z + Math.cos(bust.a) * r); camera.lookAt(p.x, p.y + 1, p.z); return true; },
