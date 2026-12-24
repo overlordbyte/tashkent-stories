@@ -5,6 +5,7 @@ import { createTrees } from './trees.js';
 import { createDetail } from './detail.js';
 import { createMilliy, SORI } from './milliy.js';
 import { createSigns } from './signs.js';
+import { createLandmarks } from './landmarks.js';
 import { Buf, Grid, G1, G2, edge, createTiles } from './tiles.js';
 
 export { HOURS, QUALITY };
@@ -68,6 +69,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const signs = createSigns({ THREE, q }); scene.add(signs.group);
   function teaWalls(t) { for (const s of tea) if (Math.floor(s.x / TS) === t.i && Math.floor(s.z / TS) === t.j) { const c = Math.cos(s.heading), n = Math.sin(s.heading), at = (x, z) => [s.x + x * c + z * n - t.X, s.z - x * n + z * c - t.Z]; for (const [x, z, a, b, h] of [[0, 0, SORI.half, SORI.half, SORI.top], [0, 0, ...SORI.table], ...milliy.solids]) { const p = [at(x - a, z - b), at(x + a, z - b), at(x + a, z + b), at(x - a, z + b)]; p.forEach((e, i) => { const f = p[(i + 1) % 4]; edge(t, e[0], e[1], f[0], f[1], h); }); } } }
   const teaFloor = (x, z) => { for (const s of tea) { const dx = x - s.x, dz = z - s.z; if (dx * dx + dz * dz > 40) continue; const c = Math.cos(s.heading), n = Math.sin(s.heading), X = dx * c - dz * n, Z = dx * n + dz * c; if (Math.abs(Z) < SORI.half && Math.abs(X) < SORI.half || Math.abs(Z - 0.2) < SORI.half && Math.abs(X - 3.7) < SORI.half) return SORI.top; } return 0; };
+  const places = createLandmarks({ THREE, GLTFLoader, base, parent: root, uni, shadows, radius });
   let version = 0;
   const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; return t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] === 1; };
 
@@ -136,7 +138,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     while (queue.length && performance.now() - t0 < budget && (budget > 5 || sent < 1.2e6)) { const t = queue[0], s = t.dead ? null : t.gen.next(); if (!s || s.done) { t.gen = null; queue.shift(); } else sent += s.value || 0; }
     if (blockV !== version) { blockV = version; blocks = [...tiles.values()].flatMap((t) => (t.done ? t.trees : [])); }
     lampLight(x, z); const ex = camera ? camera.position.x : x, ez = camera ? camera.position.z : z; if (++beat % 6 === 0 || budget > 5) for (const t of tiles.values()) for (const c of t.cells) c.m.visible = (c.x - ex) ** 2 + (c.z - ez) ** 2 < c.far * c.far * eased;
-    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value);
+    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value); places.update(ex, ez);
     ground.position.set(x, 0, z); bed.position.set(x, -0.04, z); sky.position.set(x, 0, z);
     uni.time.value = performance.now() / 1000;
     if (camera) camera.getWorldDirection(dirV); else dirV.set(0, 0, 0); dirV.y = 0; if (dirV.lengthSq() > 1e-4) dirV.normalize();
@@ -259,6 +261,6 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
     addModel(m) { models.push(m); },
-    dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
+    dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }

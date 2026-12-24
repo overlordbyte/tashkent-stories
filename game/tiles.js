@@ -111,6 +111,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     const [k, hd, s] = b, H = hd / 10, rings = b.slice(3).map(ring);
     if (area2(rings[0]) < 0) rings[0].reverse();
     for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
+    if (k === 9) { for (const r of rings) r.forEach((p, i) => { const q = r[(i + 1) % r.length]; edge(tile, p[0], p[1], q[0], q[1], H); }); return; } // a well-known place: landmarks.js draws it
     const floors = Math.max(1, Math.round(H / 3.1)), sheds = k === 0 || k === 5;
     const lay = k === 0 ? 1 : k === 1 ? (floors <= 5 ? pick([2, 9, 9, 3, 2], s) : pick([2, 2, 3, 10], s)) : k === 2 ? (floors <= 5 && s % 5 === 0 ? 9 : 3) : k === 3 ? 4 : k === 4 ? (floors > 2 && s % 4 === 0 ? 10 : 5) : k === 5 ? 6 : 7;
     const wall = rgb(pick(lay === 9 ? BRICK : WALLS[k], s)), roof = rgb(pick(ROOFS[k], s >> 1)), roofS = 20 + (sheds ? SURF.roof : SURF.bitumen), cem = rgb('#b5afa3');

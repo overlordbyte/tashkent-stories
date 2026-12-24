@@ -11,7 +11,7 @@ async function keeper(files) {
 }
 
 /** What every game needs in its first minute; the rest comes while driving. */
-const FIRST = /^[a-z]+\.json$|^tex\/|\.(js|css)$|^teleminora\.glb$|^character\/(motion|people|person)\.|^car\/(cobalt|jawa\.lod1)|^(?!car\/).*\.lod2\.glb$|^car\/(nexia|bus|kuryer[12])\.lod2|^missions\/roads|^minds\/|^traffic\/nav\/index/;
+const FIRST = /^[a-z]+\.json$|^tex\/|^landmarks\/|\.(js|css)$|^teleminora\.glb$|^character\/(motion|people|person)\.|^car\/(cobalt|jawa\.lod1)|^(?!car\/).*\.lod2\.glb$|^car\/(nexia|bus|kuryer[12])\.lod2|^missions\/roads|^minds\/|^traffic\/nav\/index/;
 
 /** Downloads the first files, eight at a time. onPart(0..1) counts bytes. */
 async function download(files, onPart) {
