@@ -24,10 +24,11 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var wall_n: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var noise_t: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var smooth_s: sampler;
 
 fn metres(l: i32) -> f32 { var m = array<f32, 8>(5.0, 2.2, 2.4, 4.4, 3.0, 2.0, 2.0, 3.0); return m[l]; }
 fn h21(q: vec2<f32>) -> f32 { var p = fract(q * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-fn noi(p: vec2<f32>, d: vec4<f32>, k: vec2<f32>) -> f32 { return textureSampleGrad(noise_t, smp, p * k, d.xy * k, d.zw * k).r; }
+fn noi(p: vec2<f32>, d: vec4<f32>, k: vec2<f32>) -> f32 { return textureSampleGrad(noise_t, smooth_s, p * k, d.xy * k, d.zw * k).r; }
 
 // Colour relative to the average; a second, turned copy hides the repeats. d: how p changes from pixel to pixel
 fn surf_colour(l: i32, p: vec2<f32>, d: vec4<f32>, far: f32) -> vec3<f32> {
@@ -153,7 +154,7 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
                 o.colour *= mix(1.0, select(1.16, 0.74, fract(id * 91.0) > 0.35), smoothstep(-px, px, m) * fdc);
                 o.colour *= 1.0 - 0.35 * smoothstep(0.035 + px, 0.0, abs(m)) * fdc;
             }
-            let wig = textureSampleLevel(noise_t, smp, p * 0.13, clamp(log2(dist * 0.1), 0.0, 6.0)).r - 0.5;
+            let wig = textureSampleLevel(noise_t, smooth_s, p * 0.13, clamp(log2(dist * 0.1), 0.0, 6.0)).r - 0.5;
             let c1 = abs(q.y - 4.5 - wig * 2.4 - (x - 0.5) * (id - 0.5) * 3.0); let c2 = abs((x - 0.5) * 3.4 + (id - 0.5) * 1.4 + wig * 1.3); // across the lane, and along it
             let cr = max(select(0.0, smoothstep(0.022 + px, 0.0, c1), id < 0.4), select(0.0, smoothstep(0.018 + px * 0.6, 0.0, c2), id > 0.3 && id < 0.62));
             o.colour *= 1.0 - 0.5 * cr * fdc * smoothstep(0.3, 0.5, n1);
@@ -161,7 +162,7 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
     }
     if l == 2 {
         o.colour = mix(o.colour, o.colour * vec3(1.3, 1.1, 0.85), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.4);
-        let trod = smoothstep(0.56, 0.68, textureSampleLevel(noise_t, smp, p * 0.067 + 0.31, clamp(log2(dist * 0.05), 0.0, 7.0)).r + (n1 - 0.5) * 0.3); // trodden earth between the grass
+        let trod = smoothstep(0.56, 0.68, textureSampleLevel(noise_t, smooth_s, p * 0.067 + 0.31, clamp(log2(dist * 0.05), 0.0, 7.0)).r + (n1 - 0.5) * 0.3); // trodden earth between the grass
         o.colour = mix(o.colour, vec3(0.21, 0.165, 0.11) * (0.6 + dot(c, vec3(0.3))), trod * 0.55 * (1.0 - far));
     }
     if l >= 1 && l <= 3 && dist < 40.0 { // fallen leaves

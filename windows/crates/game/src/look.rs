@@ -1,6 +1,6 @@
 //! How the city looks: pictures, materials, sky, sunlight, and the quality levels. After `look.js` of the browser game.
 
-use crate::pak;
+use crate::{bc, pak};
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver};
@@ -44,7 +44,7 @@ pub struct Values {
 
 static VALUES: [Values; 4] = [
     Values { view: 1000.0, trees: 90.0, dress: 80.0, grass: 0.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 1, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
-    Values { view: 1500.0, trees: 170.0, dress: 130.0, grass: 28.0, fine: 0.7, facade: 512, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
+    Values { view: 1500.0, trees: 170.0, dress: 130.0, grass: 28.0, fine: 0.7, facade: 1024, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
     Values { view: 2200.0, trees: 260.0, dress: 190.0, grass: 45.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
     Values { view: 3200.0, trees: 400.0, dress: 260.0, grass: 60.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
 ];
@@ -157,11 +157,12 @@ pub struct CityExt {
     #[texture(102, dimension = "2d_array")]
     surf_n: Handle<Image>,
     #[texture(103, dimension = "2d_array")]
+    #[sampler(106)]
     wall_c: Handle<Image>,
     #[texture(104, dimension = "2d_array")]
     wall_n: Handle<Image>,
     #[texture(105)]
-    #[sampler(106)]
+    #[sampler(107)]
     noise: Handle<Image>,
     kind: Kind,
 }
@@ -275,7 +276,7 @@ pub fn with_mips(layer: &[u8], w: u32, h: u32, gamma: bool, out: &mut Vec<u8>) -
 }
 
 /// Layers of equal size as one picture. `shrink`: leave out this many of the largest sizes.
-fn stack(layers: Vec<Vec<u8>>, w: u32, h: u32, gamma: bool, shrink: u32, array: bool) -> Image {
+fn stack(layers: Vec<Vec<u8>>, w: u32, h: u32, gamma: bool, shrink: u32, array: bool, two: bool) -> Image {
     let n = layers.len() as u32;
     let done: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
         let jobs: Vec<_> = layers.iter().map(|l| s.spawn(move || { let mut o = Vec::new(); let m = with_mips(l, w, h, gamma, &mut o); (o, m) })).collect();
@@ -293,16 +294,29 @@ fn stack(layers: Vec<Vec<u8>>, w: u32, h: u32, gamma: bool, shrink: u32, array: 
         address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default()
     });
+    bc::press(&mut im, std::thread::available_parallelism().map_or(4, |n| n.get()), two);
     im
 }
 
-fn sheet(name: &str, gamma: bool, most: u32, array: bool) -> Image {
+/// Only one channel of the clouds of light and dark is read, and never at a flat angle that would need more than smooth steps
+fn noise() -> Image {
+    let p = photo("tex/noise.jpg");
+    let ((w, h), mut all) = (p.dimensions(), Vec::new());
+    let mips = with_mips(p.as_raw(), w, h, false, &mut all);
+    let mut im = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::R8Unorm, RenderAssetUsages::RENDER_WORLD);
+    im.data = Some(all.into_iter().step_by(4).collect());
+    im.texture_descriptor.mip_level_count = mips;
+    im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mipmap_filter: ImageFilterMode::Linear, ..ImageSamplerDescriptor::linear() });
+    im
+}
+
+fn sheet(name: &str, gamma: bool, most: u32, array: bool, two: bool) -> Image {
     let p = pak::Parts::<Sheet>::open(name);
     let Sheet { w, h, layers } = p.head;
     let one = (w * h * 4) as usize;
     let list = p.bytes(0).chunks_exact(one).map(<[u8]>::to_vec).collect::<Vec<_>>();
     assert_eq!(list.len() as u32, layers);
-    stack(list, w, h, gamma, (w / most).max(1).ilog2(), array)
+    stack(list, w, h, gamma, (w / most).max(1).ilog2(), array, two)
 }
 
 const SURFACES: [&str; 8] = ["asphalt", "paving", "grass", "soil", "concrete", "plaster", "roof", "bitumen"];
@@ -318,7 +332,7 @@ fn webp(name: &str) -> image::RgbaImage {
 pub fn picture(file: &[u8]) -> Image {
     let p = image::load_from_memory_with_format(file, image::ImageFormat::WebP).expect("a whole picture").to_rgba8();
     let (w, h) = p.dimensions();
-    stack(vec![p.into_raw()], w, h, true, 0, false)
+    stack(vec![p.into_raw()], w, h, true, 0, false, false)
 }
 /// Branches and bark: the left half of the picture is the colour, the right half says what is solid
 fn leaves() -> Image {
@@ -330,7 +344,7 @@ fn leaves() -> Image {
         let (colour, solid) = line.split_at(row);
         for (c, s) in colour.as_chunks::<4>().0.iter().zip(solid.as_chunks::<4>().0) { out.extend([c[0], c[1], c[2], s[0]]); }
     }
-    stack(vec![out], w, h, true, 0, false)
+    stack(vec![out], w, h, true, 0, false, false)
 }
 /// Colours of the famous buildings, and how rough they are: what is a little see-through in the picture is glass
 fn landmarks() -> [Image; 2] {
@@ -339,7 +353,7 @@ fn landmarks() -> [Image; 2] {
     let rough = p.as_raw().as_chunks::<4>().0.iter().flat_map(|c| { let glass = (2.0 - c[3] as f32 / 127.5).clamp(0.0, 1.0); [0, ((0.82 - 0.66 * glass) * 255.0) as u8, 0, 255] }).collect();
     let mut colour = p.into_raw();
     for c in colour.as_chunks_mut::<4>().0 { c[3] = 255; }
-    [stack(vec![colour], w, h, true, 0, false), stack(vec![rough], w, h, false, 0, false)]
+    [stack(vec![colour], w, h, true, 0, false, false), stack(vec![rough], w, h, false, 0, false, false)]
 }
 
 struct Pictures { surf_c: Image, surf_n: Image, wall_c: Image, wall_n: Image, noise: Image, leaf: Image, leaf_far: Image, street: Image, sign: Image, plate: Image, tea: Image, grass: Image, landmark: [Image; 2], mean: [Vec4; 8] }
@@ -356,17 +370,15 @@ fn pictures(facade: u32) -> Pictures {
                 let n = (list[i].len() / 4) as f64;
                 Vec4::new((a[0] / n) as f32, (a[1] / n) as f32, (a[2] / n) as f32, 1.0).max(Vec4::splat(0.004))
             });
-            (stack(list, size, size, gamma, 0, true), mean)
+            (stack(list, size, size, gamma, 0, true, false), mean)
         };
         let (c, n) = (s.spawn(surfaces("c", true)), s.spawn(surfaces("n", false)));
-        let (wc, wn) = (s.spawn(move || sheet("tex/wall_c", true, facade, true)), s.spawn(move || sheet("tex/wall_n", false, facade, true)));
-        let (l, f) = (s.spawn(leaves), s.spawn(|| sheet("tex/leaf_far", true, 1024, false)));
+        let (wc, wn) = (s.spawn(move || sheet("tex/wall_c", true, facade, true, false)), s.spawn(move || sheet("tex/wall_n", false, facade, true, true)));
+        let (l, f) = (s.spawn(leaves), s.spawn(|| sheet("tex/leaf_far", true, 1024, false, false)));
         let marks = s.spawn(landmarks);
-        let [street, sign, plate] = ["street", "sign", "plate"].map(|n| s.spawn(move || { let p = webp(&format!("tex/{n}.webp")); let (w, h) = p.dimensions(); stack(vec![p.into_raw()], w, h, true, 0, false) }));
-        let noise = photo("tex/noise.jpg");
-        let (w, h) = noise.dimensions();
+        let [street, sign, plate] = ["street", "sign", "plate"].map(|n| s.spawn(move || { let p = webp(&format!("tex/{n}.webp")); let (w, h) = p.dimensions(); stack(vec![p.into_raw()], w, h, true, 0, false, false) }));
         let (surf_c, mean) = c.join().unwrap();
-        Pictures { surf_c, mean, surf_n: n.join().unwrap().0, wall_c: wc.join().unwrap(), wall_n: wn.join().unwrap(), leaf: l.join().unwrap(), leaf_far: f.join().unwrap(), street: street.join().unwrap(), sign: sign.join().unwrap(), plate: plate.join().unwrap(), tea: sheet("tex/tea", true, 1024, false), grass: sheet("tex/grass", true, 1024, false), landmark: marks.join().unwrap(), noise: stack(vec![noise.into_raw()], w, h, false, 0, false) }
+        Pictures { surf_c, mean, surf_n: n.join().unwrap().0, wall_c: wc.join().unwrap(), wall_n: wn.join().unwrap(), leaf: l.join().unwrap(), leaf_far: f.join().unwrap(), street: street.join().unwrap(), sign: sign.join().unwrap(), plate: plate.join().unwrap(), tea: sheet("tex/tea", true, 1024, false, false), grass: sheet("tex/grass", true, 1024, false, false), landmark: marks.join().unwrap(), noise: noise() }
     })
 }
 
@@ -456,6 +468,7 @@ fn finish(mut commands: Commands, mut task: ResMut<Painting>, look: Res<Look>, q
     let Some(p) = block_on(poll_once(&mut task.0)) else { return };
     commands.remove_resource::<Painting>();
     painted.0 = true;
+    debug!("the pictures of the city are there");
     let [surf_c, surf_n, wall_c, wall_n, noise, leaf, leaf_far] = [p.surf_c, p.surf_n, p.wall_c, p.wall_n, p.noise, p.leaf, p.leaf_far].map(|i| images.add(i));
     for h in look.all() {
         let Some(mut m) = city.get_mut(h) else { continue };

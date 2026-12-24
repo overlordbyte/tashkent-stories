@@ -140,6 +140,8 @@ fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loadin
     for e in &root { commands.entity(e).despawn(); }
     next.set(Mode::Menu);
     crate::trouble::shown();
+    let [was, now] = crate::bc::saved();
+    info!("pictures so far: {} MB, {} MB as they are kept", was >> 20, now >> 20);
 }
 
 fn typing(mut events: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut settings: ResMut<Settings>, mode: Res<State<Mode>>) {
