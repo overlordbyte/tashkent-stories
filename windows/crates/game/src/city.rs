@@ -247,8 +247,7 @@ fn groves(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, models: 
         if g.near.is_empty() && d < v.trees {
             let near = g.trees.iter().flat_map(|t| [0, 1].map(|lod| {
                 commands.spawn((Mesh3d(models.0[lod][t.kind].clone()), models.1[lod][t.kind], MeshMaterial3d(look.leaf.clone()), MeshTag::new(t.tint),
-                    // one model turns into the other point by point over 6 m; only leaves can do this, as only their depth pass knows about it
-                    if lod == 0 { VisibilityRange { start_margin: 0.0..0.0, end_margin: fine - 3.0..fine + 3.0, use_aabb: false } } else { VisibilityRange { start_margin: fine - 3.0..fine + 3.0, end_margin: 5000.0..5000.0, use_aabb: false } },
+                    if lod == 0 { VisibilityRange::abrupt(0.0, fine) } else { VisibilityRange::abrupt(fine, 5000.0) },
                     Transform { translation: at.translation + Vec3::new(t.at[0], 0.0, t.at[1]), rotation: Quat::from_rotation_y(t.turn), scale: t.scale })).id()
             })).collect();
             g.near = near;
