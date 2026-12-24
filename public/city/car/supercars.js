@@ -19,7 +19,7 @@ const CARS = {
 export function supercar(id, dims = {}) {
   const c = CARS[id], wheel = { radius: .35, mass: 42, ...dims.wheel }, base = {
     mass: c.mass, cgHeight: .44, frontWeight: c.front, wheelbase: 2.68, halfTrack: .83, size: { length: 4.6, width: 2.0, height: 1.2 }, ride: [2.3, 2.5], roll: .035, mu: c.mu, dragArea: c.drag,
-    drive: c.drive, driveFront: .38, tc: .85, vector: 1, rearGrip: c.drive === 'rear' ? 1.12 : 1.06, lsd: 4, downforce: c.down, downFront: .42, brakeFront: .6, ...dims, wheel,
+    drive: c.drive, driveFront: .38, tc: .85, vector: 1, rearGrip: c.drive === 'rear' ? 1.12 : 1.06, lsd: 4, downforce: c.down, downFront: .42, brakeFront: .72, ...dims, wheel,
   };
   base.brakeTorque = c.mass * 9.81 * 2.1 * wheel.radius; const spin = c.top / 3.6 / wheel.radius * 30 / Math.PI; // wheel rpm at top speed
   if (c.electric) { const finalDrive = 8.2; return vehicle({ ...base, peakTorque: 1350, electric: { power: c.kw * 1000, topRpm: spin * finalDrive * 1.03 }, gears: [1], reverse: 1, finalDrive }); }

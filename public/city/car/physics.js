@@ -53,6 +53,7 @@ export function vehicle(o) {
   };
 }
 
+const SIDE = 1.45; // sideGrip of a car whose spec does not name one
 export const SURFACES = {
   asphalt: { mu: 1, rolling: 1, rough: 0.0022, wave: 0.9 },
   paving: { mu: 0.93, rolling: 1.3, rough: 0.005, wave: 0.35 },
@@ -93,7 +94,7 @@ export const CHAZOR = vehicle({
 });
 export const BUS = vehicle({
   mass: 13800, cgHeight: 1.05, frontWeight: .38, wheelbase: 6.58, halfTrack: 1.10, halfTrackRear: .936, bodyCentre: -.286, size: { length: 13.4, width: 2.6, height: 3.6 }, wheel: { radius: .531, mass: 190 }, ride: [1.15, 1.2], roll: .085, mu: .80, brakeFront: .48,
-  dragArea: 5.2, rolling: .009, peakTorque: 900, electric: { power: 260000, topRpm: 7400 }, drive: 'rear', gears: [1], reverse: 1, finalDrive: 17.5, steerLock: .72,
+  dragArea: 5.2, calm: .75, rearGrip: 1.08, rolling: .009, peakTorque: 900, electric: { power: 260000, topRpm: 7400 }, drive: 'rear', gears: [1], reverse: 1, finalDrive: 17.5, steerLock: .72,
 });
 
 /**
@@ -278,6 +279,24 @@ export class CarPhysics {
     return turb * this.ratio * s.finalDrive * (turb > 0 ? s.efficiency : 1);
   }
 
+  // What the driver's hands do with the wheel. Steer asks for a rate of turn: at walking pace that is an angle of the wheels, at speed
+  // it is what the tyres can hold. The hands turn the front wheels to the slip that gives this rate, ease off before they push wide,
+  // and catch the tail when it steps out. Holding the wheel at a fixed angle instead makes a fast car wag and answer late.
+  hands(v, lateral, yaw) {
+    const q = this.spec; this.vector = q.vector ?? .3;
+    // sideways grip as a share of the grip ahead: more than a street tyre has, so that a fast car turns as a player expects. The extra part
+    // acts at the height of the centre of mass (see the tyre force below), so it neither rolls the body further nor tips a tall vehicle over
+    this.side = q.sideGrip ?? (q.mass > 5000 ? 1.2 : SIDE);
+    const s = this.spec, W = this.wheels, T = s.tyre, L = s.wheelbase, a = W[0].z, b = -W[2].z, calm = (1 + (s.calm || 1)) / 2 * (this.tow ? .55 : 1), side = this.side, road = (SURFACES[W[0].surface]?.mu ?? 1);
+    const l = W[0].load + W[2].load, r0 = W[1].load + W[3].load, tip = 1 - .6 * clamp((Math.abs(l - r0) / Math.max(l + r0, 1) - .74) / .26, 0, 1); // ease off when the inner wheels grow light
+    const most = (v < 0 ? .35 : 1) * calm * tip * .93 * T.mu * side * road * (G + (s.downforce || 0) * v * v / s.mass), push = Math.abs(this.steer), way = Math.sign(this.steer), part = push * (2 - push), slow = way * Math.min(s.steerLock * push, Math.atan(L * most * part / Math.max(v * v, 1)) + .03 * push), k = clamp((v - 3) / 4, 0, 1);
+    let rate = way * Math.min(Math.abs(v) * Math.tan(s.steerLock * push) / L, most * part / Math.max(Math.abs(v), 1)); this.asked = rate; if (!k) return slow; // half the lock already asks for three quarters of the grip
+    const tail = Math.atan2(lateral - yaw * b, v), room = T.peakAngle * (1.05 + 4.5 * this.handbrake); if (Math.abs(tail) > room) rate += 6 * (tail - Math.sign(tail) * room);
+    const grips = T.mu * side * road * (W[0].load + W[1].load), need = (s.mass * b / L * v * rate + s.inertia[1] * 7 * (rate - yaw) / a) / Math.max(grips, s.mass), r = clamp(need, -.985, .985);
+    const slip = Math.sign(r) * Math.tan(Math.asin(Math.abs(r)) / 1.48) / 1.786 * T.peakAngle, d = clamp(Math.atan2(lateral + yaw * a, v) + slip, -s.steerLock, s.steerLock);
+    return slow + (d - slow) * k;
+  }
+
   // One-speed electric drive: full torque from rest, then constant power, and gentle braking on lift-off
   motor(base, h) {
     const s = this.spec, wm = Math.max(0, base), dir = this.gear < 0 ? -1 : 1, rpm = wm * 30 / Math.PI; this.air += (this.throttle - this.air) * h * 16; this.ratio = dir; this.rpm = rpm; this.we = wm;
@@ -294,13 +313,9 @@ export class CarPhysics {
     this.brake = approach(this.brake, clamp(ctl.brake || 0, 0, 1), h * (ctl.brake > this.brake ? 5.5 : 9));
     this.handbrake = approach(this.handbrake, clamp(ctl.handbrake || 0, 0, 1), h * 9);
     const want = clamp(ctl.steer || 0, -1, 1);
-    this.steer = approach(this.steer, want, h * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 4.6 : 3.1) / (1 + av * .012));
+    this.steer = approach(this.steer, want, h * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 8 : 5));
     const lateral = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = this.w[0] * R[1] + this.w[1] * R[4] + this.w[2] * R[7];
-    const calm = (s.calm || 1) * (this.tow ? .55 : 1), hold = s.vector ? .86 * s.tyre.mu * (G + (s.downforce || 0) * v * v / s.mass) : 8.2, reachable = Math.min(s.steerLock, Math.atan(s.wheelbase * hold * calm / Math.max(v * v, 1)) + (s.vector ? .055 : .085) * calm); // calm below 1: a tall vehicle that must not be thrown about
-    // caster turns the wheels toward the direction of travel, as when the driver lets the wheel slide in a skid
-    const drift = v > 4 ? clamp(Math.atan2(lateral + yaw * W[0].z, v), -.5, .5) * Math.min(1, (v - 4) / 6) : 0;
-    const d = clamp(this.steer * reachable + drift * .6, -s.steerLock, s.steerLock);
-    this.steerAngle = d;
+    const d = this.steerAngle = approach(this.steerAngle || 0, this.hands(v, lateral, yaw), h * 7);
 
     // ---- engine and gearbox
     // front: the share of the torque that goes to the front axle
@@ -321,7 +336,7 @@ export class CarPhysics {
     if (s.downforce) { const N = s.downforce * v * v; for (const [w, k] of [[W[0], s.downFront ?? .45], [W[2], 1 - (s.downFront ?? .45)]]) { const f = -N * k; add(R[1] * f, R[4] * f, R[7] * f, R[2] * w.z, R[5] * w.z, R[8] * w.z); } }
     // the springs are set for the air pushing down, so the body does not sink at speed
     const press = (s.downforce || 0) * v * v / 2, aero = [press * (s.downFront ?? .45), press * (1 - (s.downFront ?? .45))];
-    const ux = R[1], uy = R[4], uz = R[7], lk = s.mass / 1180; let grounded = 0;
+    const ux = R[1], uy = R[4], uz = R[7], lk = s.mass / 1180, side = this.side; let grounded = 0;
     for (let i = 0; i < 4; i++) {
       const w = W[i], a = w.front ? 0 : 1, o = W[i ^ 1];
       const rx = R[0] * w.x + R[1] * (w.rest + w.y) + R[2] * w.z, ry = R[3] * w.x + R[4] * (w.rest + w.y) + R[5] * w.z, rz = R[6] * w.x + R[7] * (w.rest + w.y) + R[8] * w.z;
@@ -364,11 +379,11 @@ export class CarPhysics {
         const most = 1 + 9 * Math.min(1, Math.hypot(avx, w.omega * re, vy) / 2.5);
         if (sl > most) { const q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
         const mu = T.mu * (w.front ? 1 : s.rearGrip || 1) * sf.mu * Math.max(.6, 1 - T.loadSens * (load / (2900 * lk) - 1)) * (1 - soft * .30 - w.rim * .28);
-        const F = mu * load * grip(sl), q = sl > 1e-6 ? F / sl : 0; Fx = a1 * q; Fy = a2 * q;
+        const F = mu * load * grip(sl), q = sl > 1e-6 ? F / sl : 0; Fx = a1 * q; Fy = a2 * q * side;
         const still = Math.max(0, 1 - avx / 2.5); // tyre rubber damping, needed near standstill
-        if (still > 0) { Fx += sx * 900 * lk * still; Fy += sy * 1500 * lk * still; const t = Math.hypot(Fx, Fy), m = mu * load; if (t > m) { Fx *= m / t; Fy *= m / t; } }
+        if (still > 0) { Fx += sx * 900 * lk * still; Fy += sy * 1500 * lk * still; const t = Math.hypot(Fx, Fy), m = mu * load; if (t > m * side) { Fx *= m / t; Fy *= m / t; } }
         w.slip = sl; w.slipSpeed = Math.hypot(sx, vy); w.power = Math.hypot(Fx, Fy) * w.slipSpeed;
-        add(hx * Fx + lx * Fy, hy * Fx + ly * Fy, hz * Fx + lz * Fy, ax, ay, az);
+        const Fo = Fy / side, Fe = Fy - Fo; add(hx * Fx + lx * Fo, hy * Fx + ly * Fo, hz * Fx + lz * Fo, ax, ay, az); add(lx * Fe, ly * Fe, lz * Fe, ax - ux * (ax * ux + ay * uy + az * uz), ay - uy * (ax * ux + ay * uy + az * uz), az - uz * (ax * ux + ay * uy + az * uz));
         // the normal force tilts with the ground: add its part across the strut
         const hxn = nx - up * ux, hyn = ny - up * uy, hzn = nz - up * uz; add(hxn * load, hyn * load, hzn * load, ax, ay, az);
       } else { w.ux *= .98; w.uy *= .98; w.slip = 0; w.slipSpeed = 0; w.power = 0; }
@@ -401,7 +416,7 @@ export class CarPhysics {
 
     this.tow?.pull(this, add, fx, fz);
     // torque vectoring (vector 0..1): the driven wheels turn the car to the yaw rate the steering asks for and damp any swing
-    if (s.vector && grounded > 2 && av > 4) { const most = s.tyre.mu * s.mass * G * s.halfTrack * .55 * s.vector, rate = clamp(this.steer * Math.min(av * Math.tan(s.steerLock) / s.wheelbase, hold * .92 / av) * Math.sign(v), -2.2, 2.2), M = clamp((rate - yaw) * s.inertia[1] * 7 * s.vector, -most, most); tx += R[1] * M; ty += R[4] * M; tz += R[7] * M; }
+    if (this.vector && grounded > 2 && av > 4 && !this.handbrake) { const most = s.tyre.mu * s.mass * G * s.halfTrack * .55 * this.vector, rate = clamp(this.asked * Math.sign(v), -2.2, 2.2), M = clamp((rate - yaw) * s.inertia[1] * 7 * this.vector, -most, most); tx += R[1] * M; ty += R[4] * M; tz += R[7] * M; }
     // ---- integrate
     const m = s.mass, I = s.inertia, V = this.v;
     this.G[0] += ((R[0] * fx + R[3] * fy + R[6] * fz) / m - this.G[0]) * h * 12; this.G[2] += ((R[2] * fx + R[5] * fy + R[8] * fz) / m - this.G[2]) * h * 12;
