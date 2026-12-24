@@ -164,7 +164,7 @@ pub fn pavement(town: &Town, x: f64, z: f64, side: f64) -> Option<DVec3> {
         let e = edge(town, x, z)?;
         if (e - side).abs() < 0.5 {
             let y = town.city.height_at(x, z, 0.0);
-            return (y.abs() < 0.4 && town.city.collide(x, z, 0.5, y + 0.9).is_none() && !town.city.inside(x, z)).then_some(DVec3::new(x, y, z));
+            return (y.abs() < 0.4 && town.city.collide(x, z, 0.5, y + 0.9).is_none()).then_some(DVec3::new(x, y, z));
         }
         let g = slope(town, x, z)?;
         x += g[0] * (side - e);
@@ -198,11 +198,13 @@ pub mod tests {
     }
     const DT: f32 = 1.0 / 60.0;
 
+    fn library() -> &'static (Rig, Arc<Library>) {
+        static ONE: std::sync::OnceLock<(Rig, Arc<Library>)> = std::sync::OnceLock::new();
+        ONE.get_or_init(|| { let motion = motion::load(); let rig = Rig::new(&motion, &motion.rest, 1.0); let lib = Arc::new(Library::new(motion, &rig)); (rig, lib) })
+    }
     pub fn somebody() -> Body {
-        let motion = motion::load();
-        let rig = Rig::new(&motion, &motion.rest, 1.0);
-        let lib = Arc::new(Library::new(motion, &rig));
-        let mut b = Body::new(&lib, rig, false, None, HERO, 5);
+        let (rig, lib) = library();
+        let mut b = Body::new(lib, rig.clone(), false, None, HERO, 5);
         b.stand(DVec3::ZERO, 0.0);
         b
     }
@@ -237,6 +239,51 @@ pub mod tests {
             while b.mode != Mode::Seat && t < 6.0 { let m = b.mode; b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); let v = b.joint(5) - was; let j = (v - vel).length(); if j > pop && t > 0.0 { pop = j; at = t; if j > 0.05 { println!("RES   head jumps {:.0} cm at {t:.2} s, {m:?} to {:?}", j * 100.0, b.mode); } } was = b.joint(5); vel = v; t += DT; }
             println!("RES enter from {:.0} deg: in after {t:.2} s, biggest head jump {:.0} cm at {at:.2}", a.to_degrees(), pop * 100.0);
         }
+    }
+
+    /// Gestures follow each other without a jerk, and one that is over starts anew
+    #[test]
+    fn gestures_follow_each_other() {
+        let mut b = somebody();
+        let lib = library().1.clone();
+        let (mut was, mut speed, mut most) = ([DVec3::ZERO; motion::N], [DVec3::ZERO; motion::N], 0.0f64);
+        for i in 0..3000 {
+            if b.act_left() < 0.3 { let list = &lib.acts[0].says[i / 1000]; b.act = Some(list[(i / 97) % list.len()]); }
+            b.step(DT, &default(), &Flat, &[], None);
+            whole(&b);
+            for j in 0..motion::N { let p = b.joint(j); let v = p - was[j]; if i > 2 { most = most.max((v - speed[j]).length()); } (was[j], speed[j]) = (p, v); }
+        }
+        assert!(most < 0.06, "a joint jumps {most} m");
+    }
+
+    /// Trees, lamps and streets are not in a building
+    #[test]
+    fn the_city_is_outside() {
+        let (city, things, _) = crate::city::ground();
+        let t = std::time::Instant::now();
+        let wrong: Vec<_> = things.iter().step_by(things.len() / 1500).filter(|p| city.inside(p[0], p[1])).collect();
+        println!("RES {} of 1500 trees and lamps are in buildings, {:?} each, {:?}", wrong.len(), t.elapsed() / 1500, &wrong[..wrong.len().min(8)]);
+        assert!(wrong.len() < 15);
+        let out = wrong.iter().filter(|p| city.way_out(p[0], p[1]).is_some()).count();
+        assert_eq!(out, wrong.len());
+    }
+
+    /// What sixty walking people cost a picture
+    #[test] #[ignore]
+    fn cost() {
+        let t = std::time::Instant::now();
+        let mut all: Vec<Body> = (0..60).map(|i| { let (rig, lib) = library(); let mut b = Body::new(lib, rig.clone(), i % 2 == 1, Some(lib.ways.walks[i % 2][i % 3]), body::STREET, i as u32); b.stand(DVec3::new(i as f64 * 3.0, 0.0, 0.0), i as f32); b.near = i < 20; b }).collect();
+        println!("RES sixty bodies made in {:?}", t.elapsed());
+        for (what, go) in [("standing", Vec2::ZERO), ("walking", Vec2::Y)] {
+            let (mut all_t, mut worst) = (0.0f32, 0.0f32);
+            for f in 0..600 {
+                let t = std::time::Instant::now();
+                for (i, b) in all.iter_mut().enumerate() { let a = (f / 90 + i) as f32; let go = if go == Vec2::ZERO { go } else { Vec2::new(a.sin(), a.cos()) }; b.step(DT, &Want { go, pace: Pace::Walk, ..default() }, &Flat, &[], None); b.events.clear(); }
+                let e = t.elapsed().as_secs_f32() * 1000.0; all_t += e; worst = worst.max(e);
+            }
+            println!("RES {what}: {:.2} ms a picture for sixty, worst {worst:.2}", all_t / 600.0);
+        }
+        println!("RES {:?} takes and moments", all[0].lib_size());
     }
 
     #[test] #[ignore]
@@ -372,6 +419,7 @@ pub mod tests {
             // the head is under the roof, the hands of the driver are on the wheel
             let head = b.shape.p[motion::bone::HEAD];
             assert!(head.y < k.cabin.size.z - 0.12 && head.x.abs() < 0.55 && head.x.signum() == k.cabin.side(n), "{head}");
+            for _ in 0..24 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); } // from the door to the wheel
             if n == 0 { for s in 0..2 { let h = b.shape.p[motion::bone::side(motion::bone::HAND, s)]; assert!(h.distance(k.cabin.wheel) < 0.32, "{h}"); } }
             assert!(b.leave(&ride));
             let mut t = 0.0;

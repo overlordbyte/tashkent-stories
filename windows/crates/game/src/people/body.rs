@@ -161,6 +161,7 @@ impl Body {
     }
 
     /// Puts the person somewhere, whole and standing
+    #[cfg(test)] pub fn lib_size(&self) -> (usize, usize) { self.lib.book.size() }
     pub fn stand(&mut self, place: DVec3, heading: f32) {
         (self.place, self.heading, self.dir) = (place, heading, heading);
         (self.speed, self.velocity, self.up_speed, self.grounded) = (0.0, Vec3::ZERO, 0.0, true);
@@ -574,11 +575,23 @@ impl Body {
 
     /// A recording for standing still, faded in and out
     fn acting(&mut self, dt: f32) {
-        if let Some(a) = self.act && self.act_now != Some(a) && self.act_w < 0.02 { self.act_now = Some(a); self.act_t = self.dice.roll() * self.lib.motion.clips[a].length; }
+        // a gesture is played from its beginning, and only once the person stands; the others are recordings that go round
+        let (stands, clips) = (self.source == Source::Stand, &self.lib.motion.clips);
+        if let Some(a) = self.act && self.act_now != Some(a) && (self.act_w < 0.02 || stands) {
+            if self.act_w >= 0.02 { self.fresh = 0.16; } // from one gesture straight to the next
+            self.act_now = Some(a);
+            self.act_t = if clips[a].tags.is_empty() { self.dice.roll() * clips[a].length } else { 0.0 };
+        }
         self.act_t += dt;
+        if let Some(a) = self.act_now && !clips[a].tags.is_empty() {
+            if !stands { self.act_t = 0.0; } else if self.act_t > clips[a].length - 0.04 { self.act_t = 0.0; self.fresh = 0.2; }
+        }
         let on = self.act.is_some() && self.act == self.act_now;
         self.act_w = (self.act_w + if on { dt } else { -dt } * 2.2).clamp(0.0, 1.0);
     }
+
+    /// Seconds until the gesture is over
+    pub fn act_left(&self) -> f32 { self.act.map_or(0.0, |a| { let l = self.lib.motion.clips[a].length; if self.act_now == Some(a) { l - self.act_t.rem_euclid(l) } else { l } }) }
 
     /// The pose of this moment, before breath and looks. From one source to another it glides
     fn source(&mut self, to: Source, dt: f32, motor: Motor, go: Vec2, goal: f32, quick: f32) {
@@ -637,11 +650,11 @@ impl Body {
         let (book, scale, sex) = (&lib.book, self.rig.scale, self.woman as usize);
         let turned = |v: Vec2, a: f32| { let (s, c) = a.sin_cos(); Vec2::new(v.x * c + v.y * s, v.y * c - v.x * s) };
         self.walker.wait -= dt;
-        let sudden = (go - self.was_go).length() > 0.5;
+        let sudden = (go - self.was_go).length() > 0.5 && self.paces.0[1] > 4.0; // the street follows a moment later, not all in the same picture
         let end = !new && { let t = book.at(sex, &self.walker.spot); self.walker.spot.f + 2.0 >= book.frames(t) };
         if new || sudden || end || self.walker.wait <= 0.0 {
             self.was_go = go;
-            self.walker.wait = if self.near { 0.1 } else { 0.25 };
+            self.walker.wait = if self.near { 0.1 } else { 0.25 } * if self.paces.0[1] > 4.0 { 1.0 } else { self.dice.between(0.8, 1.4) };
             let mut q: Moment = [0.0; WIDE];
             if !new { q = book.moment(sex, &self.walker.spot); } else if self.shown_dt > 0.0 { // so far something else was played: measured on the body
                 let (mut a, mut b) = (Shape::default(), Shape::default());
@@ -734,7 +747,7 @@ impl Body {
             self.idle_t -= length;
             self.idle_next -= length;
             if self.idling != self.idle { self.idling = self.idle; }
-            else if self.idle_next < 0.0 && !self.woman { self.idle_next = self.dice.between(8.0, 22.0); self.idling = lib.breaks[(self.dice.roll() < 0.5) as usize]; }
+            else if self.idle_next < 0.0 && !self.woman { self.idle_next = self.dice.between(8.0, 22.0); self.idling = lib.breaks[self.dice.below(lib.breaks.len())]; }
         }
         let length = m.clips[self.idling].length;
         m.sample(self.idling, self.idle_t, scale, &mut self.pose, true, false);

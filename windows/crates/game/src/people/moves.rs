@@ -15,7 +15,7 @@ pub struct Facts { pub stance: [[f32; 2]; 2], middle: [Quat; N], lift: [f32; 40]
 
 pub struct Library {
     pub motion: Motion, pub ways: Gaits, /// starts, stops, turns and all steady walking, to be searched
-    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub phones: Vec<ClipId>,
+    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 5], pub sit: ClipId, pub ups: [ClipId; 4], pub phones: Vec<ClipId>,
     /// What men and women do while they stand: talking, listening, alone, with a telephone
     pub acts: [Acts; 2],
 }
@@ -23,7 +23,9 @@ pub struct Library {
 pub struct Gaits { facts: HashMap<ClipId, Facts>, pub gaits: [[Gait; 5]; 2],
     /// Ways of walking of men and women in the street: which gait it stands for, and the recording
     pub walks: [Vec<(usize, Gait)>; 2] }
-pub struct Acts { pub talk: [ClipId; 2], pub listen: ClipId, pub alone: Vec<(ClipId, bool)>, pub phone: [ClipId; 2] }
+pub struct Acts { pub talk: [ClipId; 2], pub listen: ClipId, pub alone: Vec<(ClipId, bool)>, pub phone: [ClipId; 2],
+    /// Of two who talk: what the one who speaks does and what the other one does, in an ordinary, a merry and an angry talk
+    pub says: [Vec<ClipId>; 3], pub hears: [Vec<ClipId>; 3], pub bye: ClipId }
 
 const REF: f32 = 0.16;
 /// Longer strides, higher knees and stronger arms, not just quicker feet
@@ -52,13 +54,18 @@ impl Library {
         let w = |v: &[(usize, &str, f32)]| v.iter().map(|(i, n, speed)| (*i, Gait { clip: motion.id(n), speed: *speed })).collect::<Vec<_>>();
         let walks = [w(&[(1, "walk", 1.4), (1, "walkN2", 1.35), (1, "walkN3", 1.4), (1, "walkCool", 1.05), (0, "walkStroll", 0.69), (1, "walkFast2", 2.0)]), w(&[(1, "fWalk", 1.29), (1, "fWalkN1", 1.21), (1, "fWalkN2", 1.32), (1, "fWalkCool", 0.95), (0, "fWalkStroll", 0.85), (1, "fWalkSure", 1.15)])];
         let id = |n: &str| motion.id(n);
+        let ids = |v: &[&str]| v.iter().map(|n| id(n)).collect::<Vec<_>>();
         let acts = [
-            Acts { talk: [id("talk"), id("talk2")], listen: id("listen"), alone: vec![(id("wait"), false), (id("wait"), false), (id("scratch"), true), (id("stretch"), true), (id("shakeLeg"), true)], phone: [id("phone"), id("text")] },
-            Acts { talk: [id("fTalk"), id("fTalk2")], listen: id("fListen"), alone: vec![(id("fWait"), false), (id("fWait"), false), (id("fLook"), true), (id("fHair"), true)], phone: [id("fPhone"), id("fText")] },
+            Acts { talk: [id("talk"), id("talk2")], listen: id("listen"), alone: vec![(id("wait"), false), (id("wait"), false), (id("scratch"), true), (id("stretch"), true), (id("shakeLeg"), true), (id("yawn1"), true), (id("cough2"), true), (id("look1"), true), (id("think1"), true), (id("nervous1"), true), (id("dust1"), true)], phone: [id("phone"), id("text")],
+                says: [ids(&["talk", "talk2", "talkOpen", "talkRelaxed", "pointRight", "pointLeft", "shrug1", "think1"]), ids(&["talkExcited", "talk2", "talkOpen", "laughLow", "laughLoud", "clap1"]), ids(&["quarrel1", "quarrel2", "angry1", "deny2"])],
+                hears: [ids(&["listen", "listen3", "listen3", "agree1", "agree2", "deny1", "shrug1"]), ids(&["laughLow", "laughLoud", "listen3", "agree1"]), ids(&["deny1", "deny2", "listen", "angry1", "shrug1"])], bye: id("wave1") },
+            Acts { talk: [id("fTalk"), id("fTalk2")], listen: id("fListen"), alone: vec![(id("fWait"), false), (id("fWait"), false), (id("fLook"), true), (id("fHair"), true), (id("fLook2"), true), (id("fCough1"), true), (id("fThink1"), true), (id("fNervous1"), true)], phone: [id("fPhone"), id("fText")],
+                says: [ids(&["fTalk", "fTalk2", "fTalkOpen", "fTalkRelaxed", "fPointRight", "fPointLeft", "fShrug1", "fThink1"]), ids(&["fTalkExcited", "fTalk2", "fTalkOpen", "fLaughLoud", "fCheer1"]), ids(&["fQuarrel1", "fQuarrel2", "fDeny2"])],
+                hears: [ids(&["fListen", "fListen2", "fListen2", "fAgree1", "fAgree2", "fDeny1", "fShrug1"]), ids(&["fLaughLoud", "fListen2", "fAgree1", "fAgree2"]), ids(&["fDeny1", "fDeny2", "fListen", "fShrug1"])], bye: id("fWave1") },
         ];
         let facts = motion.walks().map(|c| (c, facts(&motion, rig, c))).collect();
         let phones = acts.iter().flat_map(|a| a.phone).collect();
-        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2")], id("sit"), ["upBack2", "upSide2", "upProne3", "upProne"].map(id));
+        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2"), id("look1"), id("dust1"), id("think1")], id("sit"), ["upBack2", "upSide2", "upProne3", "upProne"].map(id));
         let ways = Gaits { facts, gaits, walks };
         let book = Book::new(&mut motion, rig, &ways);
         Library { ways, book, idle, breaks, sit, ups, phones, acts, motion }
