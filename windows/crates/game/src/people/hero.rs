@@ -65,7 +65,8 @@ pub fn seat_near(at: DVec3, rides: impl Iterator<Item = (Entity, Ride)>) -> Opti
     let mut best = None;
     let mut low = 5.0;
     for (e, r) in rides {
-        if r.vehicle.speed.length() > 1.5 { continue; }
+        // one of the traffic, with its driver in it
+        if r.vehicle.speed.length() > 1.5 || r.rpm > 0.0 && r.driver().is_none() { continue; }
         for n in 0..r.cabin.seats.len().min(4) {
             if r.people[n].is_some() || n > 0 && r.driver().is_none() { continue; }
             let d = r.vehicle.outside(r.cabin.door(n as u8)).distance(at);
@@ -147,7 +148,7 @@ fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<N
     let other = ride.people[0].is_some_and(|e| e != me.hero);
     if seat.n == 0 {
         if other && mine.is_none() { b.climb_out(); return; } // somebody else was quicker
-        if mine.is_none() { commands.entity(seat.car).remove::<crate::lan::Remote>().insert(Mine::from_ride(numbers.next(), &town, ride)); info!("takes over {:?} as player {}", ride.key, net.id()); }
+        if mine.is_none() { commands.entity(seat.car).remove::<crate::lan::Remote>().remove::<(crate::traffic::Parked, crate::traffic::Passing)>().insert(Mine::from_ride(numbers.next(), &town, ride)); info!("takes over {:?} as player {}", ride.key, net.id()); }
         if b.alive { me.drives = Some(seat.car); }
     }
     if let Some(m) = mine { for dv in &m.crash { b.crash(*dv); } }

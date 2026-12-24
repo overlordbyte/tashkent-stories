@@ -1,7 +1,8 @@
 //! The game over the local network. Every game moves its own player, the vehicles they drove last and the people in the street around them, and tells the
 //! others; here the others' things are put on the stage and kept in step with the news.
 
-use crate::car::{self, Driving, Mine, Passing, Ride, Robot};
+use crate::car::{self, Driving, Mine, Ride, Robot};
+use crate::traffic::{Parked, Passing, Streets};
 use crate::city::Eye;
 use crate::people::{self, Moves, People, Person, body::{Body, HERO, Mode, Pace, Paces, STREET, Seat, Want}, crowd::Passer, hero::Me, looks::Looks};
 use bevy::math::DVec3;
@@ -16,6 +17,8 @@ pub struct Net { pub host: Option<Host>, pub client: Option<Client>, sent: Optio
 impl Net {
     /// The number of this player
     pub fn id(&self) -> u8 { self.client.as_ref().map_or(0, Client::id) }
+    /// Seconds that are the same in every game that plays together, for the traffic lights and the like. None when playing alone
+    pub fn clock(&self) -> Option<f64> { self.client.as_ref().and_then(Client::clock) }
     fn ping(&self) -> f32 { self.client.as_ref().map_or(0.0, Client::ping) }
 }
 
@@ -46,8 +49,8 @@ fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
 
 /// Vehicles come, go and change hands. Whoever takes a vehicle over gives it a new name and says what it was called; everybody else then gives theirs the new name,
 /// and the game that moved it lets go of it.
-fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>)>) {
-    let Some(client) = &net.client else { for (e, _, r, _) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
+fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>)>) {
+    let Some(client) = &net.client else { for (e, _, r, ..) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
     let (ping, id) = (client.ping(), client.id());
     let mut news: HashMap<Key, (VehicleState, Instant)> = HashMap::new();
     for (owner, o) in client.others() {
@@ -55,16 +58,19 @@ fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<Res
         if let Some(s) = o.state { for v in s.vehicles { news.insert(Key { owner, number: v.number }, (v, o.at)); } }
     }
     let taken: HashMap<Key, Key> = news.iter().filter_map(|(k, (v, _))| v.was.map(|w| (w, *k))).collect();
+    streets.taken = taken.keys().copied().collect();
     let mut had: HashSet<Key> = HashSet::new();
-    for (e, mut ride, remote, mine) in &mut cars {
-        if let Some(m) = mine {
+    for (e, mut ride, remote, mine, passing, parked) in &mut cars {
+        // vehicles of this game: those with physics, those on rails and those that stand at the kerb of every game
+        let own = mine.map(|m| (m.number, m.was)).or(passing.map(|p| (p.number, p.was)));
+        if own.is_some() || parked {
             // somebody took it over; of two who take the same one, the lower number keeps it
-            let to = taken.get(&Key { owner: id, number: m.number }).or_else(|| m.was.and_then(|w| taken.get(&w)).filter(|k| k.owner < id));
+            let to = own.map_or_else(|| taken.get(&ride.key), |(number, was)| taken.get(&Key { owner: id, number }).or_else(|| was.and_then(|w| taken.get(&w)).filter(|k| k.owner < id)));
             let Some(to) = to else { continue };
             let (v, at) = &news[to];
             had.insert(*to);
             ride.key = *to;
-            commands.entity(e).remove::<(Mine, Robot, Passing)>().insert(Remote { key: *to, state: v.car, at: *at, off: Vec3::ZERO, off_turn: Quat::IDENTITY });
+            commands.entity(e).remove::<(Mine, Robot, Passing, Parked)>().insert(Remote { key: *to, state: v.car, at: *at, off: Vec3::ZERO, off_turn: Quat::IDENTITY });
             continue;
         }
         let Some(mut r) = remote else { continue };
@@ -81,7 +87,7 @@ fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<Res
             (r.state, r.at) = (v.car, *at);
         }
     }
-    let own: HashSet<Key> = cars.iter().filter_map(|c| c.3.and_then(|m| m.was)).collect();
+    let own: HashSet<Key> = cars.iter().filter_map(|c| c.3.and_then(|m| m.was).or(c.4.and_then(|p| p.was))).collect();
     if me.is_none() { return; }
     for (key, (v, at)) in news {
         // one that was just taken over by this player is still in the other's news for a moment
@@ -179,17 +185,17 @@ fn state_of(p: &Person, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> Person
 }
 
 /// Tells the others, up to 128 times a second; people in the street 20 times
-fn send(mut net: ResMut<Net>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Mine), With<Passing>>, own: Query<(&Ride, &Mine), Without<Passing>>) {
+fn send(mut net: ResMut<Net>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(&Ride, &Mine), Without<Passing>>) {
     let (Some(me), Net { client: Some(c), sent, crowd_sent, traffic_sent, .. }) = (me, &mut *net) else { return };
     let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
     if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
         *sent = Some(Instant::now());
-        let vehicles = own.iter().map(|(r, m)| r.told(m)).take(MAX_VEHICLES).collect();
+        let vehicles = own.iter().map(|(r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
         c.send(&PlayerState { person: state_of(p, &rides), vehicles });
     }
     if due(traffic_sent, 25.0) {
         *traffic_sent = Some(Instant::now());
-        let list: Vec<_> = street.iter().map(|(r, m)| r.told(m)).collect();
+        let list: Vec<_> = street.iter().map(|(r, p)| r.told(p.number, p.was)).collect();
         c.send_traffic(&list);
     }
     if due(crowd_sent, 20.0) {

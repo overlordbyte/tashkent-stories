@@ -151,7 +151,7 @@ impl Plugin for CityPlugin {
     }
 }
 
-fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res<Look>, quality: Res<Quality>) {
+pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res<Look>, quality: Res<Quality>) {
     let meta: Meta = serde_json::from_slice(&pak::read("meta")).expect("meta");
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
     for t in &meta.tiles {

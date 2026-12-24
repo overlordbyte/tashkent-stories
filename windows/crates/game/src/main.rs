@@ -5,6 +5,7 @@
 mod car;
 mod city;
 mod garage;
+mod traffic;
 mod lan;
 mod look;
 mod pak;
@@ -87,6 +88,7 @@ fn main() {
     app.insert_resource(ui::At(at));
     app.insert_resource(plan);
     app.add_systems(Update, plate::put_on);
+    traffic::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

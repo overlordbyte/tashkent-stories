@@ -198,6 +198,9 @@ pub struct Bump { pub from: u8, pub car: u16, pub push: [f32; 3], pub at: [f32; 
 /// A lock that another thread broke by failing is still good to use: the data are plain numbers.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
+/// The clock of the host, which everybody goes by
+static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
 fn random() -> u32 {
     use std::hash::{BuildHasher, Hasher};
     std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
@@ -295,7 +298,7 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
             let (to, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s::<3>()?, i.f32s::<3>()?);
             if let Some(g) = guests.get(&to) { send(&Out::new(BUMP).u8(id).u32(n).u16(car).f32s(&push).f32s(&at), g.addr); }
         }
-        PING => send(&Out::new(PONG).u32(i.u32()?), from),
+        PING => send(&Out::new(PONG).u32(i.u32()?).u32(START.elapsed().as_millis() as u32), from),
         LEAVE => { guests.remove(&id); return Some(true); }
         _ => {}
     }
@@ -323,6 +326,8 @@ struct Shared {
     heard: Instant,
     /// There and back, milliseconds
     ping: f32,
+    /// The host's clock, and when it was that late: the best of the last answers, the one that came back fastest
+    clock: Option<(f64, Instant, f32)>,
 }
 
 pub struct Client {
@@ -343,7 +348,7 @@ impl Client {
         socket.connect(host)?; // only the host's packets come through
         socket.set_read_timeout(Some(Duration::from_millis(50)))?;
         let start = Instant::now();
-        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), heard: start, ping: 0.0 }));
+        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), heard: start, ping: 0.0, clock: None }));
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
@@ -352,6 +357,8 @@ impl Client {
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
     pub fn ping(&self) -> f32 { lock(&self.shared).ping }
+    /// The host's clock in seconds
+    pub fn clock(&self) -> Option<f64> { lock(&self.shared).clock.map(|(c, at, _)| c + at.elapsed().as_secs_f64()) }
     /// The number the host gave this player
     pub fn id(&self) -> u8 { lock(&self.shared).id }
     pub fn others(&self) -> Vec<(u8, Other)> { lock(&self.shared).others.iter().map(|(k, v)| (*k, v.clone())).collect() }
@@ -467,7 +474,9 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
                 if s.bumps.len() < 32 { s.bumps.push(Bump { from, car, push, at }); }
             }
         }
-        PONG => { let ms = (start.elapsed().as_micros() as u32).wrapping_sub(i.u32()?) as f32 / 1000.0; if ms < 5000.0 { s.ping = if s.ping == 0.0 { ms } else { s.ping * 0.7 + ms * 0.3 }; } }
+        PONG => { let (sent, host) = (i.u32()?, i.u32()?); let ms = (start.elapsed().as_micros() as u32).wrapping_sub(sent) as f32 / 1000.0; if ms < 5000.0 {
+            // an old good answer is worth a little less every second, because clocks drift apart
+            if s.clock.is_none_or(|(_, at, best)| ms < best + at.elapsed().as_secs_f32() * 0.2) { s.clock = Some((host as f64 / 1000.0 + ms as f64 / 2000.0, Instant::now(), ms)); } s.ping = if s.ping == 0.0 { ms } else { s.ping * 0.7 + ms * 0.3 }; } }
         _ => {}
     }
     Some(false)
@@ -557,6 +566,8 @@ mod tests {
         let mut x = 0.0;
         wait("state", || { x += 1.0; a.send(&state(x)); b.others()[0].1.state.is_some() });
         let many: Vec<VehicleState> = (0..60).map(|n| VehicleState { number: n, was: None, ..state(n as f32).vehicles[0] }).collect();
+        wait("clock", || a.clock().is_some() && b.clock().is_some());
+        assert!((a.clock().unwrap() - b.clock().unwrap()).abs() < 0.05);
         a.send_traffic(&many);
         wait("traffic", || b.others()[0].1.traffic.len() == 60);
         let got = b.others()[0].1.traffic[&41].0;

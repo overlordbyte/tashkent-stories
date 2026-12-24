@@ -56,7 +56,7 @@ pub struct Model { details: Vec<Detail>, hinge: [Vec3; 2], paint: StandardMateri
 #[derive(Resource)]
 pub struct Garage {
     models: Vec<Option<Arc<Model>>>, tasks: HashMap<usize, Task<Raw>>,
-    plain: Handle<Solid>, /// off, on, braking, indicator
+    figures: [Handle<Mesh>; 2], plain: Handle<Solid>, /// off, on, braking, indicator
     tail: [Handle<Solid>; 4], head: [Handle<Solid>; 2], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>,
 }
 
@@ -246,10 +246,35 @@ fn read(e: &Entry) -> Raw {
     out
 }
 
+/// A plain driver behind the glass, measured from the seat, as `person` in fleet.js
+fn figure(bus: bool) -> Mesh {
+    let mut h = Heap::default();
+    let mut add = |m: Mesh, t: Transform, c: [f32; 3]| {
+        let from = h.p.len() as u32;
+        let (Some(VertexAttributeValues::Float32x3(p)), Some(VertexAttributeValues::Float32x3(n)), Some(i)) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.attribute(Mesh::ATTRIBUTE_NORMAL), m.indices()) else { return };
+        for (p, n) in p.iter().zip(n) { h.point(t.transform_point(Vec3::from_array(*p)), t.rotation * (Vec3::from_array(*n) / t.scale), colour8([c[0], c[1], c[2], 1.0]), place(0.9, 0.0)); }
+        h.i.extend(i.iter().map(|i| from + i as u32));
+    };
+    let (skin, hair, coat, sleeve) = ([0.42, 0.25, 0.17], [0.02, 0.016, 0.014], if bus { [0.05, 0.09, 0.2] } else { [0.1, 0.12, 0.15] }, Quat::from_rotation_x(1.25));
+    let at = |x: f32, y: f32, z: f32, s: Vec3| Transform::from_xyz(x, y, z).with_scale(s);
+    let ball = || Mesh::from(Sphere::new(0.105).mesh().uv(16, 12));
+    let limb = |r: f32, l: f32| Mesh::from(Capsule3d::new(r, l).mesh().longitudes(10).latitudes(6));
+    add(ball(), at(0.0, 0.67, -0.06, Vec3::new(0.86, 1.18, 0.98)), skin);
+    add(ball(), at(0.0, 0.705, -0.085, Vec3::new(0.95, 1.08, 1.0)), hair);
+    add(limb(0.05, 0.08), at(0.0, 0.54, -0.08, Vec3::ONE), skin);
+    add(limb(0.15, 0.26), at(0.0, 0.27, -0.10, Vec3::new(1.25, 1.0, 0.8)), coat);
+    for s in [-1.0, 1.0] {
+        add(limb(0.048, 0.40), at(s * 0.2, 0.36, 0.13, Vec3::ONE).with_rotation(sleeve), coat);
+        add(limb(0.035, 0.05), at(s * 0.17, 0.29, 0.37, Vec3::ONE).with_rotation(sleeve), skin);
+        add(limb(0.075, 0.36), at(s * 0.1, 0.03, 0.18, Vec3::ONE).with_rotation(Quat::from_rotation_x(1.45)), [0.03, 0.035, 0.05]);
+    }
+    pak::build(h.p, &h.n, &h.c, h.uv, h.i).0
+}
+
 // ---------- the garage
 
 impl Garage {
-    pub fn new(store: &mut Assets<Solid>, images: &mut Assets<Image>) -> Garage {
+    pub fn new(store: &mut Assets<Solid>, images: &mut Assets<Image>, meshes: &mut Assets<Mesh>) -> Garage {
         let table: Vec<u8> = (0..64u32 * 64).flat_map(|i| [255, ((i % 64) * 255 / 63) as u8, ((i / 64) * 255 / 63) as u8, 255]).collect();
         let mut table = Image::new(Extent3d { width: 64, height: 64, depth_or_array_layers: 1 }, TextureDimension::D2, table, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
         table.sampler = ImageSampler::linear();
@@ -259,7 +284,7 @@ impl Garage {
         let tail = [lamp(red, [0.0; 3]), lamp(red, [0.6, 0.01, 0.005]), lamp(red, [3.2, 0.05, 0.02]), lamp(red, orange)];
         let head = [lamp(white, [0.10, 0.095, 0.08]), lamp(white, orange)];
         let plain = store.add(solid(StandardMaterial { perceptual_roughness: 1.0, metallic: 1.0, metallic_roughness_texture: Some(images.add(table)), ..two }));
-        Garage { models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new() }
+        Garage { figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new() }
     }
     /// The model, if it has been read; if not, it will be before long
     pub fn get(&mut self, kind: u8) -> Option<Arc<Model>> {
@@ -267,7 +292,6 @@ impl Garage {
         if self.models[k].is_none() { self.tasks.entry(k).or_insert_with(|| AsyncComputeTaskPool::get().spawn(async move { read(KINDS[k].entry) })); }
         self.models[k].clone()
     }
-    pub fn ready(&self, kind: u8) -> bool { self.models[kind as usize % KINDS.len()].is_some() }
     fn paint(&mut self, kind: usize, model: &Model, colour: u32, store: &mut Assets<Solid>) -> Handle<Solid> {
         // models that differ in nothing but shape share their paint
         let group = if model.paint.base_color_texture.is_some() { kind } else { 1000 + (model.paint.perceptual_roughness * 100.0) as usize + (model.paint.metallic * 100.0) as usize * 1000 };
@@ -299,7 +323,8 @@ pub struct Shown {
     pub dressed: bool, /// four that roll, then those that are only drawn
     pub wheels: Vec<Entity>, /// the door and the steering wheel, and where they turn
     pub hinged: Vec<(Entity, Vec3)>, lamps: Vec<(Entity, Skin)>, lit: u8, pub spin: f32, /// 0 closed, 1 open; `opened` follows
-    pub door: f32, pub opened: f32,
+    pub door: f32, pub opened: f32, /// the plain driver of the traffic, and whether they can be seen
+    pub figure: Option<(Entity, bool)>,
 }
 
 /// Gives vehicles their body as soon as it has been read; the closest first and few in one picture
@@ -321,6 +346,9 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         s.hinged = model.hinge.iter().map(|h| (part(*h), *h)).collect();
         s.dressed = true;
         let s = &mut *s;
+        let seat = Vec3::from_array(kind.entry.seats[0].map(|v| v as f32));
+        let mesh = garage.figures[kind.entry.street.as_ref().is_some_and(|t| t.bus) as usize].clone();
+        s.figure = Some((commands.spawn((Mesh3d(mesh), MeshMaterial3d(garage.plain.clone()), Transform::from_translation(seat), Visibility::Hidden, VisibilityRange::abrupt(0.0, 70.0), NotShadowCaster, ChildOf(e))).id(), false));
         let (wheels, hinged, lamps) = (&s.wheels, &s.hinged, &mut s.lamps);
         for (i, d) in model.details.iter().enumerate() {
             let range = VisibilityRange::abrupt(NEAR[i], NEAR[i + 1]);

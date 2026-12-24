@@ -20,7 +20,7 @@ pub const OWN_COLOUR: u8 = 255;
 fn hex(s: &str) -> u32 { u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0xffffff) }
 /// Every colour that a vehicle in the street can have; other computers are told the place in this list
 static PAINTS: LazyLock<Vec<u32>> = LazyLock::new(|| {
-    let mut all: Vec<u32> = CARS.iter().filter_map(|c| c.street.as_ref()).flat_map(|s| &s.paints).chain(&[STREET[0].1, STREET[1].1, STREET[2].1, STREET[3].1].concat().iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(|s| hex(s)).collect();
+    let mut all: Vec<u32> = CARS.iter().filter_map(|c| c.street.as_ref()).flat_map(|s| &s.paints).chain(&[STREET[0].1, STREET[1].1, STREET[2].1, STREET[3].1].concat().iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(|s| hex(s)).chain(crate::traffic::PAINT.iter().map(|p| p.0)).collect();
     all.sort_unstable();
     all.dedup();
     let list: Vec<u32> = COLOURS.iter().map(|c| c.1).chain(all).collect();
@@ -32,6 +32,8 @@ const STREET: [(f32, &[&str]); 4] = [(64.0, &["#ececea", "#f1f1ee", "#e4e4e0"]),
 pub fn colour(kind: u8, n: u8) -> u32 {
     PAINTS.get(n as usize).copied().unwrap_or_else(|| { let e = KINDS[kind as usize % KINDS.len()].entry; e.paint.as_deref().map_or(COLOURS[0].1, hex) })
 }
+/// The place in the list of a colour that is certainly in it
+pub fn shade(c: u32) -> u8 { PAINTS.iter().position(|p| *p == c).unwrap_or(0) as u8 }
 /// A colour for a new vehicle in the street. Buses, lorries and sports cars keep to their own
 pub fn paint_of(kind: u8, dice: &mut Dice) -> u8 {
     let Some(s) = &KINDS[kind as usize].entry.street else { return OWN_COLOUR };
@@ -116,7 +118,7 @@ pub struct Ride {
 }
 impl Ride {
     pub fn driver(&self) -> Option<Entity> { self.people[0] }
-    fn at(key: Key, kind: u8, colour: u8, plate: u32, place: Vec3, turn: Quat) -> Ride {
+    pub fn at(key: Key, kind: u8, colour: u8, plate: u32, place: Vec3, turn: Quat) -> Ride {
         let kind = (kind as usize % KINDS.len()) as u8; // whatever another computer says
         let cabin = &KINDS[kind as usize].cabin;
         let ahead = turn * Vec3::Z;
@@ -133,7 +135,7 @@ pub fn show(commands: &mut Commands, ride: Ride) -> Entity {
 }
 
 /// Places everything on the stage as the rides say
-fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&Mine>, &mut Transform, &mut Shown)>, mut parts: Query<&mut Transform, Without<Shown>>, mut skins: Query<&mut MeshMaterial3d<Solid>>) {
+fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&Mine>, &mut Transform, &mut Shown)>, mut parts: Query<&mut Transform, Without<Shown>>, mut skins: Query<&mut MeshMaterial3d<Solid>>, mut sights: Query<&mut Visibility>) {
     let dt = time.delta_secs();
     let flash = time.elapsed_secs() % 0.76 < 0.4;
     for (r, mine, mut t, mut s) in &mut cars {
@@ -158,6 +160,8 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
             };
             put(*w, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_z(-side * (0.012 + up * 0.35)) * Quat::from_rotation_x(spin)));
         }
+        let manned = r.rpm > 0.0 && r.driver().is_none();
+        if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
         s.opened += (s.door - s.opened) * (dt * 16.0).min(1.0);
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
@@ -176,21 +180,25 @@ pub struct Mine {
 }
 impl Mine {
     pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), stuck: 0.0, still: 0.0, touched: HashMap::new() } }
+    /// Another game knows this vehicle by that name
+    pub fn instead_of(self, was: Option<Key>) -> Mine { Mine { was, ..self } }
+    /// Whether a blow was felt since the last picture
+    pub fn struck(&self) -> bool { self.crash.iter().any(|v| *v > 0.3) }
     /// Works on a physics body that takes over from what was seen of a vehicle
     pub fn from_ride(number: u16, town: &Town, r: &Ride) -> Mine {
         let v = &r.vehicle;
         let mut car = Car::new(&town.city, r.spec(), v.place.x, v.place.z, v.heading as f64);
         car.reset(&town.city, v.place.x, v.place.z, v.heading as f64, v.place.y + 0.5);
         car.v = v.speed.to_array().map(f64::from);
+        car.w[1] = r.spin.y as f64;
+        let roll = v.speed.dot(r.turn * Vec3::Z) as f64 / car.spec.wheel_radius;
+        for w in &mut car.wheels { w.omega = roll; }
         Mine::new(number, Some(r.key), car)
     }
 }
 /// Somebody or something other than the player drives: what it wants the vehicle to do. A vehicle of this game with this obeys it
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Robot(pub Controls);
-/// A vehicle of the street that belongs to nobody: in the traffic, or parked. It comes and goes with the street
-#[derive(Component)]
-pub struct Passing;
 const PARKED: Controls = Controls { throttle: 0.0, brake: 0.0, steer: 0.0, handbrake: 1.0 };
 
 /// Numbers for vehicles and people that this game puts into the city; never used twice
@@ -209,10 +217,10 @@ pub struct CarPlugin;
 impl Plugin for CarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Paused>().init_resource::<Auto>().init_resource::<Numbers>()
-            .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, settings: Res<crate::ui::Settings>| { let mut g = Garage::new(&mut store, &mut images); g.get(settings.car); commands.insert_resource(g); })
+            .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, settings: Res<crate::ui::Settings>| { let mut g = Garage::new(&mut store, &mut images, &mut meshes); g.get(settings.car); commands.insert_resource(g); })
             .add_systems(Update, fleet.run_if(resource_exists::<Fleet>).run_if(in_state(crate::ui::Mode::Playing)))
             .add_systems(PreUpdate, (garage::arrive, garage::dress).chain())
-            .add_systems(Update, (seats, controls, drive).chain().run_if(resource_exists::<Me>).in_set(Driving))
+            .add_systems(Update, (seats, controls, crate::traffic::run, drive).chain().run_if(resource_exists::<Me>).in_set(Driving))
             .add_systems(Update, stage.after(People::Move).in_set(People::After));
     }
 }
@@ -359,7 +367,7 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query
             let hard = car.bounce(n, arm, 0.3, o.mass, v.to_array().map(f64::from));
             let push = std::array::from_fn(|i| (before[i] - car.v[i]) * car.spec.mass);
             if o.mine { back.push((o.e, push, at)); }
-            else if hard > 0.4 && clock - touched.get(&o.e).copied().unwrap_or(-9.0) > 0.12 && let Some(c) = &mut net.client { c.bump(o.key, push.map(|v| v as f32), at.to_array()); }
+            else if o.key.owner != id && hard > 0.4 && clock - touched.get(&o.e).copied().unwrap_or(-9.0) > 0.12 && let Some(c) = &mut net.client { c.bump(o.key, push.map(|v| v as f32), at.to_array()); }
             touched.insert(o.e, clock);
         }
         touched.retain(|_, t| clock - *t < 1.0);
@@ -393,5 +401,5 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query
 impl Ride {
     /// For the other players
     pub fn state(&self) -> CarState { CarState { place: self.vehicle.place.as_vec3().to_array(), turn: self.turn.to_array(), speed: self.vehicle.speed.to_array(), spin: self.spin.to_array(), steer: self.steer * self.spec().steer_lock as f32, rpm: self.rpm, load: self.load, braking: self.braking, horn: self.horn, blink: self.blink } }
-    pub fn told(&self, m: &Mine) -> VehicleState { VehicleState { number: m.number, model: self.kind, colour: self.colour, plate: self.plate, car: self.state(), was: m.was } }
+    pub fn told(&self, number: u16, was: Option<Key>) -> VehicleState { VehicleState { number, model: self.kind, colour: self.colour, plate: self.plate, car: self.state(), was } }
 }
