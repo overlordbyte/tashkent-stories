@@ -41,8 +41,11 @@ fn shift(m: &mut Medics, u: &mut Unit, dt: f32, base: &mut Base, rides: &Query<&
     u.t += dt;
     u.fear = (u.fear - dt).max(0.0);
     let fit = able(u, people);
+    // shot at in the moving van: whoever is left runs away
+    let shot = u.age > 0.5 && u.job != Job::Work && (0..2).any(|i| u.crew[i].is_some() && !fit[i]);
     for i in 0..2 { if !fit[i] && u.age > 0.5 && let Some(e) = u.crew[i].take() && people.get(e).is_ok() { m.strays.push((e, 60.0)); } }
-    if u.age > 0.5 && fit == [false; 2] {
+    if shot || u.age > 0.5 && fit == [false; 2] {
+        for e in u.crew.iter_mut().filter_map(|e| e.take()) { m.strays.push((e, 0.0)); }
         base.commands.entity(u.car).remove::<(Beat, Robot)>().insert(Borrowed);
         if let Some(p) = u.patient { base.commands.entity(p).try_remove::<Claimed>(); }
         return false;
