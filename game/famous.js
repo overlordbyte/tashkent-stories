@@ -9,7 +9,8 @@ import { SHEET, FONTS, MARKS } from './letters.js';
 const PL = 20 + SURF.plaster, CO = 20 + SURF.concrete, RO = 20 + SURF.roof, BI = 20 + SURF.bitumen, PA = 20 + SURF.paving;
 
 // ---------- letters: seven free fonts in one picture (letters.js); the ink takes the colour of the points, everything else is a hole
-const spot = (font, c) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const LIKE = { 'ʼ': '’', "'": '’', '‘': 'ʻ', '`': 'ʻ', '–': '-', '—': '-', '“': '«', '”': '»', '"': '»' }; // marks the letter sheet has under another code
+const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
 /** Width of a line, capitals one high */
 export const textWidth = (s, font = 0) => { let w = 0; for (const c of s) w += c === ' ' ? 9 : spot(font, c)[4]; return w / SHEET.cap; };
 
@@ -129,7 +130,7 @@ export function createFamous({ rgb, cap }) {
     if (letters && d.n?.length) {
       const roof = d.sy === 'roof', k = Math.min(d.sz || (H > 9 ? 1.1 : 0.75), 3), n = d.n.length;
       const y = roof ? high + 0.5 : typeof d.sy === 'number' ? d.sy : signY !== null ? signY : gr && f > 1 ? fh + 0.15 : Math.max(2.6, H - 1 - k * (n * 1.35 + 0.3));
-      sign(b, letters, E, { ...d, y, sz: k, v: roof ? 0.3 : d.v ?? (signY !== null ? signV : 0.06), sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
+      sign(b, letters, E, { ...d, y, sz: k, v: roof ? 0.3 : d.v ?? (signY !== null ? signV : y + k * (n * 1.35 + 0.3) > H - 0.3 ? 0.62 : 0.06), sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
     }
   }
   /** A sign on a wall. E: middle of the wall, way along it, length. o: n lines, fo font, sc ink, sb board (none: letters on the wall), m mark before the name, sz height of capitals, y foot, u along the wall, v before it, sw most width, bw, bh least size of the board */
