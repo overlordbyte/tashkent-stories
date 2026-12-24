@@ -60,7 +60,7 @@ pub struct Body {
     t: f32, dice: Dice, a: f32, rest: bool, blend: (ClipId, ClipId, f32), goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
     drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, air: f32, jump_t: f32, jumped: bool, lead: f32, foot_h: [f32; 2], look: Vec2, sway: Vec2,
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
-    snap: Pose, mix: (f32, f32), fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32,
+    snap: Pose, mix: (f32, f32), pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32,
 }
 
 fn rx(a: f32) -> Quat { Quat::from_rotation_x(a) }

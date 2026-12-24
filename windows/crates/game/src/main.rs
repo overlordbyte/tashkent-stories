@@ -73,6 +73,8 @@ fn main() {
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
         .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin));
+    // a long picture slows the game down for a moment instead of making it jump
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
     if let Some(s) = start { app.insert_resource(s); }
     app.insert_resource(ui::Stats(stats));

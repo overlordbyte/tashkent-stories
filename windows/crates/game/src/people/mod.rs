@@ -277,4 +277,24 @@ mod tests {
             assert_eq!((fell, !b.alive), (speed > 3.2, dies), "at {speed} m/s, health {}", b.health);
         }
     }
+
+    /// Nothing is thrown about by a parked car it falls on
+    #[test]
+    fn falls_on_a_parked_car_and_comes_to_rest() {
+        for (dx, dz, turn) in [(-1.3, 0.0, 0.0f32), (-1.3, -1.6, 0.0), (-1.4, -2.0, 2.0), (0.0, -2.9, 1.0), (-1.0, 2.0, 3.0), (-1.2, 0.8, 4.0)] {
+            let mut b = somebody();
+            b.stand(DVec3::ZERO, turn);
+            let car = Vehicle { place: DVec3::new(-dx, 0.0, -dz), heading: 0.0, speed: Vec3::ZERO, size: KINDS[0].cabin.size };
+            b.knock(Vec3::new(-dx as f32, 0.3, -dz as f32).normalize() * 3.7);
+            let (mut wild, mut high, mut up) = (0.0f32, 0.0f64, 0);
+            for i in 0..60 * 14 {
+                b.step(DT, &default(), &Flat, &[car], None);
+                whole(&b);
+                if let Some(f) = &b.fall { if i > 5 { wild = wild.max(f.energy); } high = high.max(f.chest().y); }
+                if b.mode == Mode::Walk && up == 0 { up = i; }
+            }
+            println!("from {dx} {dz}: fastest {wild:.1} m/s, highest {high:.2} m, on the feet after {:.1} s, health {:.0}", up as f32 * DT, b.health);
+            assert!(wild < 6.0 && high < 1.9 && up > 0);
+        }
+    }
 }

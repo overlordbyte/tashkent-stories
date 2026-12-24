@@ -90,8 +90,11 @@ impl Fall {
         let mut first = true;
         while self.left >= H {
             self.left -= H;
+            // once the blow is over, a limb caught in an odd bend straightens without a jerk
+            let mean = (0..J).map(|j| self.x[j] - self.was[j]).sum::<Vec3>() / J as f32;
+            let jerk = if self.time > 0.6 { 4.5 * H } else { f32::MAX };
             for j in 0..J {
-                let v = (self.x[j] - self.was[j]) * 0.9994;
+                let v = (mean + (self.x[j] - self.was[j] - mean).clamp_length_max(jerk)) * 0.9994;
                 self.was[j] = self.x[j];
                 self.x[j] += v - Vec3::Y * 9.81 * H * H;
             }

@@ -26,7 +26,8 @@ pub struct Me {
 
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
 #[derive(Clone, Copy, Debug)]
-pub enum Step { Go(f32, f32, Pace), Use, Jump, Call }
+pub enum Step { Go(f32, f32, Pace), Use, Jump, Call, /// to the closest car that is not the own one
+    Friend, Knock, Die }
 #[derive(Resource, Default)]
 pub struct Plan(pub Vec<(f32, Step)>, f32, usize);
 impl Plan {
@@ -34,7 +35,7 @@ impl Plan {
     pub fn read(text: &str) -> Plan {
         Plan(text.split_whitespace().filter_map(|p| {
             let (t, s) = p.split_once(':')?;
-            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
+            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
             Some((t.parse().ok()?, step))
         }).collect(), 0.0, 0)
     }
@@ -88,9 +89,10 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
         jump |= g.just_pressed(GamepadButton::South);
         call |= g.just_pressed(GamepadButton::DPadDown);
     }
+    let mut friend = false;
     if !plan.0.is_empty() {
         plan.1 += time.delta_secs();
-        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, _ => {} } plan.2 += 1; }
+        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
     if paused.0 { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
@@ -100,6 +102,12 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
     p.want = Want { go: Vec2::new(s * stick.y - k * stick.x, k * stick.y + s * stick.x), pace, jump, face: None, look_at: None };
 
     let b = &mut p.body;
+    if friend && let Some((_, r)) = rides.iter().filter(|r| r.0 != me.own).min_by(|a, c| a.1.vehicle.place.distance(b.place).total_cmp(&c.1.vehicle.place.distance(b.place))) {
+        let n = r.driver().is_some() as u8;
+        let at = r.cabin.door(n);
+        b.stand(r.vehicle.outside(at + Vec3::X * at.x.signum() * 0.8), 0.0);
+        act = true;
+    }
     me.hint = None;
     match b.mode {
         Mode::Walk if b.alive => {
@@ -141,7 +149,7 @@ fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<N
 
 /// Dead for a few seconds, then on the pavement nearby again
 fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: MessageReader<Happened>, mut people: Query<&mut Person>) {
-    for h in told.read() { if h.who == me.hero && let Event::Died = h.what { info!("the hero died"); } }
+    for h in told.read() { if h.who == me.hero && let Event::Died = h.what { info!("died"); } }
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     if p.body.alive { me.dead = 0.0; return; }
     me.dead += time.delta_secs();
