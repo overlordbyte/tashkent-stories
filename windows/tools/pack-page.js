@@ -42,13 +42,15 @@ const planes = (u) => { const n = u.length, b = new Uint8Array(n * 4); for (let 
 const packPlaces = (P) => { const u = new Uint32Array(P.length), was = [0, 0, 0]; for (let i = 0; i < P.length; i++) { const v = Math.round(P[i] * 4000), d = v - was[i % 3]; was[i % 3] = v; u[i] = (d << 1) ^ (d >> 31); } return planes(u); }; // quarter millimetres
 const packIndex = (ix) => { const u = new Uint32Array(ix.length); let top = 0; for (let i = 0; i < ix.length; i++) { u[i] = top - ix[i]; if (ix[i] === top) top++; } return planes(u); };
 
+const LANE = 8192; // on a road the second number of uv is lanes * LANE + metres along it (city.wesl takes it apart)
 /** One mesh per part with its own points: position (packed), normal i8x4, colour u8x4 (alpha: surface or facade layer), uv f32x2, index (packed) */
 function* split(o) {
   for (const p of o.parts) {
     const all = o.parts.length === 1, to = new Int32Array(o.position.length / 3).fill(-1), from = [], ix = new Uint32Array(p.index.length);
     for (let k = 0; k < ix.length; k++) { const v = p.index[k]; if (to[v] < 0) { to[v] = from.length; from.push(v); } ix[k] = to[v]; }
+    const lanes = (l) => { if (o.mat !== 'road' && o.mat !== 'deck') return false; if (l % 1) throw new Error('part of a lane'); return l > 0; };
     const n = from.length, P = new Float32Array(n * 3), N = new Int8Array(n * 4), C = new Uint8Array(n * 4), U = new Float32Array(n * 2);
-    from.forEach((v, i) => { for (let c = 0; c < 3; c++) { P[i * 3 + c] = o.position[v * 3 + c]; N[i * 4 + c] = o.normal[v * 3 + c]; C[i * 4 + c] = o.color[v * 3 + c]; } C[i * 4 + 3] = o.mat === 'street' ? 255 : Math.round(o.tuv[v * 3 + 2]); U[i * 2] = o.tuv[v * 3]; U[i * 2 + 1] = o.tuv[v * 3 + 1]; });
+    from.forEach((v, i) => { for (let c = 0; c < 3; c++) { P[i * 3 + c] = o.position[v * 3 + c]; N[i * 4 + c] = o.normal[v * 3 + c]; C[i * 4 + c] = o.color[v * 3 + c]; } C[i * 4 + 3] = o.mat === 'street' ? 255 : Math.round(Math.max(0, o.tuv[v * 3 + 2])); U[i * 2] = o.tuv[v * 3]; U[i * 2 + 1] = o.tuv[v * 3 + 1] + (lanes(o.tuv[v * 3 + 1]) ? LANE * o.tuv[v * 3 + 1] - o.tuv[v * 3 + 1] - Math.min(0, o.tuv[v * 3 + 2]) : 0); });
     yield { mat: o.mat, far: o.far || 0, arrays: [packPlaces(P), N, C, U, packIndex(ix)] };
   }
 }

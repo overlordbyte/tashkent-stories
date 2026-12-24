@@ -118,7 +118,7 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
     return o;
 }
 
-// uv: place across the road 0..1, number of lanes. l: surface
+// uv: place across the road 0..1, number of lanes * 8192 + metres along it. l: surface
 @if(GROUND || BARE)
 fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32, bare: bool) -> Skin {
     let dx = dpdx(w); let dy = dpdy(w); var l = clamp(layer, 0, 7);
@@ -136,15 +136,42 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
     o.colour *= c * (0.62 + n1 * 0.38 + n2 * 0.38);
     if l == 1 { o.colour *= 0.74; } // paving is dusty: in full sun it stays below white
     o.rough = 0.92;
-    if l == 0 && uv.y > 0.5 { // wheel tracks, oil between them, dust at the edges
-        let x = fract(uv.x * uv.y); let tr = exp(-pow((abs(x - 0.5) - 0.26) * 11.0, 2.0));
+    if l == 0 && uv.y > 4096.0 { // wheel tracks, oil between them, dust at the edges
+        let lanes = floor(uv.y / 8192.0); let al = uv.y - lanes * 8192.0;
+        let x = fract(uv.x * lanes); let tr = exp(-pow((abs(x - 0.5) - 0.26) * 11.0, 2.0));
         let oil = exp(-pow((x - 0.5) * 9.0, 2.0)) * smoothstep(0.45, 0.7, noi(p, d, vec2(0.09)));
-        let ed = min(uv.x, 1.0 - uv.x) * uv.y;
+        let ed = min(uv.x, 1.0 - uv.x) * lanes;
         o.colour *= 1.0 - tr * 0.13 - oil * 0.28;
         o.colour = mix(o.colour, vec3(0.24, 0.2, 0.15), smoothstep(0.22, 0.0, ed) * 0.7 * n1);
         o.rough -= tr * 0.12 + oil * 0.2;
+        if al > 0.01 && dist < 130.0 { // repairs, cracks and tar: a cell is one lane wide and 9 m long
+            let ln = floor(uv.x * lanes); let px = 0.004 + dist * dist * 0.0004; let fdc = 1.0 - smoothstep(50.0, 130.0, dist);
+            let id = h21(vec2(ln + floor(p.x * 0.002) * 3.0, floor(al / 9.0))); let q = vec2(x * 3.4, al - floor(al / 9.0) * 9.0);
+            if id > 0.7 {
+                let a = vec2(0.25 + fract(id * 17.0) * 1.1, 0.6 + fract(id * 31.0) * 4.0); let b = a + vec2(1.0 + fract(id * 47.0) * 0.9, 0.9 + fract(id * 71.0) * 2.8);
+                let e = min(q - a, b - q); let m = min(e.x, e.y) + (n1 - 0.5) * 0.06;
+                o.colour *= mix(1.0, select(1.16, 0.74, fract(id * 91.0) > 0.35), smoothstep(-px, px, m) * fdc);
+                o.colour *= 1.0 - 0.35 * smoothstep(0.035 + px, 0.0, abs(m)) * fdc;
+            }
+            let wig = textureSampleLevel(noise_t, smp, p * 0.13, clamp(log2(dist * 0.1), 0.0, 6.0)).r - 0.5;
+            let c1 = abs(q.y - 4.5 - wig * 2.4 - (x - 0.5) * (id - 0.5) * 3.0); let c2 = abs((x - 0.5) * 3.4 + (id - 0.5) * 1.4 + wig * 1.3); // across the lane, and along it
+            let cr = max(select(0.0, smoothstep(0.022 + px, 0.0, c1), id < 0.4), select(0.0, smoothstep(0.018 + px * 0.6, 0.0, c2), id > 0.3 && id < 0.62));
+            o.colour *= 1.0 - 0.5 * cr * fdc * smoothstep(0.3, 0.5, n1);
+        }
     }
-    if l == 2 { o.colour = mix(o.colour, o.colour * vec3(1.3, 1.1, 0.85), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.4); }
+    if l == 2 {
+        o.colour = mix(o.colour, o.colour * vec3(1.3, 1.1, 0.85), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.4);
+        let trod = smoothstep(0.56, 0.68, textureSampleLevel(noise_t, smp, p * 0.067 + 0.31, clamp(log2(dist * 0.05), 0.0, 7.0)).r + (n1 - 0.5) * 0.3); // trodden earth between the grass
+        o.colour = mix(o.colour, vec3(0.21, 0.165, 0.11) * (0.6 + dot(c, vec3(0.3))), trod * 0.55 * (1.0 - far));
+    }
+    if l >= 1 && l <= 3 && dist < 40.0 { // fallen leaves
+        let g = p * 3.1; let hh = h21(floor(g)); let sc = 1.0 - smoothstep(15.0, 40.0, dist);
+        if hh > 0.955 {
+            var v = fract(g) - 0.3 - 0.4 * vec2(fract(hh * 113.0), fract(hh * 271.0)); let ca = cos(hh * 900.0); let sa = sin(hh * 900.0);
+            v = vec2(ca * v.x + sa * v.y, (ca * v.y - sa * v.x) * 1.9);
+            o.colour = mix(o.colour, mix(vec3(0.3, 0.19, 0.05), vec3(0.2, 0.09, 0.035), fract(hh * 57.0)), smoothstep(0.16, 0.12, length(v)) * sc);
+        }
+    }
     o.normal = n;
     let near = 1.0 - smoothstep(look.far.y * 0.3, look.far.y, dist);
     if near > 0.0 {
