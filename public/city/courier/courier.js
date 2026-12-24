@@ -5,7 +5,7 @@ import { dressCourier } from './outfit.js';
 import { createJob } from './job.js';
 
 const NEAR = 46, FAR = 62, rnd = (a, b) => a + Math.random() * (b - a), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-export const credits = [{ title: 'Skuter „Chumoli“, kuryerlar va qutilar', source: '', author: 'GTA in Tashkent', license: 'MIT', licenseUrl: '' }];
+export const credits = [{ title: 'Skuter „Chumoli“, kuryerlar va qutilar', source: '', author: 'Tashkent Stories', license: 'MIT', licenseUrl: '' }];
 
 export async function create({ THREE: T, GLTFLoader, game, base }) {
   const riders = new Map(), city = game.city, stats = { errands: 0, done: 0, falls: 0, no: {} }; let crowd = null, before = null, clock = 0, gone = false;

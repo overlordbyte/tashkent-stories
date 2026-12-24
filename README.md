@@ -1,4 +1,4 @@
-# GTA in Taşkent
+# Tashkent Stories
 
 Brauzerda ishlaydigan, Toshkentning haqiqiy koʻchalari boʻylab yuriladigan ochiq dunyo oʻyini. Next.js, three.js, PostgreSQL.
 
