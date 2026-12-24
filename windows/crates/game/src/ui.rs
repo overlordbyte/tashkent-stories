@@ -433,7 +433,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     button(p, Act::Quit, "O‘yindan chiqish", None, false);
                     small(p, "Piyoda. W A S D: yurish. Shift: tez yugurish. Alt: sekin yurish. Bo‘sh joy: sakrash. F: mashinaga o‘tirish. R: mashinani chaqirish");
                     small(p, "Qurol. 1 dan 6 gacha yoki g‘ildirak: tanlash. Q: olish va yashirish. O‘ng tugma: nishonga olish. Chap tugma: otish, urish, uloqtirish. R: o‘qlash. E: musht");
-                    small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
+                    small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish. Q: radio");
                     small(p, "Missiyalar. E: gaplashish va harakat. X: missiyani to‘xtatish");
                     small(p, "Garaj. E: eshigi oldida ichkariga kirish. Mashina sotib olish va tyuning o‘sha yerda");
                     small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
