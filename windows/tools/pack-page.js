@@ -66,17 +66,19 @@ const picture = (image) => { const c = document.createElement('canvas'), g = c.g
 
 /** Name plates of the streets: all names of the city in one picture, as signs.js letters them */
 class Plates {
-  constructor(tea) {
-    this.w = 2048; this.h = 4096; this.cols = 8; this.cw = Math.floor(this.w / this.cols); this.ch = 51; this.at = new Map(); this.tea = tea;
+  constructor(tea, letters) {
+    this.w = 2048; this.h = 4096 + letters.height; this.letters = letters; this.cols = 8; this.cw = Math.floor(this.w / this.cols); this.ch = 51; this.at = new Map(); this.tea = tea;
     this.canvas = document.createElement('canvas'); this.canvas.width = this.w; this.canvas.height = this.h; this.g = this.canvas.getContext('2d');
-    this.g.fillStyle = '#7f868c'; this.g.fillRect(0, 0, 32, 32); this.g.drawImage(tea, 40, 0); this.top = Math.ceil(tea.height / this.ch) * this.ch;
+    this.g.fillStyle = '#7f868c'; this.g.fillRect(0, 0, 32, 32); this.g.drawImage(tea, 40, 0); this.g.drawImage(letters, 0, 4096); this.top = Math.ceil(tea.height / this.ch) * this.ch;
   }
   slot(name) {
-    if (this.at.has(name)) return this.at.get(name); const i = this.at.size, x = (i % this.cols) * this.cw, y = this.top + Math.floor(i / this.cols) * this.ch, { g, cw: w, ch: h } = this; if (y + h > this.h) throw new Error('too many street names');
+    if (this.at.has(name)) return this.at.get(name); const i = this.at.size, x = (i % this.cols) * this.cw, y = this.top + Math.floor(i / this.cols) * this.ch, { g, cw: w, ch: h } = this; if (y + h > 4096) throw new Error('too many street names');
     g.fillStyle = '#e9edf0'; g.fillRect(x, y, w, h); g.fillStyle = '#12418f'; g.fillRect(x + 3, y + 3, w - 6, h - 6); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     let px = 29; do g.font = `600 ${px}px "Golos Text", sans-serif`; while (g.measureText(name).width > w - 18 && (px -= 1) > 12); g.fillText(name, x + w / 2, y + h / 2 + 1, w - 18);
     const o = [x / this.w, 1 - (y + h) / this.h, (x + w) / this.w, 1 - y / this.h]; this.at.set(name, o); return o;
   }
+  /** The names on buildings (famous.js) use the letters at the foot of this picture; everything round a letter is a hole */
+  names(o) { const tuv = o.tuv.slice(); for (let i = 1; i < tuv.length; i += 3) tuv[i] = 1 - (4096 + (1 - tuv[i]) * this.letters.height) / this.h; return { ...o, mat: 'plate', tuv }; }
   /** signs: [x, z, [[name, angle], ...]] of one tile */
   mesh(signs) {
     const LONG = 2.1, TALL = LONG * 0.2, P = [], N = [], T = [], K = [], I = [], pole = new THREE.CylinderGeometry(0.035, 0.04, 3.2, 8).translate(0, 1.6, 0), grey = [16 / this.w, 1 - 16 / this.h];
@@ -113,7 +115,7 @@ window.pack = async (reach) => {
 
   // choyxonas
   const milliy = createMilliy({ THREE, look, q }); milliy.update(0, 0, [{ x: 0, z: 0, heading: 0 }], 0); const house = milliy.group.children[0], name = house.children[0], tea = await json('choyxona.json');
-  { const { data, width: w, height: h } = house.material.map.image; await send('tex/tea', box({ w, h, layers: 1 }, [data])); } const plates = new Plates(name.material.map.image);
+  { const { data, width: w, height: h } = house.material.map.image; await send('tex/tea', box({ w, h, layers: 1 }, [data])); } const plates = new Plates(name.material.map.image, await new THREE.ImageLoader().loadAsync(base + 'tex/letters.webp'));
   { const u = name.geometry.attributes.uv, { width: w, height: h } = name.material.map.image; for (let i = 0; i < u.count; i++) u.setXY(i, (40 + u.getX(i) * w) / plates.w, 1 - ((1 - u.getY(i)) * h) / plates.h); }
   for (let i = 0; i < near.length; i++) await send(`model/tree_${i < 4 ? 0 : 1}_${i % 4}`, box({}, model(near[i].geometry)));
   await send('model/tree_far', box({}, model(far.geometry)));
@@ -137,7 +139,7 @@ window.pack = async (reach) => {
     const k = `${i}_${j}`; if (!have.has(k)) continue; const X = i * meta.ts, Z = j * meta.ts, g = make.build({ X, Z, clear }, await json(`tiles/${k}.json`)); let s; do s = g.next(); while (!s.done); const r = s.value;
     const meshes = [], arrays = [], put = (o) => { for (const m of split(o)) { meshes.push({ mat: m.mat, far: m.far, at: arrays.length }); arrays.push(...m.arrays); } };
     const by = (n) => r.out.filter((o) => o.kind === 'mesh' && o.mat === n), layers = new Layers(); for (const n of ['area', 'water', 'road', 'mark']) for (const o of by(n)) layers.put(o);
-    for (const o of r.out) if (o.kind === 'mesh') put(o);
+    for (const o of r.out) if (o.kind === 'mesh') put(o.mat === 'letters' ? plates.names(o) : o);
     if (r.signs.length) put(plates.mesh(r.signs));
     const walls = [...r.walls.rec]; for (const s of tea) if (Math.floor(s.x / meta.ts) === i && Math.floor(s.z / meta.ts) === j) { // as teaWalls() in city.js
       const at = new THREE.Matrix4().makeRotationY(s.heading).setPosition(s.x - X, 0, s.z - Z), to = (x, z) => [s.x + x * Math.cos(s.heading) + z * Math.sin(s.heading), s.z - x * Math.sin(s.heading) + z * Math.cos(s.heading)];

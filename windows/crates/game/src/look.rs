@@ -431,7 +431,7 @@ pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<A
         landmark: std_.add(solid(StandardMaterial { perceptual_roughness: 1.0, ..default() })),
         street: std_.add(solid(StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.8, reflectance: 0.25, ..default() })),
         sign: std_.add(solid(StandardMaterial { perceptual_roughness: 0.5, ..default() })),
-        plate: std_.add(solid(StandardMaterial { perceptual_roughness: 0.42, ..default() })),
+        plate: std_.add(solid(StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), perceptual_roughness: 0.42, ..default() })),
         tea: std_.add(solid(StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.72, ..default() })),
         grass: blades.add(Grass { base: StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.9, ..default() }, extension: Blades { far: Vec4::splat(quality.0.values().grass) } }),
     });

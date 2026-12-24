@@ -12,6 +12,7 @@ import { woundable, blood } from './wounds.js';
 import { gaitOf, lodsOf, wearOf, HEIGHT } from './roster.js';
 import { dress } from './national.js';
 import { createSeat } from './table.js';
+import { open, shut } from '../car/door.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
 const ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -32,7 +33,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   let rig, mot, rag, skin, I, base0, tmp, tmp2, tmp3, snap, lod = [], ready = false, gone = false;
 
   const c = { paces: { ...(clone ? PACES : HERO_PACES) }, tires: !!clone, object, look: look || 'person', child, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
-    injury: { head: 0, torso: 0, armL: 0, armR: 0, legL: 0, legR: 0 }, cars: [], car: null, sound, lookAt: null, layers: [], act: null, more: null, onHurt: null, onDeath: null, onMode: null };
+    injury: { head: 0, torso: 0, armL: 0, armR: 0, legL: 0, legR: 0 }, cars: [], car: null, sound, lookAt: null, layers: [], act: null, more: null, onHurt: null, onDeath: null, onMode: null, get pulling() { return !!st.pull; } };
   const st = { a: 0, rest: true, gA: null, gB: null, gU: 0, goalTurn: 0, stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, jumpT: -1, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
   function plant() { return { on: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, step: -1, dur: 0.3, fx: 0, fz: 0, fy: 0, lift: 0, ax: 0, az: 0 }; }
   const setMode = (m) => { if (m !== 'toCar' && m !== 'enter' && m !== 'ride' && m !== 'exit') c.riding = null; c.mode = m; st.t = 0; const j = st.job; if (j && m !== 'toCar' && m !== 'enter') { st.job = st.pull = null; if (!j.taken) j.onCancel?.(); } c.onMode?.(m); };
@@ -439,7 +440,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (!q.man && !d && (sitter(car) !== 'soon' || q.t > 1.6)) { st.pull = null; st.t = 0.2 * IN; st.join = 0.15; return; } // nobody there after all
     if (!q.man && q.t > PULL.grab && d?.pulled()) { q.man = d; q.at = q.t; take(d); }
     const e = q.man ? q.t - q.at : 0, x0 = doorX(car), z0 = doorZ(car), p = rig.pose, stand = ss(0, 0.22, q.t), g = ss(0.26, PULL.grab, q.t) * (1 - ss(PULL.out - 0.03, PULL.out + 0.12, e)), back = ss(0.02, PULL.out, e), rest = 1 - ss(PULL.out, PULL.clear, e);
-    doorTo(car, ss(0.03, 0.26, q.t)); mot.sample('idle', st.idleT, p); const yaw = -lerp(0.7, 1.15, g) + back * rest * 0.75, H = V(x0 + 0.04 + 0.2 * back * rest - 0.14 * g * (1 - back), p.hips.y - 0.1 * g - 0.05 * back * rest, z0 - 0.36); p.hips.copy(H); p.n[0].premultiply(ry(yaw));
+    doorTo(car, open((q.t - 0.03) / 0.23)); mot.sample('idle', st.idleT, p); const yaw = -lerp(0.7, 1.15, g) + back * rest * 0.75, H = V(x0 + 0.04 + 0.2 * back * rest - 0.14 * g * (1 - back), p.hips.y - 0.1 * g - 0.05 * back * rest, z0 - 0.36); p.hips.copy(H); p.n[0].premultiply(ry(yaw));
     const lean2 = 0.5 * g * (1 - back) - 0.22 * back * rest; for (const [b, k] of [['spine', 0.45], ['spine1', 0.35], ['spine2', 0.2]]) turn(b, rx(lean2 * k * 1.6).multiply(ry(0.35 * back * rest * k))); turn('neck', rx(0.12 * g)); rig.fk();
     // wide, bent legs that take the weight; the feet stay where they were put
     const F = (x, z) => V(x, 0, z).applyAxisAngle(Y, -1.0).add(V(x0 + 0.06, 0.1 * mot.scale, z0 - 0.36)); foot('L', F(0.13, 0.2 - 0.02 * back)); foot('R', F(-0.15, -0.2)); rig.setD(I.footL, ry(-0.8)); rig.setD(I.footR, ry(-1.35)); rig.fk();
@@ -458,9 +459,9 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const a = v.vel.clone().sub(st.cv || v.vel).divideScalar(Math.max(dt, 1e-3)).applyAxisAngle(Y, -car.heading); st.cv = v.vel.clone(); if (a.length() > 60) a.setLength(60); const slump = c.alive ? 0 : 0.75; st.sway.x += (clamp(-a.z * 0.012, -0.2, 0.35) + slump - st.sway.x) * Math.min(1, dt * 6); st.sway.z += ((car.bike ? 0 : clamp(a.x * 0.022, -0.3, 0.3)) - st.sway.z) * Math.min(1, dt * 6); st.look += ((car.steer ?? 0) * 0.45 * (c.alive ? 1 : 0) - st.look) * Math.min(1, dt * 4); st.idleT += dt; if (car.bike) return onBike(dt); if (c.riding) { c.heading = car.heading; if (c.mode === 'ride') return carPose(car, 1, { w: 0, r: 0 }, 0); }
     if (c.mode === 'exit' && st.yank) return yanked(car); if (c.mode === 'enter' && st.pull) { pull(car, dt, input); if (st.pull || c.mode !== 'enter') return; } st.join += dt; if (c.mode === 'enter' && st.t > 0.2) take(null);
     const still = c.riding && !car.setSeatDoor; // a door that cannot open: no waiting for it
-    if (c.mode === 'enter') { const t = (still ? 0.2 : 0) + st.t / IN, u = clamp((t - 0.26) / 0.56); doorTo(car, t < 0.86 ? ss(0.1, 0.28, t) : 1 - ss(0.88, 0.98, t)); carPose(car, u, { w: ss(0.02, 0.1, t) * (1 - ss(0.3, 0.42, t)), r: 1 - ss(0.1, 0.28, t) }, ss(0.8, 0.87, t) * (1 - ss(0.96, 1, t))); if (st.join < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, st.join)); rig.fk(); } if (t >= (still ? 0.84 : 1)) { doorTo(car, 0); hookCrash(car); setMode(c.riding ? 'ride' : 'seat'); } }
+    if (c.mode === 'enter') { const t = (still ? 0.2 : 0) + st.t / IN, u = clamp((t - 0.26) / 0.56); doorTo(car, t < 0.86 ? open((t - 0.1) / 0.18) : shut((t - 0.86) / 0.12)); carPose(car, u, { w: ss(0.02, 0.1, t) * (1 - ss(0.3, 0.42, t)), r: 1 - ss(0.1, 0.28, t) }, ss(0.8, 0.87, t) * (1 - ss(0.96, 1, t))); if (st.join < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, st.join)); rig.fk(); } if (t >= (still ? 0.84 : 1)) { doorTo(car, 0); hookCrash(car); setMode(c.riding ? 'ride' : 'seat'); } }
     else if (c.mode === 'seat') carPose(car, 1, { w: 0, r: 0 }, 0);
-    else if (c.mode === 'exit') { const t = st.t / OUT, u = 1 - clamp((t - 0.16) / 0.6); doorTo(car, t < 0.8 ? ss(0.05, 0.2, t) : 1 - ss(0.84, 0.97, t)); carPose(car, u, { w: ss(0.76, 0.84, t) * (1 - ss(0.96, 1, t)), r: 1 - ss(0.84, 0.97, t) }, ss(0, 0.06, t) * (1 - ss(0.2, 0.32, t)));
+    else if (c.mode === 'exit') { const t = st.t / OUT, u = 1 - clamp((t - 0.16) / 0.6); doorTo(car, t < 0.82 ? open((t - 0.05) / 0.15) : shut((t - 0.82) / 0.15)); carPose(car, u, { w: ss(0.76, 0.84, t) * (1 - ss(0.96, 1, t)), r: 1 - ss(0.84, 0.97, t) }, ss(0, 0.06, t) * (1 - ss(0.2, 0.32, t)));
       if (t >= (still ? 0.8 : 1) || (t > 0.8 && Math.hypot(input.x || 0, input.z || 0) > 0.3)) { doorTo(car, 0); const x = doorX(car) * sideOf(car), z = doorZ(car), p = fromCar(V(x, 0, z), car); snap.copy(rig.pose); snap.hips.sub(V(x, 0, z)); object.position.set(p.x, groundAt(p.x, p.z, p.y), p.z); c.heading = car.heading; object.rotation.set(0, c.heading, 0); c.car = null; unhook(car); st.mix = st.mixT = 0.35; st.idle = IDLE; setMode('move'); } }
   }
   // the car's own crash event hurts whoever sits in it
