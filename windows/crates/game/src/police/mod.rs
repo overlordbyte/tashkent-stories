@@ -188,7 +188,11 @@ fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>
     for (to, dead) in hurt {
         let Some(e) = to else { p.crime(0.15, 1, "O‘q ovozi eshitildi, politsiya yo‘lda"); continue };
         let cop = officers.contains(e) || people.get(e).is_ok_and(|q| q.1.look == *OFFICER);
-        p.crime(if dead { 1.0 } else { 0.4 }, if dead { 2 } else { 1 } + cop as u8, if cop { "Politsiyachiga hujum qildingiz" } else { "Hujum qildingiz, politsiya yo‘lda" });
+        if cop { // whoever is hit lets go, and the others keep back for a moment
+            for u in &mut p.units { u.grab = if u.man == Some(e) { -2.5 } else { u.grab.min(0.0) - 1.0 }; }
+            for s in &mut p.strays { s.grab = if s.man == e { -2.5 } else { s.grab.min(0.0) - 1.0 }; }
+        }
+        p.crime(if dead { 1.0 } else { 0.4 }, if cop { 3 } else if dead { 2 } else { 1 }, if cop && dead { "Politsiyachi halok bo‘ldi" } else if cop { "Politsiyachiga hujum qildingiz" } else { "Hujum qildingiz, politsiya yo‘lda" });
     }
     // ---------- somebody was run over
     let mut here = HashSet::new();

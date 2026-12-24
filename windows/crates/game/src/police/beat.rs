@@ -287,7 +287,7 @@ fn manage(p: &mut Police, dt: f32, t: &Target, all: &[Seen], depot: &mut Depot, 
         } else { let u = p.units.remove(i); debug!("police: {} is gone", u.id); depot.drop(u); }
     }
     p.wait -= dt;
-    let there = p.units.iter().filter(|u| u.job != Job::Leave).count();
+    let there = p.units.iter().filter(|u| u.job != Job::Leave && u.gone == 0.0).count(); // others come for one who was killed
     if p.wait <= 0.0 && there < need && p.bust.is_none() {
         let stars = p.stars;
         if let Some(u) = p.units.iter_mut().find(|u| stars > 0 && u.job == Job::Leave && u.man.is_none()) { u.job = Job::Chase; }
@@ -446,6 +446,8 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         let Ok(ride) = rides.get(u.car) else { return true };
         let d = gap(u.at.place, t.at);
         let seat = Seat { car: u.car, n: 0 };
+        // shot at the wheel: the car rolls out and stays
+        if let Some(m) = u.rider && u.man.is_none() && people.get(m).is_ok_and(|q| !q.1.body.alive) { (u.man, u.rider, u.out, u.gone) = (Some(m), None, true, 0.0); info!("police: an officer was killed at the wheel"); }
         // near the player somebody is seen at the wheel; the same officer gets out later
         if u.man.is_none() {
             let near = friends.iter().map(|f| gap(u.at.place, *f)).fold(d, f32::min);
@@ -523,7 +525,7 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
                 if u.grab > 0.35 && (in_car || t.speed < 1.2 && t.mode == Mode::Walk) { p.ticket = Some(Ticket { unit: u.id, t: 0.0 }); p.say("PPX jarima yozyapti, joyingizda turing", 4.0); }
                 else if u.grab > 3.0 { arrest(p, &t, camera, &mut depot); } // walks on with him at the elbow
             } else if u.grab > if in_car { 1.1 } else { 0.45 } { arrest(p, &t, camera, &mut depot); }
-        } else { u.grab = 0.0; }
+        } else { u.grab = (u.grab + dt).min(0.0); }
         true
     });
     let blocked = p.units.is_empty();
@@ -553,7 +555,7 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         let goal = if in_car { t.at + left(t.heading) * (t.width / 2.0 + 0.75) as f64 } else { t.at };
         let way = flat(t.at - q.body.place);
         let is = o.follow(dt, q, goal, Pace::Sprint, if in_car { 0.35 } else { 1.2 }, (d < 3.0).then(|| way.x.atan2(way.y)), Some(t.at + DVec3::Y * 1.4), &cars, &depot.town);
-        if is < if in_car { 1.1 } else { 1.85 } && s.t > 7.0 && t.speed < 1.6 && busy.is_none() { s.grab += dt; if s.grab > if in_car { 1.1 } else { 0.6 } { arrest(p, &t, camera, &mut depot); } } else { s.grab = 0.0; }
+        if is < if in_car { 1.1 } else { 1.85 } && s.t > 7.0 && t.speed < 1.6 && busy.is_none() { s.grab += dt; if s.grab > if in_car { 1.1 } else { 0.6 } { arrest(p, &t, camera, &mut depot); } } else { s.grab = (s.grab + dt).min(0.0); }
         true
     });
     p.strays = strays;
