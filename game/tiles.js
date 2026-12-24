@@ -106,6 +106,9 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     for (let k = 0; k < K; k++) for (let s = 0; s < seg; s++) { const a = o + k * (seg + 1) + s, b = a + seg + 1; buf.quad(a, b, b + 1, a + 1); }
   }
 
+  // does a wall look at a big street? steps out of the wall and asks for a street of class 3 or more close to each step
+  const street = (t, x, z, nx, nz) => { for (const o of [10, 24, 38, 52]) { const X = x + nx * o + t.X, Z = z + nz * o + t.Z; for (const r of t.roads.get(X, Z)) { if (r[7] < 3) continue; const dx = r[3] - r[0], dz = r[4] - r[1], u = Math.min(1, Math.max(0, ((X - r[0]) * dx + (Z - r[1]) * dz) / (dx * dx + dz * dz || 1))); if ((X - r[0] - dx * u) ** 2 + (Z - r[1] - dz * u) ** 2 < 100) return true; } } return false; };
+
   // ---------- buildings
   function building(buf, b, tile) {
     const [k, hd, s] = b, H = hd / 10, rings = b.slice(3).map(ring);
@@ -119,10 +122,10 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     for (const r of rings) for (let i = 0; i < r.length; i++) {
       const p = r[i], q = r[(i + 1) % r.length], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz);
       if (L < 0.05) continue;
-      const nx = dz / L, nz = -dx / L, bays = Math.round(L / 3.2), l = bays && H > 2.8 ? lay : 0, gr = l && ground ? ground : 0, fh = H / floors, par = H > 6 && !(k === 0 && rings[0].length === 4 && H < 9) && k !== 7 && k !== 8 ? 0.75 : 0;
+      const nx = dz / L, nz = -dx / L, bays = Math.round(L / 3.2), l = bays && H > 2.8 ? lay : 0, shop = l && k < 5 && k !== 0 && L > 6 && (s * 7 + i) % 9 < 7 && ground !== 8 && street(tile, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, nx, nz), gr = shop ? 8 : l && ground ? ground : 0, fh = H / floors, par = H > 6 && !(k === 0 && rings[0].length === 4 && H < 9) && k !== 7 && k !== 8 ? 0.75 : 0;
       const u0 = ((s * 3 + i * 5) % 32), u1 = u0 + Math.max(bays, 1) / 4;
       const strip = (y0, y1, v0, v1, ly, col, f = 1) => { const a = buf.add(p[0], y0, p[1], nx * f, 0, nz * f, col, u0, v0, ly), bb = buf.add(q[0], y0, q[1], nx * f, 0, nz * f, col, u1, v0, ly), c = buf.add(q[0], y1, q[1], nx * f, 0, nz * f, col, u1, v1, ly), d = buf.add(p[0], y1, p[1], nx * f, 0, nz * f, col, u0, v1, ly); f > 0 ? buf.i.push(a, d, c, a, c, bb) : buf.i.push(a, c, d, a, bb, c); };
-      if (gr) { const row = (s >> 2) % 4; strip(0, fh, row / 4, (row + 1) / 4, gr, gr === 8 ? cem : wall); strip(fh, H, 0.25, floors / 4, l, wall); } else strip(0, H, 0, floors / 4, l, wall);
+      if (gr) { const row = (s >> 2) % 4; strip(0, fh, row / 4, (row + 1) / 4, gr, gr === 8 ? cem : wall); if (floors > 1) strip(fh, H, 0.25, floors / 4, l, wall); } else strip(0, H, 0, floors / 4, l, wall);
       if (par) { strip(H, H + par, 0, 0, 24, cem); strip(H, H + par, 0, 0, 24, cem, -1); }
       if (l && i < 60) record(tile, { x: p[0], z: p[1], tx: dx / L, tz: dz / L, nx, nz, L, H, s, lay: l, floors, bays, ground: gr });
       edge(tile, p[0], p[1], q[0], q[1], H);

@@ -38,7 +38,7 @@ export function createTrees({ THREE, q, look, uni, renderer, base }) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   function model(k, lod) {
     const s = SHAPE[k]; sd = 71 + k * 131; const P = [], NN = [], UV = [], COL = [], I = []; let v = 0;
-    const add = (p, n, u, w, c) => { P.push(p.x, p.y, p.z); NN.push(n.x, n.y, n.z); UV.push(u, w); if (u >= 0.5 && w >= 0.5) COL.push(c / LEAF.r, c * 1.05 / LEAF.g, c / LEAF.b); else COL.push(c, c, c); return v++; };
+    const add = (p, n, u, w, c) => { P.push(p.x, p.y, p.z); NN.push(n.x, n.y, n.z); UV.push(u, w); if (u >= 0.5 && w >= 0.5) COL.push(c / LEAF.r, c * (u > 0.75 ? 1.09 : 1.03) / LEAF.g, c / LEAF.b); else COL.push(c, c, c); return v++; };
     const limb = (a, b, ra, rb, seg) => { // tapered tube
       const d = b.clone().sub(a).normalize(), x = Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), e = x.cross(d).normalize(), f = d.clone().cross(e), o = v, y0 = a.y; for (let i = 0; i <= seg; i++) { const t = (i / seg) * 6.2832, n = e.clone().multiplyScalar(Math.cos(t)).addScaledVector(f, Math.sin(t)); for (const [p, r] of [[a, ra], [b, rb]]) { const white = a.y < 0.1 && k !== 3 && b.y < 1.6 ? 0.75 : 0.5, sh = white > 0.6 ? 0.62 : 0.95; add(p.clone().addScaledVector(n, r), n, white + 0.01 + (i / seg) * 0.23, 0.5 + ((p.y * 0.21) % 0.48), sh); } } for (let i = 0; i < seg; i++) { const q0 = o + i * 2; I.push(q0, q0 + 2, q0 + 1, q0 + 1, q0 + 2, q0 + 3); } };
     const seg = lod ? 4 : 7, top = V(rr(-0.3, 0.3), s.y + (k === 2 || k === 3 ? s.ry * 0.7 : s.ry * 0.1), rr(-0.3, 0.3)), at = (t) => V(top.x * t + Math.sin(t * 5) * 0.12, top.y * t, top.z * t);

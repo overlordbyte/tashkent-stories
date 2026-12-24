@@ -13,9 +13,9 @@ export const HOURS = [
   [4.6, { top: '#0a1022', low: '#363c50', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.4 }],
   [5.6, { top: '#26396f', low: '#c98a78', sun: '#ff9a62', sunI: 0, env: 1.5, fill: 0.7, night: 0.6, exp: 1.25, cloud: 0.5 }],
   [6.5, { top: '#4f86c8', low: '#e6cdb0', sun: '#ffc794', sunI: 3.6, env: 1.7, fill: 0.8, night: 0.06, exp: 1.08, cloud: 0.4 }],
-  [7.6, { top: '#4781f0', low: '#aecbf6', sun: '#ffe9cf', sunI: 4.8, env: 1.25, fill: 0.5, night: 0, exp: 1, cloud: 0.3 }], // the drive filmed in Tashkent that the look follows: clear, light blue down to the roofs, neutral light
-  [12, { top: '#3f7aee', low: '#a9c9f8', sun: '#fff4e4', sunI: 5, env: 1.2, fill: 0.5, night: 0, exp: 1, cloud: 0.26 }],
-  [16.9, { top: '#4781f0', low: '#b4cdf2', sun: '#ffeace', sunI: 4.9, env: 1.3, fill: 0.55, night: 0, exp: 1, cloud: 0.34 }],
+  [7.6, { top: '#4781f0', low: '#aecbf6', sun: '#ffe9cf', sunI: 4.8, env: 1.25, fill: 0.85, night: 0, exp: 1, cloud: 0.3 }], // the drive filmed in Tashkent that the look follows: clear, light blue down to the roofs, neutral light
+  [12, { top: '#3f7aee', low: '#a9c9f8', sun: '#fff4e4', sunI: 5, env: 1.2, fill: 0.85, night: 0, exp: 1, cloud: 0.26 }],
+  [16.9, { top: '#4781f0', low: '#b4cdf2', sun: '#ffeace', sunI: 4.9, env: 1.3, fill: 0.85, night: 0, exp: 1, cloud: 0.34 }],
   [17.9, { top: '#4a80c4', low: '#e8cfae', sun: '#ffc58a', sunI: 4.4, env: 1.7, fill: 0.8, night: 0.08, exp: 1.06, cloud: 0.42 }],
   [18.5, { top: '#3c5c9c', low: '#eca67c', sun: '#ff9a58', sunI: 3, env: 2, fill: 0.95, night: 0.4, exp: 1.2, cloud: 0.48 }],
   [19, { top: '#2b4274', low: '#bb8478', sun: '#ff7a4a', sunI: 0, env: 2.1, fill: 0.9, night: 0.75, exp: 1.5, cloud: 0.55 }],
@@ -149,12 +149,13 @@ export function createLook({ THREE, base, q, noise, uni }) {
       else { sp = vec2(dot(vWp, Tw), -vWp.y); if (lay > 19.5) sl = int(lay) - 20; else { fx = texture(fC, vec3(vT.xy, lay)); fn = texture(fN, vec3(vT.xy, lay)); if (lay == 2. || lay == 5. || lay == 11.) sl = 4; } }
       gGlass = fx.a; vec3 sf = surfC(sl, sp + floor(vT.x * .25) * 1.7); float mac = texture2D(noi, sp * vec2(.021, .013)).r, strk = texture2D(noi, sp * vec2(.33, .021)).r;
       vec3 wall = diffuseColor.rgb * fx.rgb * mix(vec3(1.), sf, lay == 7. || lay == 9. ? .5 : 1.);
+      if (up < .5 && (lay == 2. || lay == 3. || lay == 9.)) { float own = h21(floor(vT.xy * vec2(2., 4.)) + 3.7); wall *= own > .86 ? vec3(1.12, 1.1, 1.04) : own < .1 ? vec3(.9, .96, 1.) : own > .72 ? vec3(1.05, .98, .88) : vec3(1.); } // flats repaired and painted by their owners
       if (up < .5) { wall *= (.80 + mac * .4) * mix(1., .82 + strk * .36, .7); float d = smoothstep(1.3 + strk * 1.4, 0., vWp.y); wall = mix(wall, wall * vec3(.62, .55, .46), d * .75); } else wall *= .72 + mac * .56;
       diffuseColor.rgb = mix(wall, vec3(.018, .022, .026), gGlass);
       #if ${+q.rooms}
       if (gGlass > .3) { // rooms behind the glass
         vec2 cell = vT.xy * 4.; vec2 id = floor(cell); vec3 rd = normalize(vWp - cameraPosition); vec3 r = vec3(dot(rd, Tw), rd.y, max(.05, -dot(rd, Nw))); vec2 f = fract(cell); f.x = f.x; float rr = h21(id + lay * 7.), r2 = fract(rr * 57.3);
-        vec3 inv = 1. / (r + vec3(1e-4)); float tx = ((r.x > 0. ? 1. : 0.) - f.x) * 3.2 * inv.x, ty = ((r.y > 0. ? 1. : 0.) - f.y) * 3.1 * inv.y, tz = 3.6 * inv.z, t = min(min(tx, ty), tz);
+        vec3 inv = mix(vec3(-1.), vec3(1.), step(0., r)) / max(abs(r), vec3(1e-4)); float tx = ((r.x > 0. ? 1. : 0.) - f.x) * 3.2 * inv.x, ty = ((r.y > 0. ? 1. : 0.) - f.y) * 3.1 * inv.y, tz = 3.6 * inv.z, t = min(min(tx, ty), tz);
         vec3 hit = vec3(f * vec2(3.2, 3.1), 0.) + r * t; vec3 cw = mix(vec3(.55, .5, .42), vec3(.42, .5, .5), r2); vec3 room = t == ty ? (r.y > 0. ? vec3(.62) : vec3(.3, .22, .15)) : cw * (t == tz ? .8 : 1.); room *= exp(-hit.z * .55) * .55 + .06;
         room = mix(room, vec3(.05), step(.55, h21(floor(hit.xy * 1.6) + id)) * step(hit.y, 1.3) * step(1.6, hit.z) * .8);
         float cur = step(.42, rr) * smoothstep(.02, .0, abs(f.x - .5) - .5) * step(mix(.12, .5, r2), abs(f.x - .5) * (1. + r2)); vec3 cloth = mix(vec3(.72, .69, .62), vec3(.55, .42, .34), step(.8, r2)) * (.75 + .25 * sin(f.x * 90.)); room = mix(room, cloth * .5, lay == 4. || lay == 8. ? 0. : cur);
