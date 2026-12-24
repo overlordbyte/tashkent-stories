@@ -238,9 +238,15 @@ pub struct Robot(pub Controls);
 const PARKED: Controls = Controls { throttle: 0.0, brake: 0.0, steer: 0.0, handbrake: 1.0 };
 const WRECK: Controls = Controls { handbrake: 0.4, ..PARKED };
 
-/// Numbers for vehicles and people that this game puts into the city; never used twice
-#[derive(Resource, Default)]
+/// A car of a mission. It is not told to the others, because they would keep it when the mission ends
+#[derive(Component)]
+pub struct MissionCar;
+
+/// Numbers for vehicles and people that this game puts into the city; never used twice. They begin anywhere, because the others may still
+/// remember those from before this player left and came again
+#[derive(Resource)]
 pub struct Numbers(u16);
+impl Default for Numbers { fn default() -> Self { use std::hash::{BuildHasher, Hasher}; Numbers(std::collections::hash_map::RandomState::new().build_hasher().finish() as u16) } }
 impl Numbers { pub fn next(&mut self) -> u16 { self.0 = self.0.wrapping_add(1).max(1); self.0 } }
 
 /// Set while a menu is over the game: the car brakes by itself
@@ -313,7 +319,7 @@ fn seats(people: Query<(Entity, &Person, Option<&crate::lan::Guest>, Has<theft::
 }
 
 /// Keys, wheel and pedals go to the vehicle that the player drives; all others stand with the handbrake on
-fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
+fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
     let any = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
     let mut c = Controls {
         throttle: any(KeyCode::KeyW, KeyCode::ArrowUp) as u8 as f64,
@@ -337,15 +343,16 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         *t += time.delta_secs();
         if let Some((_, k)) = plan.iter().rev().find(|(at, _)| at <= t) { c = *k; }
     }
+    let away = paused.0 || chart.open;
     for (e, mut m, r, robot) in &mut cars {
         let driven = me.drives == Some(e);
         let v = m.car.speed();
-        m.horn = driven && horn && !paused.0 && !KINDS[r.kind as usize].entry.police(); // there H is the siren (police/mod.rs)
+        m.horn = driven && horn && !away && !KINDS[r.kind as usize].entry.police(); // there H is the siren (police/mod.rs)
         m.controls = if let (false, Some(robot)) = (driven, robot) { robot.0 } else if !driven { if r.driver().is_some() { PARKED } else { Controls { brake: if v.abs() > 0.5 { 0.4 } else { 0.0 }, ..PARKED } } }
-            else if paused.0 || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else { c };
+            else if away || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else { c };
         // a car on its roof is set right after a moment
         m.stuck = if m.car.upside_down() { m.stuck + time.delta_secs() } else { 0.0 };
-        if driven && fix && !paused.0 && !me.caught || m.stuck > 3.0 {
+        if driven && fix && !away && !me.caught || m.stuck > 3.0 {
             let (p, h) = (m.car.p, m.car.heading());
             let to = town.city.place_on_road(p[0], p[2]).unwrap_or([p[0], p[2], h]);
             m.car.reset(&town.city, to[0], to[1], to[2], 1e3);

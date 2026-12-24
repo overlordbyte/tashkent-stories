@@ -4,7 +4,11 @@ use crate::tuning::keep::Keep;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::io::{ErrorKind, Write};
+use std::path::PathBuf;
+
+/// The copy of the last good file
+const SPARE: &str = "zaxira.json";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -16,8 +20,9 @@ pub struct Done { pub times: u32, /// seconds
 #[serde(default)]
 pub struct Save { v: u32, pub money: u64, pub done: BTreeMap<String, Done>, pub failed: BTreeMap<String, u32>, /// the player's cars
     #[serde(deserialize_with = "garage")] pub garage: Keep, /// what newer versions keep here
-    #[serde(flatten)] rest: serde_json::Map<String, serde_json::Value>, #[serde(skip)] file: Option<PathBuf> }
-impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), rest: default(), file: None } } }
+    #[serde(flatten)] rest: serde_json::Map<String, serde_json::Value>, #[serde(skip)] file: Option<PathBuf>, /// what the player must know about it
+    #[serde(skip)] pub note: Option<&'static str> }
+impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), rest: default(), file: None, note: None } } }
 
 /// Trouble in the garage must not cost the player their money
 fn garage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Keep, D::Error> { serde_json::Value::deserialize(d).map(Keep::from_json) }
@@ -25,19 +30,41 @@ fn garage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Keep, D::Error> { se
 impl Save {
     pub fn read(folder: Option<PathBuf>) -> Save {
         let file = folder.map(|d| d.join("missiyalar.json"));
-        let mut s = file.as_deref().and_then(|f| std::fs::read(f).ok().map(|b| (f, b))).and_then(|(f, b)| match serde_json::from_slice::<Save>(&b) {
-            Ok(s) => Some(s),
-            Err(e) => { warn!("the saved missions cannot be read, they are put aside: {e}"); let _ = std::fs::rename(f, f.with_extension("eski.json")); None }
-        }).unwrap_or_default();
-        s.file = file;
-        s
+        let Some(f) = file.as_deref() else { return Save::default() };
+        let spare = || std::fs::read(f.with_extension(SPARE)).ok().and_then(|b| serde_json::from_slice::<Save>(&b).ok());
+        // another program may hold it for a moment
+        let mut got = std::fs::read(f);
+        for _ in 0..10 { if got.as_ref().is_err_and(|e| e.kind() != ErrorKind::NotFound) { std::thread::sleep(std::time::Duration::from_millis(50)); got = std::fs::read(f); } }
+        match got.map(|b| serde_json::from_slice::<Save>(&b)) {
+            Ok(Ok(s)) => Save { file, ..s },
+            Ok(Err(e)) => {
+                warn!("the saved missions cannot be read, they are put aside: {e}");
+                let _ = std::fs::rename(f, f.with_extension("eski.json"));
+                let Some(s) = spare() else { return Save { file, note: Some("Saqlangan o‘yin buzilgan ekan, boshidan boshlandi"), ..default() } };
+                let mut s = Save { file, note: Some("Saqlangan o‘yin buzilgan ekan, zaxira nusxasi tiklandi"), ..s };
+                s.write();
+                s
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Save { file, ..default() },
+            // what is there may be good, so it is not written over
+            Err(e) => { warn!("the saved missions cannot be opened: {e}"); Save { file: None, note: Some("Saqlangan o‘yinni ochib bo‘lmadi. Bu safar yutuqlar saqlanmaydi"), ..spare().unwrap_or_default() } }
+        }
     }
-    /// Written beside the old file first, so that a power cut never leaves half of it. A full disk must not stop the game.
-    pub fn write(&self) {
+    /// Written beside the old file first, so that a power cut never leaves half of it, and copied once more. A full disk must not stop the game.
+    pub fn write(&mut self) {
         let Some(f) = &self.file else { return };
         let new = f.with_extension("yangi");
-        let put = |new: &Path| -> std::io::Result<()> { std::fs::write(new, serde_json::to_vec_pretty(self)?)?; std::fs::rename(new, f) };
-        if let Err(e) = put(&new) { warn!("missions were not saved: {e}"); }
+        let put = || -> std::io::Result<()> {
+            let mut o = std::fs::File::create(&new)?;
+            o.write_all(&serde_json::to_vec_pretty(self)?)?;
+            o.sync_all()?;
+            drop(o);
+            std::fs::rename(&new, f)
+        };
+        match put() {
+            Ok(()) => { let _ = std::fs::copy(f, f.with_extension(SPARE)); }
+            Err(e) => { warn!("missions were not saved: {e}"); self.note = Some("O‘yin saqlanmadi. Diskda joy borligini tekshiring"); }
+        }
     }
     pub fn earn(&mut self, id: &str, pay: u64, best: Option<f32>) {
         self.money = self.money.saturating_add(pay);
@@ -77,9 +104,19 @@ mod tests {
         let t = Save::read(Some(dir.clone()));
         assert_eq!(t, s);
         assert_eq!((t.money, t.done["issiq-non"].times, t.done["issiq-non"].best), (250000, 2, Some(120.0)));
-        std::fs::write(dir.join("missiyalar.json"), "{\"money\": 5, ").unwrap(); // broken file: begins again, the old one stays
-        assert_eq!(Save::read(Some(dir.clone())).money, 0);
+        std::fs::write(dir.join("missiyalar.json"), "{\"money\": 5, ").unwrap(); // broken file: the copy comes back, the old one stays
+        let t = Save::read(Some(dir.clone()));
+        assert!(t.money == 250000 && t.note.is_some());
+        assert_eq!(Save::read(Some(dir.clone())), Save { note: None, ..t });
         assert!(dir.join("missiyalar.eski.json").exists());
+        for f in ["missiyalar.json", "missiyalar.zaxira.json"] { std::fs::write(dir.join(f), "{").unwrap(); } // both broken: begins again
+        assert_eq!(Save::read(Some(dir.clone())).money, 0);
+        // it cannot be written: the player is told
+        let _ = std::fs::remove_file(dir.join("missiyalar.json"));
+        std::fs::create_dir_all(dir.join("missiyalar.json/x")).unwrap();
+        let mut s = Save { file: Some(dir.join("missiyalar.json")), ..default() };
+        s.earn("issiq-non", 5, None);
+        assert!(s.note.is_some() && s.money == 5);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

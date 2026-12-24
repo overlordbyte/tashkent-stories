@@ -1,7 +1,7 @@
 //! People and cars with a part in a mission: they wait, turn to the player, walk up to a car, ride in it, run off, drive.
 
 use super::chime::{Chimes, Tune};
-use crate::car::{self, Auto, Mine, Numbers, Paused, Ride, Robot};
+use crate::car::{self, Auto, Mine, MissionCar, Numbers, Paused, Ride, Robot};
 use crate::city::Town;
 use crate::people::body::{Mode, Pace, STREET, Seat, Want};
 use crate::people::{Moves, Person, crowd::{self, Passer}, hero::Me, looks::{Looks, WHO}, spawn};
@@ -146,7 +146,7 @@ impl Stage<'_, '_> {
     pub fn drone(&mut self, kind: &str, colour: u8, look: u8, mut pilot: Pilot, s: f64) -> Drone {
         let put = pilot.place(s);
         let (car, _) = car::put(&mut self.commands, &self.town, &mut self.numbers, car::kind(kind), colour, crate::plate::of_name(&format!("{kind} {colour} {look}")), put);
-        self.commands.entity(car).insert(Robot(STAND));
+        self.commands.entity(car).insert((Robot(STAND), MissionCar));
         let at = DVec3::new(put[0], 0.0, put[1]);
         Drone { car, pilot, man: Actor::seated(look, at, Seat { car, n: 0 }), put: Some(put), wait: false, ok: false, at, heading: put[2], speed: 0.0, flipped: false, health: 100.0, blow: default() }
     }

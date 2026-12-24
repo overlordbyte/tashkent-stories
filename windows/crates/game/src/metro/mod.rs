@@ -192,7 +192,7 @@ fn run(time: Res<Time>, net: Res<Net>, mut clock: ResMut<Clock>, mut town: ResMu
 fn grip(town: Res<Town>, mut aboard: ResMut<Aboard>, mut people: Query<(Entity, &mut Person)>) {
     let metro = &town.metro;
     for (e, mut p) in &mut people {
-        if p.body.place.y > -3.0 || p.body.in_car() { if aboard.0.remove(&e).is_some_and(|r| r.seat.is_some()) { p.body.pinned = false; } continue; }
+        if p.body.place.y > -3.0 || p.body.in_car() { if aboard.0.remove(&e).is_some_and(|r| r.seat.is_some()) { (p.body.pinned, p.body.act) = (false, None); } continue; }
         if let Some(r) = aboard.0.get(&e) && let Some(side) = r.seat {
             if p.body.mode == Mode::Walk && p.body.alive { seated(&mut p, metro, &r.hold, side); continue; }
             aboard.stand(e, &mut p, metro);

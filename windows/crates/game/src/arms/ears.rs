@@ -6,7 +6,7 @@ use crate::car::Paused;
 use crate::city::Eye;
 use crate::people::Dice;
 use crate::ui::{Mode, Settings};
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
 use std::f32::consts::{PI, SQRT_2, TAU};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -185,8 +185,7 @@ impl Street {
 #[derive(Asset, TypePath, Clone)]
 struct Guns(Arc<Mutex<Orders>>);
 pub struct Playing { orders: Arc<Mutex<Orders>>, voices: Vec<Voice>, street: Street, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize, quiet: usize }
-impl Decodable for Guns {
-    type Decoder = Playing;
+impl Guns {
     fn decoder(&self) -> Playing { Playing { orders: self.0.clone(), voices: Vec::new(), street: Street::new(), block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0, quiet: 0 } }
 }
 impl Playing {
@@ -274,8 +273,9 @@ impl Ears {
 pub fn plugin(app: &mut App) {
     let orders = Arc::new(Mutex::new(Orders::default()));
     std::thread::Builder::new().name("shots".into()).spawn(|| { BANK.get_or_init(bank); }).ok();
-    app.add_audio_source::<Guns>().insert_resource(Ears { orders: orders.clone(), eye: Vec3::ZERO, right: Vec3::X, dice: Dice::new(99) })
-        .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Guns>>| { commands.spawn(AudioPlayer(all.add(Guns(orders.clone())))); })
+    let guns = Guns(orders.clone());
+    app.world_mut().get_resource_or_init::<crate::speaker::Speaker>().always(move || guns.decoder());
+    app.insert_resource(Ears { orders, eye: Vec3::ZERO, right: Vec3::X, dice: Dice::new(99) })
         .add_systems(PreUpdate, listen);
 }
 fn listen(mut ears: ResMut<Ears>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, eye: Res<Eye>, camera: Query<&Transform, With<Camera3d>>) {

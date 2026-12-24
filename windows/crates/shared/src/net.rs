@@ -459,7 +459,7 @@ impl Client {
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
-        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, crowds: 0, parts: 0, armed: 0, deeds: 0, wears: 0, start })
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: random() / 2, crowds: 0, parts: 0, armed: 0, deeds: random() / 2, wears: 0, start }) // the others may remember what this player sent before
     }
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
@@ -605,14 +605,17 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
             if seq > o.crowd_seq { (o.crowd_seq, o.crowd, o.crowd_at) = (seq, crowd, Instant::now()); }
         }
         ROSTER => {
-            let mut now = HashMap::new();
+            let (mut now, mut kept) = (HashMap::new(), Vec::new());
             for _ in 0..i.u8()? {
                 let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
                 if id == s.id && s.link == Link::Playing { continue; }
                 let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
+                if old.is_some() { kept.push(id); }
                 now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0, ride: None, ride_seq: 0, wears: HashMap::new() }));
             }
             s.others = now;
+            // whoever takes the place of somebody else begins to count anew
+            for l in [&mut s.seen, &mut s.done] { l.retain(|(id, _)| kept.contains(id)); }
         }
         BUMP => {
             let (from, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s()?, i.f32s()?);
@@ -778,6 +781,13 @@ mod tests {
         assert!(b.deeds().is_empty());
         drop(b);
         wait("left", || a.others().is_empty());
+        let mut b = Client::join(local(&host), "Vali", 2).unwrap();
+        wait("in again", || a.others().len() == 1 && b.others().len() == 1);
+        for d in &deeds { b.tell(None, d); }
+        let mut got = Vec::new();
+        wait("deeds of a player who came again", || { got.extend(a.deeds()); got.len() >= deeds.len() });
+        drop(b);
+        wait("left again", || a.others().is_empty());
         drop(host);
         wait("closed", || a.link() == Link::Closed);
     }
