@@ -1,9 +1,9 @@
 // The feel of the big city around the game itself: clock and weather, rain, car radio, sounds of the street, names on the screen.
 // Plugin of the map game (plugins.json: "vibe/vibe.js"). Reads game.*, changes only the clock (game.clock) and its own things.
-import { createRadio, STATIONS } from './radio.js';
+import { createRadio, OWN, STATIONS } from './radio.js';
 
 const L0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
-export const credits = STATIONS.flatMap((s) => (s.songs || []).map(([, , title, author]) => ({ title: `Radio: ${title}`, author, source: 'https://opengameart.org/', license: 'CC0', licenseUrl: L0 })));
+export const credits = STATIONS.flatMap((s) => (s.songs || []).filter((q) => q[3] !== OWN).map(([, , title, author]) => ({ title: `Radio: ${title}`, author, source: 'https://opengameart.org/', license: 'CC0', licenseUrl: L0 })));
 
 const MIN = 2.2, NIGHT_SPEED = 1.7; // seconds for one minute of the city's clock; nights pass quicker
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -43,8 +43,8 @@ export async function create({ THREE: T, game, base }) {
     const c = game.audio; if (!snd) { if (!c || c.state !== 'running') return; snd = sounds(c); } const s = snd, t = s.c.currentTime, night = uni.night.value, cabin = seated && game.car.cabin && !game.car.bike;
     s.out.gain.setTargetAtTime(game.quiet || sky.mute ? 0 : 1, t, 0.3); s.roar.setTargetAtTime(cabin ? 0.02 : 0.075 - night * 0.025, t, 0.4); s.hum.setTargetAtTime(cabin ? 0 : 0.012, t, 0.4); s.rain.setTargetAtTime(sky.rain * (cabin ? 0.012 : 0.07), t, 0.4); s.roof.setTargetAtTime(cabin ? sky.rain * 0.12 : 0, t, 0.4);
     if ((s.next -= dt) > 0 || game.quiet) return; s.next = 2.5 + Math.random() * 7; if (cabin) return; const pan = Math.random() * 1.6 - 0.8, r = Math.random();
-    if (night < 0.4 && sky.rain < 0.1 && r < 0.6) for (let i = 0, n = 2 + Math.random() * 5; i < n; i++) tone(s, 2600 + Math.random() * 1500, 3300 + Math.random() * 1200, i * (0.11 + Math.random() * 0.06), 0.08, 0.012, pan);
-    else if (night > 0.6 && sky.rain < 0.1 && r < 0.6) for (let i = 0; i < 9; i++) tone(s, 4300, 4250, i * 0.075, 0.045, 0.007, pan);
+    if (night < 0.4 && sky.rain < 0.1 && r < 0.6) { if (!game.foley?.bird(pan)) for (let i = 0, n = 2 + Math.random() * 5; i < n; i++) tone(s, 2600 + Math.random() * 1500, 3300 + Math.random() * 1200, i * (0.11 + Math.random() * 0.06), 0.08, 0.012, pan); }
+    else if (night > 0.6 && sky.rain < 0.1 && r < 0.6) { if (!game.foley?.crickets(pan)) for (let i = 0; i < 9; i++) tone(s, 4300, 4250, i * 0.075, 0.045, 0.007, pan); }
     else if (r < 0.8) for (let i = 0, n = 1 + (Math.random() * 2 | 0); i < n; i++) for (const f of [392, 494]) tone(s, f, f * 0.995, i * 0.34, 0.22 + Math.random() * 0.2, 0.011, pan, 'sawtooth', 900); // a horn a few streets away
     else for (let i = 0, n = 2 + Math.random() * 3; i < n; i++) tone(s, 520, 270, i * 0.34, 0.12, 0.03, pan, 'sawtooth', 1100); // a dog
   }
