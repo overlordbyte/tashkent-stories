@@ -23,7 +23,7 @@ async function download(files, onPart) {
 
 /** onStep(0..1, text) while loading, onGame(game) as soon as it exists. Done when the player can drive; throws when it cannot start. */
 export async function loadGame({ root, onStep, onGame, alive }) {
-  let a = 0, b = 0; const tell = () => onStep(a * 0.3 + b * 0.7, a < 1 ? 'Fayllar yuklanmoqda' : b < 0.8 ? 'Shahar qurilmoqda' : 'Yoʻllar ochilmoqda');
+  let a = 0, b = 0, warning = ''; const tell = () => onStep(a * 0.3 + b * 0.7, a < 1 ? 'Fayllar yuklanmoqda' : b < 0.8 ? 'Shahar qurilmoqda' : 'Yoʻllar ochilmoqda', warning);
   const code = Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js'), import('../game/game.js')]);
   code.catch(() => {}); // told below
   const files = await fetch('/city/files.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => d.files).catch(() => null);
@@ -33,6 +33,7 @@ export async function loadGame({ root, onStep, onGame, alive }) {
   if (!alive()) return;
   await new Promise((ok, no) => {
     const game = startGame({ THREE, GLTFLoader, clone, root, base: '/city/', onLoad(p, error) { if (error) no(error); else { b = p; tell(); if (p === 1) ok(); } } });
+    if (game.warning) { warning = game.warning; tell(); } // no graphics card in use: said while the player still waits
     onGame(game);
   });
 }

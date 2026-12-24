@@ -20,7 +20,7 @@ export default function Start({ load }) {
   useEffect(() => { if (!step) return; const t = setInterval(() => setTip((n) => (n + 1) % TIPS.length), 6000); return () => clearInterval(t); }, [!step]);
   async function play() {
     setStep([0, 'Fayllar yuklanmoqda']);
-    try { await load((p, text) => setStep([p, text])); }
+    try { await load((p, text, warning) => setStep([p, text, warning])); }
     catch (e) { console.error(e); video.current?.pause(); setError(/WebGL|3D/.test(e?.message) ? e.message : 'Oʻyin yuklanmadi. Internetni tekshirib, qayta urinib koʻring.'); }
   }
   const percent = step ? Math.floor(step[0] * 100) : 0;
@@ -34,7 +34,7 @@ export default function Start({ load }) {
           <div className="st-load">
             <div className="st-line"><span>{step[1]}</span><b>{percent}%</b></div>
             <div className="st-bar" role="progressbar" aria-label="Oʻyin yuklanmoqda" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><i style={{ transform: `scaleX(${step[0]})` }} /></div>
-            <p>{TIPS[tip]}</p>
+            {step[2] ? <p className="st-warn" role="alert">{step[2]}</p> : <p>{TIPS[tip]}</p>}
           </div>
         )}
         {error && <><p role="alert">{error}</p><button type="button" onClick={() => location.reload()}>Qayta urinish</button></>}
