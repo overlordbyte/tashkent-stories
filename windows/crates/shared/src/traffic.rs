@@ -80,6 +80,8 @@ impl Driver {
     pub fn place(&self) -> [f64; 3] { [(self.front[0] + self.rear[0]) / 2.0, (self.front[2] + self.rear[2]) / 2.0, (self.front[1] + self.rear[1]) / 2.0] }
     /// Uphill is positive
     pub fn slope(&self) -> f64 { (self.front[2] - self.rear[2]).atan2(self.base) }
+    /// Stays where it is for at least so many seconds, whatever the lights say
+    pub fn wait(&mut self, seconds: f64) { self.dwell = self.dwell.max(seconds); }
     pub fn braking(&self) -> bool { self.rails && !self.stalled && (self.accel < -0.7 || self.speed < 0.25) }
     pub fn lane(&self) -> Option<&Arc<Lane>> { self.path.front().and_then(Way::lane) }
     /// Where the game's physics has moved a loose one
