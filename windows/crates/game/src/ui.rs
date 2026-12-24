@@ -5,6 +5,7 @@ use crate::car::{COLOURS, KINDS, OWN_COLOUR, Mine, Numbers, Paused, Ride};
 use crate::city::{Loading, Town};
 use crate::lan::{Guest, Net};
 use crate::look::{Level, Painted, Quality, Solid};
+use crate::missions::{hud::Show, save::som};
 use crate::people::{Moves, Person, hero::{self, Me}, looks::{Looks, WHO}};
 use crate::update::{self, State as News, Update as Newer};
 use crate::view::{Bench, Chase, Pace};
@@ -55,12 +56,12 @@ impl Settings {
 // ---------- menu
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Page { Main, Cars, Settings, Report, Update }
+enum Page { Main, Cars, Settings, Missions, Report, Update }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Cars, Car(u8), Look, Edit(Field), Settings, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Bench, Update, Fetch, Stop }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Cars, Car(u8), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Bench, Update, Fetch, Stop }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool }
@@ -86,18 +87,18 @@ struct Bar;
 struct LoadingRoot;
 
 #[derive(Resource, Clone)]
-pub struct Face(Handle<Font>);
+pub struct Face(pub Handle<Font>);
 
-const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
-const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
+pub const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
+pub const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
-const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
+pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
 const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
 
 const GROUPS: [(&str, &[&str]); 4] = [("Yengil mashinalar", &["sedan", "hetchbek", "universal"]), ("Superkar, sport va kabriolet", &["superkar", "sport", "kabriolet"]), ("Krossover, jip va pikap", &["krossover", "jip", "pikap"]), ("Furgon, avtobus va yuk", &["miniven", "furgon", "avtobus", "yuk", "fura"])];
 fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }
-fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
+pub fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
 
 pub struct UiPlugin;
 impl Plugin for UiPlugin {
@@ -110,7 +111,7 @@ impl Plugin for UiPlugin {
     }
 }
 
-fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+pub fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let face = Face(fonts.add(Font::from_bytes(include_bytes!("../../../assets/GolosText.ttf").to_vec())));
     commands.spawn((LoadingRoot, GlobalZIndex(50), BackgroundColor(Color::srgb(0.02, 0.03, 0.05)),
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(px(64)), row_gap: px(14), ..default() }))
@@ -263,6 +264,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Look => { g.settings.look = (g.settings.look + 1) % WHO.len() as u8; let l = g.settings.look; g.looks.get(l, true); g.settings.save(); }
             Act::Edit(f) => g.menu.edit = Some(*f),
             Act::Settings => g.menu.page = Page::Settings,
+            Act::Missions => g.menu.page = Page::Missions,
             Act::Update => g.menu.page = Page::Update,
             Act::Fetch => newer.fetch(),
             Act::Stop => newer.cancel(),
@@ -322,7 +324,7 @@ fn link(mut g: Game, time: Res<Time<Real>>) {
     if link == Link::Closed { g.leave("O‘yin ochgan o‘yinchi chiqib ketdi"); } else if g.menu.since > 20.0 { g.leave("Aloqa uzildi"); }
 }
 
-fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, settings: Res<Settings>, paused: Res<Paused>, net: Res<Net>, bench: Res<Bench>, newer: Res<Newer>, face: Res<Face>, old: Query<Entity, With<MenuRoot>>, mut was: Local<(Option<Mode>, bool, bool)>) {
+fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, settings: Res<Settings>, paused: Res<Paused>, net: Res<Net>, bench: Res<Bench>, newer: Res<Newer>, missions: Res<Show>, face: Res<Face>, old: Query<Entity, With<MenuRoot>>, mut was: Local<(Option<Mode>, bool, bool)>) {
     let now = (Some(*mode.get()), paused.0, bench.on);
     if !menu.fresh && *was == now { return; }
     (*was, menu.fresh) = (now, false);
@@ -356,7 +358,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
 
     commands.spawn((MenuRoot, GlobalZIndex(20), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, padding: UiRect::left(percent(6)), ..default() })).with_children(|p| {
         p.spawn((BackgroundColor(PANEL), Node { width: px(match menu.page { Page::Report => 640, Page::Cars => 760, _ => 500 }), max_height: percent(94), flex_direction: FlexDirection::Column, padding: UiRect::all(px(28)), row_gap: px(10), border_radius: BorderRadius::all(px(12)), overflow: Overflow::clip(), ..default() })).with_children(|p| {
-            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Cars => "Mashina tanlash", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "Tashkent Stories" }), font(&face, 38.0)));
+            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Missions => "Missiyalar", Page::Cars => "Mashina tanlash", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "Tashkent Stories" }), font(&face, 38.0)));
             match menu.page {
                 Page::Report => { small(p, bench.report.as_deref().unwrap_or("")); button(p, Act::Back, "Orqaga", None, true); }
                 Page::Update => {
@@ -403,6 +405,16 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     if !playing { button(p, Act::Bench, "Tezlikni o‘lchash", Some("1,5 daqiqa".into()), false); }
                     button(p, Act::Back, "Orqaga", None, true);
                 }
+                Page::Missions => {
+                    small(p, &format!("Bajarilgan: {} / {}. Pul: {}. Missiyani X tugmasi to‘xtatadi.", missions.board.iter().filter(|b| b.3 == 2).count(), missions.board.len(), som(missions.money)));
+                    for (title, who, right, state) in &missions.board {
+                        p.spawn((BackgroundColor(ROW), Node { min_height: px(46), padding: UiRect::axes(px(16), px(7)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(6)), column_gap: px(14), ..default() })).with_children(|p| {
+                            p.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|p| { p.spawn((Text::new(title), font(&face, 18.0), TextColor(if *state == 0 { DIM } else { Color::WHITE }))); p.spawn((Text::new(who), font(&face, 14.0), TextColor(DIM))); });
+                            p.spawn((Text::new(right), font(&face, 15.0), TextColor(if *state == 2 { DIM } else { ACCENT })));
+                        });
+                    }
+                    button(p, Act::Back, "Orqaga", None, true);
+                }
                 Page::Main if playing => {
                     if net.host.is_some() {
                         let list: Vec<_> = shared::net::my_addresses().iter().map(|a| a.to_string()).collect();
@@ -410,11 +422,13 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     }
                     button(p, Act::Resume, "Davom etish", None, true);
                     button(p, Act::Cars, "Mashina", Some(short(&KINDS[settings.car as usize].entry.name)), false);
+                    button(p, Act::Missions, "Missiyalar", Some(som(missions.money)), false);
                     button(p, Act::Settings, "Sozlamalar", None, false);
                     button(p, Act::Leave, "Bosh menyu", None, false);
                     button(p, Act::Quit, "O‘yindan chiqish", None, false);
                     small(p, "Piyoda. W A S D: yurish. Shift: tez yugurish. Alt: sekin yurish. Bo‘sh joy: sakrash. F: mashinaga o‘tirish. R: mashinani chaqirish");
                     small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
+                    small(p, "Missiyalar. E: gaplashish va harakat. X: missiyani to‘xtatish");
                     small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
                 }
                 Page::Main => {

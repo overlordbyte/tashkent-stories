@@ -23,7 +23,8 @@ pub struct Me {
     /// Wants to get out: the car brakes first
     pub leaving: bool, name: String, /// Seconds since the death
     pub dead: f32, /// What F would do now
-    pub hint: Option<&'static str>,
+    pub hint: Option<&'static str>, /// Stands still, and so does the car: somebody talks, or a race is about to begin
+    pub hold: bool,
 }
 
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
@@ -56,7 +57,7 @@ pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves:
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None, hold: false });
     heading
 }
 
@@ -97,7 +98,7 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
         while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
-    if paused.0 { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
+    if paused.0 || me.hold { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
     let stick = stick.clamp_length_max(1.0);
     let (s, k) = chase.yaw().sin_cos();
     // ahead is where the camera looks; its right is -x when it looks along +z
@@ -112,7 +113,7 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
     }
     me.hint = None;
     match b.mode {
-        Mode::Walk if b.alive => {
+        Mode::Walk if b.alive && !me.hold => {
             if let Some(seat) = seat_near(b.place, rides.iter().map(|(e, r)| (e, r.clone()))) {
                 me.hint = Some(if seat.n == 0 { "F: mashinaga o‘tirish" } else { "F: yo‘lovchi bo‘lib o‘tirish" });
                 if act { b.enter(seat, rides.get(seat.car).unwrap().1); }

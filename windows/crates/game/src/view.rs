@@ -44,8 +44,9 @@ pub struct Screen { material: Handle<ScreenMaterial> }
 #[derive(Resource)]
 pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
     pub fixed: Option<[f32; 2]>, /// stands at the first three numbers and looks at the last three
-    pub post: Vec<[f32; 6]> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new() } } }
+    pub post: Vec<[f32; 6]>, /// set from outside for a talk; afterwards the camera glides back
+    pub scene: Option<Transform> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), scene: None } } }
 impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
@@ -137,6 +138,7 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
+    if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(44.0); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
     if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
     let mut look = if paused.0 { Vec2::ZERO } else { mouse.delta * 0.0025 };
     for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4; } }

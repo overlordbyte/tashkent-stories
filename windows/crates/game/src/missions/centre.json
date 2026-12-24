@@ -1,0 +1,44 @@
+{
+  "looks": {
+    "issiq-non": { "look": "m14", "steps": [null, { "meet": "m1" }, { "meet": "f18" }, { "meet": "f16" }] },
+    "nahorgi-osh": { "look": "m2" },
+    "poyezdga-ulgur": { "look": "f10" },
+    "toy-torti": { "look": "f1", "steps": [null, { "meet": "m13" }] },
+    "tungi-poyga": { "look": "m31", "steps": [null, { "rival": { "look": "m31" } }] },
+    "ogrini-quv": { "look": "m22", "steps": [null, { "look": "m16" }] },
+    "yashirin-kuzatuv": { "look": "m4", "steps": [null, { "look": "m19" }, { "look": "m23" }] }
+  },
+  "places": {
+    "oloy": [221, -810], "gumbazlar": [-1022, 525], "paxtakor": [-1624, -483], "mirobod": [-404, 2233], "navroz": [-1091, -1619], "oybek": [-474, 1460], "minor": [272, -1748]
+  },
+  "centre": {
+    "issiq-non": {
+      "at": "oloy", "where": "Oloy bozori",
+      "steps": [null,
+        { "to": "gumbazlar", "text": "Nonni **Moviy gumbazlar choyxonasiga** yetkazing" },
+        { "to": "paxtakor", "text": "Nonni **Paxtakordagi oshxonaga** yetkazing" }]
+    },
+    "nahorgi-osh": {
+      "at": "mirobod", "where": "Mirobod bozori",
+      "talk": [["Toʻlqin ota", "Bolam, toʻxta! Navroʻz bogʻida nahorgi osh, mahalladan bir oʻzim qolib ketdim."]],
+      "steps": [null, { "to": "navroz", "text": "Toʻlqin otani **Navroʻz bogʻidagi toʻyxonaga** osh sovimasdan yetkazing" }]
+    },
+    "toy-torti": {
+      "talk": [null, null, ["Zuhra opa", "Navroʻz bogʻi yonidagi toʻyxonaga. Sekin haydang, qattiq burilsangiz qulaydi. Yuqorida kelin-kuyov turibdi!"]],
+      "steps": [null, { "to": "navroz", "text": "Tortni **Navroʻz bogʻidagi toʻyxonaga** butun yetkazing" }]
+    },
+    "tungi-poyga": {
+      "at": "paxtakor", "where": "Paxtakor stadioni",
+      "talk": [null, null, ["Sardor", "U onamniki, tegma. Mirobodgacha poyga: hamma nuqtadan oʻtasan, birinchi kelgan pulni oladi."]],
+      "steps": [null, { "to": "mirobod" }]
+    },
+    "ogrini-quv": {
+      "at": "oybek", "where": "Oybek metrosi yonida",
+      "steps": [null, { "flee": "oloy", "places": ["oloy", "vokzal", "amir", "city", "mirobod", "navroz", "paxtakor"] }, null, { "to": "oybek" }]
+    },
+    "yashirin-kuzatuv": {
+      "at": "minor", "where": "Minor metrosi yonida",
+      "steps": [null, { "via": ["mustaqillik"] }]
+    }
+  }
+}

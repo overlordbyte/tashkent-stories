@@ -52,3 +52,14 @@ Koʻcha harakati, politsiya, qurol va missiyalar shu qismlar ustiga quriladi.
 - **Kadrdagi tartib:** tarmoq → `Driving` → `People::Think` → `People::Move` → `People::After` → kamera va ovoz.
 - **Tarmoq** (`lan.rs`, `shared/net.rs`): har bir oʻyin oʻz odami va mashinasini hisoblab yuboradi. Birovning boʻsh mashinasiga oʻtirgan odam uni oʻziga oladi.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.
+
+## Missiyalar
+
+Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.
+
+- Matnlar, mukofotlar va joylar saytdan olinadi: saytda oʻzgarsa, `node windows/tools/story.mjs` ni ishga tushiring, u `story.json` ni yozadi.
+- `centre.json` 6 × 6 km markaz uchun: saytdagi joyi shahardan tashqarida qolgan missiya shu yerdagi joylarda oʻynaladi. Shahar kattalashsa, sayt joylari oʻzi qaytadi.
+- Mashinalar saytdagi nomi bilan soʻraladi (`car::kind("nexia")`), yoʻq boʻlsa Cobalt chiqadi.
+- Boshqa qismlar uchun: pul `missions::save::Save` da (`earn`, `spend`, keyin `write`). Suhbat paytida `Me.hold` qahramonni toʻxtatadi, `Chase.scene` kamerani oladi.
+- Tarmoqda har kim oʻz missiyasini oʻynaydi, missiya odamlari va mashinalari faqat uning oʻzida koʻrinadi.
+- Sinash: `--mission issiq-non` shu missiyadan boshlaydi, `--play` missiyalarni oʻzi oʻynaydi va jurnalga yozib boradi: `cargo run -- --alone --window 640x360 --quality 0 --mission ogrini-quv --play`. Nomlar: issiq-non, nahorgi-osh, poyezdga-ulgur, toy-torti, tungi-poyga, ogrini-quv, yashirin-kuzatuv.
