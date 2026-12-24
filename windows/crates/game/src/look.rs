@@ -49,22 +49,25 @@ static VALUES: [Values; 4] = [
 
 // ---------- light. One hour for now: a clear early afternoon.
 
-const SUN: f32 = 4.85;
-const ENV: f32 = 1.3; // light from the sky, with the web game's separate fill light added
+const SUN: f32 = 4.95;
+const ENV: f32 = 1.35;
+/// The sky is shown brighter than the light it gives, as a camera set for the street sees it
+const BRIGHT: f32 = 1.95; // light from the sky, with the web game's separate fill light added
 fn srgb(hex: u32) -> Vec3 { Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear().to_vec3() }
-fn top() -> Vec3 { srgb(0x2564b6) }
-fn low() -> Vec3 { srgb(0xc4d4e0) }
-fn sun_colour() -> Vec3 { srgb(0xffe7c4) }
+fn top() -> Vec3 { srgb(0x437eef) }
+fn low() -> Vec3 { srgb(0xaecbf5) }
+fn sun_colour() -> Vec3 { srgb(0xffefdc) }
 pub fn sun_dir() -> Vec3 {
     let u = std::f32::consts::PI * (14.4 - 5.6) / (19.0 - 5.6);
     Vec3::new(u.cos(), u.sin() * 1.05, 0.2 + 0.34 * u.sin()).normalize()
 }
 /// The browser's tone curve is the same one with the picture made 1/0.6 times brighter first
-pub const EXPOSURE: f32 = 1.0 / 0.6;
+/// (0.8: then the street is as bright on the screen as in the film of Tashkent that the look follows)
+pub const EXPOSURE: f32 = 0.8 / 0.6;
 pub fn exposure() -> bevy::camera::Exposure { bevy::camera::Exposure { ev100: -(EXPOSURE * 1.2).log2() } }
 
 pub fn fog(view: f32) -> DistanceFog {
-    let c = low() * EXPOSURE;
+    let c = low() * EXPOSURE * BRIGHT;
     DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: FogFalloff::Linear { start: view * 0.3, end: view * 0.99 }, ..default() }
 }
 
@@ -78,7 +81,8 @@ fn sky(v: Vec3) -> Vec3 {
     let c = c.lerp(low() * 0.6 + sun_colour() * SUN * 0.18, cloud);
     // near and below the horizon there are houses and asphalt, not sky
     let street = (Vec3::new(0.16, 0.145, 0.12) * (sun_colour() * SUN * 0.16 + low() * 0.5)).lerp(low() * 0.4, 0.25);
-    street.lerp(c, ((v.y - 0.06) / 0.08).clamp(0.0, 1.0))
+    let c = street.lerp(c, ((v.y - 0.06) / 0.08).clamp(0.0, 1.0));
+    Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, 0.24) // a camera takes the blue out of the shade
 }
 
 /// Blurred pictures of the sky for every roughness, worked out once at the start instead of every picture on the graphics card
@@ -130,7 +134,7 @@ fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight {
 pub enum Kind { Walls, Ground, Bare, Leaf }
 
 #[derive(Clone, Debug, ShaderType)]
-pub struct Numbers { mean: [Vec4; 8], sun: Vec4, sun_dir: Vec4, far: Vec4 }
+pub struct Numbers { mean: [Vec4; 8], sun: Vec4, sun_dir: Vec4, far: Vec4, top: Vec4, low: Vec4 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 #[bind_group_data(Kind)]
@@ -162,6 +166,19 @@ impl MaterialExtension for CityExt {
 }
 pub type CityMaterial = ExtendedMaterial<StandardMaterial, CityExt>;
 
+/// Cars, posts and wires. With the soft shade on, Bevy takes the direction of a surface from the depth pass; that pass knows
+/// neither clear coat nor what is see-through, so paint lost its gloss and windows vanished. These use their own direction.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
+pub struct Own { #[uniform(100)] unused: Vec4 }
+impl MaterialExtension for Own {
+    fn specialize(_: &MaterialExtensionPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(f) = &mut d.fragment { f.shader_defs.retain(|s| *s != "LOAD_PREPASS_NORMALS".into()); }
+        Ok(())
+    }
+}
+pub type Solid = ExtendedMaterial<StandardMaterial, Own>;
+pub fn solid(base: StandardMaterial) -> Solid { Solid { base, extension: Own::default() } }
+
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct SkyMaterial {
     #[uniform(0)]
@@ -191,8 +208,8 @@ pub struct Look {
     pub bare: Handle<CityMaterial>,
     pub leaf: Handle<CityMaterial>,
     pub leaf_far: Handle<CityMaterial>,
-    pub metal: Handle<StandardMaterial>,
-    pub wire: Handle<StandardMaterial>,
+    pub metal: Handle<Solid>,
+    pub wire: Handle<Solid>,
 }
 impl Look { fn all(&self) -> [&Handle<CityMaterial>; 6] { [&self.walls, &self.ground, &self.deck, &self.bare, &self.leaf, &self.leaf_far] } }
 
@@ -311,7 +328,7 @@ impl Plugin for LookPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "city.wesl");
         embedded_asset!(app, "sky.wesl");
-        app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<SkyMaterial>::default()))
+        app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<Solid>::default(), MaterialPlugin::<SkyMaterial>::default()))
             .init_resource::<Painted>()
             .add_systems(Startup, setup)
             .add_systems(Update, (finish.run_if(resource_exists::<Painting>), change.run_if(resource_changed::<Quality>)))
@@ -321,10 +338,10 @@ impl Plugin for LookPlugin {
 
 fn numbers(level: Level, mean: [Vec4; 8]) -> Numbers {
     let r = level.values().relief;
-    Numbers { mean, sun: (sun_colour() * SUN).extend(1.0), sun_dir: sun_dir().extend(0.0), far: Vec4::new(r[0], r[1], r[2], 1024.0) }
+    Numbers { mean, sun: (sun_colour() * SUN).extend(1.0), sun_dir: sun_dir().extend(0.0), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: top().extend(0.0), low: low().extend(0.0) }
 }
 
-fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<StandardMaterial>>,
+fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>,
     mut skies: ResMut<Assets<SkyMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
     let grey = images.add(Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![128; 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD));
     let greys = {
@@ -342,11 +359,11 @@ fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Asset
         walls: make(Kind::Walls, plain()),
         ground: make(Kind::Ground, plain()),
         deck: make(Kind::Ground, StandardMaterial { cull_mode: None, double_sided: true, ..plain() }),
-        bare: make(Kind::Bare, StandardMaterial { base_color: Color::srgb_u8(0x96, 0x87, 0x6a), ..plain() }),
+        bare: make(Kind::Bare, StandardMaterial { base_color: Color::srgb_u8(0x8c, 0x84, 0x72), ..plain() }),
         leaf: make(Kind::Leaf, leaf()),
         leaf_far: make(Kind::Leaf, StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), perceptual_roughness: 0.9, ..leaf() }),
-        metal: std_.add(StandardMaterial { perceptual_roughness: 0.6, metallic: 0.3, ..default() }),
-        wire: std_.add(StandardMaterial { base_color: Color::srgb_u8(0x1d, 0x1d, 0x1f), unlit: true, ..default() }),
+        metal: std_.add(solid(StandardMaterial { perceptual_roughness: 0.6, metallic: 0.3, ..default() })),
+        wire: std_.add(solid(StandardMaterial { base_color: Color::srgb_u8(0x1d, 0x1d, 0x1f), unlit: true, ..default() })),
     });
     let facade = quality.0.values().facade;
     commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn(async move { pictures(facade) })));
@@ -354,7 +371,7 @@ fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Asset
     commands.spawn((Sun, DirectionalLight { color: LinearRgba::from_vec3(sun_colour()).into(), illuminance: SUN, shadow_maps_enabled: true, ..default() },
         Transform::default().looking_to(-sun_dir(), Vec3::Y)));
     commands.spawn((SkyDome, Mesh3d(meshes.add(Sphere::new(1.0).mesh().ico(4).unwrap())), NotShadowCaster, NotShadowReceiver, bevy::camera::visibility::NoFrustumCulling,
-        MeshMaterial3d(skies.add(SkyMaterial { noise, sky: SkyNumbers { top: top().extend(1.0), low: low().extend(1.0), sun: (sun_colour() * SUN).extend(1.0), dir: sun_dir().extend(0.55) } })),
+        MeshMaterial3d(skies.add(SkyMaterial { noise, sky: SkyNumbers { top: top().extend(BRIGHT), low: low().extend(1.0), sun: (sun_colour() * SUN).extend(1.0), dir: sun_dir().extend(0.3) } })),
         Transform::from_scale(Vec3::splat(6000.0))));
     let light = sky_light(&mut images);
     commands.insert_resource(SkyLight(light));

@@ -9,7 +9,7 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/toshkent-game/release
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
 - **Tugmalar:** W A S D yoki strelkalar, boʻsh joy qoʻl tormozi, C kamera, R yoʻlga qaytish, H signal, F3 tezlik koʻrsatkichi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
-- Sozlamalar `%APPDATA%\GTA in Tashkent` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da.
+- Sozlamalar `%APPDATA%\GTA in Tashkent` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
 ## Papkalar
 | Papka | Nima uchun |

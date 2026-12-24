@@ -1,4 +1,5 @@
-Birinchi sinov versiyasi
-Toshkent markazi, Cobalt haydash, menyu va sozlamalar
-Lokal tarmoqda 16 kishigacha: bittasi oʻyin ochadi, qolganlar qoʻshiladi
-Yangi versiya chiqsa, oʻyin oʻzi taklif qiladi va oʻzi yangilanadi
+Shahar tabiiyroq: osmon, yorugʻlik va ranglar haqiqiy Toshkentga moslandi
+17 000 ta yangi daraxt, baland koʻcha chiroqlari, qizil oʻrta yoʻlak
+Rasm tiniqroq, qirralar silliqroq
+"Yuqori" va "Eng yuqori" sifatda burchak va daraxt ostida yumshoq soyalar
+Oʻyin ochilmasa, sababini oynada koʻrsatadi

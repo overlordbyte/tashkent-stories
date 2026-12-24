@@ -1,6 +1,6 @@
 //! Number plates: every player's car carries an Uzbek number of its own, the same one on every computer.
 
-use crate::look::with_mips;
+use crate::look::{Solid, solid, with_mips};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -51,7 +51,7 @@ fn picture(sheet: &image::RgbImage, number: &str) -> Vec<u8> {
     out
 }
 
-pub fn put_on(mut commands: Commands, new: Query<(Entity, &Owner), Added<Owner>>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
+pub fn put_on(mut commands: Commands, new: Query<(Entity, &Owner), Added<Owner>>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
     for (car, owner) in &new {
         let (sheet, shape) = kept.get_or_insert_with(|| {
             let mut m = Mesh::from(Rectangle::new(0.52, 0.112));
@@ -65,7 +65,7 @@ pub fn put_on(mut commands: Commands, new: Query<(Entity, &Owner), Added<Owner>>
         im.data = Some(data);
         im.texture_descriptor.mip_level_count = mips;
         im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() });
-        let material = store.add(StandardMaterial { base_color_texture: Some(images.add(im)), perceptual_roughness: 0.45, ..default() });
+        let material = store.add(solid(StandardMaterial { base_color_texture: Some(images.add(im)), perceptual_roughness: 0.45, ..default() }));
         for (y, z, turn) in [(0.43, 2.207, 0.0), (0.475, -2.219, std::f32::consts::PI)] {
             commands.spawn((Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), NotShadowCaster, VisibilityRange::abrupt(0.0, 90.0), Transform::from_xyz(0.0, y, z).with_rotation(Quat::from_rotation_y(turn)), ChildOf(car)));
         }

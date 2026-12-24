@@ -1,6 +1,7 @@
 //! The player's car, the cars of the others, and blows between them.
 
 use crate::city::Town;
+use crate::look::{Solid, solid};
 use crate::pak;
 use crate::plate::Owner;
 use bevy::camera::visibility::VisibilityRange;
@@ -18,7 +19,7 @@ pub const COLOURS: [(&str, u32); 8] = [("Oq", 0xe9e9e6), ("Kumush", 0xa9adb0), (
 /// Meshes of one level of detail by the name of their material, the wheel apart
 struct Detail { body: Vec<(String, Handle<Mesh>)>, wheel: Vec<(String, Handle<Mesh>)> }
 #[derive(Resource)]
-pub struct Cobalt { details: Vec<Detail>, materials: HashMap<String, StandardMaterial>, shared: HashMap<String, Handle<StandardMaterial>> }
+pub struct Cobalt { details: Vec<Detail>, materials: HashMap<String, StandardMaterial>, shared: HashMap<String, Handle<Solid>> }
 
 /// Materials that belong to one car alone, because they change: its paint and its lamps
 const OWN: [&str; 4] = ["paint", "brake", "tailL", "tailR"];
@@ -96,25 +97,25 @@ fn glb(bytes: &[u8], meshes: &mut Assets<Mesh>, materials: &mut HashMap<String, 
     Detail { body: done(body, Vec3::ZERO), wheel: done(wheel, hub) }
 }
 
-fn load(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<StandardMaterial>>) {
+fn load(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>) {
     let mut materials = HashMap::new();
     let details = (0..3).map(|i| glb(&pak::read(&format!("car/cobalt.lod{i}.glb")), &mut meshes, &mut materials)).collect();
     if let Some(m) = materials.get_mut("glass") { m.double_sided = true; m.cull_mode = None; }
     if let Some(m) = materials.get_mut("head") { m.emissive = LinearRgba::rgb(0.10, 0.095, 0.08); }
-    let shared = materials.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, m)| (k.clone(), store.add(m.clone()))).collect();
+    let shared = materials.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, m)| (k.clone(), store.add(solid(m.clone())))).collect();
     commands.insert_resource(Cobalt { details, materials, shared });
 }
 
 /// A car on the stage; its wheels turn on their own
 #[derive(Component)]
-pub struct Shown { wheels: [Entity; 4], lamps: Vec<Handle<StandardMaterial>>, lit: bool, spin: f32 }
+pub struct Shown { wheels: [Entity; 4], lamps: Vec<Handle<Solid>>, lit: bool, spin: f32 }
 
-pub fn show(commands: &mut Commands, cobalt: &Cobalt, store: &mut Assets<StandardMaterial>, colour: u8) -> Entity {
-    let mut own: HashMap<&str, Handle<StandardMaterial>> = HashMap::new();
+pub fn show(commands: &mut Commands, cobalt: &Cobalt, store: &mut Assets<Solid>, colour: u8) -> Entity {
+    let mut own: HashMap<&str, Handle<Solid>> = HashMap::new();
     for k in OWN {
         let mut m = cobalt.materials[k].clone();
         if k == "paint" { let c = COLOURS[colour as usize % COLOURS.len()].1; m.base_color = Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8); }
-        own.insert(k, store.add(m));
+        own.insert(k, store.add(solid(m)));
     }
     let material = |k: &str| own.get(k).unwrap_or_else(|| &cobalt.shared[k]).clone();
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
@@ -134,10 +135,10 @@ pub fn show(commands: &mut Commands, cobalt: &Cobalt, store: &mut Assets<Standar
     root
 }
 
-fn lamps(s: &mut Shown, on: bool, store: &mut Assets<StandardMaterial>) {
+fn lamps(s: &mut Shown, on: bool, store: &mut Assets<Solid>) {
     if s.lit == on { return; }
     s.lit = on;
-    for h in &s.lamps { if let Some(mut m) = store.get_mut(h) { m.emissive = if on { LinearRgba::rgb(3.2, 0.05, 0.02) } else { LinearRgba::BLACK }; } }
+    for h in &s.lamps { if let Some(mut m) = store.get_mut(h) { m.base.emissive = if on { LinearRgba::rgb(3.2, 0.05, 0.02) } else { LinearRgba::BLACK }; } }
 }
 
 // ---------- the player
@@ -172,7 +173,7 @@ impl Plugin for CarPlugin {
 pub struct Driving;
 
 /// Puts the car on a street. `n`: how many players came before, so that nobody starts inside another
-pub fn enter(commands: &mut Commands, cobalt: &Cobalt, store: &mut Assets<StandardMaterial>, town: &Town, colour: u8, name: &str, place: [f64; 2]) {
+pub fn enter(commands: &mut Commands, cobalt: &Cobalt, store: &mut Assets<Solid>, town: &Town, colour: u8, name: &str, place: [f64; 2]) {
     let [x, z, h] = town.city.place_on_road(place[0], place[1]).unwrap_or([place[0], place[1], 0.0]);
     info!("starts at {x:.1}, {z:.1}, heading {h:.2}");
     let entity = show(commands, cobalt, store, colour);
@@ -226,7 +227,7 @@ fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
 }
 
 /// Takes in what the network thread has received
-fn news(mut commands: Commands, net: Res<Net>, cobalt: Res<Cobalt>, mut store: ResMut<Assets<StandardMaterial>>, mut rivals: Query<(Entity, &mut Rival)>) {
+fn news(mut commands: Commands, net: Res<Net>, cobalt: Res<Cobalt>, mut store: ResMut<Assets<Solid>>, mut rivals: Query<(Entity, &mut Rival)>) {
     let Some(client) = &net.client else { for (e, _) in &rivals { commands.entity(e).despawn(); } return };
     let ping = client.ping();
     let mut list: HashMap<u8, _> = client.others().into_iter().filter_map(|(id, o)| Some((id, (o.state?, o)))).collect();
@@ -255,7 +256,7 @@ fn news(mut commands: Commands, net: Res<Net>, cobalt: Res<Cobalt>, mut store: R
 const MASS: f64 = 1180.0;
 
 /// The player's own car: answers at once, never waits for the network
-fn drive(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut net: ResMut<Net>, mut rivals: Query<&mut Rival>, mut shown: Query<(&mut Transform, &mut Shown)>, mut wheels: Query<&mut Transform, Without<Shown>>, mut store: ResMut<Assets<StandardMaterial>>) {
+fn drive(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut net: ResMut<Net>, mut rivals: Query<&mut Rival>, mut shown: Query<(&mut Transform, &mut Shown)>, mut wheels: Query<&mut Transform, Without<Shown>>, mut store: ResMut<Assets<Solid>>) {
     let clock = time.elapsed_secs_f64();
     let Me { car, controls, crash, entity, .. } = &mut *me;
     car.step(&town.city, time.delta_secs_f64(), controls);
@@ -326,7 +327,7 @@ fn drive(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut net: ResMut<N
     }
 }
 
-fn others(time: Res<Time>, net: Res<Net>, mut rivals: Query<(&mut Rival, &mut Transform, &mut Shown)>, mut wheels: Query<&mut Transform, Without<Shown>>, mut store: ResMut<Assets<StandardMaterial>>) {
+fn others(time: Res<Time>, net: Res<Net>, mut rivals: Query<(&mut Rival, &mut Transform, &mut Shown)>, mut wheels: Query<&mut Transform, Without<Shown>>, mut store: ResMut<Assets<Solid>>) {
     let ping = net.client.as_ref().map_or(0.0, Client::ping);
     let (dt, c) = (time.delta_secs(), &COBALT);
     for (mut r, mut t, mut s) in &mut rivals {

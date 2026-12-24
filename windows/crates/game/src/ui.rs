@@ -2,7 +2,7 @@
 
 use crate::car::{self, COLOURS, Cobalt, Me, Net, Paused, Rival};
 use crate::city::{Loading, Town};
-use crate::look::{Level, Painted, Quality};
+use crate::look::{Level, Painted, Quality, Solid};
 use crate::update::{self, State as News, Update as Newer};
 use crate::view::{Bench, Chase, Pace};
 use crate::warm::Warm;
@@ -113,14 +113,17 @@ fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     commands.insert_resource(face);
 }
 
-fn loading(mut commands: Commands, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>) {
+fn loading(mut commands: Commands, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
     let ready = loading.done() && painted.0;
     for mut b in &mut bar { b.width = percent(loading.share() * 85.0 + if ready { (*calm * 20.0).min(15.0) } else { 0.0 }); }
     // the first pictures are drawn behind this screen, so that every shader is ready before the player sees the city
-    if ready && warm.waiting() == 0 { *calm += time.delta_secs().min(0.1); } else { *calm = 0.0; }
+    // a slow driver may need minutes for its first shaders: after one minute the rest is made while the game is on
+    if ready { *waited += time.delta_secs().min(0.5); }
+    if ready && (warm.waiting() == 0 || *waited > 60.0) { *calm += time.delta_secs().min(0.1); } else { *calm = 0.0; }
     if *calm < 0.75 { return; }
     for e in &root { commands.entity(e).despawn(); }
     next.set(Mode::Menu);
+    crate::trouble::shown();
 }
 
 fn typing(mut events: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut settings: ResMut<Settings>, mode: Res<State<Mode>>) {
@@ -162,7 +165,7 @@ struct Game<'w, 's> {
     me: Option<Res<'w, Me>>,
     town: Res<'w, Town>,
     cobalt: Res<'w, Cobalt>,
-    store: ResMut<'w, Assets<StandardMaterial>>,
+    store: ResMut<'w, Assets<Solid>>,
     chase: ResMut<'w, Chase>,
     at: Res<'w, At>,
 }

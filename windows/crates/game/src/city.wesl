@@ -13,6 +13,8 @@ struct Look {
     sun: vec4<f32>,            // colour times strength
     sun_dir: vec4<f32>,
     far: vec4<f32>,            // metres: relief of walls, relief of the ground, rooms behind windows
+    top: vec4<f32>,            // the sky overhead and at the horizon
+    low: vec4<f32>,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> look: Look;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var surf_c: texture_2d_array<f32>;
@@ -90,6 +92,10 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         }
         o.glow = room * 0.075 * look.sun.rgb * glass;
     }
+    if glass > 0.01 { // the open sky in the panes, brighter at a slant
+        let rv = normalize(w - view.world_position); let fr = pow(1.0 - abs(dot(rv, n)), 3.0);
+        o.glow = o.glow * (1.0 - fr * 0.6) + glass * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.6, 0.0, 1.0)) * smoothstep(-0.12, 0.1, rv.y) * select(0.13, 0.34, lay == 4) * (1.0 + fr * 1.6);
+    }
     var wn = n; var rough = 0.88;
     if near > 0.0 {
         let s = surf_relief(sl, sp, d); rough = mix(rough, s.z, near);
@@ -118,11 +124,12 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
     var c = surf_colour(l, p, d, far);
     let n1 = noi(p, d, vec2(0.037)); let n2 = noi(p, d, vec2(0.0061));
     if bare { // open ground between the drawn areas: soil with grass in patches
-        let gm = smoothstep(0.47, 0.60, noi(p, d, vec2(0.021)) * 0.7 + noi(p, d, vec2(0.11)) * 0.3);
-        if gm > 0.01 { c = mix(c, surf_colour(2, p, d, far), gm); o.colour = mix(o.colour, vec3(0.135, 0.155, 0.058), gm * 0.85); if gm > 0.5 { l = 2; } }
+        let gm = smoothstep(0.38, 0.52, noi(p, d, vec2(0.021)) * 0.7 + noi(p, d, vec2(0.11)) * 0.3);
+        if gm > 0.01 { c = mix(c, surf_colour(2, p, d, far), gm); o.colour = mix(o.colour, vec3(0.105, 0.135, 0.05), gm * 0.9); if gm > 0.5 { l = 2; } }
     }
     c = mix(c, vec3(1.0), far * 0.7);
     o.colour *= c * (0.62 + n1 * 0.38 + n2 * 0.38);
+    if l == 1 { o.colour *= 0.74; } // paving is dusty: in full sun it stays below white
     o.rough = 0.92;
     if l == 0 && uv.y > 0.5 { // wheel tracks, oil between them, dust at the edges
         let x = fract(uv.x * uv.y); let tr = exp(-pow((abs(x - 0.5) - 0.26) * 11.0, 2.0));
@@ -132,7 +139,7 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
         o.colour = mix(o.colour, vec3(0.24, 0.2, 0.15), smoothstep(0.22, 0.0, ed) * 0.7 * n1);
         o.rough -= tr * 0.12 + oil * 0.2;
     }
-    if l == 2 { o.colour = mix(o.colour, o.colour * vec3(1.45, 1.12, 0.75), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.7); }
+    if l == 2 { o.colour = mix(o.colour, o.colour * vec3(1.3, 1.1, 0.85), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.4); }
     o.normal = n;
     let near = 1.0 - smoothstep(look.far.y * 0.3, look.far.y, dist);
     if near > 0.0 {
@@ -160,7 +167,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if tag != 0u { pbr.material.base_color = vec4(pbr.material.base_color.rgb * unpack4x8unorm(tag).rgb * 1.3, 1.0); }
     pbr.N = n; pbr.world_normal = n;
     let eye = normalize(view.world_position - w);
-    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.05, 1.1, 0.55) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.11 + 0.02), 1.0);
+    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.09 + 0.015), 1.0);
 }
 @if(!LEAF) {
     if !is_front { n = -n; }

@@ -5,6 +5,8 @@ use crate::car::{Driving, Me, Paused};
 use crate::city::{Eye, Loading, Town};
 use crate::look::{self, Level, Quality, SkyLight};
 use crate::ui::{Mode, Settings};
+use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
+use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::asset::embedded_asset;
 use bevy::camera::RenderTarget;
@@ -88,10 +90,12 @@ fn pace(time: Res<Time<Real>>, settings: Res<Settings>, bench: Res<Bench>, loadi
     let mean = p.sum / p.n as f32;
     (p.sum, p.n) = (0.0, 0);
     if let Some(was) = p.before.take() && mean > was * 0.96 { p.scale = (p.scale + 0.1).min(1.0); p.hold = 25.0; return; } // a smaller picture did not help: something else is slow
-    const GOAL: f32 = 1.0 / 72.0;
-    if mean > GOAL * 1.12 && p.scale > 0.5 && p.hold <= 0.0 {
+    const LEAST: f32 = 0.6; // smaller than this is no longer sharp: then the quality level is too high for this card
+    const GOAL: f32 = 1.0 / 62.0;
+    if mean > GOAL * 1.12 && p.scale > LEAST && p.hold <= 0.0 {
         p.before = Some(mean);
-        p.scale = ((p.scale * (GOAL / mean).sqrt().max(0.75)) * 20.0).floor().max(10.0) / 20.0;
+        p.scale = ((p.scale * (GOAL / mean).sqrt().max(0.75)) * 20.0).floor() / 20.0;
+        p.scale = p.scale.max(LEAST);
         p.calm = 0.0;
     } else if mean < GOAL * 0.8 && p.scale < 1.0 {
         p.calm += 0.7;
@@ -106,13 +110,20 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
     if full.x < 8 || full.y < 8 { return; }
     if *smooth != Some(quality.0) {
         *smooth = Some(quality.0);
-        commands.entity(e).insert(Smaa { preset: [SmaaPreset::Low, SmaaPreset::Medium, SmaaPreset::High, SmaaPreset::High][quality.0 as usize] });
+        commands.entity(e).insert(Smaa { preset: [SmaaPreset::Low, SmaaPreset::High, SmaaPreset::High, SmaaPreset::Ultra][quality.0 as usize] });
+        // soft shade in corners, under trees and cars; it needs the picture's depth first, which costs a little
+        let shade = |quality_level, radius| ScreenSpaceAmbientOcclusion { quality_level, radius, constant_object_thickness: 0.35 };
+        match quality.0 {
+            Level::Low | Level::Medium => { commands.entity(e).remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>(); }
+            Level::High => { commands.entity(e).insert(shade(ScreenSpaceAmbientOcclusionQualityLevel::Medium, 1.6)); }
+            Level::Ultra => { commands.entity(e).insert(shade(ScreenSpaceAmbientOcclusionQualityLevel::High, 1.8)); }
+        }
     }
     let want = bench.size(full).unwrap_or_else(|| ((full.as_vec2() * p.scale / 2.0).round() * 2.0).as_uvec2().max(UVec2::splat(16)));
     if want == p.size { return; }
     p.size = want;
     let image = images.add(picture(want));
-    if let Some(mut m) = materials.get_mut(&screen.material) { m.picture = image.clone(); m.sharp.x = if want.x < full.x { 0.35 } else { 0.12 }; }
+    if let Some(mut m) = materials.get_mut(&screen.material) { m.picture = image.clone(); m.sharp.x = if want.x < full.x { 0.4 } else { 0.2 }; }
     *target = RenderTarget::Image(image.into());
 }
 

@@ -15,7 +15,7 @@ use std::collections::{HashMap, VecDeque};
 struct Meta { ts: f64, tiles: Vec<String>, names: Vec<String> }
 
 #[derive(Deserialize)]
-struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, wires: usize, trees: usize, walls: usize, roads: usize }
+struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, masts: usize, wires: usize, trees: usize, walls: usize, roads: usize }
 #[derive(Deserialize)]
 struct Part { mat: String, far: f32, at: usize }
 
@@ -75,9 +75,9 @@ fn open(name: &str) -> Opened {
     let t = &p.head;
     let parts = t.meshes.iter().map(|m| { let (mesh, b) = p.mesh(m.at); (m.mat.clone(), m.far, mesh, b) }).collect();
 
-    let [lamp, post, card] = ["model/lamp", "model/post", "model/tree_far"].map(Model::open);
+    let [lamp, mast, post, card] = ["model/lamp", "model/mast", "model/post", "model/tree_far"].map(Model::open);
     let mut street = Vec::new();
-    for (list, model, colour) in [(p.floats(t.lamps), &lamp, [52u8, 56, 58]), (p.floats(t.posts), &post, [70, 65, 55])] {
+    for (list, model, colour) in [(p.floats(t.lamps), &lamp, [116u8, 121, 123]), (p.floats(t.masts), &mast, [116, 121, 123]), (p.floats(t.posts), &post, [70, 65, 55])] {
         for cell in squares(&list, 3, 300.0) {
             let mut o = Pile::default();
             for l in cell { o.put(model, [l[0], l[1]], l[2], Vec3::ONE, colour, |uv| uv); }

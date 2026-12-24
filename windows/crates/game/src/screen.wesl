@@ -20,5 +20,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     var o = (n * w12.x * w0.y + l * w0.x * w12.y + m * w12.x * w12.y + r * w3.x * w12.y + b * w12.x * w3.y) / weights;
     let low = min(m, min(min(n, b), min(l, r))); let high = max(m, max(max(n, b), max(l, r)));
     o += (o - (n + l + r + b) * 0.25) * sharp.x;
-    return vec4(clamp(o, low, high), 1.0);
+    // the last touch of the browser game: a little more colour and contrast, nearly neutral, like a camera in daylight
+    o = pow(max(clamp(o, low, high), vec3(0.0)), vec3(1.0 / 2.2)); let light = dot(o, vec3(0.299, 0.587, 0.114));
+    o = mix(vec3(light), o, 1.1); o = clamp(o, vec3(0.0), vec3(1.0)); o = mix(o, o * o * (3.0 - 2.0 * o), 0.4);
+    o *= mix(vec3(0.985, 1.0, 1.015), vec3(1.012, 1.0, 0.985), smoothstep(0.1, 0.7, light));
+    return vec4(pow(clamp(o, vec3(0.0), vec3(1.0)), vec3(2.2)), 1.0);
 }

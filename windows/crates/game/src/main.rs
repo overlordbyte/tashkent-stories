@@ -8,6 +8,7 @@ mod look;
 mod pak;
 mod plate;
 mod sound;
+mod trouble;
 mod ui;
 mod update;
 mod view;
@@ -15,6 +16,7 @@ mod warm;
 
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
+use bevy::render::{RenderPlugin, settings::RenderCreation};
 use bevy::window::{PresentMode, WindowMode, WindowResolution};
 use shared::physics::Controls;
 use std::num::NonZero;
@@ -22,7 +24,8 @@ use std::num::NonZero;
 /// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --window 1280x720, --quality 0..3, --scale PERCENT,
 /// --stats, --look 1.5,0.2 (side and height to look from), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer)
 fn main() {
-    remember_failures();
+    let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
+    trouble::begin(tries);
     let mut settings = ui::Settings::read();
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut at) = (None, None, None, false, false, None, None);
     let mut args = std::env::args().skip(1);
@@ -39,6 +42,7 @@ fn main() {
             "--window" => { size = value().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))); settings.full_screen = false; }
             "--look" => side = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--at" => at = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
+            "--tries" => { value(); }
             "--stats" => stats = true,
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {
@@ -56,13 +60,15 @@ fn main() {
         present_mode: PresentMode::AutoNoVsync, desired_maximum_frame_latency: NonZero::new(1), ..default()
     };
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,wgpu=error,naga=warn".into(), ..default() }))
+    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,bevy_render::renderer=info,wgpu=error,naga=warn".into(), custom_layer: trouble::journal, ..default() })
+        .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(trouble::drawing())), ..default() }))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
         .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin));
+    app.insert_resource(trouble::drawing_errors());
     if let Some(s) = start { app.insert_resource(s); }
     app.insert_resource(ui::Stats(stats));
     app.insert_resource(ui::At(at));
@@ -70,28 +76,5 @@ fn main() {
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     app.world_mut().resource_mut::<view::Chase>().fixed = side;
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }
-    app.run();
+    if app.run().is_success() { trouble::closed(); }
 }
-
-/// The program has no console: what went wrong is written to xato.txt in the player's folder
-fn remember_failures() {
-    let usual = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |p| {
-        if let Some(d) = ui::folder() { let _ = std::fs::write(d.join("xato.txt"), format!("GTA in Taşkent {}\n{p}\n{}", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::capture())); }
-        usual(p);
-        if std::thread::current().name() == Some("main") { tell("O‘yin to‘xtab qoldi. Videokarta drayverini yangilab ko‘ring. Sababi shu papkadagi xato.txt da:\n%APPDATA%\\GTA in Tashkent"); }
-    }));
-}
-
-/// A plain window of the system, for when the game itself can draw nothing
-#[cfg(all(windows, not(debug_assertions)))]
-fn tell(text: &str) {
-    #[link(name = "user32")]
-    unsafe extern "system" { fn MessageBoxW(owner: *const u8, text: *const u16, title: *const u16, kind: u32) -> i32; }
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("GTA in Taşkent"));
-    // SAFETY: both strings end with a zero and live until the window is closed
-    unsafe { MessageBoxW(std::ptr::null(), text.as_ptr(), title.as_ptr(), 0x10); }
-}
-#[cfg(not(all(windows, not(debug_assertions))))]
-fn tell(text: &str) { eprintln!("{text}"); }
