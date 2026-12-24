@@ -16,7 +16,7 @@ export function createCharacterSound(ctx = null) {
   return {
     unlock() { if (!ac || !out) init(); if (ac.state !== 'running') ac.resume(); }, get context() { return ac; },
     volume(v) { if (out) out.gain.value = v; },
-    step(speed, drag = 0) { if (!on()) return; const v = Math.min(1, 0.16 + speed * 0.12); thump(rnd(105, 130), 48, v * 0.42, 0.07); burst('lowpass', rnd(1500, 1900), 420, 0.7, v * 1.0, 0.002, 0.06); burst('bandpass', rnd(620, 820), 430, 1.1, v * 1.5, 0.002, 0.05); burst('bandpass', rnd(2300, 3400), 1500, 0.8, v * 0.42, 0.004, rnd(0.03, 0.05), 0.012);
+    onStep: null, step(speed, drag = 0) { if (!on() || this.onStep?.(speed, drag)) return; const v = Math.min(1, 0.16 + speed * 0.12); thump(rnd(105, 130), 48, v * 0.42, 0.07); burst('lowpass', rnd(1500, 1900), 420, 0.7, v * 1.0, 0.002, 0.06); burst('bandpass', rnd(620, 820), 430, 1.1, v * 1.5, 0.002, 0.05); burst('bandpass', rnd(2300, 3400), 1500, 0.8, v * 0.42, 0.004, rnd(0.03, 0.05), 0.012);
       const roll = Math.max(0.03, 0.13 - speed * 0.02); burst('lowpass', rnd(1100, 1500), 380, 0.7, v * 0.55, 0.004, 0.05, roll); if (drag > 0.1) burst('bandpass', 1800, 900, 0.6, 0.4 * drag, 0.06, 0.28); },
     thud(v) { if (!on()) return; const a = Math.min(1, v / 9); thump(rnd(85, 105), 34, a * 0.95, 0.17); burst('lowpass', 1900, 260, 0.7, a * 1.2, 0.002, 0.14); burst('bandpass', rnd(520, 680), 360, 1, a * 1.5, 0.002, 0.11); burst('bandpass', rnd(1400, 2200), 600, 0.7, a * 0.5, 0.01, 0.16, 0.02); },
     slide(v) { if (!on()) return; burst('bandpass', rnd(1100, 1700), 800, 0.6, Math.min(0.55, v * 0.07), 0.03, 0.14); },
