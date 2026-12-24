@@ -130,6 +130,7 @@ impl Ride {
     }
     #[cfg(test)]
     pub fn test(v: Vehicle, kind: u8) -> Ride { let mut r = Ride::at(Key::default(), kind, 0, 0, v.place.as_vec3(), Quat::from_rotation_y(v.heading)); r.vehicle = v; r }
+    pub fn voice(&self) -> &'static Voice { &KINDS[self.kind as usize].voice }
     pub fn spec(&self) -> &'static Spec { KINDS[self.kind as usize].spec }
     /// How this very vehicle drives, with a stronger engine and better tyres if it has them
     pub fn tuned(&self) -> &'static Spec { self.style.as_ref().map_or(self.spec(), |s| style::tuned(KINDS[self.kind as usize].entry, s)) }
@@ -169,7 +170,7 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
         }
         let manned = r.rpm > 0.0 && r.driver().is_none() && r.at_wheel.is_none();
         if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
-        s.opened += (s.door - s.opened) * (dt * 16.0).min(1.0);
+        { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
         garage::lamps(&mut s, &garage, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
