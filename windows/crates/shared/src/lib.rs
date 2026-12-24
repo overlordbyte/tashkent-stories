@@ -4,6 +4,7 @@ pub mod city;
 pub mod damage;
 pub mod lanes;
 pub mod metro;
+pub mod minds;
 pub mod nav;
 pub mod net;
 pub mod pilot;
