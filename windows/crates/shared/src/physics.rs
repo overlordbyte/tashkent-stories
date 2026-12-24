@@ -94,6 +94,9 @@ pub struct Spec {
     pub relax_x: f64,
     pub relax_y: f64,
     pub steer_lock: f64,
+    /// How far the rim sinks when the air is gone, and the load that pinches a tyre, N
+    pub tyre_drop: f64,
+    pub burst_load: f64,
     pub brake_torque: f64,
     pub brake_front: f64,
     pub handbrake_torque: f64,
@@ -167,6 +170,8 @@ pub struct Entry {
     /// Axles that are only drawn
     pub axles: Vec<Axle>,
     pub lamp_y: f64,
+    /// Where it smokes and burns, if not under a bonnet in front
+    pub fire: Option<V3>,
     /// Air brakes that sigh
     pub air: bool,
     pub voice: VoiceOf,
@@ -263,7 +268,16 @@ pub struct Wheel {
     sx: f64,
     sz: f64,
     abs: f64,
-    ride: f64,
+    /// Height of the middle of the wheel above the road
+    pub ride: f64,
+    /// 0 full of air, 1 empty; share of it that leaves in a second; on the bare rim; how much of an empty tyre is worn away
+    pub flat: f64, pub leak: f64, pub rim: bool, pub worn: f64,
+    /// Bent out of line, radians, and how much it rubs
+    pub toe: f64, pub drag: f64,
+    /// What sliding turns into heat, W, and how hot that has made the tyre
+    pub power: f64, pub heat: f64,
+    /// A kerb or a hole that the wheel hits
+    pub hit: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -280,7 +294,12 @@ pub struct Controls {
 
 /// A blow against the car: change of speed in m/s and where, in the car's own axes.
 #[derive(Clone, Copy, Debug)]
-pub struct Impact { pub dv: f64, pub speed: f64, pub point: V3 }
+pub struct Impact { pub dv: f64, pub speed: f64, pub point: V3, /// which way the bodywork is pushed
+    pub dir: V3, /// against the road, not against a wall or a car
+    pub ground: bool }
+/// Something happened to a tyre: it bursts or was cut, or the last rubber has gone
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pop { pub wheel: usize, pub burst: bool, pub rim: bool }
 
 pub struct Car {
     pub spec: &'static Spec,
@@ -293,6 +312,9 @@ pub struct Car {
     pub wheels: [Wheel; 4],
     points: [Corner; 16],
     pub impacts: Vec<Impact>,
+    pub pops: Vec<Pop>,
+    /// 0 to 1; share of the strokes that miss; false: the engine is dead
+    pub power: f64, pub misfire: f64, pub alive: bool, dice: u32,
     pub rpm: f64,
     we: f64,
     /// -1 is reverse
@@ -375,7 +397,7 @@ impl Car {
         });
         let mut car = Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
-            impacts: Vec::new(), rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
+            impacts: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
             tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
@@ -403,6 +425,7 @@ impl Car {
         (self.asked, self.side, self.bite, self.scrub, self.grasp, self.slide) = (0.0, s.side_grip, 1.0, 1.0, G, 0.0);
         (self.cut_tc, self.stiff) = (1.0, 0.0);
         self.impacts.clear();
+        self.pops.clear();
         self.to_matrix();
         self.sample(world);
         self.settle(world);
@@ -521,7 +544,7 @@ impl Car {
         self.kick(j, r);
         if -vn > 0.7 && self.impacts.len() < 16 {
             let l = self.local(r);
-            self.impacts.push(Impact { dv: jn / self.spec.mass, speed: -vn, point: [l[0] + self.cg[0], l[1] + self.cg[1], l[2] + self.cg[2]] });
+            self.impacts.push(Impact { dv: jn / self.spec.mass, speed: -vn, point: [l[0] + self.cg[0], l[1] + self.cg[1], l[2] + self.cg[2]], dir: self.local(n), ground: false });
         }
         self.scrape = self.scrape.max((tl / 12.0).min(1.0) * (0.25 + jn / (900.0 * self.spec.mass / 1180.0)).min(1.0));
         -vn
@@ -592,9 +615,9 @@ impl Car {
         let rpm = wm * 30.0 / std::f64::consts::PI;
         self.air += (self.throttle - self.air) * h * 16.0;
         (self.ratio, self.rpm, self.we) = (dir, rpm, wm);
-        let cap = s.peak_torque.min(power / wm.max(1.0)) * ((top * if dir < 0.0 { 0.16 } else { 1.0 } - rpm) / 250.0).clamp(0.0, 1.0);
+        let cap = if self.alive { self.power } else { 0.0 } * s.peak_torque.min(power / wm.max(1.0)) * ((top * if dir < 0.0 { 0.16 } else { 1.0 } - rpm) / 250.0).clamp(0.0, 1.0);
         let mut t = cap * self.air;
-        if self.air < 0.02 {
+        if self.air < 0.02 && self.alive {
             t += s.peak_torque * if rpm >= 120.0 { -0.10 * ((rpm - 120.0) / 600.0).min(1.0) } else if self.hold || self.brake > 0.05 { 0.0 } else { 0.035 };
         }
         self.engine_load = t / s.peak_torque;
@@ -614,7 +637,8 @@ impl Car {
         let idle = ((s.idle - rpm) * 0.006 + 0.10).clamp(0.0, 0.4);
         let open = self.air.max(idle);
         let part = 1.0 - (1.0 - open).max(0.0).powf(1.0 + 1600.0 / rpm.max(700.0) * 1.4);
-        let mut te = if self.is_cut { 0.0 } else { table(&s.curve, rpm) * part * if self.shift > 0.0 { 0.55 } else { 1.0 } };
+        let miss = self.misfire > 0.0 && { self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (self.dice >> 8) as f64 / 16_777_216.0 < self.misfire };
+        let mut te = if self.is_cut || miss || !self.alive { 0.0 } else { self.power * table(&s.curve, rpm) * part * if self.shift > 0.0 { 0.55 } else { 1.0 } };
         self.engine_load = te / s.peak_torque;
         te -= (9.0 + rpm * 0.0021 + (1.0 - self.air) * rpm * 0.0026) * s.peak_torque / 134.0 * (rpm / 200.0).min(1.0);
         let sr = wt / self.we.max(20.0);
@@ -739,7 +763,14 @@ impl Car {
             let n = [-w.gx * nl, nl, -w.gz * nl];
             let ground = w.h + w.gx * (cx - w.sx) + w.gz * (cz - w.sz)
                 + rough * (noise(cx / wave, cz / wave) + 0.45 * noise(cx * 3.1 / wave, cz * 3.1 / wave));
-            let rad = s.wheel_radius;
+            // a leaking tyre loses height, side stiffness and grip; once the rubber is gone the car rolls on the rim
+            if w.leak > 0.0 && w.flat < 1.0 { w.flat = (w.flat + w.leak * h).min(1.0); }
+            if w.flat > 0.9 && !w.rim {
+                w.worn += (w.omega.abs() * 0.02 + w.slip_speed * 0.05) * h;
+                if w.worn > 6.0 { w.rim = true; self.pops.push(Pop { wheel: i, burst: false, rim: true }); }
+            }
+            let (soft, bare) = (w.flat * w.flat, if w.rim { 1.0 } else { 0.0 });
+            let rad = s.wheel_radius - soft * s.tyre_drop - bare * 0.018;
             let pen = rad + 0.012 - (cy - ground) * n[1];
             let foot = [at[0] - n[0] * rad, at[1] - n[1] * rad, at[2] - n[2] * rad];
             let pv = self.point_velocity(foot);
@@ -762,11 +793,17 @@ impl Car {
             w.vy += ((load * up - fs) / s.wheel_mass - G * u[1]) * h;
             w.y += w.vy * h;
             if w.y < s.travel[0] { w.y = s.travel[0]; w.vy = w.vy.max(0.0); } else if w.y > 0.13 { w.y = 0.13; w.vy = w.vy.min(0.0); }
+            if load > s.burst_load && w.flat == 0.0 && w.leak == 0.0 && av > 7.0 { // pinched between a kerb and the rim
+                let burst = load > 25500.0 * lk;
+                w.leak = if burst { 4.0 } else { 0.2 };
+                self.pops.push(Pop { wheel: i, burst, rim: false });
+            }
+            w.hit = (w.hit * 0.996).max((load - 9000.0 * lk) / (14000.0 * lk));
             w.load += (load - w.load) * 0.35;
             let sup = fs + s.wheel_mass * G * u[1];
             add([u[0] * sup, u[1] * sup, u[2] * sup], at);
             // tyre
-            w.steer = if w.front { d * (1.0 + 0.11 * w.side * sign(d) * (d.abs() * 2.0).min(1.0)) } else { 0.0 };
+            w.steer = if w.front { d * (1.0 + 0.11 * w.side * sign(d) * (d.abs() * 2.0).min(1.0)) } else { 0.0 } + w.toe;
             let (ss, cc) = w.steer.sin_cos();
             let mut hd = [r[0] * ss + r[2] * cc, r[3] * ss + r[5] * cc, r[6] * ss + r[8] * cc];
             let dn = dot(hd, n);
@@ -785,11 +822,11 @@ impl Car {
                 w.ux = (w.ux + sx * h) / (1.0 + roll * h / s.relax_x);
                 w.uy = (w.uy + sy * h) / (1.0 + avx * h / s.relax_y);
                 let mut a1 = w.ux / s.relax_x / s.peak_slip;
-                let mut a2 = w.uy / s.relax_y / s.peak_angle;
+                let mut a2 = w.uy / s.relax_y / (s.peak_angle * (1.0 + 1.3 * soft - 1.2 * bare));
                 let mut sl = a1.hypot(a2);
                 let most = 1.0 + 9.0 * (length([avx, w.omega * rad, vy]) / 2.5).min(1.0);
                 if sl > most { let q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
-                let mu = s.mu * if w.front { 1.0 } else { s.rear_grip } * sf_mu * (1.0 - s.load_sens * (load / (2900.0 * lk) - 1.0)).max(0.6);
+                let mu = s.mu * if w.front { 1.0 } else { s.rear_grip } * sf_mu * (1.0 - s.load_sens * (load / (2900.0 * lk) - 1.0)).max(0.6) * (1.0 - soft * 0.30 - bare * 0.28);
                 let q = if sl > 1e-6 { mu * load * grip(sl) / sl } else { 0.0 };
                 fx = a1 * q * if a1 * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
                 let mut fy = a2 * q * self.side;
@@ -803,6 +840,7 @@ impl Car {
                 }
                 w.slip = sl;
                 w.slip_speed = sx.hypot(vy);
+                w.power = fx.hypot(fy) * w.slip_speed;
                 let bite = if fx * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
                 let (fo, ho) = (fy / self.side, fx / bite); // the tyre's own share acts at the road, the extra at the height of the centre of mass
                 let (fe, he) = (fy - fo, fx - ho);
@@ -812,7 +850,7 @@ impl Car {
                 // the normal force tilts with the ground: add its part across the strut
                 add([(n[0] - up * u[0]) * load, (n[1] - up * u[1]) * load, (n[2] - up * u[2]) * load], foot);
             } else {
-                w.ux *= 0.98; w.uy *= 0.98; w.slip = 0.0; w.slip_speed = 0.0;
+                w.ux *= 0.98; w.uy *= 0.98; w.slip = 0.0; w.slip_speed = 0.0; w.power = 0.0;
             }
             w.ride = (rad - 0.07).max(rad - pen.max(0.0));
             // wheel spin
@@ -832,7 +870,7 @@ impl Car {
                 + if w.front { 0.0 } else { self.handbrake * self.scrub * s.handbrake_torque };
             if w.front && w.side * esc < 0.0 { tb += esc.abs() * s.brake_torque * 0.34; } // stability control brakes the outer front wheel
             if self.hold { tb += 700.0 * lk; }
-            tb += s.rolling * sf_roll * load * rad;
+            tb += (s.rolling * sf_roll + soft * 0.045 + bare * 0.03) * load * rad + w.drag * 260.0 * lk;
             let stop = tb / i_w * h;
             w.omega = if w.omega.abs() <= stop { 0.0 } else { w.omega - sign(w.omega) * stop };
             w.angle = (w.angle + w.omega * h) % std::f64::consts::TAU;
@@ -847,7 +885,7 @@ impl Car {
             if pen <= 0.0 { self.points[i].was = false; continue; }
             let u = self.point_velocity(at);
             if !k.was && u[1] < -1.6 && self.impacts.len() < 16 {
-                self.impacts.push(Impact { dv: -u[1] * 0.4, speed: -u[1], point: [k.x, k.y + self.cg[1], k.z + self.cg[2]] });
+                self.impacts.push(Impact { dv: -u[1] * 0.4, speed: -u[1], point: [k.x, k.y + self.cg[1], k.z + self.cg[2]], dir: self.local([0.0, 1.0, 0.0]), ground: true });
             }
             self.points[i].was = true;
             let load = (110000.0 * pen - if u[1] < 0.0 { 9000.0 } else { 2500.0 } * u[1]).clamp(0.0, 60000.0) * lk;
@@ -911,6 +949,34 @@ impl Car {
         } else { throttle };
         Controls { throttle, brake, steer: input.steer, handbrake: input.handbrake }
     }
+
+    /// Already on the way with so many metres a second, in the gear for it
+    pub fn launch(&mut self, speed: f64) {
+        let s = self.spec;
+        self.v = self.dir([0.0, 0.0, speed]);
+        for w in &mut self.wheels { w.omega = speed / s.wheel_radius; }
+        self.hold = false;
+        if s.electric.is_some() { return; }
+        let base = speed / s.wheel_radius * s.final_drive * 30.0 / std::f64::consts::PI;
+        let g = s.gears.iter().rposition(|g| base * g >= 1500.0).unwrap_or(0);
+        (self.gear, self.ratio, self.shift) = (g as i32 + 1, s.gears[g], 0.0);
+        self.rpm = s.idle.max(base * self.ratio);
+        self.we = self.rpm * std::f64::consts::PI / 30.0;
+    }
+    /// `seconds`: how long the air takes to leave; a cut is slow, a burst is instant
+    pub fn puncture(&mut self, i: usize, seconds: f64) {
+        let w = &mut self.wheels[i];
+        if w.flat >= 1.0 { return; }
+        if w.leak == 0.0 || seconds < 1.0 && w.leak < 1.0 { self.pops.push(Pop { wheel: i, burst: seconds < 1.0, rim: false }); }
+        w.leak = w.leak.max(1.0 / seconds.max(0.05));
+    }
+    /// Tyres and engine as new
+    pub fn mend(&mut self) {
+        for w in &mut self.wheels { (w.flat, w.leak, w.rim, w.worn, w.toe, w.drag, w.heat, w.hit) = (0.0, 0.0, false, 0.0, 0.0, 0.0, 0.0, 0.0); }
+        (self.power, self.misfire, self.alive) = (1.0, 0.0, true);
+    }
+    /// The point where a wheel touches the road, world axes
+    pub fn foot(&self, i: usize) -> V3 { let w = &self.wheels[i]; let a = self.dir([w.x, w.rest + w.y - w.ride, w.z]); std::array::from_fn(|k| self.p[k] + a[k]) }
 
     pub fn step(&mut self, world: &dyn World, dt: f64, input: &Controls) {
         let ctl = self.pedals(input, dt);

@@ -13,11 +13,11 @@ use shared::style::{Part, REGIONS, Style, figures, plate_ok, tuned};
 type Rgb = [u8; 3];
 const COLOURS: [(&str, Rgb); 20] = [("Oq", [0xe6, 0xe6, 0xe4]), ("Sutrang", [0xe9, 0xdf, 0xc7]), ("Kumush", [0x9e, 0xa3, 0xa9]), ("Kulrang", [0x54, 0x58, 0x5f]), ("Qora", [0x0d, 0x0e, 0x10]), ("Qizil", [0xb3, 0x13, 0x1b]), ("Olcha", [0x5a, 0x0f, 0x1c]), ("To‘q sariq", [0xe0, 0x59, 0x0f]), ("Sariq", [0xf0, 0xb7, 0x0e]), ("Limon", [0xc6, 0xd9, 0x16]),
     ("Yashil", [0x1f, 0x7a, 0x35]), ("Zumrad", [0x0b, 0x4d, 0x3c]), ("Feruza", [0x12, 0xa5, 0xa8]), ("Havorang", [0x4d, 0xa3, 0xdc]), ("Ko‘k", [0x15, 0x46, 0xa8]), ("Tungi ko‘k", [0x0f, 0x1c, 0x40]), ("Binafsha", [0x5a, 0x25, 0x90]), ("Pushti", [0xd9, 0x52, 0x8f]), ("Jigarrang", [0x4a, 0x2c, 0x19]), ("Tilla", [0xa8, 0x84, 0x2f])];
-/// The parts in the order of the page. Armour is not sold, because vehicles take no damage in this version yet
-const SHELF: [(Part, &str, &[&str]); 8] = [
+/// The parts in the order of the page
+const SHELF: [(Part, &str, &[&str]); 9] = [
     (Part::Finish, "Qoplama", &["Yaltiroq", "Metallik", "Mat", "Xameleon"]), (Part::Rim, "G‘ildirak diski", &["Zavod diski", "Beshlik", "O‘nlik", "Yulduz", "To‘r", "Girdob", "Chuqur"]),
     (Part::RimColour, "Disk rangi", &["Kumush", "Oq", "Qora", "Grafit", "Oltin", "Bronza", "Qizil", "Ko‘k"]), (Part::Tint, "Oyna qoraytirish", &["Oddiy", "Yengil", "To‘q", "Qora"]), (Part::Ride, "Osma", &["Zavod holati", "Biroz past", "Past", "Juda past"]),
-    (Part::Spoiler, "Spoyler", &["Yo‘q", "Labcha", "Sport", "Katta qanot"]), (Part::Engine, "Dvigatel", &["Zavod holati", "Chip-tyuning", "Sport mator", "Turbo", "Poyga matori"]), (Part::Tyres, "Shina va tormoz", &["Zavod shinasi", "Sport shina", "Sport shina va tormoz", "Poyga to‘plami"])];
+    (Part::Spoiler, "Spoyler", &["Yo‘q", "Labcha", "Sport", "Katta qanot"]), (Part::Engine, "Dvigatel", &["Zavod holati", "Chip-tyuning", "Sport mator", "Turbo", "Poyga matori"]), (Part::Tyres, "Shina va tormoz", &["Zavod shinasi", "Sport shina", "Sport shina va tormoz", "Poyga to‘plami"]), (Part::Armour, "Kuzov", &["Zavod kuzovi", "Mustahkam", "Kuchaytirilgan", "Zirhli"])];
 fn shelf(p: Part) -> (&'static str, &'static [&'static str]) { SHELF.iter().find(|s| s.0 == p).map_or(("", &[]), |s| (s.1, s.2)) }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -171,7 +171,7 @@ impl Desk {
                     Ok(_) => {
                         tunes.push(if to.colour != now.colour || to[Part::Finish] != now[Part::Finish] { Tune::Spray } else { Tune::Wrench });
                         (self.draft, self.typed) = (None, None);
-                        self.say(if matches!(self.page, Page::Part(Part::Engine | Part::Tyres)) { "O‘rnatildi" } else { "Tayyor" });
+                        self.say(if matches!(self.page, Page::Part(Part::Engine | Part::Tyres | Part::Armour)) { "O‘rnatildi" } else { "Tayyor" });
                         self.at = self.at.min(self.rows(save, came).len() - 1);
                     }
                 }
@@ -296,6 +296,7 @@ pub fn draw(mut commands: Commands, mut visit: ResMut<Visit>, save: Res<Save>, f
     let shop = d.page == Page::Shop;
     let was = figures(tuned(entry, &if shop { style } else { d.car(&save.garage).style() }));
     let will = figures(tuned(entry, &style));
+    let own_armour = if shop { style } else { d.car(&save.garage).style() }.armour();
     let put = |p: &mut ChildSpawnerCommands, t: &str, size: f32, c: Color| { p.spawn((Text::new(t), font(&face, size), TextColor(c))); };
     let corner = || BorderRadius::all(px(3));
 
@@ -354,6 +355,7 @@ pub fn draw(mut commands: Commands, mut visit: ResMut<Visit>, save: Res<Save>, f
             for (label, a, b, t) in [
                 ("Quvvat", was.hp / 900.0, will.hp / 900.0, format!("{:.0} o.k.", will.hp)), ("Eng yuqori tezlik", was.kmh / 400.0, will.kmh / 400.0, format!("{:.0} km/soat", will.kmh)),
                 ("Tezlanish", was.per_ton / 480.0, will.per_ton / 480.0, format!("{:.0} o.k./t", will.per_ton)), ("Yo‘l tutishi", (was.grip - 0.6) / 0.8, (will.grip - 0.6) / 0.8, format!("{:.2}", will.grip).replace('.', ",")),
+                ("Himoya", own_armour as f64 * 2.0, style.armour() as f64 * 2.0, format!("{:.0} %", style.armour() * 100.0)),
             ] {
                 let (a, b) = (a.clamp(0.03, 1.0) as f32 * 100.0, b.clamp(0.03, 1.0) as f32 * 100.0);
                 p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|p| { p.spawn((Text::new(label), font(&face, 15.0), shadow)); p.spawn((Text::new(t), font(&face, 15.0), shadow)); });

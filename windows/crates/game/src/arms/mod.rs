@@ -5,7 +5,7 @@
 mod blood;
 mod control;
 mod ears;
-mod fx;
+pub mod fx;
 pub mod hold;
 mod hud;
 pub mod kinds;
@@ -13,7 +13,7 @@ mod link;
 mod models;
 mod paint;
 mod throws;
-mod trace;
+pub mod trace;
 
 pub use control::{Drill, Hand};
 
@@ -141,7 +141,7 @@ fn brawl(time: Res<Time>, me: Option<Res<Me>>, mut people: Query<(Entity, &mut P
 #[derive(SystemParam)]
 struct Stage<'w, 's> {
     fx: ResMut<'w, Fx>, blood: ResMut<'w, Blood>, ears: ResMut<'w, Ears>, models: ResMut<'w, Models>, things: Things<'w, 's>, hand: ResMut<'w, Hand>, post: ResMut<'w, link::Post>,
-    streets: ResMut<'w, crate::traffic::Streets>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>,
+    streets: ResMut<'w, crate::traffic::Streets>, blows: ResMut<'w, crate::damage::Blows>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>,
     people: Query<'w, 's, (Entity, &'static mut Person, Option<&'static mut Fighter>, Option<&'static mut Passer>, Option<&'static Guest>)>,
     rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>,
 }
@@ -347,6 +347,7 @@ impl Stage<'_, '_> {
                 if skin != Skin::Tyre && let Ok((_, r, _)) = self.rides.get(car) { let at = (r.vehicle.place.as_vec3(), r.turn); self.things.on_car(&mut self.fx, car, at, m.point, m.normal, glass); }
                 if glass { self.fx.glass(town, m.point, m.normal); } else { self.fx.sparks(town, m.point, m.normal, 1.0); }
                 self.ears.say(match skin { Skin::Glass => Say::Glass, Skin::Metal => Say::Metal, Skin::Tyre => Say::Stone }, m.point);
+                self.blows.0.push(crate::damage::Blow { car, at: m.point, normal: m.normal, told, how: crate::damage::How::Bullet { joules: kinds::joules(id), skin } });
                 0
             }
         }
@@ -427,6 +428,7 @@ impl Stage<'_, '_> {
         if let Some(m) = field.trace(o, ahead, w.reach + 0.2, Some(who)) && let What::Car(car, skin) = m.what {
             self.ears.say(Say::Metal, m.point);
             self.push_car(car, ahead * if heavy { 90.0 } else { 30.0 }, m.point);
+            if heavy { self.blows.0.push(crate::damage::Blow { car, at: m.point, normal: m.normal, told: false, how: crate::damage::How::Bat { glass: skin == Skin::Glass } }); }
             if heavy && skin == Skin::Glass { self.fx.glass(field.town, m.point, m.normal); self.ears.say(Say::Glass, m.point); }
         }
     }
@@ -486,6 +488,7 @@ impl Stage<'_, '_> {
                     let far = self.ears.far(p);
                     self.hand.jolt((1.0 - far / 32.0).clamp(0.0, 1.0).powi(2), &mut self.fx.dice);
                     self.scare(p, 60.0, 10.0);
+                    self.shake(p, w.radius, field);
                     if !ghost { self.blast(by, p, w, id, field); }
                 }
             }
@@ -499,6 +502,16 @@ impl Stage<'_, '_> {
         let k = (1.0 - d / w.radius).powf(0.6) * if to.dot(ahead) / d.max(1e-3) > 0.35 { 1.0 } else { 0.35 };
         self.hand.dazzle = self.hand.dazzle.max(k);
         self.ears.close(Say::Ringing, 0.0, k);
+    }
+    /// A grenade damages vehicles in the game that moves them, whoever has thrown it
+    fn shake(&mut self, p: Vec3, r: f32, field: &Field) {
+        for c in &field.cars {
+            let mid = c.place + Vec3::Y * 0.6;
+            let d = (mid.distance(p + Vec3::Y * 0.25) - 1.3).max(0.0);
+            if d > r * 0.75 { continue; }
+            let dir = (mid - p).with_y(0.0).normalize_or_zero();
+            self.blows.0.push(crate::damage::Blow { car: c.car, at: mid - dir * 0.8, normal: -dir, told: false, how: crate::damage::How::Blast((1.0 - d / (r * 0.75)).powf(1.3)) });
+        }
     }
     fn blast(&mut self, by: Option<Entity>, p: Vec3, w: &Weapon, id: u8, field: &Field) {
         let (at, r) = (p + Vec3::Y * 0.25, w.radius);

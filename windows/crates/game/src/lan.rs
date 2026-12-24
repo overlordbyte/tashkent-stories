@@ -3,6 +3,7 @@
 
 use crate::car::{self, Driving, Mine, Ride, Robot};
 use crate::city::{Eye, Town};
+use crate::damage::Damage;
 use crate::metro;
 use crate::traffic::{Parked, Passing, Streets};
 use crate::people::{self, Moves, People, Person, body::{Body, HERO, Mode, Pace, Paces, STREET, Seat, Want}, crowd::Passer, hero::Me, looks::Looks};
@@ -51,18 +52,20 @@ fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
 
 /// Vehicles come, go and change hands. Whoever takes a vehicle over gives it a new name and says what it was called; everybody else then gives theirs the new name,
 /// and the game that moved it lets go of it.
-fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>)>) {
+fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>, &mut Damage)>) {
     let Some(client) = &net.client else { for (e, _, r, ..) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
     let (ping, id) = (client.ping(), client.id());
     let mut news: HashMap<Key, (VehicleState, Instant)> = HashMap::new();
+    let mut worn = HashMap::new();
     for (owner, o) in client.others() {
+        for (number, w) in o.wears { worn.insert(Key { owner, number }, w); }
         for (v, at, _) in o.traffic.into_values() { if Vec3::from_array(v.car.place).distance(eye.0) < 340.0 { news.insert(Key { owner, number: v.number }, (v, at)); } }
         if let Some(s) = o.state { for v in s.vehicles { news.insert(Key { owner, number: v.number }, (v, o.at)); } }
     }
     let taken: HashMap<Key, Key> = news.iter().filter_map(|(k, (v, _))| v.was.map(|w| (w, *k))).collect();
     streets.taken = taken.keys().copied().collect();
     let mut had: HashSet<Key> = HashSet::new();
-    for (e, mut ride, remote, mine, passing, parked) in &mut cars {
+    for (e, mut ride, remote, mine, passing, parked, mut damage) in &mut cars {
         // vehicles of this game: those with physics, those on rails and those that stand at the kerb of every game
         let own = mine.map(|m| (m.number, m.was)).or(passing.map(|p| (p.number, p.was)));
         if own.is_some() || parked {
@@ -80,6 +83,7 @@ fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<Res
         // the same vehicle twice while it changes hands: one of them goes
         let Some((v, at)) = news.get(&r.key).filter(|_| had.insert(r.key)) else { commands.entity(e).despawn(); continue };
         ride.key = r.key;
+        if let Some((w, seq)) = worn.get(&r.key) { damage.learn(r.key, w, *seq); }
         if *at != r.at { // the new truth differs a little from what was shown; the difference melts away
             let (was, was_turn) = now(&r.state, r.at, ping);
             let (p, q) = now(&v.car, *at, ping);
