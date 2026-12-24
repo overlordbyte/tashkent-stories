@@ -1,0 +1,39 @@
+# Builds the Windows game and puts it out as a release, under the version in windows/Cargo.toml and with the words of windows/YANGI.md.
+# Runs only when somebody presses Actions > Windows versiyasini chiqarish > Run workflow.
+name: Windows versiyasini chiqarish
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: windows
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 pkg-config libasound2-dev libudev-dev libssl-dev
+          npm ci
+          npm install -g playwright
+          npx playwright install --with-deps chromium
+      - name: City
+        run: node windows/tools/pack.mjs
+      - name: Tests
+        working-directory: windows
+        run: cargo test -p shared
+      - name: Program
+        working-directory: windows
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo build --release --target x86_64-pc-windows-gnu -p toshkent
+      - name: Release
+        run: windows/tools/release.sh windows/target/x86_64-pc-windows-gnu/release/toshkent.exe

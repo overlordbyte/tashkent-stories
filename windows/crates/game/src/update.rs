@@ -11,9 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-const LIST: &str = "https://api.github.com/repos/overlordbyte/toshkent-game/releases?per_page=20";
+/// Set while building to try an update out against a server of one's own; never in a program that is given to players
+const TRIAL: Option<&str> = option_env!("TSH_TRIAL_UPDATES");
+const LIST: &str = if let Some(t) = TRIAL { t } else { "https://api.github.com/repos/overlordbyte/toshkent-game/releases?per_page=20" };
 /// Files are taken from nowhere else
-const FROM: &str = "https://github.com/overlordbyte/toshkent-game/releases/download/";
+const FROM: &str = if TRIAL.is_some() { "http://" } else { "https://github.com/overlordbyte/toshkent-game/releases/download/" };
 const MOST: u64 = 1 << 30;
 
 /// Read by tools/release.sh, so that a file never goes out under another number
@@ -109,7 +111,7 @@ fn name() -> std::ffi::OsString {
 fn agent() -> ureq::Agent {
     // the system's own certificates: some networks and antivirus programs sign the traffic again with one that only Windows knows
     let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    ureq::Agent::config_builder().tls_config(tls).https_only(true).user_agent("toshkent-game").timeout_resolve(Some(Duration::from_secs(8))).timeout_connect(Some(Duration::from_secs(8)))
+    ureq::Agent::config_builder().tls_config(tls).https_only(TRIAL.is_none()).user_agent("toshkent-game").timeout_resolve(Some(Duration::from_secs(8))).timeout_connect(Some(Duration::from_secs(8)))
         .timeout_recv_response(Some(Duration::from_secs(20))).timeout_recv_body(Some(Duration::from_secs(3600))).build().new_agent()
 }
 

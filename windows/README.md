@@ -33,9 +33,11 @@ cargo build --release
 Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`.
 
 ## Yangi versiya chiqarish
-1. `Cargo.toml` da `version` ni oshiring. Tarmoq xabarlari oʻzgargan boʻlsa, `crates/shared/src/net.rs` dagi `MAGIC` ning oxirgi raqamini ham.
+1. `Cargo.toml` da `version` ni oshiring, `YANGI.md` ga nima yangiligini yozing. Tarmoq xabarlari oʻzgargan boʻlsa, `crates/shared/src/net.rs` dagi `MAGIC` ning oxirgi raqamini ham oshiring.
 2. `.exe` ni yigʻing, ishga tushirib koʻring, kodni push qiling.
-3. `windows/tools/release.sh toshkent.exe "Nima yangi"`. Fayl GitHubga toʻliq yetib borgandan keyingina versiya koʻrinadi va ochiq oʻyinlar uni taklif qila boshlaydi.
+3. GitHubda [Actions](https://github.com/overlordbyte/toshkent-game/actions/workflows/windows.yml) → "Run workflow". GitHub oʻyinni oʻzi yigʻadi va e'lon qiladi. Fayl toʻliq yetib borgandan keyingina versiya koʻrinadi va oʻyinlar uni taklif qila boshlaydi.
+
+Shu ishni oʻz kompyuteringizdan ham qilsa boʻladi: `windows/tools/release.sh toshkent.exe` ([gh](https://cli.github.com) kerak).
 
 ## Ishlashi
 - Rust va [Bevy](https://bevy.org) 0.20.1 (DirectX 12 yoki Vulkan).
