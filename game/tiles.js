@@ -157,15 +157,15 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
 
   // ---------- roads
   function ribbon(buf, P, off, w, c, y = 0, sf = 0, lanes = 0) { // P: [x, z, h]; off: lateral offset
-    const n = P.length; let pa = -1, pb = -1;
+    const n = P.length; let pa = -1, pb = -1, run = 0; // on a road the third number is minus the distance along it (look.js: patches and cracks)
     for (let i = 0; i < n; i++) {
       const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, n - 1)], p = P[i];
       let ax = p[0] - a[0], az = p[1] - a[1], bx = b[0] - p[0], bz = b[1] - p[1]; const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
       if (la > 0) { ax /= la; az /= la; } if (lb > 0) { bx /= lb; bz /= lb; }
       if (!la) { ax = bx; az = bz; } if (!lb) { bx = ax; bz = az; }
       let tx = ax + bx, tz = az + bz; const lt = Math.hypot(tx, tz) || 1; tx /= lt; tz /= lt;
-      const m = 1 / Math.max(0.5, tx * ax + tz * az), nx = -tz * m, nz = tx * m, h = Math.abs(p[2]) + y;
-      const l = buf.add(p[0] + nx * (off - w / 2), h, p[1] + nz * (off - w / 2), 0, 1, 0, c, 0, lanes, sf), r = buf.add(p[0] + nx * (off + w / 2), h, p[1] + nz * (off + w / 2), 0, 1, 0, c, 1, lanes, sf);
+      const m = 1 / Math.max(0.5, tx * ax + tz * az), nx = -tz * m, nz = tx * m, h = Math.abs(p[2]) + y; if (i && lanes) run += la; const z = lanes ? -run : sf;
+      const l = buf.add(p[0] + nx * (off - w / 2), h, p[1] + nz * (off - w / 2), 0, 1, 0, c, 0, lanes, z), r = buf.add(p[0] + nx * (off + w / 2), h, p[1] + nz * (off + w / 2), 0, 1, 0, c, 1, lanes, z);
       if (i) buf.i.push(pa, r, l, pa, pb, r); // faces up
       pa = l; pb = r;
     }
