@@ -1,4 +1,4 @@
-//! GTA in Taşkent for Windows: one program, no installer, no other files.
+//! Tashkent Stories for Windows: one program, no installer, no other files.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(clippy::type_complexity, clippy::too_many_arguments)] // the usual shape of Bevy systems
 
@@ -55,7 +55,7 @@ fn main() {
     }
     let (w, h) = size.unwrap_or((1600, 900));
     let window = Window {
-        title: "GTA in Taşkent".into(), name: Some("toshkent".into()), resolution: WindowResolution::new(w, h).with_scale_factor_override(1.0),
+        title: "Tashkent Stories".into(), name: Some("toshkent".into()), resolution: WindowResolution::new(w, h).with_scale_factor_override(1.0),
         mode: if settings.full_screen { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed },
         present_mode: PresentMode::AutoNoVsync, desired_maximum_frame_latency: NonZero::new(1), ..default()
     };

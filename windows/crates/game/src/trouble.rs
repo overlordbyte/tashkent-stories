@@ -42,10 +42,10 @@ pub fn begin(tries: usize) {
         if ONCE.swap(true, Ordering::SeqCst) { return; }
         let what = p.to_string();
         error!("{what}");
-        if let Some(f) = file("xato.txt") { let _ = fs::write(f, format!("GTA in Taşkent {}, {}\n{what}\n{}", env!("CARGO_PKG_VERSION"), WAYS[way].0, std::backtrace::Backtrace::capture())); }
+        if let Some(f) = file("xato.txt") { let _ = fs::write(f, format!("Tashkent Stories {}, {}\n{what}\n{}", env!("CARGO_PKG_VERSION"), WAYS[way].0, std::backtrace::Backtrace::capture())); }
         if !SHOWN.load(Ordering::Relaxed) && !LAST.load(Ordering::Relaxed) && again(tries + 1) { std::process::exit(1); }
         let short: String = what.chars().take(500).collect();
-        tell(&format!("O‘yin to‘xtab qoldi.\n\n1. Videokarta drayverini yangilang va qayta oching.\n2. Yordam bermasa, shu papkadagi jurnal.txt faylini yuboring:\n%APPDATA%\\GTA in Tashkent\n\n{short}"));
+        tell(&format!("O‘yin to‘xtab qoldi.\n\n1. Videokarta drayverini yangilang va qayta oching.\n2. Yordam bermasa, shu papkadagi jurnal.txt faylini yuboring:\n%APPDATA%\\Tashkent Stories\n\n{short}"));
     }));
 }
 fn again(tries: usize) -> bool {
@@ -77,7 +77,7 @@ pub fn journal(_: &mut App) -> Option<BoxedLayer> {
     // the start before this one stays readable
     let _ = fs::rename(&f, f.with_file_name("jurnal-oldingi.txt"));
     let mut f = fs::File::create(f).ok()?;
-    let _ = writeln!(f, "GTA in Taşkent {} on {} {}, drawing: {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, WAYS[WAY.load(Ordering::Relaxed)].0);
+    let _ = writeln!(f, "Tashkent Stories {} on {} {}, drawing: {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, WAYS[WAY.load(Ordering::Relaxed)].0);
     Some(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Mutex::new(f)).boxed())
 }
 
@@ -87,7 +87,7 @@ pub fn tell(text: &str) {
     #[link(name = "user32")]
     unsafe extern "system" { fn MessageBoxW(owner: *const u8, text: *const u16, title: *const u16, kind: u32) -> i32; }
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("GTA in Taşkent"));
+    let (text, title) = (wide(text), wide("Tashkent Stories"));
     // SAFETY: both strings end with a zero and live until the window is closed. 0x50010: an error, in front of everything
     unsafe { MessageBoxW(std::ptr::null(), text.as_ptr(), title.as_ptr(), 0x50010); }
 }

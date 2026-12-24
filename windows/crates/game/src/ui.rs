@@ -31,7 +31,9 @@ impl Default for Settings {
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    let dir = base.join("GTA in Tashkent");
+    let dir = base.join("Tashkent Stories");
+    let before = base.join("GTA in Tashkent"); // the name of 0.1.0: its player keeps name and settings
+    if !dir.exists() && before.is_dir() { let _ = std::fs::rename(&before, &dir); }
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -105,7 +107,7 @@ fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(px(64)), row_gap: px(14), ..default() }))
         .with_children(|p| {
             p.spawn((Text::new("Abduraxmon Abduraimov taqdim etadi"), font(&face, 24.0), TextColor(ACCENT)));
-            p.spawn((Text::new("GTA in Taşkent"), font(&face, 64.0)));
+            p.spawn((Text::new("Tashkent Stories"), font(&face, 64.0)));
             p.spawn((Text::new("Shahar yuklanmoqda"), font(&face, 20.0), TextColor(DIM)));
             p.spawn((Node { width: percent(100), height: px(4), ..default() }, BackgroundColor(ROW))).with_children(|p| { p.spawn((Bar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(ACCENT))); });
             p.spawn((Text::new(CREDITS), font(&face, 13.0), TextColor(DIM)));
@@ -319,7 +321,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
 
     commands.spawn((MenuRoot, GlobalZIndex(20), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, padding: UiRect::left(percent(6)), ..default() })).with_children(|p| {
         p.spawn((BackgroundColor(PANEL), Node { width: px(if menu.page == Page::Report { 640 } else { 500 }), max_height: percent(94), flex_direction: FlexDirection::Column, padding: UiRect::all(px(28)), row_gap: px(10), border_radius: BorderRadius::all(px(12)), overflow: Overflow::clip(), ..default() })).with_children(|p| {
-            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "GTA in Taşkent" }), font(&face, 38.0)));
+            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "Tashkent Stories" }), font(&face, 38.0)));
             match menu.page {
                 Page::Report => { small(p, bench.report.as_deref().unwrap_or("")); button(p, Act::Back, "Orqaga", None, true); }
                 Page::Update => {

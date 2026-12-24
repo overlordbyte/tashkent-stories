@@ -15,8 +15,8 @@ if gh api "repos/$repo/git/ref/tags/v$v" >/dev/null 2>&1; then echo "v$v is alre
 
 # gh keeps the release hidden until the file is there
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
-cp "$exe" "$dir/GTA-in-Tashkent.exe"
-gh release create "v$v" "$dir/GTA-in-Tashkent.exe" --repo "$repo" --target "$commit" --title "GTA in Taşkent $v (Windows)" --notes-file "$here/YANGI.md" --latest
+cp "$exe" "$dir/Tashkent-Stories.exe"
+gh release create "v$v" "$dir/Tashkent-Stories.exe" --repo "$repo" --target "$commit" --title "Tashkent Stories $v (Windows)" --notes-file "$here/YANGI.md" --latest
 sum=sha256:$(sha256sum "$exe" | cut -d' ' -f1)
 got=$(gh api "repos/$repo/releases/tags/v$v" --jq '.assets[0].digest')
 [[ $got == "$sum" ]] || { echo "GitHub has another file: $got, not $sum. Take the release v$v back"; exit 1; }

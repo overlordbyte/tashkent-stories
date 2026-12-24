@@ -183,7 +183,7 @@ fn sweep() {
 mod tests {
     use super::*;
     fn release(tag: &str, more: &str, digest: &str, url: &str) -> String {
-        format!(r#"{{"tag_name":"{tag}"{more},"body":"Yangi","assets":[{{"name":"GTA-in-Tashkent.exe","size":10,"browser_download_url":"{url}x.exe","digest":{digest}}}]}}"#)
+        format!(r#"{{"tag_name":"{tag}"{more},"body":"Yangi","assets":[{{"name":"Tashkent-Stories.exe","size":10,"browser_download_url":"{url}x.exe","digest":{digest}}}]}}"#)
     }
     #[test]
     fn picks_the_newest_that_can_be_checked() {
@@ -201,8 +201,8 @@ mod tests {
     #[test]
     fn files_come_from_our_repository_whatever_its_name() {
         if TRIAL.is_some() { return; }
-        assert!(ours("https://github.com/overlordbyte/tashkent-stories/releases/download/v0.1.1/GTA-in-Tashkent.exe"));
-        assert!(ours("https://github.com/overlordbyte/another-name/releases/download/v0.1.1/GTA-in-Tashkent.exe"));
+        assert!(ours("https://github.com/overlordbyte/tashkent-stories/releases/download/v0.1.1/Tashkent-Stories.exe"));
+        assert!(ours("https://github.com/overlordbyte/another-name/releases/download/v0.1.1/Tashkent-Stories.exe"));
         for bad in ["https://github.com/someone/tashkent-stories/releases/download/v9.0.0/a.exe", "http://github.com/overlordbyte/tashkent-stories/releases/download/v9.0.0/a.exe",
             "https://github.com/overlordbyte/tashkent-stories/raw/main/a.exe", "https://github.com/overlordbyte//releases/download/v9.0.0/a.exe"] { assert!(!ours(bad), "{bad}"); }
     }

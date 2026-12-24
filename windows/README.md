@@ -1,6 +1,6 @@
-# GTA in Taşkent: Windows versiyasi
+# Tashkent Stories: Windows versiyasi
 
-Brauzersiz oʻyin: bitta `GTA-in-Tashkent.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
+Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
 **Holati: birinchi sinov.** Shahar markazi (6 × 6 km), bitta mashina (Cobalt), haydash, lokal tarmoqda 16 kishigacha. Piyodalar, koʻcha harakati, missiyalar, politsiya, qurol va metro hali yoʻq.
 
@@ -9,7 +9,7 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/rele
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
 - **Tugmalar:** W A S D yoki strelkalar, boʻsh joy qoʻl tormozi, C kamera, R yoʻlga qaytish, H signal, F3 tezlik koʻrsatkichi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
-- Sozlamalar `%APPDATA%\GTA in Tashkent` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
+- Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
 ## Papkalar
 | Papka | Nima uchun |
