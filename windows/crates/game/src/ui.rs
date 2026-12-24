@@ -50,7 +50,7 @@ impl Settings {
     /// A full disk or a locked folder must not stop the game
     pub fn save(&self) {
         let Some(d) = folder() else { return };
-        if let Ok(b) = serde_json::to_vec_pretty(self) && let Err(e) = std::fs::write(d.join("settings.json"), b) { warn!("settings were not saved: {e}"); }
+        if let Ok(b) = serde_json::to_vec_pretty(self) && let Err(e) = std::fs::write(d.join("settings.yangi"), b).and_then(|_| std::fs::rename(d.join("settings.yangi"), d.join("settings.json"))) { warn!("settings were not saved: {e}"); }
     }
 }
 
@@ -327,7 +327,7 @@ fn link(mut g: Game, time: Res<Time<Real>>) {
     let Some(link) = g.net.client.as_ref().map(Client::link) else { return };
     if link == Link::Playing { g.menu.since = 0.0; return; }
     g.menu.since += time.delta_secs();
-    if link == Link::Closed { g.leave("O‘yin ochgan o‘yinchi chiqib ketdi"); } else if g.menu.since > 20.0 { g.leave("Aloqa uzildi"); }
+    if link == Link::Closed { g.leave("O‘yin ochgan o‘yinchi chiqib ketdi"); } else if link == Link::Full { g.leave("O‘yin to‘la"); } else if g.menu.since > 20.0 { g.leave("Aloqa uzildi"); }
 }
 
 fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, settings: Res<Settings>, paused: Res<Paused>, net: Res<Net>, bench: Res<Bench>, newer: Res<Newer>, missions: Res<Show>, save: Res<Save>, trial: Res<Trial>, face: Res<Face>, old: Query<Entity, With<MenuRoot>>, mut was: Local<(Option<Mode>, bool, bool)>) {
