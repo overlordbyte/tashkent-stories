@@ -70,14 +70,14 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function along(u, path, s, side = 0) { const v = Math.abs(u.car.speed), q = path.at(s + 5 + v * 0.55, side); return { aim: q, want: bendSpeed(path, s, v, 9) }; }
   const others = (u) => { if (u.near && (frame + u.slot) % 5) return u.near; const p = u.car.position, out = []; for (const c of cars) if (c !== u.car && gap(c.position, p) < 60) out.push(c); return (u.near = out); };
   function drive(u, dt) {
-    const c = u.car, p = c.position, pl = game.player, on = game.hero && !game.hero.car, d = gap(p, pl.position), pv = Math.abs(pl.speed || 0); let aim, want, hit = null;
+    const c = u.car, p = c.position, pl = game.player, on = afoot(game.hero), d = gap(p, pl.position), pv = Math.abs(pl.speed || 0); let aim, want, hit = null;
     c.physics.enginePower = c.wrecked ? 0 : clamp(0.35 + c.health / 90, 0.35, 1) * (u.job === 'chase' ? (d > 45 ? 1.4 : 1.15) : 1);
     if (hold > 0 || u.man || c.wrecked || bust) return void u.driver.step(dt, { x: p.x + Math.sin(c.heading) * 9, z: p.z + Math.cos(c.heading) * 9 }, 0);
     if (u.job === 'block') { c.step(dt, { throttle: 0, brake: 0, steer: 0, handbrake: 1 }); return; }
     if (u.job === 'patrol' || u.job === 'leave') { // an easy drive at the limit
       if (!u.goal || gap(u.goal, p) < 40 || (u.goalT -= dt) < 0) { const a = c.heading + (Math.random() - 0.5) * 1.6, o = u.job === 'patrol' && d > 120 ? pl.position : p; u.goal = { x: o.x + Math.sin(a) * 260, z: o.z + Math.cos(a) * 260 }; u.goalT = 60; u.route = null; u.routeT = 0; }
       const r = u.route || plan(u, u.goal, dt); if (!r) { const q = city.nearestRoad(p.x + Math.sin(c.heading) * 14, p.z + Math.cos(c.heading) * 14, 1); aim = q || { x: p.x + Math.sin(c.heading) * 9, z: p.z + Math.cos(c.heading) * 9 }; want = nav ? 0 : 6; } else { const l = r.locate(p.x, p.z); if (l.off > 25 || l.left < 14) u.goal = null; const m = r.at(l.s); ({ aim, want } = along(u, r, l.s, m.oneway ? m.width * 0.22 : m.width * 0.25)); want = Math.min(want, 13.5); }
-      return void u.driver.step(dt, aim, want, on ? [...others(u), man(game.hero)] : others(u)); }
+      return void u.driver.step(dt, aim, want, [...others(u), ...people(u)]); }
     // chase
     const known = seen || hidden < 1.5, target = known ? pl.position : last, near = d < 26 && u.sight, s = trail.size > 2 ? trail.find(p.x, p.z, 11) : null;
     if (known && near) { // close: go for a place beside or behind the car, or straight at it when the level is high
@@ -89,6 +89,13 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
       const r = plan(u, to, dt); if (r) { const l = r.locate(p.x, p.z); if (l.off > 30) u.routeT = Math.min(u.routeT, 0.3); const m = r.at(l.s); ({ aim, want } = along(u, r, l.s, m.oneway ? 0 : m.width * 0.16)); want = Math.min(want, known ? 38 : gap(p, last) > 70 ? 24 : 15); if (l.left < 8) { aim = to; want = Math.min(want, 7); } } else { aim = to; want = clamp(gap(to, p) * 0.4, 4, 16); } }
     u.driver.step(dt, aim, want, on ? [...others(u), man(game.hero)] : others(u), hit);
   }
+  // Whoever is on foot near a patrol: the player (also while he walks to a car door: hero.car is set by then), other players, walkers. The driver stops for them.
+  const afoot = (h) => !!h && !(h.car && h.mode !== 'toCar');
+  function people(u) {
+    if (u.folk && (frame + u.slot) % 3) return u.folk; const p = u.car.position, out = [], add = (c) => { if (c?.position && gap(c.position, p) < 40) out.push({ position: c.position, velocity: still, size: body, person: true }); };
+    if (afoot(game.hero)) add(game.hero); for (const c of game.others || []) if (!c.car && !c.riding && c.object.visible && game.modes?.together?.(c.playerId) !== false) add(c); for (const q of game.crowd?.list || []) if (!q.c.car) add(q.c); return (u.folk = out);
+  }
+  const still = new T.Vector3(), body = { width: 0.9, length: 0.9 };
   const walker = { position: null, velocity: new T.Vector3(), size: { width: 1.2, length: 1.2 } }, man = (h) => { walker.position = h.position; walker.velocity.set(0, 0, 0); return walker; };
 
   // ---------- officers on foot

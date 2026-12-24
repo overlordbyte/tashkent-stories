@@ -1,6 +1,6 @@
 // Garages of the city: a small building in the street, and behind its door the player's own cars, the showroom and the tuning.
 // A plugin of game.js, after missions/ (which keeps the money and the saved garage) and before multiplayer/. See README.md.
-import { PARTS, PAINT, PLATE, PRICE, MAX_CARS, cleanGarage, freshGarage, newCar, decode, encode, plateOk, priceOf, resale, REGIONS } from './save.js';
+import { PARTS, PAINT, PLATE, PRICE, MAX_CARS, cleanGarage, freshGarage, newCar, decode, encode, plateOk, priceOf, resale, REGIONS, plateFor, plainCode } from './save.js';
 import { createLook, FINISH, RIMS, RIM_COLORS, TINT, RIDE, SPOILER } from './look.js';
 import { fit, figures } from './power.js';
 import { createHall, createFront, HALL, LAYER } from './room.js';
@@ -46,6 +46,27 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     bringing = bring(r, at, h?.car === c).then(() => { unsettled = false; }).catch((e) => { unsettled = false; console.warn('garage car', e); }).finally(() => { bringing = null; });
   }
 
+  // ---------- numbers of everybody else's cars: always the same for one car, and the same for all players where they see the same car
+  const NEAR = 60, FAR = 80; // plates are drawn from this near, and taken away beyond this
+  const others = () => (game.multi ??= game.plugins?.find((p) => p.ghosts))?.cops?.guests || [];
+  function numberOf(c, m) {
+    if (plateOk(c.plate || '')) return c.plate; // another module knows it: car.plate = '01A123BC'
+    if (c.police) { const u = game.police?.units?.find((q) => q.car === c) || others().find((q) => q.car === c); if (!u) return ''; return (u.plate ??= '01' + plateFor('ppx' + (u.gid || Math.random())).slice(2)); } // the cars of the police are used again and again: the number belongs to the unit
+    const color = typeof c.color === 'string' ? c.color.slice(0, 7) : plain(c), id = c.playerId, at = c.parkedAt;
+    return (c.plate = plateFor(typeof id === 'number' ? `${id}|${m}` : at ? `${m}|${Math.round(at.x)}|${Math.round(at.z)}` : id || game.modes?.match || c.locked ? `${m}|${color}` : Math.random()));
+  }
+  const tagged = new Set();
+  function plates() {
+    const p = game.player.position, was = [...tagged]; tagged.clear(); if (game.car && !game.cars.includes(game.car)) number(game.car, p); for (const c of game.cars) number(c, p); for (const u of game.police?.units || []) if (!game.cars.includes(u.car)) number(u.car, p);
+    for (const c of was) if (!tagged.has(c) && c.tagged?.text) look.tag(c, '', ''); // it left the city: its picture is given back
+  }
+  function number(c, p) {
+    const m = c.model || c.object?.name; if (c.traffic || c.owned || c.worn?.code || !c.object) return; const kind = c.police ? 'cobalt' : m; if (!CARS[kind] || (c.remote && c.color?.length > 8)) return; // a look code brings its own number
+    const d = c.position.distanceTo(p), on = !!c.tagged?.text; // a car taken from the street keeps the plate that traffic/ draws
+    if (game.traffic?.traffic?.fleet?.tags?.has(c)) { if (on) look.tag(c, kind, ''); } else if (d > FAR ? on : on || d < NEAR) look.tag(c, kind, d > FAR ? '' : numberOf(c, kind)); if (c.tagged?.text) tagged.add(c);
+    if (c === game.car && !c.police && c.plate && !c.remote && !c.look) c.look = plainCode(plain(c), c.plate); // the others read the number of my car from here
+  }
+
   // ---------- the buildings
   const front = createFront({ THREE }), houses = SITES.map(([name, x, z, a]) => { const s = Math.sin(a), k = Math.cos(a), h = { name, x, z, a, spot: { x: x + s * 4.2, z: z + k * 4.2, heading: a }, group: null }; city.addModel({ x, z, rot: (a * 180) / Math.PI, clear: 9, solid: front.solid, state: 1 }); return h; });
   for (const h of houses) game.markers.push(h.mark = { x: h.spot.x, z: h.spot.z, color: '#2fb2bd', label: 'Garaj', far: true });
@@ -83,7 +104,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     if (!h || open || moving) return; if (game.police?.stars > 0) return game.say('Avval politsiyadan qutuling', 4); if (busy()) return game.say('Topshiriq vaqtida garaj yopiq', 4); if (!M()?.setGarage) return game.say('Garaj hozir ishlamayapti', 4); if (bringing) await bringing;
     moving = true; sync(); game.menu?.close(); for (const k in game.keys) game.keys[k] = 0; curtain.classList.add('on'); await wait(380); if (gone) return;
     try { if (!hall) { hall = createHall({ THREE, renderer, lite }); scene.add(hall.group); hall.group.add(shade); } } catch (e) { console.warn('garage', e); curtain.classList.remove('on'); moving = false; return game.say('Garaj ochilmadi', 4); }
-    hall.group.visible = true; open = { h, id: g.now, page: 'home', draft: null, seat: game.hero?.mode === 'seat' }; const c = game.car, near = open.seat; if (near && !c.owned && PRICE[c.model || c.object.name] && !c.police) open.stray = { model: c.model || c.object.name, color: plain(c) }; else if (near && c.owned && rec(c.owned)) open.id = c.owned;
+    hall.group.visible = true; open = { h, id: g.now, page: 'home', draft: null, seat: game.hero?.mode === 'seat' }; const c = game.car, near = open.seat; if (near && !c.owned && PRICE[c.model || c.object.name] && !c.police) open.stray = { model: c.model || c.object.name, color: plain(c), plate: c.plate }; else if (near && c.owned && rec(c.owned)) open.id = c.owned;
     if (near) { c.reset(h.spot.x, h.spot.z, h.a, h.group?.position.y + 1); if (c.bike) c.rider = true; }
     root.classList.add('tg-garage-on'); game.free?.(); if (document.pointerLockElement) document.exitPointerLock(); ui.hidden = false; view.yaw = 0.7; view.pitch = 0.16; const r = rec(open.id); draw(); await show(r.model, r.code); await wait(120); curtain.classList.remove('on'); moving = false; ui.querySelector('.gr-list button')?.focus();
   }
@@ -124,7 +145,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     shop() {
       title('Avtosalon'); const list = sellable(); open.pick = list.includes(open.pick) ? open.pick : list[0]; let kind = null;
       for (const m of list) { const k = CARS[m].type || ''; if (k !== kind && k) { kind = k; } row(nameOf(m), som(PRICE[m]), () => to('shop', { pick: m }), { on: m === open.pick, sub: [CARS[m].typeName, g.cars.some((c) => c.model === m) ? 'Garajingizda bor' : ''].filter(Boolean).join(' · ') }); }
-      const m = open.pick, l = decode(open.code || encode({ color: COLORS[0][1], plate: '' })), code = `${l.color}/000000`; car(m, code, {}, som(PRICE[m])); show(m, code); $('.gr-list').append(el('h3', '', 'Rangi, narxga kiradi')); swatches(l.color, (c) => { open.code = c + '/000000'; draw(true); });
+      const m = open.pick, l = decode(open.code || encode({ color: /^#[0-9a-f]{6}$/i.test(CARS[m].paint) ? CARS[m].paint.toLowerCase() : COLORS[0][1], plate: '' })), code = `${l.color}/000000`; car(m, code, {}, som(PRICE[m])); show(m, code); $('.gr-list').append(el('h3', '', 'Rangi, narxga kiradi')); swatches(l.color, (c) => { open.code = c + '/000000'; draw(true); });
       buttons([[`Sotib olish: ${som(PRICE[m])}`, () => buy(m, l.color), 'main'], ['Orqaga', () => to('home')]]);
     },
     color() {
@@ -148,8 +169,8 @@ export async function create({ THREE, GLTFLoader, game, base }) {
   const poor = (cost) => { sound('no'); note(`Pul yetmaydi: yana ${som(cost - money())} kerak. Topshiriq bajarib ishlab oling.`); };
   function swatches(now, f) { const w = el('div', 'gr-colors'); for (const [n, c] of COLORS) { const b = el('button', c === now ? 'on' : ''); b.type = 'button'; b.style.setProperty('--c', c); b.title = n; b.setAttribute('aria-label', n); b.addEventListener('click', () => f(c)); w.append(b); } $('.gr-list').append(w); }
   function buy(model, color) { if (g.cars.length >= MAX_CARS) return note('Garaj toʻla. Avval bitta mashinani soting.'); const r = newCar(nextId(), model, 'shop', { color }); if (!commit(PRICE[model], () => g.cars.push(r))) return poor(PRICE[model]); sound('cash'); to('mine', { id: r.id }); note(`${nameOf(model)} endi sizniki`); }
-  function papers(fee) { const s = open.stray, r = newCar(nextId(), s.model, 'street', { color: s.color }); if (g.cars.length >= MAX_CARS) return note('Garaj toʻla. Avval bitta mashinani soting.'); if (!commit(fee, () => g.cars.push(r))) return poor(fee); sound('cash'); own(game.car, r); open.stray = null; to('mine', { id: r.id }); note(`${nameOf(s.model)} endi sizniki`); }
-  function sell(r) { const sum = resale(r), c = out.get(r.id); if (c && c === game.car) { c.owned = null; c.look = undefined; } else if (c) game.shed?.(c); if (c === game.car) open.lost = true; out.delete(r.id); commit(-sum, () => { g.cars = g.cars.filter((q) => q !== r); if (g.now === r.id) g.now = g.cars[0].id; }); sound('cash'); to('mine', { id: g.now }); note(`Sotildi: ${som(sum)}`); }
+  function papers(fee) { const s = open.stray, r = newCar(nextId(), s.model, 'street', { color: s.color, ...(plateOk(s.plate || '') && { plate: s.plate }) }); if (g.cars.length >= MAX_CARS) return note('Garaj toʻla. Avval bitta mashinani soting.'); if (!commit(fee, () => g.cars.push(r))) return poor(fee); sound('cash'); own(game.car, r); open.stray = null; to('mine', { id: r.id }); note(`${nameOf(s.model)} endi sizniki`); }
+  function sell(r) { const sum = resale(r), c = out.get(r.id); if (c && c === game.car) { c.owned = null; c.look = undefined; c.plate = decode(r.code).plate; } else if (c) game.shed?.(c); if (c === game.car) open.lost = true; out.delete(r.id); commit(-sum, () => { g.cars = g.cars.filter((q) => q !== r); if (g.now === r.id) g.now = g.cars[0].id; }); sound('cash'); to('mine', { id: g.now }); note(`Sotildi: ${som(sum)}`); }
   function draw(keep = false) { const list = $('.gr-list'), top = list.scrollTop, i = [...ui.querySelectorAll('button,input')].indexOf(document.activeElement); list.replaceChildren(); $('.gr-money').textContent = som(money()); ui.classList.toggle('gr-looks', open.page in LOOK || open.page === 'color' || open.page === 'plate'); PAGES[open.page](); view.to = SIGHT[open.page] && !keep ? [...SIGHT[open.page]] : view.to; if (keep) { list.scrollTop = top; const all = ui.querySelectorAll('button,input'); all[clamp(i, 0, all.length - 1)]?.focus({ preventScroll: true }); } }
   const back = () => { if (open.page === 'home') leave(); else { open.typed = undefined; to('home'); } };
 
@@ -179,7 +200,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     view, get owned() { return g.cars.map((c) => ({ ...c, name: nameOf(c.model), out: out.has(c.id) })); }, get now() { return g.now; }, isMine: (c) => !!c?.owned, sites: houses.map((h) => ({ name: h.name, ...h.spot })), enter: (i = 0) => enter(houses[i]),
     onTake(c) { if (c.owned && rec(c.owned)) g.now = c.owned; },
     step(dt) {
-      clock += dt; if ((beat -= dt) > 0) return; beat = 0.25; sync(); if (M()?.setGarage) settle(); if (open || !game.started) return; near(0.25); for (const [id, c] of out) { if (!game.cars.includes(c) && c !== game.car) { out.delete(id); continue; } const r = rec(id); if (r) { c.look = r.code; look.wear(c, r.model, r.code); } }
+      clock += dt; if ((beat -= dt) > 0) return; beat = 0.25; sync(); if (M()?.setGarage) settle(); if (open || !game.started) return; near(0.25); for (const [id, c] of out) { if (!game.cars.includes(c) && c !== game.car) { out.delete(id); continue; } const r = rec(id); if (r) { c.look = r.code; look.wear(c, r.model, r.code); } } plates();
     },
     dispose() { gone = true; ac.abort(); if (open) { open = null; putBack(); } shown?.car.dispose(); scene.remove(ring); for (const h of houses) if (h.group) scene.remove(h.group); if (hall) { scene.remove(hall.group); hall.dispose(); } front.dispose(); shade.geometry.dispose(); shade.material.map.dispose(); shade.material.dispose(); look.dispose(); ui.remove(); ask.remove(); curtain.remove(); css.remove(); if (game.garage === me) game.garage = null; },
   };

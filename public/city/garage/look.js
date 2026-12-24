@@ -8,14 +8,17 @@ export const RIM_COLORS = [['Kumush', '#b9bcc1'], ['Oq', '#eceae4'], ['Qora', '#
 export const DROP = [0, 0.022, 0.042, 0.062];
 // Number plates and boot edge of the first cars: [x, y, z, tilt] in car space; tilt in radians, + = the plate looks up a little. New cars bring theirs in CARS[model].
 const PLACES = {
-  cobalt: { plates: { front: [0, 0.43, 2.2, 0], rear: [0, 0.475, -2.212, 0] }, spoiler: [0, 1.045, -2.06, 1.2] },
-  tico: { plates: { front: [0, 0.38, 1.712, 0], rear: [0, 0.565, -1.505, 0.2] }, spoiler: [0, 1.255, -1.33, 0.98] },
+  cobalt: { plates: { front: [0, 0.395, 2.202, 0], rear: [0, 0.481, -2.212, 0] }, spoiler: [0, 1.045, -2.06, 1.2] },
+  tico: { plates: { front: [0, 0.385, 1.737, 0], rear: [0, 0.565, -1.505, 0.2] }, spoiler: [0, 1.255, -1.33, 0.98] },
   nexia: { plates: { front: [0, 0.42, 2.192, 0], rear: [0, 0.655, -2.334, 0] }, spoiler: [0, 1.1, -2.1, 1.2] },
-  bus: { plates: { front: [0, 0.62, 6.39, 0], rear: [0, 0.99, -6.975, 0] } },
+  bus: { plates: { front: [0, 0.62, 6.39, 0], rear: [0, 0.99, -6.999, 0] } },
   jawa: { plates: { rear: [0, 0.7, -0.8, 0.35] } },
 };
 const FINISHES = [{ metalness: 0.05, roughness: 0.26, coat: 1 }, { metalness: 0.62, roughness: 0.32, coat: 1 }, { metalness: 0.08, roughness: 0.6, coat: 0 }, { metalness: 0.45, roughness: 0.24, coat: 1, shift: 1 }];
 const GLASS = [null, 0.72, 0.87, 0.965];
+
+// Rear plates of the trailers, measured from the trailer's own origin.
+const TRAILERS = { karvonboshi: [0, 0.8, -11.976, 0], sahro: [0, 0.83, -10.556, 0] };
 
 export function createLook({ THREE, CARS }) {
   const T = THREE, rims = new Map(), metals = new Map(), signs = new Map(), sizes = new Map(), black = new T.MeshStandardMaterial({ color: '#0c0d0f', roughness: 0.42, metalness: 0.2 });
@@ -65,10 +68,11 @@ export function createLook({ THREE, CARS }) {
     const flag = (x, y) => { [['#0099b5', 0], ['#fff', 7], ['#1eb53a', 14]].forEach(([k, d]) => { g.fillStyle = k; g.fillRect(x, y + d, 34, 7); }); g.fillStyle = '#ce1126'; g.fillRect(x, y + 6, 34, 1.5); g.fillRect(x, y + 13.5, 34, 1.5); g.fillStyle = '#0a7d96'; g.font = font(22); g.fillText('UZ', x + 17, y + 38); };
     if (bike) { g.font = font(80); g.fillText(a + ' ' + rest[0], W / 2 - 20, 56); g.fillText(rest.slice(1).join(' '), W / 2, 144); flag(W - 52, 24); }
     else { g.font = font(78); g.fillText(a, 52, 60); g.fillRect(96, 8, 4, H - 16); g.font = font(86); g.fillText(rest.join(' '), 272, 60, 320); flag(W - 58, 30); }
-    const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.anisotropy = 4; const m = new T.MeshStandardMaterial({ name: 'plateOwn', map, roughness: 0.45, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); signs.set(key, m); return m;
+    const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.anisotropy = 4; const m = new T.MeshStandardMaterial({ name: 'plateOwn', map, roughness: 0.45, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); m.userData.key = key; m.userData.used = 0; signs.set(key, m); return m;
   }
+  const giveBack = (o) => { const m = o.material; if (--m.userData.used > 0) return; signs.delete(m.userData.key); m.map.dispose(); m.dispose(); };
   const quads = { car: new T.PlaneGeometry(0.52, 0.112), bike: new T.PlaneGeometry(0.19, 0.145) };
-  function plate(text, at, rear, bike) { const o = new T.Mesh(bike ? quads.bike : quads.car, sign(text, bike)); o.rotation.order = 'YXZ'; o.rotation.set(-(at[3] || 0), rear ? Math.PI : 0, 0); o.position.set(at[0], at[1], at[2] + (rear ? -0.006 : 0.006)); o.name = 'plateOwn'; o.receiveShadow = true; return o; }
+  function plate(text, at, rear, bike) { const o = new T.Mesh(bike ? quads.bike : quads.car, sign(text, bike)); o.rotation.order = 'YXZ'; o.rotation.set(-(at[3] || 0), rear ? Math.PI : 0, 0); o.position.set(at[0], at[1], at[2] + (rear ? -0.006 : 0.006)); o.name = 'plateOwn'; o.userData.own = true; o.material.userData.used++; o.receiveShadow = true; return o; }
 
   // ---------- spoiler, standing on the rear edge of the boot
   function wing(kind, [x, y, z, wide], paint) {
@@ -106,16 +110,16 @@ export function createLook({ THREE, CARS }) {
       const m = new T.Mesh(rim(l.rim, s.R, s.w, fine), metal(l.rimColor)); m.userData.own = true; m.castShadow = fine; m.rotation.y = i % 2 ? 0 : Math.PI; spin.add(m); undo.push(() => { spin.remove(m); for (const o of hide) o.visible = true; });
     }); return undo;
   }
-  function extras(l, model, holder, paint, bike) { // holder(kind) -> [group, offset]
-    const at = place(model), undo = [], put = (o, kind) => { const [g, off] = holder(kind); if (off) o.position.sub(off); g.add(o); undo.push(() => { g.remove(o); if (o.isGroup) o.traverse((q) => q.geometry?.dispose()); }); };
-    if (l.plate) { if (at.plates?.front && !bike) put(plate(l.plate, at.plates.front, false, false), 'front'); if (at.plates?.rear) put(plate(l.plate, at.plates.rear, true, bike), 'rear'); }
+  function extras(l, model, holder, paint, bike, trailer = null) { // holder(kind) -> [group, offset]
+    const at = place(model), undo = [], back = TRAILERS[model], put = (o, kind) => { const [g, off] = holder(kind); if (off) o.position.sub(off); g.add(o); undo.push(() => { o.removeFromParent(); if (o.isGroup) o.traverse((q) => q.geometry?.dispose()); else giveBack(o); }); return o; };
+    if (l.plate) { if (at.plates?.front && !bike) put(plate(l.plate, at.plates.front, false, false), 'front'); if (at.plates?.rear) put(plate(l.plate, at.plates.rear, true, bike), 'rear'); if (back && trailer) put(plate(l.plate, back, true, false), 'trailer'); }
     if (l.spoiler && at.spoiler) put(wing(l.spoiler, at.spoiler, paint || black), 'boot'); return undo;
   }
 
   /** A copy of another player's car (multiplayer/ghosts.js). Never throws; returns a function that takes everything off again. */
   function dress({ view, wheels, model, code, level = 1 }) {
     const undo = []; try {
-      const l = decode(code), mats = new Set(), bike = !!CARS[model]?.bike, far = level > 1; view.traverse((o) => { if (o.isMesh) mats.add(o.material); }); paints(mats, l, model); const paint = [...mats].find((m) => m.name === 'paint');
+      const l = decode(code), mats = new Set(), bike = !!CARS[model]?.bike, far = level > 1; view.traverse((o) => { if (o.isMesh) mats.add(o.material); }); if (!l.plain) paints(mats, l, model); const paint = [...mats].find((m) => m.name === 'paint');
       const spins = wheels.map((w) => w.spin || w); if (!far && !bike) undo.push(...rimsOn(spins, model, l, view, level === 0)); if (!far) undo.push(...extras(l, model, () => [view, null], paint, bike));
       if (l.ride && !bike) for (const w of wheels) { const g = w.steer || w; g.position.y += DROP[l.ride]; undo.push(() => { g.position.y -= DROP[l.ride]; }); }
     } catch (e) { console.warn('garage look', e.message); } return () => { for (const f of undo.splice(0)) f(); };
@@ -123,15 +127,26 @@ export function createLook({ THREE, CARS }) {
 
   /** The player's own car or the one on show, made by createCar(). Call often: it only works when the look or the model's parts have changed. */
   function wear(car, model, code) {
-    const w = (car.worn ??= { code: null, key: null, undo: [] }), body = car.object.children.find((o) => !o.userData.hub && o.isGroup); if (!body?.children.length && !car.bike) return false; let paint = null; const mats = new Set();
-    car.object.traverse((o) => { if (o.isMesh && !o.userData.own) { mats.add(o.material); if (o.material.name === 'paint' && !o.parent?.name.startsWith('spoiler')) paint = o.material; } }); if (car.wrecked || (w.code === code && w.key === paint)) return false; // a new paint material means that car.js built the car again
+    const w = (car.worn ??= { code: null, key: null, undo: [] }), body = bodyOf(car); if (!body?.children.length) return false; if (car.tagged?.text) tag(car, model, ''); let paint = null; const mats = new Set();
+    car.object.traverse((o) => { if (o.isMesh && !o.userData.own) { mats.add(o.material); if (o.material.name === 'paint' && !o.parent?.name.startsWith('spoiler')) paint = o.material; } }); if (car.wrecked || (w.code === code && w.key === paint && (!car.trailer || w.van === car.trailer.object.children[0]))) return false; // a new paint material means that car.js built the car again
     for (const f of w.undo.splice(0)) f(); w.code = code; w.key = paint; const l = decode(code), hubs = car.object.children.filter((o) => o.userData.hub); paints(mats, l, model);
     if (!car.bike) w.undo.push(...rimsOn(hubs.map((h) => h.children.find((c) => c.isGroup)).filter(Boolean), model, l, car.object, true));
-    const part = (names) => { for (const n of names) { const g = body?.children.find((o) => o.name === n && o.visible); if (g) return [g, g.userData.home || null]; } return [car.bike ? body || car.object : body, null]; };
+    w.undo.push(...extras(l, model, holders(car, body), paint, !!car.bike, car.trailer)); w.van = car.trailer?.object.children[0]; return true;
+  }
+  const bodyOf = (car) => car.object.children.find((o) => !o.userData.hub && o.isGroup && o.name !== 'trailer');
+  /** The part of the body each thing is fixed to, so that it moves and falls off with it. */
+  function holders(car, body) {
+    const part = (names) => { for (const n of names) { const g = body?.children.find((o) => o.name === n && o.visible); if (g) return [g, g.userData.home || null]; } return [body, body.userData.home || null]; };
     const plateIn = (names) => { for (const n of names) { const g = body?.children.find((o) => o.name === n); if (g?.children.some((o) => o.material?.name === 'plate')) return [n]; } return []; };
-    w.undo.push(...extras(l, model, (k) => part(k === 'front' ? ['bumpF'] : k === 'boot' ? ['boot'] : plateIn(['boot', 'bumpR'])), paint, !!car.bike)); return true;
+    return (k) => (k === 'trailer' ? [car.trailer.object, null] : part(k === 'front' ? ['bumpF'] : k === 'boot' ? ['boot'] : plateIn(['boot', 'bumpR'])));
+  }
+  /** Only a number, for a car nobody has tuned: made by createCar(), or somebody's copy (remote). '' takes it off. Call often: it works only after a change. */
+  function tag(car, model, text) {
+    const w = (car.tagged ??= { text: '', undo: [], on: [] }); if (w.text === text && w.on.every((o) => { let p = o; while (p && p !== car.object) p = p.parent; return p; })) return false;
+    for (const f of w.undo.splice(0)) f(); w.on = []; w.text = text; if (!text) return true; const body = car.remote ? null : bodyOf(car), had = new Set(); if (!car.remote && !body?.children.length) { w.text = ''; return false; }
+    car.object.traverse((o) => { if (o.name === 'plateOwn') had.add(o); }); w.undo.push(...extras({ plate: text }, model, car.remote ? () => [car.object, null] : holders(car, body), null, !!car.bike, car.trailer)); car.object.traverse((o) => { if (o.name === 'plateOwn' && !had.has(o)) w.on.push(o); }); return true;
   }
   /** Can this model carry the part at all? */
   const fits = (model, part) => { const bike = !!CARS[model]?.bike; return part === 'spoiler' ? !!place(model).spoiler : ['rim', 'rimColor', 'tint', 'ride'].includes(part) ? !bike && model !== 'bus' : true; };
-  return { dress, wear, fits, place, rim, dispose() { for (const g of rims.values()) g.dispose(); for (const m of [...metals.values(), ...signs.values(), black]) { m.map?.dispose(); m.dispose(); } for (const q of Object.values(quads)) q.dispose(); } };
+  return { dress, wear, tag, fits, place, rim, dispose() { for (const g of rims.values()) g.dispose(); for (const m of [...metals.values(), ...signs.values(), black]) { m.map?.dispose(); m.dispose(); } for (const q of Object.values(quads)) q.dispose(); } };
 }

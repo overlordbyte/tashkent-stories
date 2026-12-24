@@ -28,10 +28,27 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     const hub = (name) => { const n = src.getObjectByName(name); if (!n) return null; const g = new T.Group(), c = new T.Box3().setFromObject(n).getCenter(new T.Vector3()); n.removeFromParent(); n.position.sub(c); g.add(n); return g; };
     const front = hub('wheel'), rear = hub('wheelR') || front; view.add(src);
     if (front) for (let i = 0; i < 4; i++) { const steer = new T.Group(), spin = new T.Group(), side = i % 2 ? -1 : 1, w = (i > 1 ? rear : front).clone(true); w.rotation.y = side > 0 ? Math.PI : 0; spin.add(w); steer.add(spin); steer.position.set(side * (i > 1 ? S.halfTrackRear || S.halfTrack : S.halfTrack), S.wheel.radius, (i > 1 ? -1 : 1) * S.wheelbase / 2); view.add(steer); wheels.push({ steer, spin, front: i < 2 }); }
+    for (const x of front ? cfg.axles || [] : []) for (const side of [1, -1]) { const steer = new T.Group(), spin = new T.Group(), w = (x.rear === false ? front : rear).clone(true); w.rotation.y = side > 0 ? Math.PI : 0; spin.add(w); steer.add(spin); steer.position.set(side * x.x, S.wheel.radius, x.z); view.add(steer); wheels.push({ steer, spin, front: x.rear === false }); } // lorries with more axles
     return { view, wheels, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } }; // geometry is shared by all copies
   }
   /** What the owner changed in the garage: the plugin garage/ draws it on this copy. */
   function dressed(built, model, color, level) { if (built && color === '#ppx') { try { game.police.fleet.wear(built.view); } catch (e) { console.warn('multiplayer police', e); } return built; } if (!built || !color || color.length < 8 || !game.garage?.dress) return built; try { const undo = game.garage.dress({ view: built.view, wheels: built.wheels.map((w) => w.spin), model, code: color, level }), free = built.free; built.free = () => { undo?.(); free(); }; } catch (e) { console.warn('multiplayer garage', e); } return built; }
+  /** The trailer of a lorry: nobody sends it, it follows the hitch here as it does in car/trailer.js. */
+  function createTrailer(cfg, object) {
+    const K = cfg.trailer, view = new T.Group(), free = [], spins = [], at = new T.Vector3(), pin = new T.Vector3(), q = new T.Quaternion(), e = new T.Euler(), W = K.shape; let x = 0, z = 0, set = false, roll = 0, r = 0.5; view.name = 'trailer'; view.visible = false; object.add(view);
+    file(K.files[1].split('.')[0], 1).then((g) => {
+      if (!g || !view.parent) return; const src = g.clone(true), mats = new Map(); src.traverse((o) => { if (o.isMesh) { let m = mats.get(o.material); if (!m) { mats.set(o.material, (m = o.material.clone())); free.push(m); } o.material = m; o.castShadow = o.receiveShadow = true; } });
+      src.updateMatrixWorld(true); const n = src.getObjectByName('wheelR'); if (n) { const b = new T.Box3().setFromObject(n), c = b.getCenter(new T.Vector3()); r = (b.max.y - b.min.y) / 2; n.removeFromParent(); n.position.sub(c); for (const a of K.axles) for (const s of [1, -1]) { const h = new T.Group(), w = n.clone(true); h.add(w); w.rotation.y = s > 0 ? Math.PI : 0; h.position.set(a.x * s, r, a.z); spins.push(h); view.add(h); } }
+      view.add(src); view.visible = true;
+    });
+    const me = { object: view, position: new T.Vector3(), heading: 0, fold: 0, size: { length: K.length + W.front + W.rear, width: W.width, height: W.height }, free() { for (const m of free) m.dispose(); },
+      step(dt, heading, speed) {
+        object.updateMatrixWorld(true); at.set(...K.hitch).applyMatrix4(object.matrixWorld); if (!set || Math.hypot(at.x - x, at.z - z) > K.length * 2) { set = true; x = at.x - Math.sin(heading) * K.length; z = at.z - Math.cos(heading) * K.length; }
+        me.fold = clamp(wrap(Math.atan2(at.x - x, at.z - z) - heading), -1.4, 1.4); const yaw = (me.heading = heading + me.fold); x = at.x - Math.sin(yaw) * K.length; z = at.z - Math.cos(yaw) * K.length;
+        const y = city.heightAt(x, z, at.y) || 0, pitch = clamp(Math.atan2(at.y - K.hitch[1] - y, K.length), -0.5, 0.5); e.set(-pitch, yaw, 0, 'YXZ'); view.quaternion.copy(object.quaternion).invert().multiply(q.setFromEuler(e)); view.position.set(...K.hitch).sub(pin.set(0, K.hitch[1], 0).applyQuaternion(view.quaternion));
+        roll += speed * dt / r; for (const h of spins) h.rotation.x = roll; me.position.set(0, 0, -(K.length + W.rear - W.front) / 2).applyMatrix4(view.updateWorldMatrix(false, false) || view.matrixWorld);
+      } }; return me;
+  }
   function createGhostCar(id, model, color) {
     const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, dead = false, burnt = false, puff = 0, audio = null;
     const c = { object, position: object.position, velocity: new T.Vector3(), heading: 0, speed: 0, steer: 0, size: S.size, mass: S.mass, centre: S.bodyCentre || 0, seat: new T.Vector3(...cfg.seat), eye: new T.Vector3(...cfg.eye), wheel: cfg.wheel, health: 100, burning: false, wrecked: false, horn: false, braking: false, engine: false, remote: true, locked: true, onCrash: null, hitT: 0,
@@ -40,7 +57,9 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
       const v = (a) => new T.Vector3(...a), head = v(cfg.head), axis = new T.Vector3(0, Math.cos(S.rake), -Math.sin(S.rake)), now = { L: v([0, 0, 0]), R: v([0, 0, 0]) };
       Object.assign(c, { bike: true, rider: false, down: false, lifting: 0, standing: 1, lean: 0, axis, grips: { L: v(cfg.grips.L), R: v(cfg.grips.R) }, pegs: { L: v(cfg.pegs.L), R: v(cfg.pegs.R) }, pickUp() {}, gripsNow() { for (const k of ['L', 'R']) now[k].copy(c.grips[k]).sub(head).applyAxisAngle(axis, c.steer * S.steerLock).add(head); return now; } });
     }
+    const tow = cfg.trailer && createTrailer(cfg, object); if (tow) c.trailer = tow;
     c.step = (dt) => {
+      if (tow) tow.step(dt, c.heading, c.speed);
       const d = (c.distance = eye.distanceTo(object.position)); let want = LEVELS.length - 1; while (want > 0 && d < LEVELS[want][1] * (want <= level ? 1 : 0.9)) want--;
       if (!asked[want]) { asked[want] = true; file(CARS[model] ? model : 'cobalt', LEVELS[want][0]).then((g) => { if (g && !dead) { views[want] = dressed(buildCar(g, cfg, color), model, color, want); burnt = false; } }); if (want !== 1 && !views[1] && !asked[1]) { asked[1] = true; file(CARS[model] ? model : 'cobalt', 1).then((g) => { if (g && !dead) { views[1] = dressed(buildCar(g, cfg, color), model, color, 1); burnt = false; } }); } }
       const show = views[want] ? want : views[1] ? 1 : views.findIndex(Boolean); if (show >= 0 && show !== level) { if (views[level]) object.remove(views[level].view); object.add(views[show].view); level = show; }
@@ -60,7 +79,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
       const pull = clamp((v - was) * 6, 0, 1); was += (v - was) * 0.1; rpm += (Math.max(e ? e.idle : 0, r) - rpm) * 0.12; const run = c.engine && !c.wrecked;
       audio.update({ rpm, load: run ? 0.15 + pull * 0.7 : 0, throttle: pull, on: run ? 1 : 0, speed: v, gearHz: v * 24, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: 1, scrape: 0, inside: 0, fire: c.burning ? 0.6 : 0, steam: 0, horn: c.horn ? 1 : 0, misfire: 0, flat: 0, wheelHz: v / (6.283 * S.wheel.radius), rim: 0, hissAir: 0 }, c.distance, 0);
     }
-    c.dispose = () => { dead = true; c.listen(false); scene.remove(object); for (const v of views) v?.free(); const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); };
+    c.dispose = () => { dead = true; c.listen(false); scene.remove(object); for (const v of views) v?.free(); tow?.free(); const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); };
     game.cars.push(c); c.playerId = id; return c;
   }
 

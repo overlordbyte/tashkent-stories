@@ -46,7 +46,7 @@ export class CarAudio {
 
   // name: thump, soft, mid, hard, glass, clunk, boom
   play(name, gain = 1, { rate = 1, pan = 0, delay = 0 } = {}) {
-    const set = this.bank[name]; if (!set || gain < .01) return;
+    const set = this.bank[name]; if (!set || gain < .01 || !this.ctx) return;
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner(); s.buffer = set[Math.floor(Math.random() * set.length)];
     s.playbackRate.value = rate * (.94 + Math.random() * .12); g.gain.value = gain; p.pan.value = Math.max(-1, Math.min(1, pan)); s.connect(g); g.connect(p); p.connect(this.bus); s.start(c.currentTime + delay);
   }

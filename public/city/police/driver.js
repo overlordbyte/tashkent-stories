@@ -6,13 +6,13 @@ function bendSpeed(path, s, v, grip) { let lim = 60, h = path.at(s + 2).heading;
 
 export function createDriver(car, { city }) {
   const me = { stuck: 0, tries: 0, back: 0, dodge: 0, input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, step, reset() { me.stuck = me.tries = me.back = me.dodge = 0; } };
-  // aim: { x, z } point to steer at, v: wanted speed m/s, others: cars to keep clear of
+  // aim: { x, z } point to steer at, v: wanted speed m/s, others: cars to keep clear of, and people ({ person: true }) to stop for
   function step(dt, aim, want, others = [], hit = null) {
     const p = car.position, i = me.input, v = car.speed, fx = Math.sin(car.heading), fz = Math.cos(car.heading); i.handbrake = 0;
     if (me.back > 0) { me.back -= dt; i.throttle = v > 0.5 ? 0 : 0; i.brake = 1; i.steer = me.side; car.step(dt, i); return; }
     // go round whatever stands or drives slower in front
     let off = 0; const look = 6 + Math.abs(v) * 1.1; for (const o of others) { if (o === car || o === hit) continue; const dx = o.position.x - p.x, dz = o.position.z - p.z, a = dx * fx + dz * fz, side = dx * fz - dz * fx, w = (car.size.width + o.size.width) / 2 + 0.7; if (a < 1 || a > look + 3 || Math.abs(side) > w) continue;
-      const ov = o.velocity.x * fx + o.velocity.z * fz; if (ov > v + 1) continue; const gap = a - (car.size.length + o.size.length) / 2; off = (side > 0 ? -1 : 1) * (w - Math.abs(side) + 0.6); const wx = p.x + fx * a + fz * (side + (side > 0 ? -w : w)), wz = p.z + fz * a - fx * (side + (side > 0 ? -w : w)); if (city.collide?.(wx, wz, 0.9, p.y)) off = -off; if (gap < (v - ov) * 0.9 + 1.5) want = Math.min(want, Math.max(2.5, ov + gap * 0.7)); }
+      const ov = o.velocity.x * fx + o.velocity.z * fz; if (ov > v + 1) continue; const gap = a - (car.size.length + o.size.length) / 2; off = (side > 0 ? -1 : 1) * (w - Math.abs(side) + 0.6); const wx = p.x + fx * a + fz * (side + (side > 0 ? -w : w)), wz = p.z + fz * a - fx * (side + (side > 0 ? -w : w)); if (city.collide?.(wx, wz, 0.9, p.y)) off = -off; if (gap < (v - ov) * 0.9 + 1.5) want = Math.min(want, Math.max(2.5, ov + gap * 0.7)); if (o.person) want = Math.min(want, Math.max(0, gap - 2) * 0.8); } // for a person he stops
     me.dodge += (off - me.dodge) * Math.min(1, dt * 5);
     const ax = aim.x + fz * me.dodge - p.x, az = aim.z - fx * me.dodge - p.z, a = wrap(Math.atan2(ax, az) - car.heading), dist = Math.hypot(ax, az);
     // a wall straight ahead: steer to the open side

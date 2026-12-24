@@ -15,6 +15,7 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | Qahramon, 50 personaj, koʻchadagi odamlar va bolalar, yurish va yugurish: [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT, matni `public/city/character/CREDITS.txt` da |
 | Turish va sakrash harakatlari: [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), NSF EIA-0196217 mablagʻi bilan yaratilgan | Carnegie Mellon University | erkin foydalanish |
 | Jang harakatlari: [Universal Animation Library](https://quaternius.com) | Quaternius | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| 49 ta transport vositasi (15 tur) va ikki tirkama | shu oʻyin uchun Blenderda chizilgan, `public/city/car/catalog.js` | oʻyinning oʻzi bilan bir xil |
 | Qurollar va granatalar (17 ta model) | shu oʻyin uchun Blenderda chizilgan, `public/city/combat/CREDITS.txt` | oʻyinning oʻzi bilan bir xil |
 | Asfalt, yoʻlak, maysa, tuproq, beton, suvoq, tom va poʻstloq suratlari (asphalt_04, concrete_pavement, leafy_grass, dry_ground_rocks, concrete_wall_008, white_plaster_02, worn_corrugated_iron, tarred_gravel, bark_willow) | [Poly Haven](https://polyhaven.com) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Metro bekatlaridagi marmar va granit suratlari (Marble 01, Granite Tile) | [Poly Haven](https://polyhaven.com) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |

@@ -1,14 +1,19 @@
-// Map game plugin (plugins.json: "car/parked.js"): motorcycles standing at the roadside, ready to ride away.
+// Map game plugin (plugins.json: "car/parked.js"): motorcycles and every vehicle of catalog.js standing at the roadside, ready to drive away.
 // One is loaded only when the player is near its place, and goes away again when nobody took it.
 export const credits = [{ title: 'Motorcycle Custom Bike "JAWA" (low poly)', source: 'https://sketchfab.com/3d-models/motorcycle-custom-bike-jawa-low-poly-13771fe558604aedae09b5157029e790', author: 'kreems', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }];
 
 // lon, lat near which a motorcycle waits; the first one is close to where the game starts
 const PLACES = [[69.2526, 41.3165], [69.2806, 41.3098], [69.2693, 41.3154], [69.2493, 41.3112], [69.2372, 41.3262], [69.2399, 41.3362], [69.2868, 41.3448], [69.2716, 41.3085], [69.2245, 41.3065], [69.2145, 41.2815], [69.2262, 41.2612], [69.2885, 41.3655], [69.4255, 41.3200]];
-const NEAR = 160, FAR = 260;
+// The vehicles of catalog.js: three near the start, the others spread over the city, one in each square of a 7 x 7 grid; always the same place for the same car.
+const START = [['burgut', 69.25412, 41.31593], ['chaqmoq', 69.25341, 41.31745], ['alpomish', 69.2497, 41.3159]];
+const GRID = { lon: [69.185, 69.352], lat: [41.256, 41.374], n: 7 };
+const NEAR = 210, FAR = 320;
 
 export async function create({ THREE, GLTFLoader, game }) {
-  const carBase = new URL((game.base || './') + 'car/', document.baseURI).href, { createCar } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ carBase + 'car.js');
-  const places = PLACES.map(([lon, lat]) => { const [x, z] = game.city.lonLat(lon, lat); return { x, z, bike: null, free: true }; }); let wait = 0, gone = false;
+  const carBase = new URL((game.base || './') + 'car/', document.baseURI).href, { createCar, CARS } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ carBase + 'car.js');
+  const put = (model, lon, lat) => { const [x, z] = game.city.lonLat(lon, lat); return { model, x, z, bike: null, free: true }; }, places = PLACES.map(([lon, lat]) => put('jawa', lon, lat)); START.forEach((a) => places.push(put(...a)));
+  Object.keys(CARS).filter((id) => CARS[id].done && !START.some(([m]) => m === id)).forEach((id, i) => { const c = (i * 19 + 5) % (GRID.n * GRID.n), at = ([a, b], k, j) => a + (b - a) * (k + 0.3 + ((i * j) % 5) * 0.1) / GRID.n; places.push(put(id, at(GRID.lon, c % GRID.n, 7), at(GRID.lat, Math.floor(c / GRID.n), 3))); });
+  let wait = 0, gone = false; // 19 and 49 share no factor: every square once
 
   // a clear spot just outside the kerb of the street the player lands on, ahead of the car
   function spot(p) {
@@ -18,10 +23,21 @@ export async function create({ THREE, GLTFLoader, game }) {
       if (Math.abs(y) > 1.5 || c.collide(x, z, 1.1, y)) break; if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3)) continue; return { x, z, y, heading: r.heading + side * 0.35 };
     } return null;
   }
+  // cars stand along the street, the way its traffic goes; long ones need the whole length free
+  function bay(p) {
+    const n = p.tries || 0, px = p.x + [0, 130, -130, 0, 0][n], pz = p.z + [0, 0, 0, 130, -130][n]; // no room here: look a little further along
+    const c = game.city, r = c.nearestRoad(px, pz, n % 2 ? 1 : 3) || c.nearestRoad(px, pz, 1), cfg = CARS[p.model], S = cfg.spec.size, T = cfg.trailer; if (!r || r.dist > 260) return null; const s = Math.sin(r.heading), k = Math.cos(r.heading), w = S.width / 2, mid = cfg.spec.bodyCentre || 0;
+    const ends = [mid + S.length / 2, T ? T.hitch[2] - T.length - T.shape.rear : mid - S.length / 2], marks = []; for (let z = ends[0] - w; z > ends[1] + w; z -= 1.8) marks.push(z); marks.push(ends[1] + w);
+    for (const ahead of [12, 20, 30, 42, -12, -22, -34, -48, 60, -64]) for (const side of [-1, 1]) for (let off = 2; off < 18; off += 0.5) {
+      const x = r.x + s * ahead + k * off * side, z = r.z + k * ahead - s * off * side, y = c.heightAt(x, z, 1), dir = -side; if (Math.abs(y) > 1.5) break; let road = false, hit = false;
+      for (const m of marks) { const mx = x + s * m * dir, mz = z + k * m * dir, my = c.heightAt(mx, mz, 1), q = c.roadAt(mx, mz, my); if (q && q.dist < q.width / 2 + w + 0.35) { road = true; break; } if (Math.abs(my - y) > 0.5 || c.collide(mx, mz, w + 0.3, my)) { hit = true; break; } }
+      if (road) continue; if (hit) { if (off > 12) break; continue; } if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3 + S.length / 2)) continue; return { x, z, y, heading: r.heading + (dir < 0 ? Math.PI : 0) };
+    } return null;
+  }
   function bring(p) {
-    const at = spot(p); if (!at) return; p.free = false;
-    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: 'jawa', camera: game.camera, light: true })); // the full model comes when somebody walks up to it bike.rider = false; bike.object.visible = false;
-    bike.ready.then(() => { if (gone || p.bike !== bike) return; bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
+    const moto = !!CARS[p.model].bike, at = moto ? spot(p) : bay(p); if (!at) { p.tries = (p.tries || 0) + 1; p.free = p.tries < 5; return; } p.tries = 0; p.free = false; // the street may not be loaded yet: a few tries, then not until the next visit
+    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: p.model, camera: game.camera, light: true })); // the full model comes when somebody walks up to it bike.rider = false; bike.object.visible = false;
+    bike.ready.then(() => { if (gone || p.bike !== bike) return; if (moto) bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
   }
   function drop(p) { const b = p.bike; p.bike = null; p.free = true; if (!b) return; const i = game.cars.indexOf(b); if (i >= 0) game.cars.splice(i, 1); b.dispose(); }
 
@@ -30,8 +46,8 @@ export async function create({ THREE, GLTFLoader, game }) {
     step(dt) {
       const me = game.player.position;
       for (const p of places) { const b = p.bike; if (!b) continue; if (b.taken) { p.bike = null; continue; } if (b.parkedAt) { const d = b.position.distanceTo(me); if (d < 12 && game.renderer) b.full?.(); if (d < 70 || Math.abs(b.speed) > 0.1 || b.down) b.step(dt, { handbrake: 1 }); if (d > FAR) drop(p); } }
-      if ((wait -= dt) > 0) return; wait = 0.5;
-      for (const p of places) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > FAR && !p.bike) p.free = true; else if (d < NEAR && p.free) bring(p); }
+      if ((wait -= dt) > 0) return; wait = 0.7;
+      for (const p of places) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > FAR && !p.bike) { p.free = true; p.tries = 0; } else if (d < NEAR && p.free) { bring(p); break; } }
     },
     dispose() { gone = true; for (const p of places) drop(p); },
   };

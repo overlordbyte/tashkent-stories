@@ -36,7 +36,7 @@ export function createCar({ THREE, scene, city, world = city, model = 'cobalt', 
 
   let puffT = 0, puffP = 0, mats = {}, parts = {}, panes = [], meshes = [], dents = [], debris = [], lod = -1, clock = 0, crashT = -9, lastBig = 0, ignition = 0, door = 0, doorTo = 0, braking = false, lamps = false;
   const me = {
-    object, physics: phys, audio, effects: fx, position: object.position, velocity: new V3(), heading: 0, speed: 0, steer: 0, size: S, mass: spec.mass, seat: new V3(...cfg.seat), eye: new V3(...cfg.eye), wheel: cfg.wheel, hood: new V3(...cfg.hood), centre: mid, cabin: cfg.cabin !== false, name: cfg.name, credit: cfg.credit, electric: !!spec.electric, redline: spec.engine?.redline || spec.electric.topRpm,
+    object, physics: phys, audio, effects: fx, position: object.position, velocity: new V3(), heading: 0, speed: 0, steer: 0, size: S, mass: spec.mass, seat: new V3(...cfg.seat), eye: new V3(...cfg.eye), wheel: cfg.wheel, hood: new V3(...cfg.hood), seats: cfg.seats, centre: mid, cabin: cfg.cabin !== false, name: cfg.name, credit: cfg.credit, electric: !!spec.electric, redline: spec.engine?.redline || spec.electric.topRpm,
     model, tough: cfg.tough || 1, // how many times more it takes than an ordinary car
     armor: 0, // 0..0.5: share of every loss that better bodywork takes away
     health: 100, burning: false, wrecked: false, camera, onCrash: null, onExplode: null,
