@@ -9,7 +9,8 @@ use std::time::Duration;
 const SR: u32 = 48000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tune { Line, Start, Point, Win, Fail, Tick, Count, Go, Warn, Phone, Shutter }
+pub enum Tune { Line, Start, Point, Win, Fail, Tick, Count, Go, Warn, Phone, Shutter, /// for the garage
+    Tap, No, Cash, Spray, Wrench }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape { Sine, Triangle, Square }
@@ -54,6 +55,11 @@ fn play(t: Tune) -> Vec<f32> {
         Tune::Go => s.note(880.0, 0.0, 0.5, 0.15, Square, 880.0),
         Tune::Warn => for at in [0.0, 0.18] { s.note(330.0, at, 0.12, 0.12, Square, 330.0); },
         Tune::Phone => for i in 0..8 { let f = if i % 2 == 1 { 1175.0 } else { 988.0 }; s.note(f, (i / 4) as f32 * 0.75 + (i % 4) as f32 * 0.09, 0.09, 0.06, Sine, f); },
+        Tune::Tap => s.note(880.0, 0.0, 0.05, 0.05, Triangle, 880.0),
+        Tune::No => { s.plain(220.0, 0.0, 0.16, 0.12); s.plain(175.0, 0.12, 0.22, 0.12); }
+        Tune::Cash => { s.plain(1320.0, 0.0, 0.12, 0.09); s.plain(1980.0, 0.09, 0.4, 0.09); s.hiss(0.0, 0.08, 0.1); }
+        Tune::Spray => { s.hiss(0.0, 0.6, 0.22); s.hiss(0.62, 0.8, 0.22); }
+        Tune::Wrench => for i in 0..9 { let at = i as f32 * 0.045; s.hiss(at, 0.03, 0.3); s.note(1500.0 + (i % 2) as f32 * 300.0, at, 0.03, 0.04, Square, 1500.0); },
         Tune::Shutter => { s.hiss(0.0, 0.04, 0.5); s.hiss(0.07, 0.06, 0.4); }
     }
     s.0
@@ -87,7 +93,7 @@ mod tests {
     use super::*;
     #[test]
     fn tunes_are_not_too_loud() {
-        for t in [Tune::Line, Tune::Start, Tune::Point, Tune::Win, Tune::Fail, Tune::Tick, Tune::Count, Tune::Go, Tune::Warn, Tune::Phone, Tune::Shutter] {
+        for t in [Tune::Line, Tune::Start, Tune::Point, Tune::Win, Tune::Fail, Tune::Tick, Tune::Count, Tune::Go, Tune::Warn, Tune::Phone, Tune::Shutter, Tune::Tap, Tune::No, Tune::Cash, Tune::Spray, Tune::Wrench] {
             let s = play(t);
             let most = s.iter().fold(0.0f32, |a, v| a.max(v.abs()));
             assert!((0.02..0.7).contains(&most) && s.last().unwrap().abs() < 0.01, "{t:?} {most} {}", s.last().unwrap());

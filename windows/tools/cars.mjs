@@ -20,6 +20,9 @@ const LEFT_OUT = ['chazor', 'matiz'];
 const fleet = readFileSync(here(CITY + 'traffic/fleet.js'), 'utf8'), from = fleet.indexOf('export const TYPES = {') + 21;
 const TYPES = new Function('SCOOTER', 'SCOOTER_PLATE', 'return ' + fleet.slice(from, fleet.indexOf('\n};', from) + 2))({}, {});
 
+// where a spoiler stands: the first cars have theirs in the garage, the others in catalog.js
+const look = readFileSync(here(CITY + 'garage/look.js'), 'utf8'), begin = look.indexOf('const PLACES = {') + 15, PLACES = new Function('return ' + look.slice(begin, look.indexOf('\n};', begin) + 2))();
+
 const street = (t) => t && { share: t.share, core: !!t.core, group: t.group || 'car', most: t.most || 99, bus: !!t.bus, big: !!t.big, company: !!t.company, own: !!(t.bus || t.big || t.fixed || t.group === 'super'), paints: t.paints };
 
 const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_OUT.includes(k) && !c.bike && c.spec).map(([id, c]) => {
@@ -28,7 +31,7 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
   return {
     id, name: c.name, type: c.type || (id === 'bus' ? 'avtobus' : 'sedan'), top: c.top || 0, price: c.price || 0, tough: c.tough || 1, paint: c.paint || null,
     seats: [c.seat, ...seats].slice(0, 4), eye: c.eye, wheel: c.wheel, steerTilt: c.steerTilt ?? .42, hood: c.hood, roof: c.type !== 'kabriolet' && id !== 'tofon' && id !== 'boron',
-    plates: c.plates || TYPES[id]?.plates || null, street: street(TYPES[id]), fit: c.fit || null, axles: c.axles || [], lampY: c.lampY || .72, air: !!c.voice?.air,
+    plates: c.plates || TYPES[id]?.plates || null, spoiler: c.spoiler || PLACES[id]?.spoiler || null, street: street(TYPES[id]), fit: c.fit || null, axles: c.axles || [], lampY: c.lampY || .72, air: !!c.voice?.air,
     voice: { cylinders: c.cylinders, top: e?.redline ?? null, ...c.voice, air: undefined },
     spec: {
       mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter ?? 0, inertia: s.inertia, wheelbase: s.wheelbase,

@@ -344,3 +344,17 @@ fn mow(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, loading: Op
         here.insert(k, patch(&lawns, k.0, k.1).map(|(mesh, aabb)| commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.grass.clone()), Transform::default(), NotShadowCaster)).id()));
     }
 }
+
+/// For tests: the walls and streets of the whole city, the places of its trees, lamps and poles, and the names of the streets
+#[cfg(test)]
+pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
+    let meta: Meta = serde_json::from_slice(&pak::read("meta")).expect("meta");
+    let (mut city, mut things) = (shared::city::City::new([-3000.0; 2], [3000.0; 2]), Vec::new());
+    for name in &meta.tiles {
+        let p = Parts::<Tile>::open(&format!("tile/{name}"));
+        let t = &p.head;
+        city.add(&p.floats(t.walls), &p.floats(t.roads));
+        for (at, n) in [(t.trees, 11), (t.lamps, 3), (t.masts, 3), (t.posts, 3)] { things.extend(p.floats(at).chunks_exact(n).map(|v| [(v[0] + t.x) as f64, (v[1] + t.z) as f64])); }
+    }
+    (city, things, meta.names)
+}

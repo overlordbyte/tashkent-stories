@@ -4,16 +4,18 @@
 
 use crate::car::{Cabin, KINDS, Ride};
 use crate::look::{Solid, solid, with_mips};
+use crate::tuning::dress::{self, Coat, Paint};
 use crate::pak;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, VertexAttributeValues};
+use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use shared::physics::Entry;
+use shared::style::{Part, Style};
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -23,7 +25,8 @@ const NEAR: [f32; 4] = [0.0, 28.0, 90.0, 700.0];
 
 /// What a mesh is covered with. The lamps are parted into left and right, for the indicators
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Skin { Plain, Paint, Tail(bool), Head(bool), Brake, Own(usize) }
+enum Skin { Plain, Paint, Tail(bool), Head(bool), Brake, Own(usize), /// a rim that was chosen in the garage
+    Metal }
 
 /// Parts that move by themselves: what stands still, the driver's door, the steering wheel, a front and a rear wheel
 const BODY: usize = 0;
@@ -31,26 +34,41 @@ const DOOR: usize = 1;
 const STEER: usize = 2;
 const WHEEL: usize = 3;
 const REAR: usize = 4;
+/// The wheels once more in pieces, front and rear, for those who want other rims: tyre and brake disc, all but the rim, the rim alone in white
+const TYRE: usize = 5;
+const REST: usize = 7;
+const RIM: usize = 9;
+const PARTS: usize = 11;
 
 /// A mesh as plain numbers
 #[derive(Default)]
-struct Heap { p: Vec<[f32; 3]>, n: Vec<u8>, c: Vec<u8>, uv: Vec<f32>, i: Vec<u32> }
+pub struct Heap { pub p: Vec<[f32; 3]>, pub n: Vec<u8>, pub c: Vec<u8>, pub uv: Vec<f32>, pub i: Vec<u32> }
 impl Heap {
-    fn point(&mut self, p: Vec3, n: Vec3, c: [u8; 4], uv: [f32; 2]) {
+    pub fn point(&mut self, p: Vec3, n: Vec3, c: [u8; 4], uv: [f32; 2]) {
         let n = n.normalize_or(Vec3::Y) * 127.0;
         self.p.push(p.to_array());
         self.n.extend([n.x as i8 as u8, n.y as i8 as u8, n.z as i8 as u8, 0]);
         self.c.extend(c);
         self.uv.extend(uv);
     }
+    /// One of Bevy's own shapes, in one colour
+    pub fn add(&mut self, m: &Mesh, t: Transform, c: [u8; 4], uv: [f32; 2]) {
+        let from = self.p.len() as u32;
+        let (Some(VertexAttributeValues::Float32x3(p)), Some(VertexAttributeValues::Float32x3(n)), Some(i)) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.attribute(Mesh::ATTRIBUTE_NORMAL), m.indices()) else { return };
+        for (p, n) in p.iter().zip(n) { self.point(t.transform_point(Vec3::from_array(*p)), t.rotation * (Vec3::from_array(*n) / t.scale), c, uv); }
+        self.i.extend(i.iter().map(|i| from + i as u32));
+    }
+    pub fn mesh(self) -> Mesh { pak::build(self.p, &self.n, &self.c, self.uv, self.i).0 }
 }
 
-struct Lod { parts: [Vec<(Skin, Mesh)>; 5], /// where the door and the steering wheel turn
+struct Lod { parts: [Vec<(Skin, Mesh)>; PARTS], /// where the door and the steering wheel turn
     hinge: [Vec3; 2] }
-struct Raw { lods: Vec<Lod>, paint: StandardMaterial, paint_picture: Option<Image>, own: Vec<(StandardMaterial, Option<Image>)> }
+struct Raw { lods: Vec<Lod>, paint: StandardMaterial, paint_picture: Option<Image>, own: Vec<(StandardMaterial, Option<Image>)>, glass: Option<usize>, tyres: [Vec2; 2] }
 
-struct Detail { parts: [Vec<(Skin, Handle<Mesh>)>; 5] }
-pub struct Model { details: Vec<Detail>, hinge: [Vec3; 2], paint: StandardMaterial, own: Vec<Handle<Solid>> }
+struct Detail { parts: [Vec<(Skin, Handle<Mesh>)>; PARTS] }
+pub struct Model { details: Vec<Detail>, hinge: [Vec3; 2], paint: StandardMaterial, own: Vec<Handle<Solid>>, /// which of them the windows are
+    glass: Option<usize>, /// inner radius and half width of the tyres, front and rear
+    tyres: [Vec2; 2] }
 
 /// All vehicles that have been needed so far, in the order of `KINDS`
 #[derive(Resource)]
@@ -58,6 +76,8 @@ pub struct Garage {
     models: Vec<Option<Arc<Model>>>, tasks: HashMap<usize, Task<Raw>>,
     figures: [Handle<Mesh>; 2], plain: Handle<Solid>, /// off, on, braking, indicator
     tail: [Handle<Solid>; 4], head: [Handle<Solid>; 2], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>,
+    /// for tuned vehicles: paints by group, colour and finish, metals of the rims, dark glass, drawn rims by vehicle, axle, style and detail
+    coats: HashMap<(usize, [u8; 3], u8), Paint>, metals: HashMap<u8, Handle<Solid>>, tints: HashMap<(usize, u8), Handle<Solid>>, rims: HashMap<(u8, usize, u8, usize), Handle<Mesh>>, wings: HashMap<(u8, u8), [Option<Handle<Mesh>>; 2]>,
 }
 
 // ---------- reading a model
@@ -65,8 +85,8 @@ pub struct Garage {
 const GLASS: [&str; 3] = ["glass", "lens", "redlens"];
 
 /// Roughness and metalness as a place in the table
-fn place(rough: f32, metal: f32) -> [f32; 2] { [rough, metal].map(|v| (v.clamp(0.0, 1.0) * 63.0 + 0.5) / 64.0) }
-fn colour8(c: [f32; 4]) -> [u8; 4] { c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8) }
+pub fn place(rough: f32, metal: f32) -> [f32; 2] { [rough, metal].map(|v| (v.clamp(0.0, 1.0) * 63.0 + 0.5) / 64.0) }
+pub fn colour8(c: [f32; 4]) -> [u8; 4] { c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8) }
 
 fn picture(bytes: &[u8], grey: Option<&[[f32; 2]]>) -> Image {
     let mut im = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).expect("a picture of a vehicle").into_rgba8();
@@ -89,16 +109,12 @@ fn picture(bytes: &[u8], grey: Option<&[[f32; 2]]>) -> Image {
 }
 
 /// Seats, floor, dashboard and steering wheel for models that came without them, as fitOut in car.js
-fn fit_out(e: &Entry, parts: &mut [BTreeMap<Skin, Heap>; 5]) {
+fn fit_out(e: &Entry, parts: &mut [BTreeMap<Skin, Heap>; PARTS]) {
     let Some(fit) = &e.fit else { return };
     let v = |a: [f64; 3]| Vec3::from_array(a.map(|v| v as f32));
     let (cloth, dark) = (([0.024, 0.031, 0.040, 1.0], 0.9), ([0.0075, 0.0086, 0.0103, 1.0], 0.7));
     let mut put = |part: usize, mesh: Mesh, t: Transform, (c, rough): ([f32; 4], f32)| {
-        let o = parts[part].entry(Skin::Plain).or_default();
-        let from = o.p.len() as u32;
-        let (Some(VertexAttributeValues::Float32x3(p)), Some(VertexAttributeValues::Float32x3(n)), Some(i)) = (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.indices()) else { return };
-        for (p, n) in p.iter().zip(n) { o.point(t.transform_point(Vec3::from_array(*p)), t.rotation * Vec3::from_array(*n), colour8(c), place(rough, 0.0)); }
-        match i { Indices::U16(i) => o.i.extend(i.iter().map(|i| from + *i as u32)), Indices::U32(i) => o.i.extend(i.iter().map(|i| from + i)) }
+        parts[part].entry(Skin::Plain).or_default().add(&mesh, t, colour8(c), place(rough, 0.0));
     };
     let cube = |w: f32, h: f32, d: f32| Mesh::from(Cuboid::new(w, h, d));
     let at = |x: f32, y: f32, z: f32, tilt: f32| Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_x(tilt));
@@ -127,7 +143,7 @@ fn read(e: &Entry) -> Raw {
     use serde_json::Value;
     let num = |v: &Value, or: f64| v.as_f64().unwrap_or(or);
     let vec = |v: &Value, or: f32| Vec3::from_array(std::array::from_fn(|i| v[i].as_f64().map_or(or, |a| a as f32)));
-    let mut out = Raw { lods: Vec::new(), paint: StandardMaterial::default(), paint_picture: None, own: Vec::new() };
+    let mut out = Raw { lods: Vec::new(), paint: StandardMaterial::default(), paint_picture: None, own: Vec::new(), glass: None, tyres: [Vec2::ZERO; 2] };
     let mut names: Vec<String> = Vec::new(); // of `own`
     let mut painted = false;
     for lod in 0..3 {
@@ -190,8 +206,9 @@ fn read(e: &Entry) -> Raw {
                 }
             })
         }).collect();
-        let mut parts: [BTreeMap<Skin, Heap>; 5] = default();
-        let mut around = [(Vec3::MAX, Vec3::MIN); 5];
+        let mut parts: [BTreeMap<Skin, Heap>; PARTS] = default();
+        let mut rubber: [Vec<Vec3>; 2] = default();
+        let mut around = [(Vec3::MAX, Vec3::MIN); PARTS];
         for n in j["nodes"].as_array().expect("nodes") {
             let Some(mesh) = n["mesh"].as_u64() else { continue };
             let (scale, at) = (vec(&n["scale"], 1.0), vec(&n["translation"], 0.0));
@@ -206,7 +223,7 @@ fn read(e: &Entry) -> Raw {
                 let (places, normals, uv) = (get("POSITION").unwrap(), get("NORMAL").unwrap(), get("TEXCOORD_0").filter(|_| textured));
                 let places: Vec<Vec3> = places.chunks_exact(3).map(|v| Vec3::from_slice(v) * scale + at).collect();
                 for v in &places { around[part] = (around[part].0.min(*v), around[part].1.max(*v)); }
-                let mut add = |skin: Skin, index: &mut dyn Iterator<Item = u32>| {
+                let mut add = |part: usize, skin: Skin, colour: [u8; 4], index: &mut dyn Iterator<Item = u32>| {
                     let o = parts[part].entry(skin).or_default();
                     let from = o.p.len() as u32;
                     for (i, (p, n)) in places.iter().zip(normals.chunks_exact(3)).enumerate() { o.point(*p, Vec3::from_slice(n) / scale, colour, uv.as_ref().map_or(spot, |u| [u[i * 2], u[i * 2 + 1]])); }
@@ -217,9 +234,16 @@ fn read(e: &Entry) -> Raw {
                     let kind = |t: &[f32]| { let c = t.iter().map(|i| places[*i as usize]).sum::<Vec3>() / 3.0; if one { if c.z < 0.0 { Skin::Tail(c.x > 0.0) } else { Skin::Head(c.x > 0.0) } } else if let Skin::Tail(_) = skin { Skin::Tail(c.x > 0.0) } else { Skin::Head(c.x > 0.0) } };
                     for k in [Skin::Tail(true), Skin::Tail(false), Skin::Head(true), Skin::Head(false)] {
                         let some: Vec<u32> = index.chunks_exact(3).filter(|t| kind(t) == k).flatten().map(|i| *i as u32).collect();
-                        if !some.is_empty() { add(k, &mut some.into_iter()); }
+                        if !some.is_empty() { add(part, k, colour, &mut some.into_iter()); }
                     }
-                } else { add(skin, &mut index.iter().map(|i| *i as u32)); }
+                } else { add(part, skin, colour, &mut index.iter().map(|i| *i as u32)); }
+                if lod < 2 && (part == WHEEL || part == REAR) {
+                    let (name, rear) = (j["materials"][m]["name"].as_str().unwrap_or(""), part - WHEEL);
+                    let mut also = |to: usize, colour: [u8; 4]| add(to + rear, skin, colour, &mut index.iter().map(|i| *i as u32));
+                    if name == "rubber" || name == "disc" { also(TYRE, colour); }
+                    if name.starts_with("rim") { also(RIM, [255; 4]); } else { also(REST, colour); }
+                    if name == "rubber" && lod == 0 { rubber[rear].extend(&places); }
+                }
             }
         }
         for (own, t) in sheets {
@@ -234,13 +258,20 @@ fn read(e: &Entry) -> Raw {
         let middle = |k: usize| (around[k].0 + around[k].1) / 2.0;
         let steer = if e.fit.is_some() { Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32) } else if steering.0.x < 1e9 { middle(STEER) } else { Vec3::ZERO };
         let door = if around[DOOR].0.x < 1e9 { Vec3::new(around[DOOR].0.x + 0.12, 0.0, around[DOOR].1.z) } else { Vec3::ZERO };
-        let off = [Vec3::ZERO, door, steer, middle(WHEEL), middle(REAR)];
+        let axles = [middle(WHEEL), middle(REAR)];
+        let off: [Vec3; PARTS] = std::array::from_fn(|k| match k { DOOR => door, STEER => steer, WHEEL.. => axles[(k - WHEEL) % 2], _ => Vec3::ZERO });
+        for (r, all) in rubber.iter().enumerate().filter(|r| !r.1.is_empty()) { // as `tyre` in look.js
+            let (mut low, mut high, mut x) = (f32::MAX, 0f32, (f32::MAX, f32::MIN));
+            for p in all { let p = *p - axles[r]; let d = p.y.hypot(p.z); (low, high, x) = (low.min(d), high.max(d), (x.0.min(p.x), x.1.max(p.x))); }
+            out.tyres[r] = Vec2::new(if low > high * 0.5 && low < high * 0.86 { low } else { high * 0.68 }, ((x.1 - x.0) / 2.0).max(0.05));
+        }
         let mut k = 0;
         let parts = parts.map(|set| {
             let off = off[k];
             k += 1;
             set.into_iter().map(|(skin, mut h)| { for v in &mut h.p { *v = (Vec3::from_array(*v) - off).to_array(); } (skin, pak::build(h.p, &h.n, &h.c, h.uv, h.i).0) }).collect()
         });
+        out.glass = names.iter().position(|n| n == "glass");
         out.lods.push(Lod { parts, hinge: [door, steer] });
     }
     out
@@ -250,10 +281,7 @@ fn read(e: &Entry) -> Raw {
 fn figure(bus: bool) -> Mesh {
     let mut h = Heap::default();
     let mut add = |m: Mesh, t: Transform, c: [f32; 3]| {
-        let from = h.p.len() as u32;
-        let (Some(VertexAttributeValues::Float32x3(p)), Some(VertexAttributeValues::Float32x3(n)), Some(i)) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.attribute(Mesh::ATTRIBUTE_NORMAL), m.indices()) else { return };
-        for (p, n) in p.iter().zip(n) { h.point(t.transform_point(Vec3::from_array(*p)), t.rotation * (Vec3::from_array(*n) / t.scale), colour8([c[0], c[1], c[2], 1.0]), place(0.9, 0.0)); }
-        h.i.extend(i.iter().map(|i| from + i as u32));
+        h.add(&m, t, colour8([c[0], c[1], c[2], 1.0]), place(0.9, 0.0));
     };
     let (skin, hair, coat, sleeve) = ([0.42, 0.25, 0.17], [0.02, 0.016, 0.014], if bus { [0.05, 0.09, 0.2] } else { [0.1, 0.12, 0.15] }, Quat::from_rotation_x(1.25));
     let at = |x: f32, y: f32, z: f32, s: Vec3| Transform::from_xyz(x, y, z).with_scale(s);
@@ -268,7 +296,7 @@ fn figure(bus: bool) -> Mesh {
         add(limb(0.035, 0.05), at(s * 0.17, 0.29, 0.37, Vec3::ONE).with_rotation(sleeve), skin);
         add(limb(0.075, 0.36), at(s * 0.1, 0.03, 0.18, Vec3::ONE).with_rotation(Quat::from_rotation_x(1.45)), [0.03, 0.035, 0.05]);
     }
-    pak::build(h.p, &h.n, &h.c, h.uv, h.i).0
+    h.mesh()
 }
 
 // ---------- the garage
@@ -284,7 +312,7 @@ impl Garage {
         let tail = [lamp(red, [0.0; 3]), lamp(red, [0.6, 0.01, 0.005]), lamp(red, [3.2, 0.05, 0.02]), lamp(red, orange)];
         let head = [lamp(white, [0.10, 0.095, 0.08]), lamp(white, orange)];
         let plain = store.add(solid(StandardMaterial { perceptual_roughness: 1.0, metallic: 1.0, metallic_roughness_texture: Some(images.add(table)), ..two }));
-        Garage { figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new() }
+        Garage { figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new(), coats: HashMap::new(), metals: HashMap::new(), tints: HashMap::new(), rims: HashMap::new(), wings: HashMap::new() }
     }
     /// The model, if it has been read; if not, it will be before long
     pub fn get(&mut self, kind: u8) -> Option<Arc<Model>> {
@@ -298,6 +326,32 @@ impl Garage {
         self.paints.entry((group, colour)).or_insert_with(|| store.add(solid(StandardMaterial { base_color: Color::srgb_u8((colour >> 16) as u8, (colour >> 8) as u8, colour as u8), ..model.paint.clone() }))).clone()
     }
 }
+
+/// What a tuned vehicle wears in place of what came with it
+struct Worn { paint: Paint, glass: Option<Handle<Solid>>, metal: Handle<Solid>, rims: [[Option<Handle<Mesh>>; 2]; 2], /// the painted and the black part of the spoiler
+    wing: [Option<Handle<Mesh>>; 2] }
+impl Garage {
+    fn worn(&mut self, kind: u8, model: &Model, s: &Style, store: &mut Assets<Solid>, coats: &mut Assets<Coat>, meshes: &mut Assets<Mesh>) -> Worn {
+        let group = if model.paint.base_color_texture.is_some() { kind as usize } else { 1000 }; // the finish says how rough and metallic it is
+        if self.coats.len() > 64 { self.coats.clear(); } // somebody tries out many colours; those in use stay with their vehicles
+        let paint = self.coats.entry((group, s.colour, s[Part::Finish])).or_insert_with(|| Paint::new(s[Part::Finish], Color::srgb_u8(s.colour[0], s.colour[1], s.colour[2]), &model.paint, store, coats)).clone();
+        let glass = model.glass.filter(|_| s[Part::Tint] > 0).and_then(|g| {
+            let base = store.get(&model.own[g])?.base.clone();
+            Some(self.tints.entry((kind as usize, s[Part::Tint])).or_insert_with(|| store.add(solid(dress::tinted(&base, s[Part::Tint])))).clone())
+        });
+        let metal = self.metals.entry(s[Part::RimColour]).or_insert_with(|| store.add(dress::rim_metal(s[Part::RimColour]))).clone();
+        let rims = [0, 1].map(|axle| [0, 1].map(|lod| {
+            let t = if model.tyres[axle].x > 0.0 { model.tyres[axle] } else { model.tyres[0] };
+            (s[Part::Rim] > 0 && t.x > 0.0).then(|| self.rims.entry((kind, axle, s[Part::Rim], lod)).or_insert_with(|| meshes.add(dress::rim(s[Part::Rim], t.x, t.y, lod == 0).mesh())).clone())
+        }));
+        let wing = KINDS[kind as usize].entry.spoiler.filter(|_| s[Part::Spoiler] > 0).map_or([None, None], |at| self.wings.entry((kind, s[Part::Spoiler])).or_insert_with(|| {
+            dress::wing(s[Part::Spoiler], at[3] as f32).map(|mut h| { for p in &mut h.p { for i in 0..3 { p[i] += at[i] as f32; } } (!h.i.is_empty()).then(|| meshes.add(h.mesh())) })
+        }).clone());
+        Worn { paint, glass, metal, rims, wing }
+    }
+}
+/// Whether this model can carry such a part at all
+pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
 
 /// Models that have been read go to the graphics card, one in a picture
 pub fn arrive(mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
@@ -314,7 +368,7 @@ pub fn arrive(mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut 
     paint.base_color_texture = raw.paint_picture.map(|i| images.add(i));
     let hinge = raw.lods[0].hinge;
     let details = raw.lods.into_iter().map(|l| Detail { parts: l.parts.map(|p| p.into_iter().map(|(s, m)| (s, meshes.add(m))).collect()) }).collect();
-    g.models[k] = Some(Arc::new(Model { details, hinge, paint, own }));
+    g.models[k] = Some(Arc::new(Model { details, hinge, paint, own, glass: raw.glass, tyres: raw.tyres }));
 }
 
 /// Moving parts of a vehicle on the stage. Bare until its model has been read
@@ -325,10 +379,18 @@ pub struct Shown {
     pub hinged: Vec<(Entity, Vec3)>, lamps: Vec<(Entity, Skin)>, lit: u8, pub spin: f32, /// 0 closed, 1 open; `opened` follows
     pub door: f32, pub opened: f32, /// the plain driver of the traffic, and whether they can be seen
     pub figure: Option<(Entity, bool)>,
+    /// what it wears, and everything that was put on it
+    style: Option<Style>, all: Vec<Entity>,
 }
 
 /// Gives vehicles their body as soon as it has been read; the closest first and few in one picture
-pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResMut<Assets<Solid>>, eye: Res<crate::city::Eye>, mut cars: Query<(Entity, &Ride, &mut Shown)>) {
+pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResMut<Assets<Solid>>, mut coats: ResMut<Assets<Coat>>, mut meshes: ResMut<Assets<Mesh>>, eye: Res<crate::city::Eye>, mut cars: Query<(Entity, &Ride, &mut Shown)>) {
+    for (e, ride, mut s) in &mut cars { // tuned anew: it is dressed again at once
+        if !s.dressed || s.style == ride.style { continue; }
+        for c in s.all.drain(..) { commands.entity(c).try_despawn(); }
+        commands.entity(e).remove::<crate::plate::Plated>();
+        *s = Shown { spin: s.spin, door: s.door, opened: s.opened, ..default() };
+    }
     let mut bare: Vec<(f32, Entity)> = cars.iter().filter(|c| !c.2.dressed).map(|c| (c.1.vehicle.place.as_vec3().distance_squared(eye.0), c.0)).collect();
     if bare.is_empty() { return; }
     bare.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -339,8 +401,10 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         if left == 0 { break; }
         left -= 1;
         let kind = &KINDS[ride.kind as usize % KINDS.len()];
-        let paint = garage.paint(ride.kind as usize % KINDS.len(), &model, crate::car::colour(ride.kind, ride.colour), &mut store);
-        let material = |k: Skin| match k { Skin::Plain => garage.plain.clone(), Skin::Paint => paint.clone(), Skin::Tail(_) | Skin::Brake => garage.tail[0].clone(), Skin::Head(_) => garage.head[0].clone(), Skin::Own(i) => model.own[i].clone() };
+        let worn = ride.style.as_ref().map(|s| garage.worn(ride.kind, &model, s, &mut store, &mut coats, &mut meshes));
+        let paint = worn.as_ref().map_or_else(|| Paint::Plain(garage.paint(ride.kind as usize % KINDS.len(), &model, crate::car::colour(ride.kind, ride.colour), &mut store)), |w| w.paint.clone());
+        let glass = worn.as_ref().and_then(|w| w.glass.clone().zip(model.glass));
+        let material = |k: Skin| match k { Skin::Plain => garage.plain.clone(), Skin::Tail(_) | Skin::Brake => garage.tail[0].clone(), Skin::Head(_) => garage.head[0].clone(), Skin::Own(i) => glass.as_ref().filter(|g| g.1 == i).map_or_else(|| model.own[i].clone(), |g| g.0.clone()), Skin::Metal | Skin::Paint => worn.as_ref().map_or_else(|| garage.plain.clone(), |w| w.metal.clone()) };
         let mut part = |at: Vec3| commands.spawn((Transform::from_translation(at), Visibility::default(), ChildOf(e))).id();
         s.wheels = (0..4 + kind.entry.axles.len() * 2).map(|_| part(Vec3::ZERO)).collect();
         s.hinged = model.hinge.iter().map(|h| (part(*h), *h)).collect();
@@ -349,20 +413,30 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         let seat = Vec3::from_array(kind.entry.seats[0].map(|v| v as f32));
         let mesh = garage.figures[kind.entry.street.as_ref().is_some_and(|t| t.bus) as usize].clone();
         s.figure = Some((commands.spawn((Mesh3d(mesh), MeshMaterial3d(garage.plain.clone()), Transform::from_translation(seat), Visibility::Hidden, VisibilityRange::abrupt(0.0, 70.0), NotShadowCaster, ChildOf(e))).id(), false));
-        let (wheels, hinged, lamps) = (&s.wheels, &s.hinged, &mut s.lamps);
+        s.style = ride.style;
+        s.all = s.wheels.iter().copied().chain(s.hinged.iter().map(|h| h.0)).chain(s.figure.iter().map(|f| f.0)).collect();
+        let style = ride.style.unwrap_or_default();
+        let (wheels, hinged, lamps, all) = (&s.wheels, &s.hinged, &mut s.lamps, &mut s.all);
         for (i, d) in model.details.iter().enumerate() {
             let range = VisibilityRange::abrupt(NEAR[i], NEAR[i + 1]);
             let mut put = |k: Skin, mesh: &Handle<Mesh>, to: Entity, turn: f32| {
-                let mut c = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material(k)), Transform::from_rotation(Quat::from_rotation_y(turn)), range.clone(), ChildOf(to)));
-                if !matches!(k, Skin::Paint | Skin::Plain) { c.insert(NotShadowCaster); }
+                let mut c = commands.spawn((Mesh3d(mesh.clone()), Transform::from_rotation(Quat::from_rotation_y(turn)), range.clone(), ChildOf(to)));
+                if k == Skin::Paint { paint.put(&mut c); } else { c.insert(MeshMaterial3d(material(k))); }
+                if to == e { all.push(c.id()); }
+                if !matches!(k, Skin::Paint | Skin::Plain | Skin::Metal) { c.insert(NotShadowCaster); }
                 if matches!(k, Skin::Tail(_) | Skin::Brake | Skin::Head(_)) { lamps.push((c.id(), k)); }
             };
             for (k, m) in &d.parts[BODY] { put(*k, m, e, 0.0); }
             for (w, to) in wheels.iter().enumerate() {
                 let rear = if w < 4 { w > 1 } else { kind.entry.axles[(w - 4) / 2].rear != Some(false) };
-                let set = if rear && !d.parts[REAR].is_empty() { &d.parts[REAR] } else { &d.parts[WHEEL] };
-                for (k, m) in set { put(*k, m, *to, if w % 2 == 0 { PI } else { 0.0 }); }
+                let axle = (rear && !d.parts[REAR].is_empty()) as usize;
+                let turn = if w % 2 == 0 { PI } else { 0.0 };
+                let other = worn.as_ref().filter(|_| i < 2 && (style[Part::Rim] > 0 || style[Part::RimColour] > 0));
+                let drawn = other.and_then(|o| o.rims[axle][i].clone());
+                for (k, m) in &d.parts[if drawn.is_some() { TYRE } else if other.is_some() { REST } else { WHEEL } + axle] { put(*k, m, *to, turn); }
+                if let Some(m) = drawn { put(Skin::Metal, &m, *to, turn); } else if other.is_some() { for (_, m) in &d.parts[RIM + axle] { put(Skin::Metal, m, *to, turn); } }
             }
+            if let Some(w) = &worn { for (m, k) in w.wing.iter().zip([Skin::Paint, Skin::Plain]) { if let Some(m) = m { put(k, m, e, 0.0); } } }
             for (n, h) in [DOOR, STEER].into_iter().zip(hinged) { for (k, m) in &d.parts[n] { put(*k, m, h.0, 0.0); } }
         }
     }

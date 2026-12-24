@@ -4,6 +4,7 @@
 //! which passes it on the moment it arrives, on a thread of its own that never waits for a picture to be drawn.
 //! The host's own game is an ordinary player that talks to it through the same door.
 
+use crate::style::Style;
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -16,7 +17,7 @@ pub const PORT: u16 = 27115;
 pub const MAX_PLAYERS: usize = 16;
 /// States a second that a game sends at most
 pub const RATE: f64 = 128.0;
-const MAGIC: [u8; 4] = *b"TSH\x04"; // the last byte is the version: games of different versions do not meet
+const MAGIC: [u8; 4] = *b"TSH\x05"; // the last byte is the version: games of different versions do not meet
 const SILENT: Duration = Duration::from_secs(5);
 const NAME: usize = 20;
 
@@ -121,6 +122,8 @@ pub struct VehicleState {
     pub plate: u32, pub car: CarState,
     /// The name it had before this player took it over; whoever moved it until then lets go when they read this
     pub was: Option<Key>,
+    /// What its owner has had done to it. It does not travel with the vehicles of the street, so that they fit into their packets
+    pub style: Option<Style>,
 }
 
 /// A person as the others see them
@@ -164,8 +167,17 @@ impl PersonState {
 }
 
 impl VehicleState {
-    fn write(&self, o: Out) -> Out { self.car.write(o.u16(self.number).u8(self.model).u8(self.colour).u32(self.plate).key(self.was)) }
-    fn read(i: &mut In) -> Option<Self> { let (number, model, colour, plate, was) = (i.u16()?, i.u8()?, i.u8()?, i.u32()?, i.key()?); Some(VehicleState { number, model, colour, plate, was, car: CarState::read(i)? }) }
+    fn write(&self, o: Out) -> Out {
+        let mut o = self.car.write(o.u16(self.number).u8(self.model).u8(self.colour).u32(self.plate).key(self.was)).u8(self.style.is_some() as u8);
+        if let Some(s) = &self.style { o.0.extend(s.to_bytes()); }
+        o
+    }
+    fn read(i: &mut In) -> Option<Self> {
+        let (number, model, colour, plate, was) = (i.u16()?, i.u8()?, i.u8()?, i.u32()?, i.key()?);
+        let car = CarState::read(i)?;
+        let style = if i.u8()? != 0 { Some(Style::from_bytes(i.take(16)?.try_into().ok()?)) } else { None };
+        Some(VehicleState { number, model, colour, plate, was, car, style })
+    }
 }
 
 impl PlayerState {
@@ -191,7 +203,7 @@ fn read_crowd(i: &mut In) -> Option<Crowd> { let n = i.u8()? as usize; if n > MA
 
 /// Vehicles of the street that a player's game moves. They come in parts of this many, each part a packet of its own
 pub const PART: usize = 24;
-fn write_traffic(c: &[VehicleState], o: Out) -> Out { let c = &c[..c.len().min(PART)]; c.iter().fold(o.u8(c.len() as u8), |o, v| v.write(o)) }
+fn write_traffic(c: &[VehicleState], o: Out) -> Out { let c = &c[..c.len().min(PART)]; c.iter().fold(o.u8(c.len() as u8), |o, v| VehicleState { style: None, ..*v }.write(o)) }
 fn read_traffic(i: &mut In) -> Option<Vec<VehicleState>> { let n = i.u8()? as usize; if n > PART { return None; } (0..n).map(|_| VehicleState::read(i)).collect() }
 
 /// The place of a player in a train of the metro, in the frame of the car: the train is so fast that a place in the city would be old by metres when it arrives
@@ -673,7 +685,14 @@ mod tests {
     }
     fn local(h: &Host) -> SocketAddr { SocketAddr::from(([127, 0, 0, 1], h.port)) }
     fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true, horn: true, blink: 2 };
-        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }) }; MAX_VEHICLES] } }
+        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }), style: Some(Style::read("#c81e1e/23513201A123BC")) }; MAX_VEHICLES] } }
+
+    #[test]
+    fn a_full_state_fits_into_one_packet() {
+        let (all, street) = (state(1.0).write(Out::new(0)).0.len(), write_traffic(&vec![state(1.0).vehicles[0]; PART], Out::new(0)).0.len());
+        println!("{all} and {street} bytes");
+        assert!(all < 1390 && street < 1390);
+    }
 
     #[test]
     fn two_players_see_each_other() {

@@ -3,9 +3,9 @@
 //! `play` decides what happens and writes it into `Show`; `hud.rs` puts that on the screen, `marks.rs` into the city, `minimap.rs` on the small map.
 
 mod actors;
-mod chime;
+pub mod chime;
 pub mod hud;
-mod marks;
+pub mod marks;
 pub mod minimap;
 pub mod save;
 mod story;
@@ -117,11 +117,13 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     m.step(&mut s, &mut save, now, &mut show);
     m.guide(now, &mut show);
     if trial.play { m.test(&mut s, now, &show); }
-    let still = m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
+    let still = s.cover.0 || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
     if hold != still && let Some(me) = &mut s.me { me.hold = still; }
 }
 
 impl Missions {
+    /// Somebody talks, or a mission is on
+    pub fn busy(&self) -> bool { self.talk.is_some() || self.retry.is_some() || self.run.is_some() || self.big.is_some() }
     // ---------- words
 
     fn say(&mut self, s: &mut Stage, show: &mut Show, l: &Said, t: f32) { show.sub = Some((l.0.clone(), l.1.clone())); self.sub = t; s.tune(Tune::Line); }

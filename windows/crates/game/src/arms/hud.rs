@@ -71,8 +71,8 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
     });
 }
 
-fn draw(hand: Res<Hand>, screen: Res<State<Screen>>, paused: Res<Paused>, bench: Res<Bench>, me: Option<Res<Me>>, people: Query<(&Person, &Fighter)>, mut all: Query<(&Bit, &mut Visibility, Option<&mut Node>, Option<&mut BackgroundColor>, Option<&mut Text>, Option<&mut TextColor>, Option<&mut ImageNode>)>) {
-    let on = *screen.get() == Screen::Playing && !paused.0 && !bench.on;
+fn draw(hand: Res<Hand>, screen: Res<State<Screen>>, (paused, cover): (Res<Paused>, Res<crate::ui::Cover>), bench: Res<Bench>, me: Option<Res<Me>>, people: Query<(&Person, &Fighter)>, mut all: Query<(&Bit, &mut Visibility, Option<&mut Node>, Option<&mut BackgroundColor>, Option<&mut Text>, Option<&mut TextColor>, Option<&mut ImageNode>)>) {
+    let on = *screen.get() == Screen::Playing && !paused.0 && !cover.0 && !bench.on;
     let Some((p, f)) = me.and_then(|m| people.get(m.hero).ok()) else {
         for (b, mut v, ..) in &mut all { if *b == Bit::Root && *v != Visibility::Hidden { *v = Visibility::Hidden; } }
         return;

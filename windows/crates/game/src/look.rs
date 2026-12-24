@@ -87,10 +87,16 @@ fn sky(v: Vec3) -> Vec3 {
     Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, 0.24) // a camera takes the blue out of the shade
 }
 
-fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight { cube_light(images, &sky, ENV) }
+/// The surrounding of a room underground
+pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intensity: f32) -> EnvironmentMapLight { lit(images, light_of(64, 64, sky), intensity) }
+fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight { lit(images, light_of(64, 64, &sky), ENV) }
+pub fn lit(images: &mut Assets<Image>, [soft, sharp]: [Image; 2], intensity: f32) -> EnvironmentMapLight {
+    EnvironmentMapLight { diffuse_map: images.add(soft), specular_map: images.add(sharp), intensity, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
+}
 
-/// Blurred pictures of what is seen in every direction, for every roughness, worked out once at the start instead of every picture on the graphics card
-pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intensity: f32) -> EnvironmentMapLight {
+/// Blurred pictures of a surrounding for every roughness, worked out once instead of every picture on the graphics card
+/// `size`: side of the sharpest one; `rays`: more of them where small lamps are bright
+pub fn light_of(size: u32, rays: usize, sky: &dyn Fn(Vec3) -> Vec3) -> [Image; 2] {
     use std::f32::consts::{PI, TAU};
     let cube = |size: u32, mips: u32, f: &dyn Fn(Vec3, u32) -> Vec3| {
         let mut data = Vec::new();
@@ -115,12 +121,13 @@ pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intens
     let spiral = |i: usize, n: usize| ((i as f32 + 0.5) / n as f32, i as f32 * 2.399_963);
     let around = |n: Vec3, cos: f32, turn: f32| { let (a, b) = n.any_orthonormal_pair(); let s = (1.0 - cos * cos).max(0.0).sqrt(); a * (s * turn.cos()) + b * (s * turn.sin()) + n * cos };
     let diffuse = cube(8, 1, &|n, _| (0..512).map(|i| { let (u, t) = spiral(i, 512); sky(around(n, (1.0 - u).sqrt(), t % TAU)) }).sum::<Vec3>() / 512.0);
-    let specular = cube(64, 7, &|n, mip| {
+    let mips = size.ilog2() + 1;
+    let specular = cube(size, mips, &|n, mip| {
         if mip == 0 { return sky(n); }
-        let rough = (mip as f32 / 6.0).powi(2);
+        let rough = (mip as f32 / (mips - 1) as f32).powi(2);
         let (mut sum, mut all) = (Vec3::ZERO, 0.0);
-        for i in 0..64 {
-            let (u, t) = spiral(i, 64);
+        for i in 0..rays {
+            let (u, t) = spiral(i, rays);
             let h = around(n, ((1.0 - u) / (1.0 + (rough * rough - 1.0) * u)).sqrt(), t % (2.0 * PI));
             let l = 2.0 * n.dot(h) * h - n;
             let w = n.dot(l);
@@ -128,7 +135,7 @@ pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intens
         }
         sum / all.max(1e-6)
     });
-    EnvironmentMapLight { diffuse_map: images.add(diffuse), specular_map: images.add(specular), intensity, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
+    [diffuse, specular]
 }
 
 // ---------- materials
@@ -306,6 +313,12 @@ fn photo(name: &str) -> image::RgbaImage {
 
 fn webp(name: &str) -> image::RgbaImage {
     image::load_from_memory_with_format(&pak::read(name), image::ImageFormat::WebP).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8()
+}
+/// A picture from its file, with its smaller copies
+pub fn picture(file: &[u8]) -> Image {
+    let p = image::load_from_memory_with_format(file, image::ImageFormat::WebP).expect("a whole picture").to_rgba8();
+    let (w, h) = p.dimensions();
+    stack(vec![p.into_raw()], w, h, true, 0, false)
 }
 /// Branches and bark: the left half of the picture is the colour, the right half says what is solid
 fn leaves() -> Image {

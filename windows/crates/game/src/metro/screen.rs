@@ -78,7 +78,7 @@ fn station(town: &Town, here: &Here) -> Option<(usize, bool)> {
     }
 }
 
-fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&Gamepad>, Res<ButtonInput<MouseButton>>, Query<&Window, With<PrimaryWindow>>), mode: Res<State<Mode>>, paused: Res<Paused>, town: Res<Town>, here: Res<Here>, me: Option<Res<Me>>, people: Query<&Person>, mut chart: ResMut<Chart>, mut trip: ResMut<Trip>,
+fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&Gamepad>, Res<ButtonInput<MouseButton>>, Query<&Window, With<PrimaryWindow>>), mode: Res<State<Mode>>, (paused, cover): (Res<Paused>, Res<ui::Cover>), town: Res<Town>, here: Res<Here>, me: Option<Res<Me>>, people: Query<&Person>, mut chart: ResMut<Chart>, mut trip: ResMut<Trip>,
     mut words: Query<(&Word, &ComputedNode, &UiGlobalTransform, &mut BackgroundColor, &mut BorderColor)>, mut texts: Query<(&Word, &mut Text)>, mut seen: Query<(&Word, &mut Visibility)>, mut was: Local<bool>, mut paid: Local<Option<bool>>, noises: Res<Noises>) {
     let hero = me.and_then(|m| people.get(m.hero).ok());
     let at = station(&town, &here);
@@ -86,7 +86,7 @@ fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&G
     let now = at.map(|a| a.1);
     if now == Some(true) && *paid == Some(false) { noises.gate(); }
     *paid = now;
-    let able = *mode.get() == Mode::Playing && !paused.0 && trip.0.is_none() && hero.is_some_and(|p| p.body.alive);
+    let able = *mode.get() == Mode::Playing && !paused.0 && !cover.0 && trip.0.is_none() && hero.is_some_and(|p| p.body.alive);
     let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
     let ask = keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadUp);
     let look = keys.just_pressed(KeyCode::KeyM);

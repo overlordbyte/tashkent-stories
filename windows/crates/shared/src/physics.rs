@@ -58,7 +58,7 @@ pub trait World {
 }
 
 /// How a vehicle drives, with its driver in it
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Spec {
     pub mass: f64,
@@ -132,6 +132,9 @@ pub struct Spec {
     pub brake_grip: f64,
     /// Short gears on a strong engine need a stiff calculation
     pub implicit: bool,
+    /// How far the body has been lowered onto its wheels, metres
+    #[serde(default)]
+    pub drop: f64,
 }
 
 /// One entry of `cars.json`, which `tools/cars.mjs` writes from the browser game's own files
@@ -156,6 +159,8 @@ pub struct Entry {
     pub hood: V3,
     pub roof: bool,
     pub plates: Option<Plates>,
+    /// The rear edge of the boot, and how wide a spoiler there may be; None: it cannot carry one
+    pub spoiler: Option<[f64; 4]>,
     /// None: never drives by itself in the street
     pub street: Option<Street>,
     pub fit: Option<Fit>,
@@ -355,7 +360,7 @@ impl Car {
             let side = if i % 2 == 1 { -1.0 } else { 1.0 };
             Wheel {
                 front, side, x: side * if front { spec.half_track } else { spec.half_track_rear }, z: (if front { l / 2.0 } else { -l / 2.0 }) - cz,
-                rest: spec.wheel_radius - spec.cg_height, preload: spec.mass * share * G - spec.wheel_mass * G,
+                rest: spec.wheel_radius - spec.cg_height + spec.drop, preload: spec.mass * share * G - spec.wheel_mass * G,
                 load: spec.mass * share * G, contact: true, abs: 1.0, ride: spec.wheel_radius, ..Default::default()
             }
         });
@@ -382,7 +387,7 @@ impl Car {
         let s = self.spec;
         let h = world.height_at(x, z, y);
         self.q = [0.0, (heading / 2.0).sin(), 0.0, (heading / 2.0).cos()];
-        self.p = [x + heading.sin() * self.cg[2], h + s.cg_height, z + heading.cos() * self.cg[2]];
+        self.p = [x + heading.sin() * self.cg[2], h + s.cg_height - s.drop, z + heading.cos() * self.cg[2]];
         self.v = [0.0; 3];
         self.w = [0.0; 3];
         for w in &mut self.wheels {
@@ -416,7 +421,7 @@ impl Car {
         self.q = [a * cz + b * sz, b * cz - a * sz, c * cz + d * sz, d * cz - c * sz];
         self.to_matrix();
         let up = self.dir([0.0, self.cg[1], self.cg[2]]);
-        self.p[1] = mid + up[1] + 0.01;
+        self.p[1] = mid + up[1] - self.spec.drop + 0.01;
         self.sample(world);
     }
 

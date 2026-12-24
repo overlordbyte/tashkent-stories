@@ -1,11 +1,12 @@
 //! Menus, settings and what is written over the picture while driving.
 
 use crate::garage::Garage;
-use crate::car::{COLOURS, KINDS, OWN_COLOUR, Mine, Numbers, Paused, Ride};
+use crate::car::{KINDS, Mine, Numbers, Paused, Ride};
 use crate::city::{Loading, Town};
 use crate::lan::{Guest, Net};
 use crate::look::{Level, Painted, Quality, Solid};
-use crate::missions::{hud::Show, save::som};
+use crate::missions::{hud::Show, save::{Save, som}};
+use crate::tuning::Trial;
 use crate::people::{Moves, Person, hero::{self, Me}, looks::{Looks, WHO}};
 use crate::update::{self, State as News, Update as Newer};
 use crate::view::{Bench, Chase, Pace};
@@ -28,13 +29,12 @@ pub enum Mode { #[default] Loading, Menu, Joining, Playing }
 
 #[derive(Resource, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
-pub struct Settings { pub name: String, pub colour: u8, /// which vehicle
-    pub car: u8, /// which character
+pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub look: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
     pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32, /// blood is shown
     pub blood: bool }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, car: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -46,7 +46,7 @@ pub fn folder() -> Option<PathBuf> {
     Some(dir)
 }
 impl Settings {
-    pub fn read() -> Self { folder().and_then(|d| std::fs::read(d.join("settings.json")).ok()).and_then(|b| serde_json::from_slice::<Settings>(&b).ok()).map(|mut s| { s.car %= KINDS.len() as u8; s }).unwrap_or_default() }
+    pub fn read() -> Self { folder().and_then(|d| std::fs::read(d.join("settings.json")).ok()).and_then(|b| serde_json::from_slice::<Settings>(&b).ok()).unwrap_or_default() }
     /// A full disk or a locked folder must not stop the game
     pub fn save(&self) {
         let Some(d) = folder() else { return };
@@ -62,14 +62,18 @@ enum Page { Main, Cars, Settings, Missions, Report, Update }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Colour(u8), Cars, Car(u8), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Blood, Bench, Update, Fetch, Stop }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Blood, Bench, Update, Fetch, Stop }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool }
 
+/// Something else fills the screen, such as the garage: the signs of the street are hidden, the mouse is free
+#[derive(Resource, Default)]
+pub struct Cover(pub bool);
+
 /// What the mouse does with a button
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Touch { None, Over, Pressed }
+pub enum Touch { None, Over, Pressed }
 
 fn touch(w: Query<&Window, With<PrimaryWindow>>, mouse: Res<ButtonInput<MouseButton>>, mut all: Query<(&ComputedNode, &UiGlobalTransform, &mut Touch)>) {
     let at = w.single().ok().and_then(Window::physical_cursor_position);
@@ -96,15 +100,14 @@ const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
 pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
 const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
 
-const GROUPS: [(&str, &[&str]); 4] = [("Yengil mashinalar", &["sedan", "hetchbek", "universal"]), ("Superkar, sport va kabriolet", &["superkar", "sport", "kabriolet"]), ("Krossover, jip va pikap", &["krossover", "jip", "pikap"]), ("Furgon, avtobus va yuk", &["miniven", "furgon", "avtobus", "yuk", "fura"])];
-fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
+pub fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }
 pub fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
 
 pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<Mode>()
+        app.init_state::<Mode>().init_resource::<Cover>()
             .insert_resource(Menu { page: Page::Main, edit: None, note: String::new(), fresh: true, found: Vec::new(), finder: None, since: 0.0, news: News::Nothing, told: false })
             .add_systems(Startup, (setup, hud_setup).chain())
             .add_systems(Update, (loading.run_if(in_state(Mode::Loading)), typing, keys, touch, clicks, news, search, joining.run_if(in_state(Mode::Joining)), link.run_if(in_state(Mode::Playing)), draw, hover).chain())
@@ -178,6 +181,8 @@ struct Game<'w, 's> {
     me: Option<Res<'w, Me>>,
     town: Res<'w, Town>,
     garage: ResMut<'w, Garage>,
+    save: ResMut<'w, Save>,
+    trial: ResMut<'w, Trial>,
     numbers: ResMut<'w, Numbers>,
     moves: Res<'w, Moves>,
     looks: ResMut<'w, Looks>,
@@ -198,7 +203,7 @@ impl Game<'_, '_> {
         self.clear();
         let look = self.settings.look.min(WHO.len() as u8 - 1);
         let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);
-        let heading = hero::enter(&mut self.commands, &self.town, &mut self.numbers, &self.moves, model, look, &self.settings, [x, z]);
+        let heading = hero::enter(&mut self.commands, &self.town, &mut self.numbers, &self.moves, model, look, &self.trial.own(&self.save), [x, z]);
         self.paused.0 = false;
         self.menu.edit = None;
         self.menu.fresh = true;
@@ -259,9 +264,8 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Host => g.host(),
             Act::Join(a) => g.join(*a),
             Act::JoinTyped => match shared::net::parse_address(&g.settings.address) { Some(a) => { g.settings.save(); g.join(a) } None => g.menu.note = "Manzilni yozing, masalan 192.168.1.10".into() },
-            Act::Colour(c) => { g.settings.colour = *c; g.settings.save(); }
             Act::Cars => g.menu.page = Page::Cars,
-            Act::Car(k) => { g.settings.car = *k; g.garage.get(*k); g.settings.save(); }
+            Act::Car(id) => { g.save.take(id); g.trial.car = None; let k = g.save.garage.own().kind(); g.garage.get(k); }
             Act::Look => { g.settings.look = (g.settings.look + 1) % WHO.len() as u8; let l = g.settings.look; g.looks.get(l, true); g.settings.save(); }
             Act::Edit(f) => g.menu.edit = Some(*f),
             Act::Settings => g.menu.page = Page::Settings,
@@ -326,7 +330,7 @@ fn link(mut g: Game, time: Res<Time<Real>>) {
     if link == Link::Closed { g.leave("O‘yin ochgan o‘yinchi chiqib ketdi"); } else if g.menu.since > 20.0 { g.leave("Aloqa uzildi"); }
 }
 
-fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, settings: Res<Settings>, paused: Res<Paused>, net: Res<Net>, bench: Res<Bench>, newer: Res<Newer>, missions: Res<Show>, face: Res<Face>, old: Query<Entity, With<MenuRoot>>, mut was: Local<(Option<Mode>, bool, bool)>) {
+fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, settings: Res<Settings>, paused: Res<Paused>, net: Res<Net>, bench: Res<Bench>, newer: Res<Newer>, missions: Res<Show>, save: Res<Save>, trial: Res<Trial>, face: Res<Face>, old: Query<Entity, With<MenuRoot>>, mut was: Local<(Option<Mode>, bool, bool)>) {
     let now = (Some(*mode.get()), paused.0, bench.on);
     if !menu.fresh && *was == now { return; }
     (*was, menu.fresh) = (now, false);
@@ -350,17 +354,12 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
             .with_children(|p| { p.spawn((Text::new(shown), font(&face, 19.0), TextColor(if text.is_empty() && !on { DIM } else { Color::WHITE }))); });
     };
 
-    // the last one is the vehicle's own colour
-    let paints = |p: &mut ChildSpawnerCommands| { p.spawn(Node { column_gap: px(8), ..default() }).with_children(|p| for i in (0..COLOURS.len() as u8).chain([OWN_COLOUR]) {
-        let c = crate::car::colour(settings.car, i);
-        p.spawn((Touch::None, Act::Colour(i), BackgroundColor(Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)), BorderColor::all(if settings.colour == i { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.2) }),
-            Node { width: px(if i == OWN_COLOUR { 60 } else { 40 }), height: px(32), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(3)), border_radius: BorderRadius::all(px(6)), ..default() }))
-            .with_children(|p| if i == OWN_COLOUR { p.spawn((Text::new("o‘zi"), font(&face, 13.0), TextColor(if c.to_be_bytes()[2] > 120 { Color::BLACK } else { Color::WHITE }))); });
-    }); };
+    let own = trial.own(&save);
+    let car = short(&KINDS[own.kind() as usize].entry.name);
 
     commands.spawn((MenuRoot, GlobalZIndex(20), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, padding: UiRect::left(percent(6)), ..default() })).with_children(|p| {
         p.spawn((BackgroundColor(PANEL), Node { width: px(match menu.page { Page::Report => 640, Page::Cars => 760, _ => 500 }), max_height: percent(94), flex_direction: FlexDirection::Column, padding: UiRect::all(px(28)), row_gap: px(10), border_radius: BorderRadius::all(px(12)), overflow: Overflow::clip(), ..default() })).with_children(|p| {
-            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Missions => "Missiyalar", Page::Cars => "Mashina tanlash", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "Tashkent Stories" }), font(&face, 38.0)));
+            p.spawn((Text::new(match menu.page { Page::Settings => "Sozlamalar", Page::Missions => "Missiyalar", Page::Cars => "Mashinalarim", Page::Report => "Tezlik natijasi", Page::Update => "Yangi versiya", _ if playing => "Pauza", _ => "Tashkent Stories" }), font(&face, 38.0)));
             match menu.page {
                 Page::Report => { small(p, bench.report.as_deref().unwrap_or("")); button(p, Act::Back, "Orqaga", None, true); }
                 Page::Update => {
@@ -384,18 +383,16 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     }
                 }
                 Page::Cars => {
-                    let k = KINDS[settings.car as usize].entry;
-                    small(p, &format!("Tanlangan: {}. {}", k.name, about(k)));
-                    for (title, types) in GROUPS {
-                        small(p, title);
-                        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(6), ..default() }).with_children(|p| for (i, k) in KINDS.iter().enumerate().filter(|k| types.contains(&k.1.entry.r#type.as_str())) {
-                            let on = i == settings.car as usize;
-                            p.spawn((Touch::None, Act::Car(i as u8), BackgroundColor(if on { ACCENT } else { ROW }), Node { height: px(31), padding: UiRect::horizontal(px(11)), align_items: AlignItems::Center, border_radius: BorderRadius::all(px(6)), ..default() }))
-                                .with_children(|p| { p.spawn((Text::new(short(&k.entry.name)), font(&face, 15.0), TextColor(if on { Color::BLACK } else { Color::WHITE }))); });
+                    let k = KINDS[own.kind() as usize].entry;
+                    small(p, &format!("Tanlangan: {}. {}. Raqami {}", short(&k.name), about(k), own.style().plate_spaced()));
+                    p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(6), ..default() }).with_children(|p| for c in &save.garage.cars {
+                        let (on, s) = (c.id == own.id, c.style());
+                        p.spawn((Touch::None, Act::Car(c.id.clone()), BackgroundColor(if on { ACCENT } else { ROW }), Node { height: px(36), padding: UiRect::horizontal(px(11)), align_items: AlignItems::Center, column_gap: px(9), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| {
+                            p.spawn((BackgroundColor(Color::srgb_u8(s.colour[0], s.colour[1], s.colour[2])), BorderColor::all(Color::srgba(0.5, 0.5, 0.5, 0.6)), Node { width: px(18), height: px(18), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() }));
+                            p.spawn((Text::new(short(&KINDS[c.kind() as usize].entry.name)), font(&face, 16.0), TextColor(if on { Color::BLACK } else { Color::WHITE })));
                         });
-                    }
-                    paints(p);
-                    if playing { small(p, "Tanlagan mashinangiz piyoda R tugmasi bilan chaqirganda keladi"); }
+                    });
+                    small(p, "Tanlagan mashinangiz piyoda R tugmasi bilan chaqirganda keladi. Yangi mashina, rang va tyuning shahardagi garajlarda: kichik xaritada feruza nuqta, eshigi oldida E tugmasi.");
                     button(p, Act::Back, "Tayyor", None, true);
                 }
                 Page::Settings => {
@@ -424,7 +421,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                         small(p, &format!("Do‘stlaringiz o‘yinni ro‘yxatda ko‘radi yoki shu manzilni yozadi: {}", if list.is_empty() { "tarmoq topilmadi".into() } else { list.join(", ") }));
                     }
                     button(p, Act::Resume, "Davom etish", None, true);
-                    button(p, Act::Cars, "Mashina", Some(short(&KINDS[settings.car as usize].entry.name)), false);
+                    button(p, Act::Cars, "Mashinalarim", Some(car.clone()), false);
                     button(p, Act::Missions, "Missiyalar", Some(som(missions.money)), false);
                     button(p, Act::Settings, "Sozlamalar", None, false);
                     button(p, Act::Leave, "Bosh menyu", None, false);
@@ -433,6 +430,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     small(p, "Qurol. 1 dan 6 gacha yoki g‘ildirak: tanlash. Q: olish va yashirish. O‘ng tugma: nishonga olish. Chap tugma: otish, urish, uloqtirish. R: o‘qlash. E: musht");
                     small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
                     small(p, "Missiyalar. E: gaplashish va harakat. X: missiyani to‘xtatish");
+                    small(p, "Garaj. E: eshigi oldida ichkariga kirish. Mashina sotib olish va tyuning o‘sha yerda");
                     small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
                 }
                 Page::Main => {
@@ -440,8 +438,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     small(p, "Ismingiz, qahramon va mashina");
                     entry(p, Field::Name, "Ism", &settings.name);
                     if !busy { let w = &WHO[settings.look as usize % WHO.len()]; button(p, Act::Look, "Qahramon", Some(format!("{}, {}", w.name.replace(['ʻ', 'ʼ'], "‘"), w.about.replace(['ʻ', 'ʼ'], "‘"))), false); }
-                    if !busy { button(p, Act::Cars, "Mashina", Some(short(&KINDS[settings.car as usize].entry.name)), false); }
-                    paints(p);
+                    if !busy { button(p, Act::Cars, "Mashinalarim", Some(car.clone()), false); }
                     if !busy {
                         if let Some(n) = newer.new() { button(p, Act::Update, "Yangi versiya chiqdi", Some(update::written(n.version)), false); }
                         button(p, Act::Host, "O‘yin ochish", Some("lokal tarmoq".into()), true);
@@ -461,7 +458,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
 
 fn hover(mut all: Query<(&Touch, &Act, &mut BackgroundColor), Changed<Touch>>) {
     for (i, act, mut c) in &mut all {
-        if matches!(act, Act::Colour(_) | Act::Edit(_)) || c.0 == ACCENT { continue; }
+        if matches!(act, Act::Edit(_)) || c.0 == ACCENT { continue; }
         c.0 = if *i == Touch::None { ROW } else { Color::srgba(1.0, 1.0, 1.0, 0.18) };
     }
 }
@@ -476,9 +473,9 @@ fn window(settings: Res<Settings>, bench: Res<Bench>, mut w: Query<&mut Window, 
     if (scale.0 - s).abs() > 0.01 { scale.0 = s; }
 }
 
-fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<crate::metro::Chart>, w: Query<&Window, With<PrimaryWindow>>, mut c: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<crate::metro::Chart>, cover: Res<Cover>, w: Query<&Window, With<PrimaryWindow>>, mut c: Query<&mut CursorOptions, With<PrimaryWindow>>) {
     let Ok(mut c) = c.single_mut() else { return };
-    let hold = *mode.get() == Mode::Playing && !paused.0 && !chart.open && w.single().is_ok_and(|w| w.focused);
+    let hold = *mode.get() == Mode::Playing && !paused.0 && !chart.open && !cover.0 && w.single().is_ok_and(|w| w.focused);
     if c.visible == hold { c.visible = !hold; c.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None }; }
 }
 
@@ -514,7 +511,7 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
     commands.spawn((Hud::Stats, Visibility::Hidden, GlobalZIndex(60), Text::new(""), font(&face, 15.0), shadow, Node { position_type: PositionType::Absolute, left: px(16), top: px(12), ..default() }));
 }
 
-fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: Option<Res<Me>>, net: Res<Net>, town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, guests: Query<&Guest>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover): (Res<Paused>, Res<Cover>), me: Option<Res<Me>>, net: Res<Net>, town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, guests: Query<&Guest>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut all: Query<(&Hud, Option<&mut Text>, Option<&mut Node>, &mut Visibility)>, mut stats: ResMut<Stats>, mut st: Local<(f32, u32, f32, f32, f32)>) {
     let stats = &mut stats.0;
     let (sum, n, worst, street, fps) = &mut *st;
@@ -529,7 +526,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: O
         (*sum, *n, *worst) = (0.0, 0, 0.0);
         t
     });
-    let playing = *mode.get() == Mode::Playing && !paused.0 && !bench.on;
+    let playing = *mode.get() == Mode::Playing && !paused.0 && !bench.on && !cover.0;
     let hero = me.as_ref().and_then(|m| people.get(m.hero).ok()).map(|p| &p.body);
     let car = me.as_ref().and_then(|m| m.rides).and_then(|e| cars.get(e).ok());
     let mine = car.and_then(|c| c.1).map(|m| &m.car);

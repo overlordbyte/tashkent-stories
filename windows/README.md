@@ -73,3 +73,16 @@ Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bil
 - Boshqa qismlar uchun: pul `missions::save::Save` da (`earn`, `spend`, keyin `write`). Suhbat paytida `Me.hold` qahramonni toʻxtatadi, `Chase.scene` kamerani oladi.
 - Tarmoqda har kim oʻz missiyasini oʻynaydi, missiya odamlari va mashinalari faqat uning oʻzida koʻrinadi.
 - Sinash: `--mission issiq-non` shu missiyadan boshlaydi, `--play` missiyalarni oʻzi oʻynaydi va jurnalga yozib boradi: `cargo run -- --alone --window 640x360 --quality 0 --mission ogrini-quv --play`. Nomlar: issiq-non, nahorgi-osh, poyezdga-ulgur, toy-torti, tungi-poyga, ogrini-quv, yashirin-kuzatuv.
+
+## Garaj
+
+Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida, narx va qoidalar saytdagi `public/city/garage/` bilan bir xil. `places.rs` garajlar joyi, `hall.rs` koʻchadagi bino va ichkari zal, `screen.rs` ekran va xaridlar, `keep.rs` oʻyinchining mashinalari (`missiyalar.json` ichidagi `garage` qismi, pul ham oʻsha faylda), `dress.rs` va `coat.wesl` boʻyoq, disk, oyna va spoyler koʻrinishi, `mod.rs` kirish, chiqish va kamera. Tyuningning tarmoqdan oʻtadigan qisqa yozuvi `shared/src/style.rs` da.
+
+- Oʻyinchi oq Cobalt bilan boshlaydi, qolganini missiya puliga oladi. Pauzadagi “Mashinalarim” sahifasida faqat uning oʻz mashinalari turadi. Koʻchadan olingan mashinani garajda rasmiylashtirish mumkin.
+- Zal shaharning 1500 m ostida quriladi, faqat ichkarida turganda bor. Garaj ochiq payt `ui::Cover` ekrandagi yozuvlarni yashiradi va qahramonni toʻxtatadi: yangi yozuv qoʻshsangiz, unga ham qarang.
+- Uzunligi 7 m dan katta mashina eshik oldiga sigʻmaydi, u eng yaqin yoʻlga chiqadi.
+- Saytdagi zirh bu yerda sotilmaydi, chunki mashinalar hali shikast olmaydi. Shikast qoʻshilganda `screen.rs` ga qoʻshiladi, saqlash faylida joyi (`armor`) bor.
+- Joylar 6 × 6 km markaz uchun tanlangan (“Markaz” saytdagi bilan bir xil). Shahar fayli oʻzgarsa, `garages_stand_on_free_ground` testi garaj devor, daraxt yoki yoʻl ustida qolmaganini tekshiradi. Yangi joyni `cargo test -p toshkent find_places -- --ignored --nocapture` topib beradi.
+- `VehicleState.style` tarmoq xabarini oʻzgartirdi: 0.1.3 bilan birga oʻynab boʻlmaydi, chiqarishdan oldin `MAGIC` oshirilishi kerak.
+- Zalning rasmlari saytdagi kod bilan chizilgan: `public/city/garage/room.js` oʻzgarsa, `node windows/tools/garage.mjs` ni ishga tushiring.
+- Sinash: `--garage 0..7` shu garaj ichidan, `--door 0..7` uning eshigi oldida mashinada boshlaydi, `--car nexia` sinash uchun boshqa mashina beradi (u oʻyinchiniki boʻlmaydi): `cargo run -- --alone --window 1280x720 --quality 1 --door 1 --car arslon`.

@@ -1,5 +1,6 @@
 //! Money and finished missions, kept in the player's own folder (`missiyalar.json`) in the shape that the site uses.
 
+use crate::tuning::keep::Keep;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -13,9 +14,13 @@ pub struct Done { pub times: u32, /// seconds
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
-pub struct Save { v: u32, pub money: u64, pub done: BTreeMap<String, Done>, pub failed: BTreeMap<String, u32>, /// what newer versions keep here
+pub struct Save { v: u32, pub money: u64, pub done: BTreeMap<String, Done>, pub failed: BTreeMap<String, u32>, /// the player's cars
+    #[serde(deserialize_with = "garage")] pub garage: Keep, /// what newer versions keep here
     #[serde(flatten)] rest: serde_json::Map<String, serde_json::Value>, #[serde(skip)] file: Option<PathBuf> }
-impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), rest: default(), file: None } } }
+impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), rest: default(), file: None } } }
+
+/// Trouble in the garage must not cost the player their money
+fn garage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Keep, D::Error> { serde_json::Value::deserialize(d).map(Keep::from_json) }
 
 impl Save {
     pub fn read(folder: Option<PathBuf>) -> Save {
@@ -66,7 +71,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("missions-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Save::read(Some(dir.clone()));
-        s.rest.insert("garage".into(), serde_json::json!({ "own": ["cobalt"] }));
+        s.rest.insert("later".into(), serde_json::json!({ "a": [1] }));
         s.earn("issiq-non", 200000, Some(140.0));
         s.earn("issiq-non", 100000, Some(120.0));
         assert!(!s.spend(300001) && s.spend(50000));
