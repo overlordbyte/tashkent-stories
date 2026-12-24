@@ -17,6 +17,7 @@ mod missions;
 mod pak;
 mod people;
 mod plate;
+mod posts;
 mod sound;
 mod synth;
 mod trouble;
@@ -96,7 +97,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
+        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());

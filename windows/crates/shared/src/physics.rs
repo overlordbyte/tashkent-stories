@@ -61,9 +61,23 @@ pub trait World {
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64;
     /// How far the kerb of a street stands above the ground there: only wheels feel it
     fn kerb_at(&self, _x: f64, _z: f64, _y: f64) -> f64 { 0.0 }
+    /// Trees, posts and fences that stand near a place, with the number of each
+    fn posts(&self, _x: f64, _z: f64, _r: f64, _f: &mut dyn FnMut(u32, &Post)) {}
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
 }
+
+/// Something thin that stands: the place of its foot, radius and height. `kind`: 0 fixed (thick trees, bollards), 1 thin tree, 2 traffic light,
+/// 3 lamp or wire post, 4 sign, 5 piece of a fence, 6 bin or bench, 7 hedge
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Post { pub x: f64, pub z: f64, pub r: f64, pub h: f64, pub kind: u8 }
+impl Post {
+    /// Joules that break it; 0: nothing does
+    pub fn cost(&self) -> f64 { if self.kind == 1 { 6e7 * self.r.powi(3) } else { [0.0, 0.0, 26000.0, 45000.0, 5000.0, 6000.0, 2500.0, 900.0][self.kind.min(7) as usize] } }
+}
+/// A car has broken a post: its number, how fast it was hit, and how the car goes on
+#[derive(Clone, Copy, Debug)]
+pub struct Fell { pub post: u32, pub speed: f64, pub v: V3 }
 
 /// How a vehicle drives, with its driver in it
 #[derive(Deserialize, Debug, Clone)]
@@ -355,6 +369,8 @@ pub struct Car {
     /// What traction control leaves of the torque, and how stiffly the driveline answers wheel speed
     cut_tc: f64,
     stiff: f64,
+    /// Posts this car has broken since the game last looked
+    pub felled: Vec<Fell>,
     /// Seconds for which a handbrake turn still has an effect
     slide: f64,
     /// How far this car can be drifted, 0 to 1, how much of a drift it is in now, the angle of the tail the hands hold, and whether the player keeps it going
@@ -422,7 +438,7 @@ impl Car {
         });
         let mut car = Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
-            impacts: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
+            impacts: Vec::new(), felled: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
             tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, air_time: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
@@ -452,6 +468,7 @@ impl Car {
         (self.drifty, self.drift, self.lean, self.drifting) = (s.drift(), 0.0, 0.0, false);
         self.air_time = 0.0;
         self.impacts.clear();
+        self.felled.clear();
         self.pops.clear();
         self.to_matrix();
         self.sample(world);
@@ -596,6 +613,54 @@ impl Car {
             self.p[0] += c.x - x;
             self.p[2] += c.z - zz;
             self.bounce([nx, 0.0, nz], arm, 0.38, f64::INFINITY, [0.0; 3]);
+        }
+    }
+
+    /// A blow stronger than a post can take breaks it: the car loses only what that cost, and `felled` tells the game to let it fall.
+    /// Anything else stops the car dead.
+    fn posts(&mut self, world: &dyn World) {
+        let s = self.spec;
+        let r = self.r;
+        let low = self.p[1] - self.cg[1];
+        if r[4] < 0.2 || low > 2.5 { return; }
+        let (hw, hl) = (s.width / 2.0 - 0.04, s.length / 2.0 - 0.04);
+        let (mut near, mut n) = ([(0u32, Post { x: 0.0, z: 0.0, r: 0.0, h: 0.0, kind: 0 }); 12], 0);
+        let felled = &self.felled;
+        world.posts(self.p[0], self.p[2], hl + 1.2, &mut |i, p| if n < near.len() && low <= p.h && !felled.iter().any(|f| f.post == i) { near[n] = (i, *p); n += 1; });
+        let k = 1.0 / r[2].hypot(r[8]).max(1e-9);
+        let (fx, fz, off) = (r[2] * k, r[8] * k, s.body_centre - self.cg[2]);
+        for (id, post) in &near[..n] {
+            let (dx, dz) = (post.x - self.p[0], post.z - self.p[2]);
+            let (a, b) = (dx * fx + dz * fz - off, dx * fz - dz * fx); // ahead of the middle of the body, and to its left
+            let (mut ta, mut tb) = (a.clamp(-hl, hl), b.clamp(-hw, hw));
+            let (mut na, mut nb) = (ta - a, tb - b);
+            let mut d = na.hypot(nb);
+            let mut deep = post.r - d;
+            if deep <= 0.0 { continue; }
+            if d < 1e-6 { // its middle is inside: out through the nearest side
+                if hl - a.abs() < hw - b.abs() { na = if a > 0.0 { -1.0 } else { 1.0 }; nb = 0.0; ta = -hl * na; deep = post.r + hl - a.abs(); }
+                else { nb = if b > 0.0 { -1.0 } else { 1.0 }; na = 0.0; tb = -hw * nb; deep = post.r + hw - b.abs(); }
+                d = 1.0;
+            }
+            (na, nb) = (na / d, nb / d);
+            let n = [fx * na + fz * nb, 0.0, fz * na - fx * nb];
+            let arm = [fx * (ta + off) + fz * tb, -0.05, fz * (ta + off) - fx * tb];
+            let vn = -dot(self.point_velocity(arm), n);
+            let (cost, m) = (post.cost(), self.effective_mass(n, arm));
+            let left = vn * vn - 2.0 * cost / m;
+            if cost > 0.0 && vn > 0.0 && left > 0.0 {
+                let j = m * (vn - left.sqrt());
+                self.kick([n[0] * j, 0.0, n[2] * j], arm);
+                if self.felled.len() < 32 { self.felled.push(Fell { post: *id, speed: vn, v: self.v }); }
+                if j / s.mass > 0.15 && self.impacts.len() < 16 {
+                    let l = self.local(arm);
+                    self.impacts.push(Impact { dv: j / s.mass, speed: vn, point: std::array::from_fn(|i| l[i] + self.cg[i]), dir: self.local(n), ground: false });
+                }
+            } else {
+                self.p[0] += n[0] * deep;
+                self.p[2] += n[2] * deep;
+                self.bounce(n, arm, 0.35, f64::INFINITY, [0.0; 3]);
+            }
         }
     }
 
@@ -1040,8 +1105,9 @@ impl Car {
         while self.acc >= H {
             if self.tick % SAMPLE == 0 {
                 self.walls(world);
+                self.posts(world);
                 self.sample(world);
-            } else if self.tick % 2 == 0 && self.speed().abs() > 55.0 { self.walls(world); } // above 200 km/h a lamp post passes in a few milliseconds
+            } else if self.tick % 2 == 0 && self.speed().abs() > 55.0 { self.walls(world); self.posts(world); } // above 200 km/h a lamp post passes in a few milliseconds
             self.substep(&ctl);
             self.tick += 1;
             self.acc -= H;
@@ -1095,6 +1161,37 @@ mod tests {
     fn sports_cars_drift_and_others_only_slide_for_a_moment() {
         for id in ["arslon", "lochin", "suvori", "burgut", "alp", "ajdar", "tofon", "humo", "semurg", "yashin"] { let (t, v) = drift(id); assert!(t > 2.6 && v > 25.0, "{id}: {t:.1} s, {v:.0} km/h"); }
         for id in ["cobalt", "tico", "nexia", "chinor", "qoplon", "bus", "samosval"] { let (t, _) = drift(id); assert!(t < 0.7, "{id}: {t:.1} s"); }
+    }
+
+    struct Stands { post: Post, up: bool }
+    impl World for Stands {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn posts(&self, _: f64, _: f64, _: f64, f: &mut dyn FnMut(u32, &Post)) { if self.up { f(0, &self.post); } }
+    }
+
+    #[test]
+    fn a_thick_tree_stops_a_car_and_a_post_falls() {
+        let hit = |id: &str, kind: u8, r: f64, kmh: f64| {
+            let mut w = Stands { post: Post { x: 0.3, z: 20.0, r, h: 6.0, kind }, up: true };
+            let mut c = Car::new(&w, &car(id).spec, 0.0, 10.0, 0.0);
+            c.launch(kmh / 3.6);
+            let (mut fell, mut dv) = (false, 0.0f64);
+            for _ in 0..90 {
+                c.step(&w, 1.0 / 60.0, &Controls::default());
+                if c.felled.pop().is_some() { (fell, w.up) = (true, false); }
+                for i in c.impacts.drain(..) { dv = dv.max(i.dv); }
+            }
+            (fell, dv, length(c.v) * 3.6)
+        };
+        let (fell, dv, v) = hit("cobalt", 0, 0.3, 60.0);
+        assert!(!fell && dv > 14.0 && v < 15.0, "tree: {dv:.1} m/s, goes on at {v:.0} km/h");
+        let (fell, dv, v) = hit("cobalt", 3, 0.12, 60.0);
+        assert!(fell && (1.5..5.0).contains(&dv) && v > 40.0, "lamp: {dv:.1} m/s, goes on at {v:.0} km/h");
+        assert!(!hit("cobalt", 3, 0.12, 20.0).0, "a lamp stands a slow blow");
+        assert!(hit("bus", 3, 0.12, 20.0).0, "but not from a bus");
+        assert!(hit("tico", 4, 0.04, 30.0).0 && hit("tico", 7, 0.4, 25.0).0);
     }
 
     /// A ramp 30 m long and 3 m high that ends in the air

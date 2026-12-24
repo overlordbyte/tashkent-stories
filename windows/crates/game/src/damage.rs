@@ -57,7 +57,7 @@ pub struct Noises(pub Vec<(Bang, Vec3, f32, f32)>);
 
 /// For trying it out: seconds and what happens to the player's own car then: "6:hit 9:pop 12:burn 20:boom 25:mend"
 #[derive(Resource, Default)]
-pub struct Trouble(Vec<(f32, String)>);
+pub struct Trouble(pub Vec<(f32, String)>);
 impl Trouble { pub fn read(s: &str) -> Trouble { Trouble(s.split_whitespace().filter_map(|p| { let (t, k) = p.split_once(':')?; Some((t.parse().ok()?, k.into())) }).collect()) } }
 
 pub struct DamagePlugin;
@@ -82,7 +82,7 @@ pub fn work(time: Res<Time>, eye: Res<Eye>, me: Res<Me>, mut net: ResMut<Net>, m
     if let Some(own) = me.drives && let Ok((_, ride, Some(mut m), _, _, _, mut d)) = cars.get_mut(own) {
         for (t, k) in &mut plan.0 {
             *t -= dt;
-            if *t > 0.0 || k.is_empty() { continue; }
+            if *t > 0.0 || k.is_empty() || k.starts_with("ram") { continue; } // posts.rs does those
             let e = KINDS[ride.kind as usize].entry;
             let front = [0.35, 0.6, (e.spec.body_centre + e.spec.length / 2.0) as f32];
             match std::mem::take(k).as_str() {
