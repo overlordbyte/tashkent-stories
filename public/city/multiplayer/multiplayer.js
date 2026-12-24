@@ -18,8 +18,12 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   line = connect(url, (d) => {
     if (d.t === 's') { const now = performance.now(); for (const s of d.l) if (names.has(s[0])) ghosts.receive(s, names.get(s[0]), now); }
     else if (d.t === 'm') { where.clear(); for (const [id, x, z, wanted] of d.l) if (id !== me?.id) where.set(id, { x, z, wanted }); panel.refresh(); }
-    else if (d.t === 'hi') { me = { id: d.id, name: d.name }; last = ''; clear(); for (const [id, name] of d.players) names.set(id, name); panel.online(me.name); }
-    else if (d.t === 'join') { names.set(d.id, d.name); panel.note(`${d.name} shaharga kirdi`); panel.refresh(); }
+    else if (d.t === 'hi') { // the same id again: only the line is new, so everybody I see stays where they are
+      const same = me?.id === d.id, here = new Map(d.players); me = { id: d.id, name: d.name }; last = '';
+      if (same) { for (const id of [...names.keys()]) if (!here.has(id)) { names.delete(id); where.delete(id); ghosts.remove(id); } } else clear();
+      for (const [id, name] of here) names.set(id, name); if (same) panel.refresh(); else panel.online(me.name);
+    }
+    else if (d.t === 'join') { const known = names.has(d.id); names.set(d.id, d.name); if (!known && !d.quiet) panel.note(`${d.name} shaharga kirdi`); panel.refresh(); }
     else if (d.t === 'left') { const n = names.get(d.id); names.delete(d.id); where.delete(d.id); ghosts.remove(d.id); if (n) panel.note(`${n} chiqib ketdi`); panel.refresh(); }
     else if (d.t === 'c') panel.said(d.id === me?.id ? me.name : names.get(d.id) || '?', d.m, d.id === me?.id);
     else if (d.t === 'shot') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playShot?.(g.person, d); }
@@ -68,8 +72,10 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     };
   }
   const paint = (c) => { if (!c.color) return null; const s = '#' + new THREE.Color(c.color).getHexString(); return /^#[0-9a-f]{6}$/.test(s) ? s : null; };
+  // Nobody within sight: the others only need my place for their map, once a second.
+  const company = () => { const p = (game.hero || game.car).position; for (const o of where.values()) if (Math.hypot(o.x - p.x, o.z - p.z) < 600) return true; return ghosts.list.size > 0; };
   const ticker = setInterval(() => { // on a timer, so others still see me while my map is open
-    if (!me || !game.started || !game.car) return; const s = state(), key = JSON.stringify(s), now = performance.now(); if (key === last && now - lastT < 1000) return; last = key; lastT = now; line.send({ t: 's', k: Math.round(now), ...s });
+    if (!me || !game.started || !game.car) return; const s = state(), key = JSON.stringify(s), now = performance.now(); if (now - lastT < (key === last || !company() ? 990 : 0)) return; last = key; lastT = now; line.send({ t: 's', k: Math.round(now), ...s });
   }, 1000 / 15);
 
   // ---------- everybody starts at the same spot, and "go to" lands next to somebody: move to a place where nobody

@@ -41,13 +41,27 @@ Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayl
 - Zaxira: `docker compose exec -T db pg_dump -U toshkent toshkent > zaxira.sql`
 
 ## Birga oʻynash
-- `live/server.mjs`: WebSocket xizmati. Oʻyinchilar joyi, mashinasi va suhbat shu orqali oʻtadi, bazaga hech narsa yozilmaydi. Ism akkauntdan olinadi, akkauntsiz oʻyinchi "Mehmon 123" boʻladi.
+- `live/city.mjs`: birga oʻynash qoidalari. Uni Dockerda `live/server.mjs`, Vercelda `app/api/ws` ishga tushiradi. `live/bus.mjs`: Vercelda bir nechta nusxa ishlasa, ularni PostgreSQL (LISTEN/NOTIFY) orqali bogʻlaydi. Oʻyinchilar joyi, mashinasi va suhbat shu orqali oʻtadi, bazaga hech narsa yozilmaydi. Ism akkauntdan olinadi, akkauntsiz oʻyinchi "Mehmon 123" boʻladi.
 - `public/city/multiplayer/`: oʻyin tomoni. `app/api/live` brauzerga xizmat manzilini aytadi.
 - Bitta kompyuterda sinash: http://localhost:3000 ni ikkita oynada oching.
 - Bir xil Wi-Fi dagi doʻstingiz bilan: u brauzerida `http://KOMPYUTERINGIZ-IP:3000` ni ochadi (Windowsda IP: `ipconfig`). Brandmauer 3000 va 3001 portlarga ruxsat bersin.
 - Hozircha har bir oʻyinchining koʻchasidagi begona mashinalar va piyodalar oʻziniki, boshqalarga koʻrinmaydi.
 
-## Internetga chiqarishdan oldin
+## Vercelga chiqarish
+Uchala qism (sayt, baza, birga oʻynash) Vercelda ishlaydi, boshqa server kerak emas.
+
+1. vercel.com da shu repodan yangi loyiha oching. Sozlamalarni oʻzgartirish shart emas: `vercel.json` bor, hudud Frankfurt.
+2. Loyihada Storage boʻlimidan Neon (Postgres) qoʻshing, hududi Frankfurt, va loyihaga ulang. U `DATABASE_URL` va `DATABASE_URL_UNPOOLED` ni oʻzi yozadi.
+3. Loyihani qayta deploy qiling (Redeploy): oʻzgaruvchilar faqat yangi deployda koʻrinadi. Jadvallar birinchi soʻrovda oʻzi yaratiladi.
+
+Shundan keyin `main` ga har push yangi versiyani chiqaradi.
+
+- Bazasiz ham ochiladi, lekin akkauntsiz, va oʻyinchilar bir-birini har doim ham koʻrmaydi.
+- Bepul tarifda ulanish 5 daqiqada uziladi, shuning uchun brauzer undan oldin yangisiga oʻtadi, oʻyinchi buni sezmaydi.
+- Bepul tarifda oyiga 360 GB-soat xotira bor. Kamida bitta oʻyinchi onlayn turgan har soat 2 GB-soat oladi, yaʼni oyiga taxminan 180 soat.
+- Bepul (Hobby) tarif faqat notijorat loyihalar uchun.
+
+## Oʻz serveringizda internetga chiqarishdan oldin
 - Birga oʻynash uchun proksi `/live` ni 3001-portga WebSocket sifatida uzatsin (Host oʻzgarmasin), `.env` da `LIVE_URL=wss://SAYT/live` va `TRUST_PROXY=1` boʻlsin. Oʻyin sahifasi xizmatdan boshqa domenda boʻlsa, `LIVE_ORIGINS=https://SAYT` ham kerak.
 - `.env` da `PGPASSWORD` ni almashtiring. Baza birinchi marta yaratilgandan keyin parol oʻzi almashmaydi.
 - Oʻyin oldiga HTTPS beradigan proksi qoʻying va u `X-Forwarded-Proto` yuborsin.

@@ -22,7 +22,7 @@ FROM node:24-alpine AS live
 WORKDIR /app/live
 ENV NODE_ENV=production
 COPY --from=live-deps /app/live/node_modules ./node_modules
-COPY live/package.json live/server.mjs ./
+COPY live/package.json live/*.mjs ./
 USER node
 EXPOSE 3001
 CMD ["node", "server.mjs"]
