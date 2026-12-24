@@ -24,6 +24,7 @@ mod tuning;
 mod ui;
 mod update;
 mod view;
+mod way;
 mod warm;
 
 use bevy::log::LogPlugin;

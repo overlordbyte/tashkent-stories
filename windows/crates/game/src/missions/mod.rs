@@ -35,7 +35,7 @@ pub struct Trial { pub id: Option<String>, pub play: bool }
 pub struct MissionsPlugin;
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(minimap::MapPlugin).add_audio_source::<chime::Chime>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().insert_resource(Save::read(crate::ui::folder()))
+        app.add_plugins(minimap::MapPlugin).add_audio_source::<chime::Chime>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().init_resource::<crate::way::Way>().insert_resource(Save::read(crate::ui::folder()))
             .add_systems(Startup, marks::setup)
             .add_systems(Update, begin.run_if(resource_added::<Town>))
             .add_systems(Update, play.run_if(resource_exists::<Missions>).after(People::Think).before(People::Move).before(crate::arms::Control))
@@ -88,14 +88,15 @@ enum Out { Stay, Next, Lose(&'static str) }
 #[derive(Resource, Default)]
 pub struct Missions {
     story: Arc<Story>, nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
-    goal: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, trial: Tester,
+    goal: Option<[f64; 2]>, /// a place asked for from outside, see way.rs
+    wish: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, trial: Tester,
 }
 impl Default for Story { fn default() -> Self { Story { places: default(), missions: Vec::new() } } }
 
 fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 pub fn metres(d: f64) -> String { if d > 950.0 { format!("{:.1} km", d / 1000.0).replace('.', ",") } else { format!("{:.0} m", ((d / 10.0).round() * 10.0).max(10.0)) } }
 
-fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, mode: Res<State<Mode>>, mut trial: ResMut<Trial>) {
+fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way): (Res<State<Mode>>, Res<crate::way::Way>), mut trial: ResMut<Trial>) {
     let m = &mut *m;
     let Some((hero, drives, own, hold)) = s.me.as_ref().map(|me| (me.hero, me.drives, me.own, me.hold)) else { if m.open { m.close(&mut s, &mut show); } return };
     if *mode.get() != Mode::Playing { return; }
@@ -115,7 +116,7 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     m.waiting(&mut s, now, &mut show);
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);
-    m.guide(now, &mut show);
+    m.guide(now, &way, &mut show);
     if trial.play { m.test(&mut s, now, &show); }
     let still = s.cover.0 || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
     if hold != still && let Some(me) = &mut s.me { me.hold = still; }
@@ -280,10 +281,12 @@ impl Missions {
 
     fn lead(&mut self, to: Option<[f64; 2]>) { (self.goal, self.way, self.along, self.wait) = (to, None, None, 0.0); }
 
-    fn guide(&mut self, now: Now, show: &mut Show) {
+    fn guide(&mut self, now: Now, way: &crate::way::Way, show: &mut Show) {
         show.guide = None;
         show.route.clear();
-        let Some(goal) = self.goal else { return };
+        let wish = way.wish().filter(|_| self.run.is_none());
+        if wish != self.wish { (self.wish, self.way, self.along, self.wait) = (wish, None, None, 0.0); }
+        let Some(goal) = wish.or(self.goal) else { return };
         self.wait -= now.dt;
         let (at, heading) = match now.car.filter(|_| now.seated) { Some(c) => (c.at, Some(c.heading)), None => (now.at, None) };
         if (self.way.is_none() || self.off > 1.6) && self.wait <= 0.0 { (self.wait, self.off) = (1.5, 0.0); self.way = self.nav.route([at.x, at.z], heading, goal, 2); }
