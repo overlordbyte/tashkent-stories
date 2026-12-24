@@ -45,11 +45,17 @@ impl Plugin for MissionsPlugin {
     }
 }
 
+/// The streets, for whoever has to find a way
+#[derive(Resource)]
+pub struct Ways(pub Arc<Nav>);
+
 fn begin(mut commands: Commands, town: Res<Town>) {
     let c = &town.city;
     let nav = Nav::new(include_bytes!("../../../../../public/city/missions/roads.bin"), c.low.map(|v| v + 8.0), c.high.map(|v| v - 8.0));
     commands.insert_resource(minimap::Streets::draw(&nav, c.low, c.high));
-    commands.insert_resource(Missions { story: Arc::new(Story::new(c.low, c.high)), nav: Arc::new(nav), ..default() });
+    let nav = Arc::new(nav);
+    commands.insert_resource(Ways(nav.clone()));
+    commands.insert_resource(Missions { story: Arc::new(Story::new(c.low, c.high)), nav, ..default() });
 }
 
 /// Somebody who waits with a task
@@ -95,7 +101,7 @@ impl Default for Story { fn default() -> Self { Story { places: default(), missi
 fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 pub fn metres(d: f64) -> String { if d > 950.0 { format!("{:.1} km", d / 1000.0).replace('.', ",") } else { format!("{:.0} m", ((d / 10.0).round() * 10.0).max(10.0)) } }
 
-fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, mode: Res<State<Mode>>, mut trial: ResMut<Trial>) {
+fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, mode: Res<State<Mode>>, mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
     let m = &mut *m;
     let Some((hero, drives, own, hold)) = s.me.as_ref().map(|me| (me.hero, me.drives, me.own, me.hold)) else { if m.open { m.close(&mut s, &mut show); } return };
     if *mode.get() != Mode::Playing { return; }
@@ -111,7 +117,8 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     if let Some(r) = trial.id.take_if(|_| true) { info!("begins with mission {r}"); }
     m.input(&mut s, &mut save, now, &mut show, trial.play);
     m.speak(&mut s, &save, now, &mut show);
-    m.after(&mut s, &save, now, &mut show);
+    // an arrest ends the mission; the panel waits until they have let go
+    if police.holds() { m.lose(&mut s, &mut save, now, &mut show, "Politsiya sizni ushladi"); } else { m.after(&mut s, &save, now, &mut show); }
     m.waiting(&mut s, now, &mut show);
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);

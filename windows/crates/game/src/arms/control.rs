@@ -113,7 +113,7 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
     (hand.eye, hand.ahead) = (camera.translation, *camera.forward());
     let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, ..default() }; return };
     let f = &mut *f;
-    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !hand.held; // the click that ends a talk is no shot
+    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !me.caught && !hand.held; // the click that ends a talk is no shot
     hand.held = me.hold;
     hand.list -= dt;
 

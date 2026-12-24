@@ -38,7 +38,7 @@ use trace::{Field, Met, Part, Shells, Skin, What, chest, floor, world};
 pub struct ArmsPlugin;
 impl Plugin for ArmsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Shells>().init_resource::<Blood>().init_resource::<Throws>()
+        app.add_message::<Violence>().init_resource::<Shells>().init_resource::<Blood>().init_resource::<Throws>()
             .configure_sets(Update, (Control.after(People::Think).before(People::Move), Fight.in_set(People::After).after(People::Move).before(crate::view::Chased)))
             .add_systems(Update, (brawl, faces).chain().in_set(Control))
             .add_systems(Update, fight.in_set(Fight)).add_systems(Update, warm);
@@ -53,7 +53,11 @@ impl Plugin for ArmsPlugin {
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Control;
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
-struct Fight;
+pub struct Fight;
+
+/// Somebody fires a gun (`to` is None) or hurts somebody else: the police want to know
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Violence { pub by: Entity, pub to: Option<Entity>, pub dead: bool }
 
 /// What is left in a weapon, and beside it
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,7 +147,7 @@ struct Stage<'w, 's> {
     fx: ResMut<'w, Fx>, blood: ResMut<'w, Blood>, ears: ResMut<'w, Ears>, models: ResMut<'w, Models>, things: Things<'w, 's>, hand: ResMut<'w, Hand>, post: ResMut<'w, link::Post>,
     streets: ResMut<'w, crate::traffic::Streets>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>,
     people: Query<'w, 's, (Entity, &'static mut Person, Option<&'static mut Fighter>, Option<&'static mut Passer>, Option<&'static Guest>)>,
-    rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>,
+    rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, violence: MessageWriter<'w, Violence>,
 }
 
 enum Do { Say(Say), Brass, Shoot, Toss, Land(Blow) }
@@ -294,6 +298,7 @@ impl Stage<'_, '_> {
         h.kick(w.kick / 0.017 * if w.grip == Some(Grip::Pistol) { 1.0 } else { 0.75 });
         self.fx.muzzle(from, dir, w.flash);
         self.ears.say(Say::Shot(id), from);
+        if told.is_none() { self.violence.write(Violence { by: who, to: None, dead: false }); }
         if w.pump { f.later.extend([(0.23, id, Later::Say(Say::Slide)), (0.3, id, Later::Brass)]); } else if w.cycle { f.later.extend([(0.52, id, Later::Say(Say::Slide)), (0.52, id, Later::Brass)]); } else if w.shell.is_some() { f.later.push((0.0, id, Later::Brass)); }
         let wide = (w.spread + if w.hip > 0.0 && !f.scoped && mine { w.hip } else { 0.0 } + f.bloom + (speed * 0.006).min(0.03)) * f.spread;
         let seed = told.map_or_else(|| (self.fx.dice.roll() * 16777215.0) as u32 | 1, |t| t.3);
@@ -357,6 +362,7 @@ impl Stage<'_, '_> {
         let damage = (damage.min(100.0) * 10.0).round() / 10.0;
         if let Ok((_, p, _, _, Some(g))) = self.people.get(who) {
             if !p.body.alive { return 0; }
+            if by != who { self.violence.write(Violence { by, to: Some(who), dead: false }); }
             self.post.tell(Some(g.key.owner), Deed::Hit { to: g.key.number, part: part as u8, weapon: id, damage, push, dir: d.to_array(), at: at.to_array() });
             return 1;
         }
@@ -373,6 +379,7 @@ impl Stage<'_, '_> {
         p.body.hit(d, at.as_dvec3(), push);
         if bleeds { self.blood.drip(who, at, damage); }
         let dead = !p.body.alive;
+        if by != who { self.violence.write(Violence { by, to: Some(who), dead }); }
         if dead { if bleeds { self.blood.dying(who, 60.0); } return 2; }
         if p.body.mode == Mode::Walk {
             if w.throws.is_some() { let k = push / w.push; if k > 0.25 { p.body.knock(d * 5.0 * k); } }

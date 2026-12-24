@@ -36,12 +36,12 @@ use std::num::NonZero;
 /// --fight "2:arm,9 3:aim 4:fire 5:rest" (weapon by number, aim on and off, trigger; also load, punch, face, car, look,YAW,PITCH, kerb,M and street,M to go to a vehicle),
 /// --tour STATION,STOPS,SIT (rides the metro by itself: number of the station, how many stops, 1 to sit down; 0 stops only stands on the platform),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars)
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
-    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None);
+    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None);
     let (mut trial, mut shop) = (missions::Trial::default(), tuning::Trial::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -69,6 +69,7 @@ fn main() {
             "--play" => trial.play = true,
             "--tries" => { value(); }
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
+            "--cruise" => cruise = value().parse().ok(),
             "--stats" => stats = true,
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {
@@ -86,7 +87,7 @@ fn main() {
         present_mode: PresentMode::AutoNoVsync, desired_maximum_frame_latency: NonZero::new(1), ..default()
     };
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,bevy_render::renderer=info,wgpu=error,naga=warn".into(), custom_layer: trouble::journal, ..default() })
+    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,toshkent::police=debug,bevy_render::renderer=info,wgpu=error,naga=warn".into(), custom_layer: trouble::journal, ..default() })
         .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(trouble::drawing())), ..default() }))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
@@ -107,6 +108,7 @@ fn main() {
     app.insert_resource(trial);
     app.insert_resource(shop);
     app.world_mut().resource_mut::<police::Police>().trial = stars;
+    if let Some(kmh) = cruise { app.insert_resource(police::Tour::new(kmh)); }
     app.add_systems(Update, plate::put_on);
     traffic::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });

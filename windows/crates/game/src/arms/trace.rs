@@ -80,7 +80,7 @@ impl Shells {
         let k = kind as usize % KINDS.len();
         if self.ready.len() < KINDS.len() { self.ready.resize_with(KINDS.len(), || None); self.coming.resize_with(KINDS.len(), || None); }
         if self.ready[k].is_some() { return; }
-        let t = self.coming[k].get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async move { triangles(&KINDS[k].entry.id) }));
+        let t = self.coming[k].get_or_insert_with(|| AsyncComputeTaskPool::get().spawn(async move { triangles(KINDS[k].entry.file()) }));
         if let Some(s) = block_on(poll_once(t)) { (self.ready[k], self.coming[k]) = (Some(s), None); }
     }
 }

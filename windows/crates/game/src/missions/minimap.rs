@@ -101,6 +101,9 @@ fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res
     for k in &marks { if k.blip { blip(k.at, if k.r == 4.0 { 0.035 } else { 0.055 }, k.colour); } }
     if car.is_none() && let Ok(r) = rides.get(me.own) { blip(r.vehicle.place.as_vec3().xz(), 0.04, 0x9fc4ff); }
     for (p, near) in visit.map(at) { if near { blip(p, 0.05, 0x2fb2bd); } }
+    // patrols with their lights on, red and blue in turn
+    let flash = if time.elapsed_secs() % 0.6 < 0.3 { 0xff4a3d } else { 0x4d8dff };
+    for r in &rides { if r.siren && Some(r.vehicle.place) != car.map(|c| c.vehicle.place) { blip(r.vehicle.place.as_vec3().xz(), 0.045, flash); } }
     for g in &guests { if !g.remote { continue; } blip(g.body.place.as_vec3().xz(), 0.045, WHITE); }
     (n.me.y, n.me.z) = (pieces as f32, count as f32);
 }

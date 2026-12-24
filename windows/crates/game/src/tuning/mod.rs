@@ -108,7 +108,7 @@ fn hint(visit: Res<Visit>, mut me: ResMut<Me>) {
 struct Scene<'w, 's> {
     commands: Commands<'w, 's>, meshes: ResMut<'w, Assets<Mesh>>, store: ResMut<'w, Assets<Solid>>, decor: Option<Res<'w, Decor>>, quality: Res<'w, Quality>, sky: Res<'w, SkyLight>, numbers: ResMut<'w, Numbers>, town: Res<'w, Town>, trial: ResMut<'w, Trial>,
     camera: Query<'w, 's, Entity, With<Camera3d>>, sun: Query<'w, 's, &'static mut Visibility, (With<Sun>, Without<Curtain>)>, rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, people: Query<'w, 's, &'static mut Person>,
-    chase: ResMut<'w, Chase>, chimes: ResMut<'w, Chimes>, money: ResMut<'w, Show>,
+    chase: ResMut<'w, Chase>, chimes: ResMut<'w, Chimes>, money: ResMut<'w, Show>, police: Res<'w, crate::police::Police>,
 }
 #[derive(SystemParam)]
 struct Hands<'w, 's> {
@@ -171,6 +171,7 @@ fn step(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, miss
 impl Visit {
     /// Outside: is there a door, and does the player want to go in
     fn street(&mut self, me: &Me, hero: Entity, s: &mut Scene, h: &mut Hands, missions: Option<&Missions>) {
+        if me.caught { return; }
         let Ok(mut person) = s.people.get_mut(hero) else { return };
         let b = &mut person.body;
         if let Some(i) = s.trial.garage.filter(|_| b.mode == Moving::Walk) {
@@ -186,7 +187,7 @@ impl Visit {
         let Some(i) = self.door else { return };
         if !(h.keys.just_pressed(KeyCode::KeyE) || h.pads.iter().any(|g| g.just_pressed(GamepadButton::DPadRight))) { return; }
         h.keys.clear_just_pressed(KeyCode::KeyE);
-        let no = if missions.is_some_and(Missions::busy) { Some("Missiya vaqtida garaj yopiq") } else if ride.is_some_and(|(_, r, _)| r.people[1..].iter().any(Option::is_some)) { Some("Avval yo‘lovchi tushsin") } else { None };
+        let no = if missions.is_some_and(Missions::busy) { Some("Missiya vaqtida garaj yopiq") } else if s.police.stars > 0 { Some("Avval politsiyadan qutuling") } else if ride.as_ref().is_some_and(|(_, r, _)| KINDS[r.kind as usize].entry.police()) { Some("Garaj politsiya mashinasini olmaydi") } else if ride.is_some_and(|(_, r, _)| r.people[1..].iter().any(Option::is_some)) { Some("Avval yo‘lovchi tushsin") } else { None };
         if let Some(t) = no { self.say = Some((t, 3.5)); s.chimes.0.push(Tune::No); } else { self.stage = Stage::Closing(i); s.chimes.0.push(Tune::Tap); }
     }
 

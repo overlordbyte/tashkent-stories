@@ -2,7 +2,7 @@
 
 use super::Police;
 use crate::car::Paused;
-use crate::ui::{Face, Mode, font};
+use crate::ui::{Cover, Face, Mode, font};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -34,25 +34,28 @@ fn star() -> Image {
 fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Image>>) {
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.04, 0.12, 0.85) };
     let star = images.add(star());
+    // under the money; the middle belongs to the missions and the metro
+    let right = |top: f32| Node { position_type: PositionType::Absolute, right: px(36), top: px(top), max_width: px(430), justify_content: JustifyContent::End, column_gap: px(3), ..default() };
     let wide = |top: Val| Node { position_type: PositionType::Absolute, width: percent(100), top, justify_content: JustifyContent::Center, column_gap: px(5), ..default() };
+    let end = TextLayout::justify(Justify::End);
     let middle = TextLayout::justify(Justify::Center);
     commands.spawn((Part::Dark, Visibility::Hidden, GlobalZIndex(4), BackgroundColor(Color::NONE), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
     commands.spawn((Part::Root, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
-        p.spawn(wide(px(18))).with_children(|p| for i in 0..5 {
+        p.spawn(right(84.0)).with_children(|p| for i in 0..5 {
             // a dark copy a little larger lies underneath
             p.spawn((Part::Star(i), Visibility::Hidden, ImageNode::new(star.clone()).with_color(Color::srgba(0.04, 0.08, 0.18, 0.6)), Node { width: px(34), height: px(34), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
                 p.spawn((Part::Star(i + 10), Visibility::Inherited, ImageNode::new(star.clone()), Node { width: px(26), height: px(26), ..default() }));
             });
         });
-        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, middle, wide(px(56))));
-        p.spawn((Part::Say, Text::new(""), font(&face, 22.0), shadow, middle, wide(px(92))));
+        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, end, right(122.0)));
+        p.spawn((Part::Say, Text::new(""), font(&face, 20.0), shadow, end, right(148.0)));
         p.spawn((Part::Title, Text::new(""), font(&face, 64.0), shadow, middle, wide(percent(36))));
         p.spawn((Part::Note, Text::new(""), font(&face, 22.0), shadow, middle, wide(percent(52))));
     });
 }
 
-fn show(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, police: Res<Police>, mut parts: Query<(&Part, &mut Visibility, Option<&mut Text>, Option<&mut ImageNode>, Option<&mut BackgroundColor>, &mut Node)>) {
-    let on = *mode.get() == Mode::Playing && !paused.0;
+fn show(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover): (Res<Paused>, Res<Cover>), police: Res<Police>, mut parts: Query<(&Part, &mut Visibility, Option<&mut Text>, Option<&mut ImageNode>, Option<&mut BackgroundColor>, &mut Node)>) {
+    let on = *mode.get() == Mode::Playing && !paused.0 && !cover.0;
     let own = police.stars;
     let (stars, lost) = if own > 0 { (own, police.searching()) } else { (police.driver, false) };
     let blink = lost && time.elapsed_secs() % 0.7 > 0.35;

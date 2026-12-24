@@ -64,7 +64,7 @@ fn round(me: Vec2, goal: Vec2, mut blocks: Vec<Block>, free: impl Fn(Vec2) -> bo
         let (p, d) = left.swap_remove(i);
         if d >= cost || d == f32::MAX { break; }
         let a = p.distance(me);
-        if a > 0.2 && d + a < cost && open(me, p) { cost = d + a; best = Some(p); }
+        if a > 0.04 && d + a < cost && open(me, p) { cost = d + a; best = Some(p); }
         for q in &mut left { let v = d + p.distance(q.0); if v < q.1 && open(p, q.0) { q.1 = v; } }
     }
     best

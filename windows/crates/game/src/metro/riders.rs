@@ -4,7 +4,7 @@
 use super::{Aboard, Here, Rides};
 use crate::city::{Eye, Town};
 use crate::look::{Level, Quality};
-use crate::people::{Dice, Moves, People, Person, body::{Mode, Pace, STREET, Want}, crowd, hero::Me, looks::{Looks, WHO}, spawn};
+use crate::people::{Dice, Moves, People, Person, body::{Mode, Pace, STREET, Want}, crowd, hero::Me, looks::{FOLK, Looks, WHO}, spawn};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::metro::{CARS, DOORS, Hold, Metro, Part, Place, SEAT_X, SEATS, Station, Train};
@@ -41,7 +41,7 @@ fn come(mut commands: Commands, time: Res<Time>, town: Res<Town>, here: Res<Here
     f.since += dt;
     if station.is_some() && station != f.station { (f.station, f.since, f.filled) = (station, 0.0, false); }
     for (e, r, p) in &all { if p.body.place.distance(hero) > 140.0 || r.gone > 40.0 || r.does == Does::Wait && station.is_some_and(|s| s != r.station) { commands.entity(e).despawn(); } }
-    if f.looks.is_empty() { for i in 0..8 { let woman = i % 2 == 1; let Folk { dice, looks, .. } = &mut *f; let l = (0..300).map(|_| 1 + dice.below(WHO.len() - 1)).find(|l| WHO[*l].woman() == woman && !looks.contains(&(*l as u8))).unwrap_or(1); looks.push(l as u8); } }
+    if f.looks.is_empty() { for i in 0..8 { let woman = i % 2 == 1; let Folk { dice, looks, .. } = &mut *f; let l = (0..300).map(|_| 1 + dice.below(*FOLK - 1)).find(|l| WHO[*l].woman() == woman && !looks.contains(&(*l as u8))).unwrap_or(1); looks.push(l as u8); } }
     for l in &f.looks { looks.get(*l, false); } // stay at hand as long as the player is down here
     let most = match quality.0 { Level::Low => 5, Level::Medium => 10, _ => 14 };
     let ahead = camera.single().map_or(Vec3::Z, |t| *t.forward());

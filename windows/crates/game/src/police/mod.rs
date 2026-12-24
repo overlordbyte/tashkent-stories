@@ -6,13 +6,17 @@
 
 mod beat;
 mod hud;
+mod tour;
 mod walk;
 
+pub use tour::Tour;
 pub use walk::Officer;
 use crate::car::{self, KINDS, Mine, Numbers, OWN_COLOUR, Ride, Robot, Vehicle};
 use crate::city::Town;
 use crate::lan::{Guest, Net, Remote};
 use crate::look::{Solid, solid};
+use crate::arms::Violence;
+use crate::missions::{Ways, hud::Show, save::{Save, som}};
 use crate::people::{self, Dice, Moves, People, Person, body::{self, Mode, Pace, Seat, Want}, hero::Me, looks::{Looks, OFFICER}, pavement};
 use crate::traffic::{Borrowed, Streets};
 use crate::view::Chase;
@@ -20,7 +24,6 @@ use bevy::camera::primitives::{Frustum, Sphere as Ball};
 use bevy::ecs::system::SystemParam;
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use shared::lanes::{Light, Phase};
 use shared::nav::{Nav, Route};
 use shared::net::Key;
@@ -47,8 +50,6 @@ fn wrap(a: f32) -> f32 { a.sin().atan2(a.cos()) }
 fn ahead(h: f32) -> DVec3 { DVec3::new(h.sin() as f64, 0.0, h.cos() as f64) }
 /// To the left of somebody who looks that way
 fn left(h: f32) -> DVec3 { DVec3::new(h.cos() as f64, 0.0, -h.sin() as f64) }
-/// 450 000
-pub fn money(n: u64) -> String { let s = n.to_string(); s.chars().enumerate().flat_map(|(i, c)| (i > 0 && (s.len() - i).is_multiple_of(3)).then_some(' ').into_iter().chain([c])).collect() }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Job { Patrol, Chase, Block, Leave }
@@ -121,15 +122,14 @@ impl Police {
         for u in &mut self.units { u.job = Job::Leave; }
     }
     pub fn say(&mut self, text: &str, seconds: f32) { self.text = (text.into(), seconds); }
+    /// The player has been arrested and is not let go yet
+    pub fn holds(&self) -> bool { self.bust.is_some() }
     /// Somebody in this vehicle or on foot saw it happen
     fn watched(&self) -> bool { self.units.iter().any(|u| u.sight && u.age > 0.2) }
     /// What is told to the user about being chased
     fn searching(&self) -> bool { self.stars > 0 && self.hidden > 1.5 }
 }
 
-/// The streets, for finding the way
-#[derive(Resource)]
-enum Roads { Coming(Task<Nav>), Here(Nav) }
 /// What a spike strip is drawn with
 #[derive(Resource)]
 struct Props { strip: Handle<Mesh>, teeth: Handle<Mesh>, black: Handle<Solid>, steel: Handle<Solid> }
@@ -139,16 +139,14 @@ pub struct PolicePlugin;
 impl Plugin for PolicePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Police>().add_systems(Startup, setup.after(crate::look::setup).after(crate::city::start))
-            .add_systems(Update, (roads, beat::patrol).chain().before(car::Driving))
+            .add_systems(Update, (beat::patrol, tour::tour.run_if(resource_exists::<Tour>)).chain().before(car::Driving))
             .add_systems(Update, beat::officers.in_set(People::Think))
-            .add_systems(Update, hear.after(People::Move).in_set(People::After));
+            .add_systems(Update, hear.after(People::Move).after(crate::arms::Fight).in_set(People::After));
         hud::plugin(app);
     }
 }
 
-fn setup(mut commands: Commands, town: Res<Town>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>) {
-    let (low, high) = (town.city.low.map(|v| v + 8.0), town.city.high.map(|v| v - 8.0));
-    commands.insert_resource(Roads::Coming(AsyncComputeTaskPool::get().spawn(async move { Nav::new(include_bytes!("../../../../../public/city/missions/roads.bin"), low, high) })));
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>) {
     let mut teeth: Option<Mesh> = None;
     for i in 0..(STRIP / 0.12) as usize * 2 {
         let t = Mesh::from(Cone { radius: 0.022, height: 0.09 }.mesh().resolution(5)).translated_by(Vec3::new(-STRIP / 2.0 + 0.06 + (i / 2) as f32 * 0.12, 0.06, if i % 2 == 0 { -0.08 } else { 0.08 }));
@@ -160,7 +158,6 @@ fn setup(mut commands: Commands, town: Res<Town>, mut meshes: ResMut<Assets<Mesh
         steel: store.add(solid(StandardMaterial { base_color: Color::srgb_u8(0xc9, 0xce, 0xd3), perceptual_roughness: 0.3, metallic: 0.9, ..default() })),
     });
 }
-fn roads(mut r: ResMut<Roads>) { if let Roads::Coming(t) = &mut *r && let Some(n) = block_on(poll_once(t)) { *r = Roads::Here(n); } }
 
 /// The player as the police see them
 #[derive(Clone, Copy)]
@@ -176,12 +173,20 @@ impl Target {
 }
 
 /// What the player has done in this step
-fn hear(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Police>, mut streets: ResMut<Streets>, rides: Query<(Entity, &Ride, Option<&Mine>, Has<Remote>)>, people: Query<(Entity, &Person)>, officers: Query<(), With<Officer>>) {
+fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>>, mut p: ResMut<Police>, mut streets: ResMut<Streets>, rides: Query<(Entity, &Ride, Option<&Mine>, Has<Remote>)>, people: Query<(Entity, &Person)>, officers: Query<(), With<Officer>>) {
     let p = &mut *p;
     let Some(me) = me else { return };
     let dt = time.delta_secs();
     p.hit += dt;
     let own = me.drives.and_then(|e| rides.get(e).ok());
+    // ---------- shots and blows. A load of shot counts once
+    let mut hurt: HashMap<Option<Entity>, bool> = HashMap::new();
+    for v in fights.read().filter(|v| v.by == me.hero) { *hurt.entry(v.to).or_default() |= v.dead; }
+    for (to, dead) in hurt {
+        let Some(e) = to else { p.crime(0.15, 1, "O‘q ovozi eshitildi, politsiya yo‘lda"); continue };
+        let cop = officers.contains(e) || people.get(e).is_ok_and(|q| q.1.look == *OFFICER);
+        p.crime(if dead { 1.0 } else { 0.4 }, if dead { 2 } else { 1 } + cop as u8, if cop { "Politsiyachiga hujum qildingiz" } else { "Hujum qildingiz, politsiya yo‘lda" });
+    }
     // ---------- somebody was run over
     let mut here = HashSet::new();
     for (e, q) in &people {
@@ -257,6 +262,5 @@ mod tests {
         p.guilty = false;
         p.crime(1.0, 3, "");
         assert_eq!(p.stars, 0);
-        assert_eq!([money(150_000), money(1_234_567), money(90)], ["150 000", "1 234 567", "90"]);
     }
 }

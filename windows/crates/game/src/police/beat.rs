@@ -13,10 +13,16 @@ type Folk<'w, 's> = Query<'w, 's, (Entity, &'static mut Person, Option<&'static 
 
 /// Everything that is needed to put cars and officers on the stage
 #[derive(SystemParam)]
-pub(super) struct Depot<'w, 's> { commands: Commands<'w, 's>, town: Res<'w, Town>, numbers: ResMut<'w, Numbers>, moves: Res<'w, Moves>, looks: ResMut<'w, Looks>, roads: Res<'w, Roads>, props: Res<'w, Props>, chase: ResMut<'w, Chase>, camera: Query<'w, 's, (&'static Frustum, &'static GlobalTransform), With<Camera3d>> }
+pub(super) struct Depot<'w, 's> { commands: Commands<'w, 's>, town: Res<'w, Town>, numbers: ResMut<'w, Numbers>, moves: Res<'w, Moves>, looks: ResMut<'w, Looks>, ways: Option<Res<'w, Ways>>, save: ResMut<'w, Save>, show: ResMut<'w, Show>, props: Res<'w, Props>, chase: ResMut<'w, Chase>, camera: Query<'w, 's, (&'static Frustum, &'static GlobalTransform), With<Camera3d>> }
 
 impl Depot<'_, '_> {
-    fn nav(&self) -> Option<&Nav> { if let Roads::Here(n) = &*self.roads { Some(n) } else { None } }
+    fn nav(&self) -> Option<&Nav> { self.ways.as_ref().map(|w| &*w.0) }
+    /// Takes a fine from the player's money, as much as there is: how much it was
+    fn pay(&mut self, sum: u64) -> u64 {
+        let n = sum.min(self.save.money);
+        if n > 0 { self.save.spend(n); self.show.money = self.save.money; }
+        n
+    }
     /// Inside the picture; walls are not looked at
     fn on_screen(&self, at: DVec3) -> bool { self.camera.single().is_ok_and(|(f, _)| f.intersects_sphere(&Ball { center: (at.as_vec3() + Vec3::Y).into(), radius: 3.0 }, false)) }
     /// Nothing between two points at the height of a person
@@ -104,7 +110,7 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
     p.driver = 0;
     let passenger = t.car.filter(|_| t.drives.is_none()).and_then(|c| cars.get(c).ok()).and_then(|c| c.1.driver()).filter(|d| *d != t.e);
     if let Some(d) = passenger && let Ok((.., Some(g))) = people.get(d) { p.driver = g.stars(); }
-    p.guilty = t.alive && passenger.is_none();
+    p.guilty = t.alive && passenger.is_none() && !me.hold; // not in the middle of a talk
 
     if let Some((at, n)) = p.trial && p.clock > at { p.trial = None; p.crime(n as f32, n, "Sinov"); }
 
@@ -150,7 +156,7 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
         let u = &p.units[p.turn];
         let (from, heading) = u.man.filter(|_| u.out).and_then(|m| people.get(m).ok()).map_or((u.at.place, u.at.heading), |m| (m.1.body.place, m.1.body.heading));
         let (d, way) = (gap(from, t.at), flat(t.at - from));
-        let sight = u.age > 0.3 && d < range && (d < 28.0 || wrap(way.x.atan2(way.y) - heading).abs() < 1.75) && depot.clear(from, t.at);
+        let sight = u.age > 0.3 && d < range && (from.y - t.at.y).abs() < 5.0 && (d < 28.0 || wrap(way.x.atan2(way.y) - heading).abs() < 1.75) && depot.clear(from, t.at);
         let k = p.turn;
         p.units[k].sight = sight;
         if sight && p.stars == 0 && p.units[k].job == Job::Patrol && t.drives.is_some() && t.speed > FAST { p.crime(0.5, 1, &format!("Tezlik {:.0} km/soat, patrul ko‘rdi", t.speed * 3.6)); }
@@ -206,7 +212,7 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
                 let d = DVec3::new(m.car.p[0] + o[0], s.at.y, m.car.p[2] + o[2]) - s.at;
                 if !w.contact || w.flat > 0.0 || d.dot(way).abs() > 0.35 + m.car.speed().abs() * dt as f64 || d.dot(across).abs() > s.long as f64 / 2.0 { continue; }
                 m.car.puncture(i, p.dice.between(0.6, 1.6) as f64);
-                if t.drives == Some(e) && !s.said { s.said = true; p.text = ("Balonlar tikanli lentada teshildi. R: mashinani tiklash".into(), 4.0); }
+                if t.drives == Some(e) && !s.said { s.said = true; info!("police: over the spikes"); p.text = ("Balonlar tikanli lentada teshildi. R: mashinani tiklash".into(), 4.0); }
             }
         }
         let (d, past) = (gap(t.at, s.at), (t.at - s.at).dot(way));
@@ -257,6 +263,7 @@ fn manage(p: &mut Police, dt: f32, t: &Target, all: &[Seen], depot: &mut Depot, 
         let u = &mut p.units[i];
         let d = gap(u.at.place, t.at);
         let shown = d < 230.0 && depot.on_screen(u.at.place);
+        if u.job == Job::Block { i += 1; continue; } // `lift` ends that
         let far = d > if stars > 0 { if u.sight { 260.0 } else { 185.0 } } else { 230.0 };
         let lame = u.pilot.tries > 3;
         u.lost = if (far || lame) && !shown { u.lost + dt } else { 0.0 };
@@ -400,16 +407,14 @@ fn road_block(p: &mut Police, t: &Target, depot: &mut Depot, all: &[Seen]) -> bo
 
 // ---------- officers on foot
 
-fn arrest(p: &mut Police, t: &Target, camera: Option<Vec3>) {
+fn arrest(p: &mut Police, t: &Target, camera: Option<Vec3>, depot: &mut Depot) {
     if p.bust.is_some() || !p.guilty { return; }
     p.ticket = None;
     let d = camera.map_or(Vec2::Y, |c| (c - t.at.as_vec3()).xz());
-    let note = match pay(FINE * p.stars as u64) { Some(n) if n > 0 => format!("Jarima: {} so‘m", money(n)), Some(_) => "Pulingiz yo‘q, bu safar ogohlantirish bilan qo‘yib yuborishdi".into(), None => "Bu safar ogohlantirish bilan qo‘yib yuborishdi".into() };
+    let note = match depot.pay(FINE * p.stars as u64) { n if n > 0 => format!("Jarima: {}", som(n)), _ => "Pulingiz yo‘q, bu safar ogohlantirish bilan qo‘yib yuborishdi".into() };
     info!("police: arrested with {} stars", p.stars);
     p.bust = Some(Bust { t: 0.0, side: d.x.atan2(d.y), moved: false, note });
 }
-/// Takes a fine from the player's money: how much it was, or None while there is no money in the game
-fn pay(_sum: u64) -> Option<u64> { None }
 
 pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Police>, mut depot: Depot, rides: Query<&Ride>, mut people: Folk) {
     let p = &mut *p;
@@ -490,11 +495,11 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
             k.t += dt;
             write(q, Some((k.t - 0.5) / WRITE));
             if k.t > WRITE + 1.1 {
-                let paid = pay(FINE * p.stars as u64);
+                let paid = depot.pay(FINE * p.stars as u64);
                 info!("police: a fine for {} stars was written", p.stars);
                 p.clear();
                 p.wait = 12.0;
-                p.say(&match paid { Some(n) if n > 0 => format!("Jarima yozildi: {} so‘m", money(n)), _ => "Bu safar ogohlantirish yozildi".into() }, 5.0);
+                p.say(&match paid { n if n > 0 => format!("Jarima yozildi: {}", som(n)), _ => "Pulingiz yo‘q, bu safar ogohlantirish yozildi".into() }, 5.0);
             }
             return true;
         }
@@ -502,8 +507,8 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
             u.grab += dt;
             if p.stars < 3 {
                 if u.grab > 0.35 && (in_car || t.speed < 1.2 && t.mode == Mode::Walk) { p.ticket = Some(Ticket { unit: u.id, t: 0.0 }); p.say("PPX jarima yozyapti, joyingizda turing", 4.0); }
-                else if u.grab > 3.0 { arrest(p, &t, camera); } // walks on with him at the elbow
-            } else if u.grab > if in_car { 1.1 } else { 0.45 } { arrest(p, &t, camera); }
+                else if u.grab > 3.0 { arrest(p, &t, camera, &mut depot); } // walks on with him at the elbow
+            } else if u.grab > if in_car { 1.1 } else { 0.45 } { arrest(p, &t, camera, &mut depot); }
         } else { u.grab = 0.0; }
         true
     });
@@ -528,7 +533,7 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         let goal = if in_car { t.at + left(t.heading) * (t.width / 2.0 + 0.75) as f64 } else { t.at };
         let way = flat(t.at - q.body.place);
         let is = o.follow(dt, q, goal, Pace::Sprint, if in_car { 0.35 } else { 1.2 }, (d < 3.0).then(|| way.x.atan2(way.y)), Some(t.at + DVec3::Y * 1.4), &cars, &depot.town);
-        if is < if in_car { 1.1 } else { 1.85 } && s.t > 7.0 && t.speed < 1.6 && busy.is_none() { s.grab += dt; if s.grab > if in_car { 1.1 } else { 0.6 } { arrest(p, &t, camera); } } else { s.grab = 0.0; }
+        if is < if in_car { 1.1 } else { 1.85 } && s.t > 7.0 && t.speed < 1.6 && busy.is_none() { s.grab += dt; if s.grab > if in_car { 1.1 } else { 0.6 } { arrest(p, &t, camera, &mut depot); } } else { s.grab = 0.0; }
         true
     });
     p.strays = strays;
