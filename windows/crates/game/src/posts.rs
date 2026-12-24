@@ -101,6 +101,7 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
     for b in broken {
         if !town.city.fell(b.id) { continue; }
         let p = town.city.post(b.id);
+        info!("a post of kind {} fell at {:.1}, {:.1}, {:.0} km/h", p.kind, p.x, p.z, b.speed * 3.6);
         let foot = Vec3::new(p.x as f32, 0.0, p.z as f32);
         // forward and to the side where it stood, so that it does not come down through the car
         let on = b.v.with_y(0.0).normalize_or(Vec3::Z);

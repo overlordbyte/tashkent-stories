@@ -73,7 +73,8 @@ Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil is
 - Shikastni mashinani yurgizayotgan oʻyin hal qiladi va `WearState` paketi bilan aytadi. Boshqalar tutun, ovoz va uchqunni eski va yangi holat farqidan chiqaradi.
 - Qurollar uchun bitta joy bor: `Blows` ga mashina, nuqta va kuchni yozing. Politsiya yoki missiya ham shu orqali zarar yetkazadi. `Damage::fit()` haydovchi yoʻlida davom eta olishini aytadi.
 - R mashinani toʻliq tuzatadi. Zirh garajda sotiladi.
-- Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12).
+- Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12). `"5:ram3@60"`: 5-soniyada mashinani eng yaqin 3-turdagi ustunga 60 km/soat bilan uradi (0 qalin daraxt, 1 yosh daraxt, 2 svetofor, 3 chiroq yoki sim ustuni).
+- Daraxt va ustunlar: `shared::city::City::plant/posts/fell/stand`, hisobi `shared::physics` (`Post::cost`), koʻrinishi `game/src/posts.rs`. Yangi turdagi narsa shu roʻyxatga `plant` bilan qoʻshiladi. Tarmoqqa hech narsa yuborilmaydi: har bir oʻyin boshqalarning mashinasidan oʻzi biladi.
 
 ## Mayda ovozlar
 
