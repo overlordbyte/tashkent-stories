@@ -104,6 +104,7 @@ impl Default for Day {
         Day { hour: 9.0, rain: 0.0, wet: 0.0, lamps: 0.0, flash: 0.0, near: 0.0, flashes: 0, light, ahead: seconds_of(9.0), own: 0.0, fixed: (None, None), until: 8.0, moved: false }
     }
 }
+#[allow(dead_code)] // for the phone and the homes
 impl Day {
     /// The player slept, or waited: the clock goes on by so many hours. Only alone; together everybody goes by the host's clock
     pub fn pass(&mut self, hours: f64) { self.ahead += seconds_of(self.hour + hours) - seconds_of(self.hour) + if seconds_of(self.hour + hours) < seconds_of(self.hour) { ROUND } else { 0.0 }; self.moved = true; }
