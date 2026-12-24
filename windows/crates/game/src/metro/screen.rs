@@ -32,7 +32,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (keys, trip, strip).chain().after(super::here).in_set(crate::people::People::After));
 }
 
-fn setup(mut commands: Commands, face: Res<ui::Face>, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
+fn setup(mut commands: Commands, top: Res<ui::Top>, face: Res<ui::Face>, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
     let title = fonts.add(Font::from_bytes(include_bytes!("../../../../assets/Unbounded.ttf").to_vec()));
     let bold = fonts.add(Font::from_bytes(include_bytes!("../../../../assets/Oswald.ttf").to_vec()));
     let font = |h: &Handle<Font>, size: f32| TextFont { font: FontSource::Handle(h.clone()), font_size: FontSize::Px(size), ..default() };
@@ -41,7 +41,7 @@ fn setup(mut commands: Commands, face: Res<ui::Face>, mut fonts: ResMut<Assets<F
     let size = Extent3d { width: plan.width(), height: plan.height(), depth_or_array_layers: 1 };
     let plan = images.add(Image::new(size, TextureDimension::D2, plan.into_raw(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD));
     let full = || Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, row_gap: px(12), ..default() };
-    commands.spawn((Word::Strip, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), top: px(22), justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
+    commands.spawn((Word::Strip, ChildOf(top.strip), Visibility::Hidden, Node { display: Display::None, margin: UiRect::bottom(px(10)), ..default() })).with_children(|p| {
         p.spawn((Word::Panel, BackgroundColor(PANEL), Node { align_items: AlignItems::Center, column_gap: px(16), padding: UiRect::axes(px(22), px(11)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), ..default() })).with_children(|p| {
             p.spawn((Word::Dot, BackgroundColor(Color::WHITE), Node { width: px(14), height: px(14), border_radius: BorderRadius::MAX, ..default() }));
             p.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|p| {
@@ -91,7 +91,7 @@ fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&G
     *paid = now;
     let able = *mode.get() == Mode::Playing && !paused.0 && !cover.0 && trip.0.is_none() && hero.is_some_and(|p| p.body.alive);
     let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
-    let ask = keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadUp);
+    let ask = keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadRight);
     let look = keys.just_pressed(KeyCode::KeyM);
     let m = &town.metro;
     if !able { chart.open = false; } else if !chart.open {
@@ -114,11 +114,11 @@ fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&G
         let point = window.single().ok().and_then(Window::physical_cursor_position);
         let click = mouse.just_pressed(MouseButton::Left);
         let mut go = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || pad(GamepadButton::South);
-        let mut close = ask || look || keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::East);
+        let mut close = keys.just_pressed(KeyCode::KeyE) || look || keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::East);
         if let Some(p) = point && (mouse.is_changed() || click) { for (w, node, place, ..) in &words { if node.contains_point(*place, p) { match w { Word::Spot(i) => { chart.chosen = *i; go |= click; } Word::Close => close |= click, _ => {} } } } }
         let s = &m.stations[chart.chosen];
-        let (up, down) = (keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]), keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]));
-        let (left, right) = (keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]), keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]));
+        let (up, down) = (keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp), keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown));
+        let (left, right) = (keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft), keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight));
         if up || down { let l = &m.lines[s.line].stations; chart.chosen = l[(s.k + if down { 1 } else { l.len() - 1 }) % l.len()]; }
         else if left || right { let l = &m.lines[(s.line + if right { 1 } else { m.lines.len() - 1 }) % m.lines.len()].stations; chart.chosen = l[s.k.min(l.len() - 1)]; }
         if keys.just_pressed(KeyCode::Escape) { keys.clear_just_pressed(KeyCode::Escape); }
@@ -200,8 +200,7 @@ fn strip(town: Res<Town>, here: Res<Here>, mut show: ResMut<Show>, mode: Res<Sta
         match (w, &say) {
             (Word::Strip, s) => {
                 v.set_if_neq(if s.is_some() { Visibility::Inherited } else { Visibility::Hidden });
-                // under the words of a mission
-                if let Some(mut n) = node { let top = px(if show.goal.as_ref().is_some_and(|g| g.2) { 132 } else { 22 }); if n.top != top { n.top = top; } }
+                if let Some(mut n) = node { let d = if s.is_some() { Display::Flex } else { Display::None }; if n.display != d { n.display = d; } }
             }
             (Word::Panel, Some(_)) => if let Some(mut b) = back { b.set_if_neq(BackgroundColor(if warn { Color::srgba(1.0, 0.776, 0.361, 0.95) } else { PANEL })); },
             (Word::Dot | Word::Bar, Some((l, _))) => {

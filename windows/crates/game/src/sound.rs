@@ -141,7 +141,8 @@ fn boom() -> Vec<f32> {
 
 #[derive(Default)]
 struct Orders { cars: Vec<Heard>, sirens: Vec<(Entity, Wail)>, /// falls and the like: which one, loudness, side, how much faster it is played
-    shots: Vec<(Noise, f32, f32, f32)>, volume: f32 }
+    shots: Vec<(Noise, f32, f32, f32)>, volume: f32, /// shares of the engines and of everything else
+    engines: f32, effects: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Noise { Thud, Car(Bang) }
 
@@ -157,7 +158,7 @@ impl Mixer {
 
 impl Playing {
     fn fill(&mut self) {
-        let (cars, sirens, volume) = {
+        let (cars, sirens, volume, engines, effects) = {
             let mut o = self.orders.lock().unwrap_or_else(|e| e.into_inner());
             for (noise, loud, pan, fast) in o.shots.drain(..) {
                 self.step = (self.step + 1) % 12;
@@ -165,7 +166,7 @@ impl Playing {
                     Noise::Car(Bang::Crash(p)) => { self.turn = (self.turn + 1) % 3; self.turn + if p < 0.2 { 0 } else if p < 0.55 { 3 } else { 6 } } };
                 if self.shots.len() < 20 { self.shots.push((n, 0.0, loud, pan, fast)); }
             }
-            (o.cars.clone(), o.sirens.clone(), o.volume)
+            (o.cars.clone(), o.sirens.clone(), o.volume, o.engines, o.effects)
         };
         self.block = [[0.0; 2]; BLOCK];
         for c in &mut self.cars { c.gain[1] = 0.0; }
@@ -176,6 +177,7 @@ impl Playing {
         }
         self.cars.retain(|c| c.gain[0].max(c.gain[1]) > 0.002); // those that drove away fade out first
         for c in &mut self.cars { c.add(&mut self.block); }
+        for o in &mut self.block { *o = o.map(|v| v * engines); }
         for s in &mut self.sirens { s.2.gain = 0.0; }
         for (who, w) in sirens { if let Some(s) = self.sirens.iter_mut().find(|s| s.0 == who) { s.2 = w; } else { self.sirens.push((who, Siren::new(who.index_u32()), w)); } }
         for (_, s, w) in &mut self.sirens { s.add(w, &mut self.block); }
@@ -185,7 +187,7 @@ impl Playing {
             for o in &mut self.block {
                 let j = s.1 as usize;
                 let Some(v) = b.get(j) else { break };
-                let v = (v + (b.get(j + 1).unwrap_or(&0.0) - v) * s.1.fract()) * s.2;
+                let v = (v + (b.get(j + 1).unwrap_or(&0.0) - v) * s.1.fract()) * s.2 * effects;
                 o[0] += v * (1.0 - s.3.max(0.0) * 0.7);
                 o[1] += v * (1.0 + s.3.min(0.0) * 0.7);
                 s.1 += s.4;
@@ -240,6 +242,7 @@ impl Plugin for SoundPlugin {
 fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, (eye, engines): (Res<Eye>, Res<crate::foley::Engines>), mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
     let mut o = sound.0.lock().unwrap_or_else(|e| e.into_inner());
     o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
+    (o.engines, o.effects) = (settings.engines as f32 / 100.0, settings.effects as f32 / 100.0);
     let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); noises.0.clear(); o.cars.clear(); o.sirens.clear(); return };
     let place = |at: Vec3| { // loudness, side and dullness of a sound at some distance
         let d = (at.distance(eye.0) - 5.0).max(0.0);

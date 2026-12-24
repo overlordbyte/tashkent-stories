@@ -319,7 +319,7 @@ fn seats(people: Query<(Entity, &Person, Option<&crate::lan::Guest>, Has<theft::
 }
 
 /// Keys, wheel and pedals go to the vehicle that the player drives; all others stand with the handbrake on
-fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
+fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), (mut holding, mut held): (ResMut<crate::ui::Holding>, Local<f32>), mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
     let any = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
     let mut c = Controls {
         throttle: any(KeyCode::KeyW, KeyCode::ArrowUp) as u8 as f64,
@@ -327,7 +327,8 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         steer: any(KeyCode::KeyA, KeyCode::ArrowLeft) as i8 as f64 - any(KeyCode::KeyD, KeyCode::ArrowRight) as i8 as f64,
         handbrake: keys.pressed(KeyCode::Space) as u8 as f64,
     };
-    let mut fix = keys.just_pressed(KeyCode::KeyR);
+    let away = paused.0 || chart.open;
+    let mut fix = keys.pressed(KeyCode::KeyR);
     let mut horn = keys.pressed(KeyCode::KeyH);
     for p in &pads {
         let pull = |b: GamepadButton| p.get(b).unwrap_or(0.0) as f64;
@@ -336,14 +337,19 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         let s = p.left_stick().x as f64;
         if s.abs() > 0.08 { c.steer = -s * s.abs(); }
         c.handbrake = c.handbrake.max(p.pressed(GamepadButton::South) as u8 as f64);
-        fix |= p.just_pressed(GamepadButton::DPadDown);
+        fix |= p.pressed(GamepadButton::DPadDown);
         horn |= p.pressed(GamepadButton::LeftThumb);
     }
+    // back to the road only when held, so that a slip costs nothing; with a gun out R loads it
+    fix &= me.drives.is_some() && !me.armed && !me.hold && !me.caught && !away;
+    let before = *held;
+    *held = if fix { *held + time.delta_secs() } else { 0.0 };
+    if fix && before < 0.8 { holding.show("R ni bosib turing: yo‘lga qaytish", *held / 0.8); }
+    let fix = before < 0.8 && *held >= 0.8;
     if let Auto(Some(plan), t) = &mut *auto { // the last line that has begun counts
         *t += time.delta_secs();
         if let Some((_, k)) = plan.iter().rev().find(|(at, _)| at <= t) { c = *k; }
     }
-    let away = paused.0 || chart.open;
     for (e, mut m, r, robot) in &mut cars {
         let driven = me.drives == Some(e);
         let v = m.car.speed();

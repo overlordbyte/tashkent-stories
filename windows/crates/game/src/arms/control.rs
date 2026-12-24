@@ -130,7 +130,7 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart)
         now |= g.just_pressed(GamepadButton::RightTrigger2);
         load |= g.just_pressed(GamepadButton::West);
         punch |= g.just_pressed(GamepadButton::West) && !hand.armed;
-        by += g.just_pressed(GamepadButton::DPadRight) as i32 - g.just_pressed(GamepadButton::DPadLeft) as i32;
+        by += g.just_pressed(GamepadButton::RightTrigger) as i32 - g.just_pressed(GamepadButton::LeftTrigger) as i32;
     }
     let (mut take, mut near, mut go) = (None, None, None);
     if !drill.steps.is_empty() {

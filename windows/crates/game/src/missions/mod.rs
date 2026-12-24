@@ -95,7 +95,8 @@ const LOST: &str = "Mashina yo‘qolib qoldi.";
 #[derive(Resource, Default)]
 pub struct Missions {
     story: Arc<Story>, nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
-    goal: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, trial: Tester,
+    goal: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, /// for how long the key for giving up is held
+    quit: Option<f32>, trial: Tester,
 }
 impl Default for Story { fn default() -> Self { Story { places: default(), missions: Vec::new() } } }
 
@@ -149,8 +150,10 @@ impl Missions {
     fn input(&mut self, s: &mut Stage, save: &mut Save, now: Now, show: &mut Show, itself: bool) {
         self.pressed += now.dt;
         let pad = |b: GamepadButton| s.pads.iter().any(|g| g.just_pressed(b));
-        let mut act = s.keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadRight) || self.talk.is_some() && (s.keys.any_just_pressed([KeyCode::Space, KeyCode::Enter]) || s.mouse.just_pressed(MouseButton::Left));
-        let away = s.keys.just_pressed(KeyCode::KeyX) || pad(GamepadButton::DPadLeft);
+        let panel = self.talk.is_some() || self.big.is_some();
+        let mut act = s.keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadRight) || panel && pad(GamepadButton::South) || self.talk.is_some() && (s.keys.any_just_pressed([KeyCode::Space, KeyCode::Enter]) || s.mouse.just_pressed(MouseButton::Left));
+        let away = s.keys.just_pressed(KeyCode::KeyX) || pad(GamepadButton::DPadLeft) || panel && pad(GamepadButton::East);
+        self.giving_up(s, save, now, show, away && !panel);
         if itself && self.pressed > 1.6 && (self.talk.is_some() || self.big.is_some() || self.bark) { act = true; }
         if !act && !away { return; }
         self.pressed = 0.0;
@@ -158,7 +161,16 @@ impl Missions {
         if self.talk.is_some() { if away { self.hush(s, now, show, save); } else { self.further(s, now, show, save); } }
         else if self.big.is_some() { self.shut(s, save, now, show, act); }
         else if act && self.bark { self.bark = false; show.act.clear(); self.take(s, now, show); }
-        else if away && self.run.as_ref().is_some_and(|r| !r.busy) { self.lose(s, save, now, show, "Missiyani to‘xtatdingiz."); }
+    }
+    /// A mission is given up only by holding the key for a second
+    fn giving_up(&mut self, s: &mut Stage, save: &mut Save, now: Now, show: &mut Show, begins: bool) {
+        if begins { self.quit = Some(0.0); }
+        let held = s.keys.pressed(KeyCode::KeyX) || s.pads.iter().any(|g| g.pressed(GamepadButton::DPadLeft));
+        if !held || !self.run.as_ref().is_some_and(|r| !r.busy) { self.quit = None; }
+        let Some(t) = &mut self.quit else { return };
+        *t += now.dt;
+        s.holding.show("X ni bosib turing: missiyani to‘xtatish", *t);
+        if *t >= 1.0 { self.quit = None; self.lose(s, save, now, show, "Missiyani to‘xtatdingiz."); }
     }
 
     /// What the offered key does: talk to a giver, or the act of the present step

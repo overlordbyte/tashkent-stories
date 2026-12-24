@@ -144,23 +144,28 @@ fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 fn smooth(k: f32) -> f32 { k * k * (3.0 - 2.0 * k) }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
     if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(44.0); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
     if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
-    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * if c.zoom > 0.5 { 0.0014 / 0.0024 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
-    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * if c.zoom > 0.5 { 0.45 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
+    let (aim, over) = (set.aim as f32 / 100.0, if set.invert { -1.0 } else { 1.0 });
+    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
+    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
-    c.pitch = (c.pitch + look.y).clamp(-0.6, 1.2);
+    c.pitch = (c.pitch + look.y * over).clamp(-0.6, 1.2);
     // the change from one to the other is a short glide, not a cut
     let car = me.rides.and_then(|e| cars.get(e).ok()).filter(|_| person.body.mode != Body::Exit);
     if c.in_car != car.is_some() { (c.in_car, c.glide, c.from, c.height, c.reach) = (car.is_some(), 1.0, (t.translation, t.rotation), None, 2.0f32.max(c.reach.min(5.0))); }
+    let base = set.fov.clamp(50, 75) as f32;
+    // a wide screen sees far to the sides already: there speed widens the view less, and never past 110 degrees from side to side
+    let aspect = if let Projection::Perspective(l) = &*lens { l.aspect_ratio.max(1.0) } else { 1.0 };
+    let most = ((55f32.to_radians().tan() / aspect).atan() * 2.0).to_degrees();
     let fov;
-    let at = if let Some((ride, mine)) = car { fov = 58.0 + c.wide; c.behind_car(dt, time.elapsed_secs(), ride, mine, &town) } else { fov = c.lens.map_or(58.0 - c.deep * smooth(c.zoom), |l| ((29f32.to_radians().tan() / l).atan() * 2.0).to_degrees()); c.wide *= (-dt * 3.0).exp(); c.on_foot(dt, person, &town) };
+    let at = if let Some((ride, mine)) = car { fov = base + (c.wide * (16.0 / 9.0 / aspect).min(1.0)).min((most - base).max(3.0)); c.behind_car(dt, time.elapsed_secs(), ride, mine, &town) } else { fov = c.lens.map_or(base - c.deep * smooth(c.zoom), |l| (((base / 2.0).to_radians().tan() / l).atan() * 2.0).to_degrees()); c.wide *= (-dt * 3.0).exp(); c.on_foot(dt, person, &town) };
     if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(fov); }
     c.glide = (c.glide - dt / 0.7).max(0.0);
     let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
