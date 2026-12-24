@@ -17,16 +17,23 @@ export async function create({ THREE, GLTFLoader, game, base }) {
   // A stopped car next to the player on foot is swapped for a full one that can be driven away
   function offer(dt) {
     const hero = game.hero; if (!hero || !hero.alive) return;
-    if (lent) { const c = lent.car; if (c.taken) { lent = null; return; } if (lent.ready) { c.step(dt, { handbrake: 1 }); if (hero.mode === 'move' && c.position.distanceTo(hero.position) > 9) { const o = { gid: lent.gid, model: lent.model, color: lent.color, x: c.position.x, y: c.position.y, z: c.position.z, heading: c.heading }; if (c.health > 70) traffic.give(o); drop(); } } return; }
-    if (hero.mode !== 'move' || (wait -= dt) > 0) return; wait = 0.15; let v = null, best = 3.4; for (const q of traffic.vehicles) { if (q.bus || q.two || q.own || q.empty || q.speed > 0.8 || q.stalled || !q.onRails) continue; const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } } if (!v) return;
+    if (lent) { const c = lent.car; if (c.taken) { lent = null; return; } if (lent.ready) { c.step(dt, { handbrake: 1 }); if (hero.mode === 'move' && c.position.distanceTo(hero.position) > 9) { const o = { gid: lent.gid, model: lent.model, color: lent.color, x: c.position.x, y: c.position.y, z: c.position.z, heading: c.heading }; if (lent.spot) { if (c.health > 70) traffic.parked.back(lent.spot); } else if (c.health > 70) traffic.give(o); drop(); } } return; }
+    if (hero.mode !== 'move' || (wait -= dt) > 0) return; wait = 0.15; let v = null, best = 3.4; for (const q of traffic.vehicles) { if (q.bus || q.two || q.own || q.empty || q.speed > 0.8 || q.stalled || !q.onRails) continue; const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } } if (!v) v = park(hero); if (!v) return;
     const me = (lent = { model: v.type, color: v.color, ready: false, car: null }); me.car = cars.createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: v.type, color: v.color, camera: game.camera }); me.car.color = v.color; me.car.object.visible = false; me.car.reset(0, 0, 0); v.dwell = 9;
-    me.car.ready.then(() => { if (lent !== me) return; if (v.gone || !v.onRails) return drop(); const o = traffic.take(v); me.gid = o.gid; Object.assign(me.car, { plate: o.plate, streetType: v.type }); if (o.plate) traffic.fleet.tags.add(me.car); me.car.reset(o.x, o.z, o.heading); me.car.object.visible = true; me.car.step(0.016, { handbrake: 1 }); me.car.lights(NIGHT[game.time] > 0.2); me.ready = true; game.cars.push(me.car); }).catch(() => { if (lent === me) lent = null; });
+    me.car.ready.then(() => { if (lent !== me) return; if (v.gone || (!v.onRails && !v.wasParked)) return drop(); const o = traffic.take(v); me.spot = o.parked || null; me.gid = o.gid; Object.assign(me.car, { plate: o.plate, streetType: v.type }); if (o.plate) traffic.fleet.tags.add(me.car); me.car.reset(o.x, o.z, o.heading); me.car.object.visible = true; me.car.step(0.016, { handbrake: 1 }); me.car.lights(NIGHT[game.time] > 0.2); me.ready = true; game.cars.push(me.car); }).catch(() => { if (lent === me) lent = null; });
+  }
+  // the same for a parked car, but only when the player stays beside it: nobody wants a full car for each one walked past
+  let by = null, byT = 0; traffic.blocked = (x, z) => !!game.metro?.stations && (game.metro.plans || []).some((L) => L.exits?.some((q) => Math.hypot(q.top[0] - x, q.top[1] - z) < 9));
+  function park(hero) {
+    let v = null, best = 2.6; for (const c of traffic.parked.close) { const d = c.position.distanceTo(hero.position); if (d < best) { best = d; v = c; } } for (const q of traffic.vehicles) if (q.wasParked && !q.guest && q.speed < 0.3 && q.health > 40 && !q.burning) { const d = q.position.distanceTo(hero.position); if (d < best) { best = d; v = q; } }
+    if (v !== by) { by = v; byT = 0; } if (!v || (byT += 0.15) < 0.4 || hero.speed > 2.5) return null; return v;
   }
   function drop() { const c = lent?.car; lent = null; if (!c) return; const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); traffic.fleet.tags.delete(c); c.dispose(); }
 
   function sync() { // people notice traffic too: walkers and the hero read game.cars
     const C = game.cars; for (const c of traffic.fleet.tags) if (c.owned || (c !== game.car && !C.includes(c))) traffic.fleet.tags.delete(c); // the garage draws the plate of an owned car
     for (let i = C.length - 1; i >= 0; i--) if (C[i].traffic && C[i].gone) C.splice(i, 1); for (const v of traffic.vehicles) if (!v.listed) { v.listed = true; C.push(v); }
+    const near = traffic.parked.close; for (let i = C.length - 1; i >= 0; i--) if (C[i].parked && !near.includes(C[i])) { C[i].listed = false; C.splice(i, 1); } for (const c of near) if (!c.listed) { c.listed = true; C.push(c); }
   }
   // a motorcyclist comes off: he becomes a person who falls, gets up and walks away
   const thrown = []; traffic.onThrow = (v, vel, dv) => {

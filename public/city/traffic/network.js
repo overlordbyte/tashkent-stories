@@ -1,7 +1,10 @@
 // Lanes, junctions and traffic lights, loaded in 6 km blocks from nav/*.json (made by tools/build-nav.py).
 // Metres, x east, z south. A lane is a polyline in driving direction; lane 0 is the one nearest the middle of the road.
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const YELLOW = 3, CLEAR = 2;
+// a row of numbers that looks random but is the same for everybody
+export const dice = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const mix = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f); return (h ^ (h >>> 15)) >>> 0; };
+const YELLOW = 3, CLEAR = 2, EDGE = 2.4, smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }; // EDGE: beside a row of parked cars the outer lane keeps this far from the edge of the road
 
 export function createNetwork({ base, now }) {
   const edges = new Map(), out = new Map(), blocks = new Map(), lights = new Map(); // out: node -> [[edge, dir]]
@@ -35,16 +38,26 @@ export function createNetwork({ base, now }) {
   // span: the part of the road one direction uses, as {n lanes, w width of one, r right edge from the middle line}
   const span = (e) => { if (e.span) return e.span; const n = Math.max(1, Math.round(e.w / 3.4)); if (e.ow) { const W = e.w / 2 + (e.x.l !== undefined ? e.x.l / 10 : e.w / 2), k = Math.max(1, Math.round(W / 3.4)); return (e.span = { n: k, w: W / k, r: e.w / 2, W }); } if (e.rank < 4) return (e.span = { n: 1, w: e.w / 2, r: e.w / 2, W: e.w / 2 }); const m = Math.max(2, n), k = Math.floor(m / 2); return (e.span = { n: k, w: e.w / m, r: e.w / 2, W: e.w / 2, two: true }); };
   const laneCount = (e) => span(e).n, laneOffset = (e, i) => { const q = span(e); return e.ow ? q.r - q.W + q.w * (i + 0.5) : q.w * (i + 0.5); };
+  // which sides of which streets have parked cars: 'full', 'some' or null. Streets of rank 2 to 5 with room to drive past
+  function parking(e, dir) {
+    if (e.park) return e.park[dir]; const q = span(e), roll = dice(mix(e.id, 11)), a = [roll(), roll(), roll()], p = (e.park = { 1: null, [-1]: null }); if (e.rank < 2 || e.rank > 5 || e.L - e.trim[0] - e.trim[1] < 62 || e.x.m || e.P.some((o) => Math.abs(o[2]) > 0.1)) return null;
+    const [full, some] = e.rank === 2 ? [0.3, 0.6] : e.rank === 5 ? [0.35, 0.55] : [0.6, 0.85], kind = (r) => (r < full ? 'full' : r < some ? 'some' : null), out = row(q); if (!out) return null;
+    if (e.ow) p[1] = kind(a[0]); else { const d = a[2] < 0.5 ? 1 : -1; p[d] = kind(a[0]); if (q.n > 1 && p[d]) p[-d] = a[1] < 0.4 ? 'some' : null; } return p[dir];
+  }
+  // where the lanes go beside parked cars, measured from the edge of the road; null: not enough room
+  function row(q) { const y = []; for (let i = q.n - 1, last = 0; i >= 0; i--) { const own = q.w * (q.n - 1 - i + 0.5); last = y[i] = y.length ? Math.max(own, last + 2.45) : Math.max(own, EDGE); } if (q.two || q.W === q.r) return (q.n > 1 ? q.r - y[0] >= 1.15 : q.r - y[0] + q.w / 2 >= 2.35 && q.r - y[0] > 0.6) ? y : null; return q.W - y[0] >= 1 ? y : null; }
   function line(P) { // [x, z, h] points -> measured line with direction and curve speed at every point
     const n = P.length, s = new Float32Array(n), cap = new Float32Array(n).fill(99); for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.max(1e-3, Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
     for (let i = 1; i < n - 1; i++) { const a = Math.atan2(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]), b = Math.atan2(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]), d = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))); if (d > 0.03) cap[i] = Math.sqrt((2.4 * clamp((s[i + 1] - s[i - 1]) / 2, 1, 14)) / d); }
     return { P, s, cap, L: s[n - 1] };
   }
   function cut(P, a, b) { const o = []; let s = 0; for (let i = 1; i < P.length; i++) { const p = P[i - 1], q = P[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]), e = s + L; if (e > a && s < b && L > 0) { const f = (d) => { const t = (d - s) / L; return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]; }; if (!o.length) o.push(f(Math.max(a, s))); o.push(f(Math.min(b, e))); } s = e; } return o; }
+  function dense(P) { const o = [P[0]]; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4); for (let k = 1; k <= n; k++) o.push([0, 1, 2].map((j) => a[j] + ((b[j] - a[j]) * k) / n)); } return o; }
   function lane(e, dir, i) {
     const n = laneCount(e); i = clamp(i, 0, n - 1); const key = dir * (i + 1); if (e.lanes[key]) return e.lanes[key];
-    const P = dir > 0 ? e.P : [...e.P].reverse(), [t0, t1] = dir > 0 ? e.trim : [e.trim[1], e.trim[0]], C = cut(P, t0, Math.max(t0 + 0.5, e.L - t1)), off = laneOffset(e, i), Q = [];
+    const P = dir > 0 ? e.P : [...e.P].reverse(), [t0, t1] = dir > 0 ? e.trim : [e.trim[1], e.trim[0]], shy = parking(e, dir) ? Math.max(0, row(span(e))[i] - (span(e).r - laneOffset(e, i))) : 0, C = shy ? dense(cut(P, t0, Math.max(t0 + 0.5, e.L - t1))) : cut(P, t0, Math.max(t0 + 0.5, e.L - t1)), Q = [], all = e.L - t0 - t1; let run = 0;
     for (let k = 0; k < C.length; k++) { // shift to the right of the driving direction
+      if (k) run += Math.hypot(C[k][0] - C[k - 1][0], C[k][1] - C[k - 1][1]); const off = laneOffset(e, i) - (shy && shy * smooth((Math.min(run, all - run) - 6) / 14));
       const a = C[Math.max(0, k - 1)], p = C[k], b = C[Math.min(C.length - 1, k + 1)]; let ax = p[0] - a[0], az = p[1] - a[1], bx = b[0] - p[0], bz = b[1] - p[1]; const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz); if (!la) { ax = bx / lb; az = bz / lb; } else { ax /= la; az /= la; } if (!lb) { bx = ax; bz = az; } else if (la) { bx /= lb; bz /= lb; } else { bx = ax; bz = az; }
       let tx = ax + bx, tz = az + bz; const lt = Math.hypot(tx, tz) || 1; tx /= lt; tz /= lt; const m = 1 / Math.max(0.6, tx * ax + tz * az); Q.push([p[0] - tz * m * off, p[1] + tx * m * off, p[2]]);
     }
@@ -68,7 +81,7 @@ export function createNetwork({ base, now }) {
     const [a, b] = c.g, T = a + b + 2 * (YELLOW + CLEAR); let t = (now() + c.shift) % T; if (g === 1) t = (t - a - YELLOW - CLEAR + T) % T; const G = c.g[g]; return t < G ? 'g' : t < G + YELLOW ? 'y' : 'r';
   }
   return {
-    ready, update, lane, laneCount, laneOffset, span, turn, options, phase, edges, dirAt,
+    ready, update, parking, EDGE, lane, laneCount, laneOffset, span, turn, options, phase, edges, dirAt,
     get version() { return version; }, lights,
     ways: (n) => new Set((out.get(n) || []).map((o) => o[0])).size,
     // roads whose box touches a square around a point

@@ -5,6 +5,7 @@ import { createFleet, paintOf, TYPES } from './fleet.js';
 import { createLights } from './lights.js';
 import { createTrafficSound } from './sound.js';
 import { collideCars } from './contact.js';
+import { createParked, PARKED } from './parked.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), rnd = (a, b) => a + Math.random() * (b - a), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const BUSY = [0, 0, 0.3, 1.3, 2.2, 3, 3.2]; // how much of the traffic a road of each rank gets
@@ -56,6 +57,11 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
   }
   /** From now on this browser drives it. */
   function claim(v) { if (!v.guest) return; const sp = v.speed, rails = v.onRails && !v.stalled; v.guest = null; v.off = 0; v.think = 0; v.s = 0; v.next = null; v.onRails = false; v.lead = null; v.side = { from: 0, to: 0, len: 1, hold: null, done: 0 }; if (rails && sp > -0.5) { rejoin(v); if (v.onRails) { v.speed = Math.max(0, sp); v.side.len = clamp(sp * 2, 8, 30); } } }
+  // a parked car was touched: from now on it is a vehicle like the others, with nobody in it. Its alarm blinks for a while
+  function promote(c) {
+    const v = make(c.type, null, 0, 0), s = Math.sin(c.heading) * v.wb / 2, k = Math.cos(c.heading) * v.wb / 2, p = c.position; Object.assign(v, { gid: c.gid, color: c.color, heading: c.heading, roll: c.roll, wheelTurn: c.wheelTurn, plate: c.plate, wasParked: true, empty: true, stalled: true, onRails: false, alarm: 12, front: [p.x + s, p.z + k, p.y], rear: [p.x - s, p.z - k, p.y] });
+    v.paint.copy(c.paint); v.position.copy(p); seat(v, 0, 0, 0, 0); return v;
+  }
   const mine = (v) => { if (v.guest) me.share?.grab(v); return !v.guest; }; // before anything here changes it
   // Not all types at once: besides the core ones a few take turns, so that memory and draw calls stay small and the streets still change.
   const small = count < 20, GROUPS = { car: small ? 2 : 5, super: small ? 1 : 3, work: small ? 1 : 2 }, TURN = 18, cast = { car: [], super: [], work: [] }, bags = { car: [], super: [], work: [] }, met = new Set(); let castT = TURN;
@@ -68,6 +74,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
     if ((castT -= dt) <= 0) { castT = TURN; const now = new Set(list.map((v) => v.type)); if (now.size < (small ? 10 : 18)) for (const g in GROUPS) { const i = cast[g].findIndex((t) => met.has(t)); if (i >= 0 && cast[g].length >= GROUPS[g]) cast[g].splice(i, 1); } } // only who has been on the street makes room
     for (const g in GROUPS) { cast[g] = cast[g].filter((t) => !fleet.failed(t)); while (cast[g].length < GROUPS[g] && next(g)); }
   }
+  const parked = createParked({ THREE, city, net, fleet, promote, small, blocked: (x, z) => !!me.blocked?.(x, z) }); me.parked = parked; for (const t of PARKED) fleet.want(t);
   const weight = (t) => TYPES[t].share * (!TYPES[t].core && !met.has(t) ? 2.5 : 1);
   function pickType(rank, room) {
     const buses = list.filter((v) => v.bus).length, ok = fleet.types.filter((t) => { const T = TYPES[t]; return onStage(t) && fleet.ready(t) && (!T.bus || (rank >= 4 && buses < Math.max(1, me.count / 9))) && (!T.big || rank >= 3) && (!fleet.tow(t) || (rank >= 4 && room > 26)) && !(T.most && list.filter((v) => v.type === t).length >= T.most); });
@@ -233,7 +240,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
   }
   function shove(v, x, z) { if (v.onRails) { if (Math.hypot(x, z) < 0.002) return; loosen(v); } v.position.x += x; v.position.z += z; }
   function slide(v, dt) {
-    const s = Math.sin(v.heading), k = Math.cos(v.heading), V = v.velocity; let f = V.x * s + V.z * k, r = V.x * k - V.z * s; const g = 7.2 * dt, b = (v.stalled ? 2.6 : 4.6) * dt, skid = Math.abs(r) > 1.2 ? 0.75 : 1; r -= clamp(r, -g * skid, g * skid); f -= clamp(f, -b, b); V.x = s * f + k * r; V.z = k * f - s * r; v.spin *= Math.exp(-dt * (Math.abs(r) > 1.5 ? 1.6 : 4.5)); v.speed = f;
+    const s = Math.sin(v.heading), k = Math.cos(v.heading), V = v.velocity; let f = V.x * s + V.z * k, r = V.x * k - V.z * s; const g = 7.2 * dt, b = (v.wasParked ? 6 : v.stalled ? 2.6 : 4.6) * dt, skid = Math.abs(r) > 1.2 ? 0.75 : 1; r -= clamp(r, -g * skid, g * skid); f -= clamp(f, -b, b); V.x = s * f + k * r; V.z = k * f - s * r; v.spin *= Math.exp(-dt * (Math.abs(r) > 1.5 ? 1.6 : 4.5)); v.speed = f;
     v.position.x += V.x * dt; v.position.z += V.z * dt; v.heading = wrap(v.heading + v.spin * dt); v.roll += (f * dt) / v.spec.wheel.radius;
     for (const d of [v.size.length / 2 - v.size.width / 2, 0, v.size.width / 2 - v.size.length / 2]) { const px = v.position.x + Math.sin(v.heading) * (d + v.centre), pz = v.position.z + Math.cos(v.heading) * (d + v.centre), h = city.collide(px, pz, v.size.width / 2, v.position.y); if (!h) continue; v.position.x += h.x - px; v.position.z += h.z - pz; const vn = V.x * h.nx + V.z * h.nz; if (vn < 0) { V.x -= h.nx * vn * 1.15; V.z -= h.nz * vn * 1.15; v.spin += clamp((d * (Math.cos(v.heading) * h.nx - Math.sin(v.heading) * h.nz) * -vn) / 6, -2, 2) * 0.5; if (vn < -3) { fleet.dent(v, [0, 0.6, d + v.centre + Math.sign(d) * v.size.width / 2], [0, 0, -Math.sign(d) || 0], (-vn - 2) / 14); hurt(v, -vn, d + v.centre); } } }
     v.position.y += (city.heightAt(v.position.x, v.position.z, v.position.y + 0.3) + 0.2 * v.fell - v.position.y) * Math.min(1, dt * 9); const S = Math.sin(v.heading) * v.wb / 2, C = Math.cos(v.heading) * v.wb / 2; v.front = [v.position.x + S, v.position.z + C, v.position.y]; v.rear = [v.position.x - S, v.position.z - C, v.position.y]; seat(v, dt, 0, 0, r * 2);
@@ -255,20 +262,20 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
     const target = Math.min(me.count, Math.ceil(nearby.sum / 85)); if (nearby.length && fresh < 1.5) { fresh += dt; for (let i = 0; i < 6 && list.length < target; i++) spawn(center, true); } else if ((spawnT -= dt) <= 0) { spawnT = 0.12; if (list.length < target) spawn(center, false); }
     for (const v of [...list]) {
       if (v.guest) me.share.follow(v, dt); else if (v.onRails) drive(v, dt); else slide(v, dt); if (v.gone) continue; tug(v); const d = Math.hypot(v.position.x - center.x, v.position.z - center.z); if (!v.guest && (d > reach + 90 || (d > reach * 1.06 && !v.seen) || (v.stalled && !v.seen && d > 90) || (v.end && !v.seen && v.speed < 1))) { remove(v); continue; }
-      const on = clock % 0.76 < 0.4 && !v.burning && !v.wrecked ? 1 : 0, hazard = v.stalled || !v.onRails; v.lamp[0] = night > 0.2 && !(v.health < WEAK.smoke) && !v.burning ? 1 : 0; if (v.two && !v.riding) v.lamp[0] = 0; v.lamp[1] = v.onRails && !v.stalled && (v.accel < -0.7 || v.speed < 0.25) ? 1 : 0; v.lamp[2] = on && (hazard || v.blink < 0) ? 1 : 0; v.lamp[3] = on && (hazard || v.blink > 0) ? 1 : 0;
+      const on = clock % 0.76 < 0.4 && !v.burning && !v.wrecked ? 1 : 0, hazard = v.wasParked ? (v.alarm = Math.max(0, v.alarm - dt)) > 0 : v.stalled || !v.onRails; v.lamp[0] = night > 0.2 && !(v.health < WEAK.smoke) && !v.burning ? 1 : 0; if (v.two && !v.riding) v.lamp[0] = 0; v.lamp[1] = v.onRails && !v.stalled && (v.accel < -0.7 || v.speed < 0.25) ? 1 : 0; v.lamp[2] = on && (hazard || v.blink < 0) ? 1 : 0; v.lamp[3] = on && (hazard || v.blink > 0) ? 1 : 0;
       smoulder(v, dt, fx);
     }
-    collideCars([...cars, ...list, ...list.filter((v) => v.van).map((v) => v.van)], dt, (h) => { if (h.a.tractor) h.a = h.a.tractor; if (h.b.tractor) h.b = h.b.tractor; const T = [h.a, h.b].find((c) => c.traffic); if (T && fx && h.speed > 3) for (let i = 0; i < Math.min(14, h.speed); i++) fx.emit(i % 2 ? 'spark' : 'shard', [h.x, T.position.y + 0.6, h.z], [0, 0, 0], [0, 0, 0]); if (T) { const c = h.a === T ? h.b : h.a; if (!c.traffic) (me.onHit || onHit)?.({ car: c, vehicle: T, speed: h.speed }); } }, (a, b) => (a.tractor || a) === (b.tractor || b) || (a.guest && b.guest) || me.skip?.(a, b));
+    parked.step(dt, center, list, cars, me.count > 0); collideCars([...cars, ...list, ...parked.touchable([...cars, ...list.filter((v) => !v.onRails)]), ...list.filter((v) => v.van).map((v) => v.van)], dt, (h) => { if (h.a.tractor) h.a = h.a.tractor; if (h.b.tractor) h.b = h.b.tractor; const T = [h.a, h.b].find((c) => c.traffic); if (T && fx && h.speed > 3) for (let i = 0; i < Math.min(14, h.speed); i++) fx.emit(i % 2 ? 'spark' : 'shard', [h.x, T.position.y + 0.6, h.z], [0, 0, 0], [0, 0, 0]); if (T) { const c = h.a === T ? h.b : h.a; if (!c.traffic) (me.onHit || onHit)?.({ car: c, vehicle: T, speed: h.speed }); } }, (a, b) => (a.tractor || a) === (b.tractor || b) || (a.guest && b.guest) || me.skip?.(a, b));
     if (me.onRedLight) for (const c of cars) runs(c);
-    lights.step(center.x, center.z); fleet.draw(list, camera, night); if (sound.on && frame % 4 === 0) sound.step([...list].sort((a, b) => a.eyeDist - b.eyeDist), camera);
+    lights.step(center.x, center.z); fleet.draw([...list, ...parked.near], camera, night); if (sound.on && frame % 4 === 0) sound.step([...list].sort((a, b) => a.eyeDist - b.eyeDist), camera);
   }
   function runs(c) { // did the front of a car cross a stop line on red
     const m = (c.centre || 0) + c.size.length / 2, x = c.position.x + Math.sin(c.heading) * m, z = c.position.z + Math.cos(c.heading) * m, was = lines.get(c); lines.set(c, { x, z }); if (!was || Math.hypot(x - was.x, z - was.z) > 6 || Math.hypot(x - was.x, z - was.z) < 1e-4) return;
     for (const { l, k, e, o } of lights.list) { const dx = x - o[0], dz = z - o[1]; if (dx * dx + dz * dz > 700) continue; const a = (was.x - o[0]) * o[3] + (was.z - o[1]) * o[4], b = dx * o[3] + dz * o[4]; if (a >= 0 || b < 0) continue; const side = o[3] * dz - o[4] * dx, q = net.span(e), right = q.r - net.laneOffset(e, l.i); if (side > right + 0.5 || side < right - q.W - 0.5) continue; if (net.phase(k.c, k.g) === 'r') { me.stats.runs++; me.onRedLight({ car: c, x, z }); return; } }
   }
-  function reset(some = null) { if (some) return some.forEach((v) => remove(v, true)); for (const v of [...list]) remove(v); fresh = 0; }
+  function reset(some = null) { if (some) return some.forEach((v) => remove(v, true)); for (const v of [...list]) remove(v); parked.clear(); fresh = 0; }
   /** Hand a vehicle over to somebody else (the player gets in): it leaves traffic, and what is returned describes it. */
-  function take(v) { const o = { gid: v.gid, plate: v.plate, model: v.type, color: v.color, x: v.position.x, y: v.position.y, z: v.position.z, heading: v.heading, speed: v.speed, health: v.health }; mine(v); remove(v, true); return o; }
+  function take(v) { if (v.parked) { parked.taken(v); const p = v.position; return { gid: v.gid, plate: v.plate, model: v.type, color: v.color, x: p.x, y: p.y, z: p.z, heading: v.heading, speed: 0, health: 100, parked: v }; } const o = { gid: v.gid, plate: v.plate, model: v.type, color: v.color, x: v.position.x, y: v.position.y, z: v.position.z, heading: v.heading, speed: v.speed, health: v.health }; mine(v); remove(v, true); return o; }
   /** Put a car back into traffic, on the lane under it. */
   function give(o) { let best = null; for (const e of net.around(o.x, o.z, 12)) for (const d of e.ow ? [1] : [1, -1]) for (let i = 0; i < net.laneCount(e); i++) { const l = net.lane(e, d, i), p = project(l, o.x, o.z); at(l, p.s, o5); const a = Math.abs(wrap(Math.atan2(o5[3], o5[4]) - o.heading)); if (p.d < 6 && a < 1.2 && (!best || p.d + a * 3 < best.c)) best = { c: p.d + a * 3, l, s: p.s }; } if (!best) return null; const v = make(o.model, best.l, best.s, 0); if (o.gid) v.gid = o.gid; v.paint.set(o.color); v.color = o.color; v.heading = o.heading; const S = Math.sin(o.heading) * v.wb / 2, C = Math.cos(o.heading) * v.wb / 2; v.front = [o.x + S, o.z + C, o.y || 0]; v.rear = [o.x - S, o.z - C, o.y || 0]; const p = project(best.l, ...v.front); v.s = p.s; swerve(v, p.side, 0, 12); pose(v, 0); return v; }
   function dispose() { for (const v of [...list]) remove(v); fleet.dispose(); lights.dispose(); sound.dispose(); }
