@@ -119,10 +119,10 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
 
     // what the keys, the mouse and the stick say
     let (mut aim, mut fire, mut now, mut load, mut punch) = (mouse.pressed(MouseButton::Right), mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left), keys.just_pressed(KeyCode::KeyR), keys.just_pressed(KeyCode::KeyE));
-    let mut quick = keys.just_pressed(KeyCode::KeyQ);
     let mut by = -(wheel.delta.y.signum() * (wheel.delta.y != 0.0) as u8 as f32) as i32;
     let mut slot = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6].iter().position(|k| keys.just_pressed(*k)).map(|i| i as u8 + 1);
     let Ok((_, mut p)) = people.get_mut(me.hero) else { return };
+    let mut quick = keys.just_pressed(KeyCode::KeyQ) && !p.body.in_car(); // there it turns the radio
     for g in &pads {
         if p.body.in_car() { continue; } // there the triggers are the pedals
         aim |= g.pressed(GamepadButton::LeftTrigger2);

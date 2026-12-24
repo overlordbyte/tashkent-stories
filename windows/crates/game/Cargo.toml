@@ -25,5 +25,5 @@ features = [
   "std", "multi_threaded", "async_executor", "bevy_log", "bevy_asset", "bevy_window", "bevy_winit", "x11", "keyboard", "mouse",
   "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_light", "bevy_mesh", "bevy_camera", "bevy_image", "bevy_color", "bevy_state",
   "bevy_anti_alias", "bevy_post_process", "smaa_luts", "dfg_lut", "zstd_rust", "ktx2",
-  "bevy_ui", "bevy_ui_render", "bevy_text", "default_font", "bevy_audio", "gamepad", "bevy_gilrs",
+  "bevy_ui", "bevy_ui_render", "bevy_text", "default_font", "bevy_audio", "mp3", "gamepad", "bevy_gilrs",
 ]

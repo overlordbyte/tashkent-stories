@@ -63,6 +63,13 @@ Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, polits
 - **Jangni sinash:** `--fight "2:arm,9 3:aim 4:fire 5:rest"`, yaʼni soniya:ish. Hamma ishlar `arms/control.rs` da.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.
 
+## Radio
+Mashinada **Q** stansiyani almashtiradi (Shift+Q orqaga, geympadda D-pad yuqoriga), oxirgisidan keyin radio oʻchadi. Tanlangan stansiya va radio ovozi sozlamalarda saqlanadi. Mashinada Q endi qurolni olmaydi: buning uchun 1-6 yoki gʻildirak.
+- `crates/game/src/radio.rs`: stansiyalar roʻyxati saytdagi `public/city/vibe/radio.js` bilan bir xil (jonli “Doira FM” dan tashqari), qoʻshiqlar `public/city/vibe/music/` dan dasturning ichiga olinadi (39 MB).
+- “Doʻppi FM” kuylari shu oʻyin uchun yasalgan: `scripts/radio`. Yangi qoʻshiq oʻzgarmas bit tezligidagi MP3 boʻlishi shart, `cargo test -p toshkent radio` tekshiradi.
+- Radio tarmoqqa hech narsa yubormaydi, uni faqat mashinadagi oʻyinchining oʻzi eshitadi.
+- Sinash: `--radio 20,30` shu soniyalarda Q ni bosadi; nima yangragani jurnalda.
+
 ## Missiyalar
 
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.
