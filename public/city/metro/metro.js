@@ -48,7 +48,9 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   /** keeps somebody standing in a car while the train moves; k: { key, car, x, z, h } from hold() */
   const hold = (o) => { const c = sp.carAt(o.x, o.z, o.y + 0.4, 0.02); if (!c) return null; const a = o.x - c.x, b = o.z - c.z; return { key: c.t.key, li: c.t.l.li, i: c.t.state.i, car: c.t.cars.indexOf(c), x: a * c.C - b * c.S, z: a * c.S + b * c.C, y: o.y - c.floor, h: c.h }; };
   function carry(k, o) { const c = k && seen.get(k.key)?.cars[k.car]; if (!c) return 0; o.x = c.x + k.x * c.C + k.z * c.S; o.z = c.z - k.x * c.S + k.z * c.C; o.y = c.floor + k.y; return wrap(c.h - k.h); }
-  me.hold = hold; me.carry = carry;
+  /** the same for a whole person, with what the body remembers of the ground: planted feet, direction of the walk */
+  const from = { x: 0, y: 0, z: 0 }; function bear(k, c) { const p = c.position; from.x = p.x; from.y = p.y; from.z = p.z; const turn = carry(k, p); if (from.x !== p.x || from.z !== p.z || turn) c.carried?.(from, p, turn); return turn; }
+  me.hold = hold; me.carry = carry; me.bear = bear;
   // a free place on the long seats next to the player: { car, x, z } in the frame of the car
   const place = () => { const h = game.hero, c = sp.inside?.car; if (!c || !h || h.mode !== 'move') return null; const a = h.position.x - c.x, b = h.position.z - c.z, x = a * c.C - b * c.S, z = a * c.S + b * c.C, k = x < 0 ? -1 : 1; for (const [u, v] of SEATS) if (z > u - 0.35 && z < v + 0.35) for (const o of [0, 0.55, -0.55, 1.1, -1.1]) { const q = clamp(z + o, u, v); if (!people.taken(c, k, q)) return { c, k, z: q }; } return null; };
   function sit() { const p = place(); if (!p) return false; const { c, k, z } = p; seat = { key: c.t.key, li: c.t.l.li, i: c.t.state.i, car: c.t.cars.indexOf(c), x: k * SEAT_X, z, y: SEAT_Y, h: c.h, t: 0, k }; const h = game.hero; h.speed = 0; h.act = 'sit'; carry(seat, h.position); h.heading = wrap(c.h - k * Math.PI / 2); if (game.look) { game.look.yaw = h.heading + 2.45; game.look.pitch = 0.1; } return true; }
@@ -60,9 +62,10 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   const hemi = scene.children.find((o) => o.isHemisphereLight), bulbs = scene.children.filter((o) => o.isPointLight), sun = city.sun, uni = city.uni, C = new T.Color(), DARK = new T.Color('#0d0e10'), LAMP = new T.Color('#ffe9cf'), WHITE = new T.Color('#fff4e2'), FOOT = new T.Color('#8a7f70');
   function undo() { if (!look) return; const s = look; look = null; hemi.intensity = s.hemi; hemi.color.copy(s.hc); hemi.groundColor.copy(s.hg); sun.intensity = s.sun; sun.color.copy(s.sc); sun.position.copy(s.sp); sun.target.position.copy(s.st); sun.shadow.intensity = s.si; scene.fog.color.copy(s.fc); scene.fog.near = s.fn; scene.fog.far = s.ff; scene.environment = s.env; scene.environmentIntensity = s.ei; game.renderer.toneMappingExposure = s.exp; uni.wet.value = s.wet; uni.sunCol.value.copy(s.suc); game.renderer.shadowMap.autoUpdate = true; bulbs.forEach((b, i) => { b.color.copy(s.b[i][0]); b.intensity = s.b[i][1]; b.position.copy(s.b[i][2]); }); for (const o of s.hid) o.visible = true; }
   function apply() {
-    undo(); const y = camera.position.y, k = under ? ss(-0.7, -4.2, y) : 0; const inCar = !!sp.inside?.car; if (k <= 0 && !inCar) return; const r = game.renderer; room ??= B.lampRoom(r).texture;
+    undo(); const y = camera.position.y, k = under ? ss(-0.7, -4.2, y) : 0; const inCar = !!sp.inside?.car; { let n = null, d = 1e9, at = null; for (const [i, b] of built) { const L = plans[i], q = Math.hypot(L.x - camera.position.x, L.z - camera.position.z); if (L.up === (k <= 0) && q < d) { d = q; n = b; at = L; } } const dusk = ss(0.15, 0.7, uni.night.value); B.light(at, n?.tone, n ? k || 0.6 + 0.3 * dusk : 0, k ? 1 : dusk); } /* underground always, above ground in the evening */ if (k <= 0 && !inCar) return; const r = game.renderer; room ??= B.lampRoom(r).texture;
     look = { hemi: hemi.intensity, hc: hemi.color.clone(), hg: hemi.groundColor.clone(), sun: sun.intensity, sc: sun.color.clone(), sp: sun.position.clone(), st: sun.target.position.clone(), si: sun.shadow.intensity, fc: scene.fog.color.clone(), fn: scene.fog.near, ff: scene.fog.far, env: scene.environment, ei: scene.environmentIntensity, exp: r.toneMappingExposure, wet: uni.wet.value, suc: uni.sunCol.value.clone(), b: bulbs.map((b) => [b.color.clone(), b.intensity, b.position.clone()]), hid: [] };
     const mix = (a, b) => a + (b - a) * k; hemi.intensity = mix(hemi.intensity, inCar ? 1.05 : low ? 2.1 : 1.7); hemi.color.lerp(WHITE, k); hemi.groundColor.lerp(FOOT, k); sun.intensity = mix(sun.intensity, 0.9); sun.color.lerp(LAMP, k); scene.fog.color.lerp(DARK, k); scene.fog.near = mix(scene.fog.near, 60); scene.fog.far = mix(scene.fog.far, 420); r.toneMappingExposure = mix(r.toneMappingExposure, 0.92); uni.sunCol.value.multiplyScalar(1 - k);
+    scene.environmentIntensity *= 1 - 0.8 * Math.min(1, k * 2); // the sky fades before the reflections change over to those of the halls
     if (k > 0.5) { scene.environment = room; scene.environmentIntensity = 0.55; uni.wet.value = 0.012; sun.shadow.intensity = 0; r.shadowMap.autoUpdate = false; sun.target.position.copy(camera.position); sun.position.copy(camera.position).add(C.setRGB ? new T.Vector3(38, 120, 26) : camera.position); }
     if (inCar && k <= 0) hemi.intensity = Math.max(hemi.intensity, low ? 1.3 : 0.8); // the lamps of the car, on a bridge at night
     if ((k > 0.5 || inCar) && bulbs.length) { const p = pos(), c = sp.inside?.car, L = sp.inside?.L; bulbs.forEach((b, i) => { b.color.copy(LAMP); const o = i - (bulbs.length - 1) / 2; if (c) { const z = o * 5; b.position.set(c.x + z * c.S, c.floor + 1.95, c.z + z * c.C); b.intensity = 2.6; } else if (L) { const [, z] = L.toLocal(p.x, p.z), w = L.toWorld(0, Math.round(z / 6.4 + o) * 6.4), f = sp.find(p.x, p.z, p.y + 0.5, 3); b.position.set(w[0], (f ? f.g + f.f.h : p.y + 3) - 0.9, w[1]); b.intensity = 16; } else b.intensity = 0; }); }
@@ -93,10 +96,10 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
     undo(); if (dead || !game.hero) return; frame++; const h = game.hero, p = h.position, now = me.now(); travel(dt);
     if (frame % 12 === 1) scan(pos(), now); run(now, camera.position);
     if (seat) { seat.t += dt; if (!h.alive || h.mode !== 'move') { h.act = null; seat = null; } else if (seat.t > 0.6 && (game.keys.up || game.keys.down || game.keys.left || game.keys.right || game.keys.hand)) stand(); }
-    if (seat) { const a = [p.x, p.y, p.z], turn = carry(seat, p); seat.h += turn; h.heading = wrap(h.heading + turn); h.act = 'sit'; game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
-    else if (ride && h.mode !== 'seat') { const a = [p.x, p.y, p.z], turn = carry(ride, p); h.heading = wrap(h.heading + turn); game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
+    if (seat) { const a = [p.x, p.y, p.z], turn = bear(seat, h); seat.h += turn; h.heading = wrap(h.heading + turn); h.act = 'sit'; game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
+    else if (ride && h.mode !== 'seat') { const a = [p.x, p.y, p.z], turn = bear(ride, h); h.heading = wrap(h.heading + turn); game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
     state(); if (frame % 5 === 0 || !built.size) around(pos()); gates();
-    people.step(dt, { L: spot?.L || spot?.car?.t.L || null, car: spot?.car || null, hold, carry, trains: sp.trains, under, camera });
+    people.step(dt, { L: spot?.L || spot?.car?.t.L || null, car: spot?.car || null, hold, carry, bear, trains: sp.trains, under, camera });
     // words and sounds
     const c = spot?.car; if (c) { const t = c.t.state, l = c.t.l, nx = l.st[t.next], end = nx.k === 0 || nx.k === l.st.length - 1, e = t.e; if (t.chime) { panel.strip(l, 'Ehtiyot boʻling, eshiklar yopiladi', `Keyingi bekat: ${nx.name}`, 0, true); trains.led('Ehtiyot boʻling, eshiklar yopiladi'); }
       else if (t.st >= 0) { const s = l.st[t.st], ch = s.change >= 0 ? stations[s.change] : null; panel.strip(l, e.last ? 'Oxirgi bekat, poyezd orqaga qaytadi' : ch ? `Bekat. ${ch.l.name}ga oʻtish: ${ch.name}` : 'Bekat', s.name, 0); trains.led(`${s.name} bekati`); }
@@ -114,6 +117,11 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
     const y = Math.max(-0.35, Math.min(0.75, look.pitch)), up = seat ? 1.18 : 1.5, cp = Math.cos(y), dx = -Math.sin(look.yaw) * cp, dz = -Math.cos(look.yaw) * cp, dy = Math.sin(y); aim.set(h.position.x, h.position.y + up, h.position.z);
     const a = aim.x - c.x, b = aim.z - c.z, lx = a * c.C - b * c.S, lz = a * c.S + b * c.C, vx = dx * c.C - dz * c.S, vz = dx * c.S + dz * c.C, to = (p, v, m) => (v > 1e-4 ? (m - p) / v : v < -1e-4 ? (-m - p) / v : 9), z1 = c.cab ? 7.8 : 9.2; let d = Math.min(2.7, to(lx, vx, 0.62), to(lz, vz, z1), dy > 1e-4 ? (2.02 - up) / dy : dy < -1e-4 ? (0.3 - up) / dy : 9); d = Math.max(0.25, d); camD = d < camD ? d : camD + (d - camD) * (1 - Math.exp(-dt * 5));
     eye.set(aim.x + dx * camD, aim.y + dy * camD, aim.z + dz * camD); camera.position.copy(eye); const n = 0.32 * Math.min(1, camD); aim.y += 0.05 * n; camera.lookAt(aim.x - dx * 2, aim.y - dy * 2, aim.z - dz * 2); if (camD < 0.7) { /* very close: look past the shoulder */ camera.position.y += 0.12; } return true; }
+  // The arm of the walking camera gives way gently, so a quick turn in a corridor could carry it through the wall for a moment: bring it back on the line to the head.
+  city.keepIn = (c, p) => {
+    if (!sp.inside) return; const y = p.y + 1.46, ok = (u) => city.roomFor(p.x + (c.x - p.x) * u, y + (c.y - y) * u, p.z + (c.z - p.z) * u) !== false;
+    if (ok(1) || !ok(0)) return; let a = 0, b = 1; for (let i = 1; i <= 10; i++) if (!ok(i / 10)) { a = (i - 1) / 10; b = i / 10; break; } for (let i = 0; i < 7; i++) { const m = (a + b) / 2; if (ok(m)) a = m; else b = m; } c.set(p.x + (c.x - p.x) * a, y + (c.y - y) * a, p.z + (c.z - p.z) * a);
+  };
   me.camera = (dt) => { const h = game.hero; if (seat) carry(seat, h.position); else if (h && !h.car && h.mode !== 'seat') { ride = hold(h.position); } else ride = null; others(); const own = inCarCam(dt); apply(); return own; };
   // Other players in a moving train: their place arrives a little late, so they are drawn where they stood in the car.
   // ---------- other players in a train. Their news are a moment old, and in that moment the train went on: so their place is worked out
@@ -122,21 +130,29 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function others() { for (const g of game.others || []) { const k = g.mode === 'move' && sp.trains.length ? hold(g.position) : null; if (k) { if (g.act === 'sit') k.x = Math.sign(k.x) * SEAT_X; rel.set(g, k); } else rel.delete(g); } }
   /** For the multiplayer: somebody was at x, y, z `lag` seconds ago. If that was in a train: { x, z } where that place is now, and the person was moved along; else null */
   me.rider = (c, x, y, z, lag) => {
-    const r = rel.get(c); if (r && c.mode === 'move') c.heading += carry(r, c.position);
+    const r = rel.get(c); if (r && c.mode === 'move') c.heading += bear(r, c);
     for (const t of sp.trains) {
       const l = t.l, q = l.train(t.state.i, me.now() - lag, old); if (Math.hypot(t.cars[1].x - x, t.cars[1].z - z) > 120) continue;
       for (const [i, k] of t.cars.entries()) {
         const s = q.s + (i - 1.5) * CAR; l.on(q, s - 6.3, tail); l.on(q, s + 6.3, nose); if (Math.abs((tail.y + nose.y) / 2 + 1.1 - y) > 1) continue;
         const h = Math.atan2(nose.x - tail.x, nose.z - tail.z), S = Math.sin(h), C = Math.cos(h), a = x - (tail.x + nose.x) / 2, b = z - (tail.z + nose.z) / 2, u = a * C - b * S, v = a * S + b * C; if (Math.abs(u) > 1.3 || Math.abs(v) > CAR / 2) continue;
-        const seated = Math.abs(u) > 0.86 && t.state.open < 0.1; if (seated) c.act = 'sit'; else if (c.act === 'sit') c.act = null; return { x: k.x + u * k.C + v * k.S, z: k.z - u * k.S + v * k.C };
+        return aboard(c, t, u, v + (i - 1.5) * CAR);
       }
     }
-    if (c.act === 'sit') c.act = null; return null;
+    const last = seats.get(c); if (last && sp.trains.includes(last.t) && last.t.state.v > 1 && performance.now() - last.seen < 9000) return aboard(c, last.t, last.u, last.v, true); // a late message, not a jump from a moving train
+    seats.delete(c); if (c.act === 'sit') c.act = null; return null;
   };
+  // Where the other player is in the train, u across and v along it. A message that comes late puts them metres off while the train runs: nobody moves faster in a car than they can run.
+  const seats = new WeakMap(); function aboard(c, t, u, v, blind) {
+    const now = performance.now(); let q = seats.get(c); if (!q || q.t !== t || now - q.at > 3000) seats.set(c, (q = { t, u, v, at: now, seen: now, off: 0 }));
+    const dt = Math.min(0.1, (now - q.at) / 1000), d = v - q.v; q.at = now; if (!blind) q.seen = now; if (t.state.v < 1 || Math.abs(d) < 0.3) q.v = v; else { q.off = Math.abs(d) > 4 ? q.off + dt : 0; q.v = q.off > 4 ? v : q.v + clamp(Math.abs(d) > 4 ? 0 : d, -6 * dt, 6 * dt); } q.u = u;
+    const i = clamp(Math.floor(q.v / CAR + 2), 0, t.cars.length - 1), k = t.cars[i], w = q.v - (i - 1.5) * CAR, seated = Math.abs(u) > 0.86 && t.state.open < 0.1; if (seated) c.act = 'sit'; else if (c.act === 'sit') c.act = null;
+    return { x: k.x + u * k.C + w * k.S, z: k.z - u * k.S + w * k.C };
+  }
   me.onReset = () => { ride = null; if (seat) { seat = null; if (game.hero) game.hero.act = null; } trip = null; panel.dark(null); panel.close(); undo(); under = false; };
   const LINE = lines.map((l) => { const a = []; for (let i = 0; i < l.n; i += 8) a.push(l.p[i * 2], l.p[i * 2 + 1]); a.push(l.p.at(-2), l.p.at(-1)); return a; }), draw = (g, X, Y, w, R) => { const p = pos(); g.lineCap = g.lineJoin = 'round'; lines.forEach((l, k) => { const a = LINE[k]; g.beginPath(); let on = false; for (let i = 0; i < a.length; i += 2) { if (R && far(a[i], a[i + 1], p) > R) { on = false; continue; } g[on ? 'lineTo' : 'moveTo'](X(a[i]), Y(a[i + 1])); on = true; } g.strokeStyle = l.color; g.lineWidth = w; g.globalAlpha = 0.85; g.stroke(); g.globalAlpha = 1; }); };
   me.drawMap = (g, X, Y) => { draw(g, X, Y, 4); for (const s of stations) { const L = plans[s.i]; g.beginPath(); g.arc(X(L.x), Y(L.z), 4, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = s.l.color; g.lineWidth = 2.5; g.stroke(); } };
   me.drawMini = (g, X, Y, k) => { const p = pos(); if (under) draw(g, X, Y, 5 / k, 2400); for (const L of plans) for (const q of L.exits) { if (far(q.mid[0], q.mid[1], p) > 900) continue; const x = X(q.mid[0]), y = Y(q.mid[1]); g.beginPath(); g.arc(x, y, 9 / k, 0, 7); g.fillStyle = '#d8262f'; g.fill(); g.save(); g.translate(x, y); g.rotate(-(game.player.heading - Math.PI)); g.fillStyle = '#fff'; g.font = `800 ${13 / k}px "Golos Text",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('M', 0, 0.6 / k); g.restore(); } };
-  me.dispose = () => { dead = true; undo(); removeEventListener('keydown', key); people.dispose(); for (const b of built.values()) { scene.remove(b.group); b.dispose(); } for (const q of pieces.values()) { scene.remove(q.group); q.dispose(); } for (const t of pool) t.dispose(); trains.dispose(); B.dispose(); sp.dispose(); sound.dispose(); panel.dispose(); if (game.metro === me) game.metro = null; };
+  me.dispose = () => { dead = true; delete city.keepIn; undo(); removeEventListener('keydown', key); people.dispose(); for (const b of built.values()) { scene.remove(b.group); b.dispose(); } for (const q of pieces.values()) { scene.remove(q.group); q.dispose(); } for (const t of pool) t.dispose(); trains.dispose(); B.dispose(); sp.dispose(); sound.dispose(); panel.dispose(); if (game.metro === me) game.metro = null; };
   game.metro = me; return me;
 }

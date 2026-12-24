@@ -2,8 +2,8 @@
 // Every train follows from the clock alone, so all players see the same trains without any message between them.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const RAIL = 1.1, NEAR = 6.1, FAR = 2.15, CAR = 19.4, CARS = 4, HALF = 1.35, PLAT = 4.6, ENDZ = 46, BACKZ = -50, BOX = 54; // rail below platform; track middle at a station and between stations; car length; platform half width and ends
-export const STAIR = 1.5, LIFT = 10.4, HALL = 14, DOORS = [-6.9, -2.3, 2.3, 6.9], DOOR = 0.68; // half width of the street stairs, their length; doors of a car
-const VMAX = 28, ACC = 1.15, DWELL = 24, HEADWAY = 88, TURN = 34;
+export const STAIR = 1.5, LIFT = 10.4, HALL = 14, DOORS = [-6.9, -2.3, 2.3, 6.9], DOOR = 0.68, STW = 3.6; // half width of the street stairs, their length; doors of a car; half width of the stairs to the platform
+const VMAX = 28, ACC = 1.15, DWELL = 16, HEADWAY = 88, TURN = 20;
 
 export function createLines(net) {
   const lines = net.lines.map((l, li) => {
@@ -46,7 +46,7 @@ export function layout(s) {
   const m = s.l.mid(s.s), e = s.e, h = Math.atan2(m.tx * e, m.tz * e), S = Math.sin(h), C = Math.cos(h), up = s.y > 0, yh = up ? 5.2 : -5.2, run = Math.abs(yh - s.y) / 0.5, z0 = ENDZ + run, zm = z0 + HALL / 2;
   const f = [], add = (o) => (f.push(o), o); // floors: x0 x1 z0 z1, y0 -> y1 along `ax`, h room above; e: how far the floor goes on into the next one, per side [x0, x1, z0, z1]
   add({ id: 'platform', x0: -PLAT, x1: PLAT, z0: BACKZ, z1: ENDZ, y0: s.y, y1: s.y, h: up ? 4.6 : 5.0, e: [0, 0, 0, 0] });
-  add({ id: 'stairs', x0: -2.3, x1: 2.3, z0: ENDZ, z1: z0, y0: s.y, y1: yh, ax: 'z', h: 3.1, e: [0, 0, 1, 1] });
+  add({ id: 'stairs', x0: -STW, x1: STW, z0: ENDZ, z1: z0, y0: s.y, y1: yh, ax: 'z', h: 3.1, e: [0, 0, 1, 1] });
   add({ id: 'hall', x0: -7, x1: 7, z0, z1: z0 + HALL, y0: yh, y1: yh, h: up ? 2.9 : 3.2, e: [0, 0, 0, 0] });
   const exits = s.ex.map(([side, D, di]) => {
     const k = -side * e, X = k * D, d = di * e; // k: which side in this frame, d: which way the stairs go
@@ -101,7 +101,7 @@ export function createSpace(city) {
   city.heightAt = (x, z, y) => {
     if (y !== undefined && y < 1e6) {
       if (sp.trains.length) { const c = sp.carAt(x, z, y, 0.12); if (c) return c.floor; }
-      if (y < -1.2) { const q = find(x, z, y + 0.2, 7); if (q) return q.g; if (sp.near.length || y < -4) return y < -4 ? sp.deep ?? y : ground(x, z, y); }
+      if (y < -1.2) { const q = find(x, z, y + 0.2, 7); if (q) return q.g; const e = exitAt(x, z); if (e && !e.L.up) return e.g; /* higher up the same stairs */ if (sp.near.length || y < -4) return y < -4 ? sp.deep ?? y : ground(x, z, y); }
       else if (y > 2.2) { const q = find(x, z, y + 0.1, 0.5); if (q && q.L.up) return q.g; }
     }
     if (sp.near.length) { const q = exitAt(x, z); if (q && (!q.L.up || (y !== undefined && y < 1e6 && q.g <= y + 0.75))) return q.g; }
@@ -127,7 +127,7 @@ export function createSpace(city) {
   /** For the camera: may it be at this point? undefined where the metro has no say. */
   city.roomFor = (x, y, z) => {
     if (!sp.inside) return undefined; const c = sp.inside.car; if (c) { const [a, b] = carLocal(c, x, z); return Math.abs(a) < 1.12 && Math.abs(b) < CAR / 2 - 0.45 && y > c.floor + 0.2 && y < c.floor + 2.02; }
-    for (const L of sp.near) { const [a, b] = L.toLocal(x, z); for (const f of L.floors) { const p = f.id === 'platform', m = p ? -3.4 : 0.22; if (a < f.x0 + m - f.e[0] || a > f.x1 - m + f.e[1] || b < f.z0 + 0.2 - f.e[2] || b > f.z1 - 0.2 + f.e[3]) continue; const g = floorAt(f, a, b); if (y < g + 0.15 || (y > g + f.h - 0.3 && !(f.id === 'exit' && !L.up && y < 5))) continue; if (p && L.posts.some((q) => q.y0 < -1 && Math.hypot(q.x - a, q.z - b) < q.r + 0.2)) continue; if (p && sp.trains.some((t) => t.L === L && t.cars.some((k) => { const [u, v] = carLocal(k, x, z); return Math.abs(u) < HALF + 0.2 && Math.abs(v) < CAR / 2; }))) continue; return true; } } return y > 1.2 && sp.inside.y > -2.2 && sp.inside.y < 1 ? undefined : false;
+    for (const L of sp.near) { const [a, b] = L.toLocal(x, z); for (const f of L.floors) { const p = f.id === 'platform', m = p ? -3.4 : 0.42; if (a < f.x0 + m - f.e[0] || a > f.x1 - m + f.e[1] || b < f.z0 + 0.2 - f.e[2] || b > f.z1 - 0.2 + f.e[3]) continue; const g = floorAt(f, a, b); if (y < g + 0.15 || (y > g + f.h - 0.3 && !(f.id === 'exit' && !L.up && y < 5))) continue; if (p && L.posts.some((q) => q.y0 < -1 && Math.hypot(q.x - a, q.z - b) < q.r + 0.2)) continue; if (p && sp.trains.some((t) => t.L === L && t.cars.some((k) => { const [u, v] = carLocal(k, x, z); return Math.abs(u) < HALF + 0.2 && Math.abs(v) < CAR / 2; }))) continue; return true; } } return y > 1.2 && sp.inside.y > -2.2 && sp.inside.y < 1 ? undefined : false;
   };
   return Object.assign(sp, { dispose() { city.heightAt = ground; city.collide = wall; delete city.roomFor; } });
 }

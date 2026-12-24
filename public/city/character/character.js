@@ -408,6 +408,14 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   // the car's own crash event hurts whoever sits in it
   const hooks = new Map(); function hookCrash(car) { const prev = car.onCrash; hooks.set(car, prev); car.onCrash = (dv, dir) => { prev?.(dv, dir); c.crash(dv, dir); }; } function unhook(car) { if (hooks.has(car)) { if (car.bike) car.onThrow = hooks.get(car); else car.onCrash = hooks.get(car); hooks.delete(car); } }
   c.crash = (dv, dir) => { if (c.mode !== 'seat' && c.mode !== 'ride') return; st.flinchV.x += clamp(dv * 1.1, 0, 9); const d = Math.max(0, dv - 5) ** 2 * 0.08 / Math.sqrt(c.car?.tough || 1); /* a stronger cabin protects the people in it too */ if (d > 0) { /* belted: 6 at 50 km/h, deadly near 140 */ c.hurt(d * 0.45, 'torso', V(0, 0, -1)); if (c.alive) c.hurt(d * 0.4, 'head', V(0, 0, -1).applyAxisAngle(Y, c.heading)); if (c.alive) c.hurt(d * 0.15, Math.random() < 0.5 ? 'legL' : 'legR', V(0, 0, -1)); } };
+  /** The floor under the person moved (a train): what the body keeps in the frame of the world comes along. From a to b, turned by `turn`. Position and heading are set by the caller. */
+  c.carried = (a, b, turn = 0) => {
+    const C = Math.cos(turn), S = Math.sin(turn), dy = b.y - a.y, at = (x, z) => [b.x + (x - a.x) * C + (z - a.z) * S, b.z - (x - a.x) * S + (z - a.z) * C];
+    for (const p of [st.plant.L, st.plant.R]) if (p.on) { [p.x, p.z] = at(p.x, p.z); p.yaw += turn; }
+    for (const p of [st.plant.L, st.plant.R]) if (p.step >= 0) { const x = p.fx, o = p.ox; p.fx = x * C + p.fz * S; p.fz = p.fz * C - x * S; p.ox = o * C + p.oz * S; p.oz = p.oz * C - o * S; }
+    st.dir = wrap(st.dir + turn); st.vel.applyAxisAngle(Y, turn);
+    if (c.mode === 'ragdoll' && rag.p) for (const j of Object.values(rag.p)) for (const v of [j.x, j.o]) if (v) { [v.x, v.z] = at(v.x, v.z); v.y += dy; }
+  };
   c.dispose = () => { gone = true; left?.clear(); scene.remove(object); if (clone) { rig?.meshes.concat(lod.flatMap((l) => l.m), worn).forEach((m) => { m.skeleton.dispose(); m.material.dispose(); }); return; } object.traverse((o) => { o.geometry?.dispose(); [].concat(o.material || []).forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }); }); };
   return c;
 }

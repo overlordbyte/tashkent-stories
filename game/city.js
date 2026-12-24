@@ -150,7 +150,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   }
 
   // ---------- sky, sun, horizon
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), mGround); ground.renderOrder = 10; ground.receiveShadow = true; ground.frustumCulled = false; scene.add(ground);
+  const groundGrid = () => { const g = new THREE.PlaneGeometry(2, 2, 28, 28).rotateX(-Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, 4500 * Math.sign(p.getX(i)) * Math.abs(p.getX(i)) ** 3, 0, 4500 * Math.sign(p.getZ(i)) * Math.abs(p.getZ(i)) ** 3); return g; };
+  const ground = new THREE.Mesh(groundGrid(), mGround); ground.renderOrder = 10; ground.receiveShadow = true; ground.frustumCulled = false; scene.add(ground);
   const bed = new THREE.Mesh(ground.geometry, mBed); bed.renderOrder = 11; bed.frustumCulled = false; scene.add(bed);
   scene.fog = new THREE.Fog('#fff', radius * 0.3, radius * 0.99);
   const { sky, skyU } = look; scene.add(sky);
