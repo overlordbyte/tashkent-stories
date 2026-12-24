@@ -6,8 +6,12 @@
 .st p{margin:26px 0 22px;max-width:44ch;font-size:20px;line-height:1.4}
 .st button{min-height:56px;padding:0 44px;border:0;border-radius:3px;background:#ffc65c;color:#14171f;font:600 19px "Golos Text",system-ui,sans-serif;cursor:pointer}
 .st button:hover{background:#ffd587}.st button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+/* who made it, as in the opening of a film: only while the game loads */
+.st .st-by{max-width:none;margin:0 0 20px;color:#fff;font:400 clamp(19px,2.1vw,28px)/1.2 "Oswald","Golos Text",sans-serif;letter-spacing:.03em;text-shadow:0 2px 18px rgba(0,0,0,.7);animation:st-by 1.4s ease-out both}.st-by b{display:block;margin-bottom:2px;font-size:1.65em;font-weight:600;letter-spacing:.01em}
+@keyframes st-by{from{opacity:0;transform:translateY(10px)}}
+@media(prefers-reduced-motion:reduce){.st .st-by{animation:none}}
 .st-load{width:min(560px,100%);margin-top:30px}
 .st-line{display:flex;justify-content:space-between;align-items:baseline;font:500 18px "Oswald","Golos Text",sans-serif;letter-spacing:.02em}.st-line b{color:#ffc65c;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
 .st-bar{height:5px;margin-top:8px;background:rgba(255,255,255,.22);overflow:hidden}.st-bar i{display:block;height:100%;background:#ffc65c;transform-origin:0 50%;transition:transform .3s ease-out}
 .st-load p{min-height:3.6em;margin:18px 0 0;font-size:17px;color:#d6d9e0}.st-load .st-warn{color:#ffc65c}
-@media(max-height:480px){.st h1{max-width:none;font-size:44px}.st-front{padding-bottom:30px}.st p{margin:8px 0 12px;font-size:17px}.st-load{margin-top:14px}.st-load p{min-height:0}}
+@media(max-height:480px){.st h1{max-width:none;font-size:44px}.st-front{padding-bottom:30px}.st p{margin:8px 0 12px;font-size:17px}.st-load{margin-top:14px}.st-load p{min-height:0}.st .st-by{margin:0 0 8px;font-size:15px}}

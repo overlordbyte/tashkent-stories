@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { NAME } from '../game/name.js';
+import { AUTHOR, NAME } from '../game/name.js';
 import './start.css';
 
 const TIPS = [
@@ -28,6 +28,7 @@ export default function Start({ load }) {
     <section className="st">
       <video ref={video} className="st-video" poster="/start/toshkent-1.jpg" src={moving ? '/start/toshkent-1.mp4' : undefined} autoPlay muted loop playsInline disablePictureInPicture aria-hidden="true" tabIndex={-1} />
       <div className="st-front">
+        {step && !error && <p className="st-by"><b>{AUTHOR}</b> taqdim etadi</p>}
         <h1>{NAME}</h1>
         {!step && <><p>Butun Toshkent sizniki. Koʻchasi haqiqiy, qoidasi oʻzingizniki.</p><button type="button" id="tg-play" onClick={play}>Oʻynash</button></>}
         {step && !error && (

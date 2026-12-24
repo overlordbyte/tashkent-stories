@@ -18,7 +18,9 @@ const ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GAITS_OF = { '': [['walkSlow', 0.82], ['walk', 1.4], ['jog', 2.41], ['run', 3.07], ['sprint', 5.84]], f: [['fWalkSlow', 0.89], ['fWalk', 1.29], ['fJog', 2.27], ['fRun', 3.16], ['fSprint', 5.38]] };
 const files = new Map(), once = (k, f) => { if (!files.has(k)) files.set(k, f().catch((e) => { files.delete(k); throw e; })); return files.get(k); };
-const stances = new Map();
+const stances = new Map(), means = new Map(), lift = new Map();
+// how fast people walk, run and sprint (m/s); a character's own are in c.paces. The player is quicker than the street and never gets tired.
+export const PACES = { walk: 1.4, run: 3.05, sprint: 6 }, HERO_PACES = { walk: 1.4, run: 4.7, sprint: 8 };
 const CAR = { width: 1.735, length: 4.48, height: 1.51 };
 
 export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './', model = null, lods = null, look = null, clone = null, gait = look ? gaitOf(look) : '', walks = null, height = look ? HEIGHT : null, sound = null, child = false, wear = look ? wearOf(look) : clone ? [] : ['doppi'] }) {
@@ -29,7 +31,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   let GAITS = GAITS_OF[gait].map((g) => [...g]); for (const [i, n, v] of walks || []) GAITS[i] = [n, v]; let IDLE = gait === 'f' ? 'fIdle' : 'idle';
   let rig, mot, rag, skin, I, base0, tmp, tmp2, tmp3, snap, lod = [], ready = false, gone = false;
 
-  const c = { object, look: look || 'person', child, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
+  const c = { paces: { ...(clone ? PACES : HERO_PACES) }, tires: !!clone, object, look: look || 'person', child, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
     injury: { head: 0, torso: 0, armL: 0, armR: 0, legL: 0, legR: 0 }, cars: [], car: null, sound, lookAt: null, layers: [], act: null, more: null, onHurt: null, onDeath: null, onMode: null };
   const st = { a: 0, rest: true, gA: null, gB: null, gU: 0, goalTurn: 0, stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, jumpT: -1, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
   function plant() { return { on: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, step: -1, dur: 0.3, fx: 0, fz: 0, fy: 0, lift: 0, ax: 0, az: 0 }; }
@@ -84,6 +86,26 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   // is the foot down at this phase? a and b are the two gaits being mixed
   const down = (s, ph) => { const k = s === 'L' ? 0 : 1, A = stance(st.gA)[k], B = stance(st.gB)[k], from = A[0] + wrap((B[0] - A[0]) * 6.28318531) / 6.28318531 * st.gU, len = lerp(A[1], B[1], st.gU); return (((ph - from) % 1) + 1) % 1 < len; };
 
+  // Running faster than the recordings: longer strides, higher knees and stronger arms, not just quicker feet. Every joint swings
+  // further away from the middle of its own swing; the body is then moved up or down so the feet meet the ground as recorded.
+  const reach = (s) => 1 + 0.05 * ss(3.2, 4.8, s) + 0.11 * ss(5.4, 8.2, s), swing = Q();
+  function middle(name) { let r = means.get(name); if (r) return r; r = new Pose(T, rig.N); const n = 24, sum = r.n.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < n; i++) { mot.sampleStride(name, i / n, 0, tmp3); tmp3.n.forEach((q, k) => { const e = sum[k], g = e[0] * q.x + e[1] * q.y + e[2] * q.z + e[3] * q.w < 0 ? -1 : 1; e[0] += q.x * g; e[1] += q.y * g; e[2] += q.z * g; e[3] += q.w * g; }); }
+    sum.forEach((e, k) => r.n[k].set(...e).normalize()); means.set(name, r); return r; }
+  const lowest = (p) => { rig.fk(p); let y = 9; for (const j of ['footL', 'footR', 'toeL', 'toeR']) y = Math.min(y, rig.P[I[j]].y - mot.rest[I[j]].y * mot.scale); return y; };
+  const more = (p, bone, mid, k) => { const q = p.n[I[bone]], d = mid.clone().invert().multiply(q); if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w); const t = Math.acos(Math.min(1, d.w)), n = Math.sin(t); if (n < 1e-4) return; const f = Math.sin(t * (1 + k)) / n; d.set(d.x * f, d.y * f, d.z * f, Math.cos(t * (1 + k))); q.copy(mid).multiply(d); };
+  const legs = (p, mid, k) => { for (const o of ['L', 'R']) { more(p, 'thigh' + o, mid('thigh' + o), k * 1.1); more(p, 'calf' + o, mid('calf' + o), k * 0.6); } };
+  // how much the body has to rise or sink for legs that swing further, along one stride; smooth, and exact where a foot carries weight
+  const REF = 0.16; function lifts(name) { let r = lift.get(name); if (r) return r; const n = 40, M = middle(name), raw = [];
+    for (let i = 0; i < n; i++) { mot.sampleStride(name, i / n, 0, tmp3); const was = lowest(tmp3); legs(tmp3, (b) => M.n[I[b]], REF); raw.push([was - lowest(tmp3), 0.04 + 1 - ss(0.02, 0.07, was)]); }
+    r = raw.map((_, i) => { let v = 0, w = 0; for (let k = -6; k <= 6; k++) { const [x, y] = raw[(i + k + n) % n], g = Math.exp(-k * k / 5) * y; v += x * g; w += g; } return v / w; }); lift.set(name, r); return r; }
+  function stronger(p, a, b, u, s, ph) {
+    const A = middle(a), B = middle(b), leg = reach(s) - 1, arm = 0.35 * ss(3.2, 4.8, s) * (1 - 0.6 * ss(5, 6.5, s)) + 0.12 * ss(6, 8.2, s), mid = (bone) => swing.copy(A.n[I[bone]]).slerp(B.n[I[bone]], u);
+    legs(p, mid, leg); for (const o of ['L', 'R']) { more(p, 'upperArm' + o, mid('upperArm' + o), arm); more(p, 'foreArm' + o, mid('foreArm' + o), arm * 0.7); }
+    for (const o of ['spine1', 'spine2']) more(p, o, mid(o), arm * 0.3);
+    const x = ph * 40, i = Math.floor(x) % 40, f = x - Math.floor(x), at = (r) => lerp(r[i], r[(i + 1) % 40], f); p.hips.y += lerp(at(lifts(a)), at(lifts(b)), u) * leg / REF;
+  }
+
   function locomotion(out, dt) {
     const s = c.speed, leg = weightSeverity();
     // standing: a calm breathing loop, broken up now and then
@@ -93,15 +115,16 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (st.actW > 0.001 && mot.clips[st.actName]) out.blend(mot.sample(st.actName, st.actT, tmp3), ss(0, 1, st.actW));
     const mv = ss(0.02, 0.75, s); if (mv <= 0) { st.rest = true; return out; }
     let i = 0; while (i < GAITS.length - 2 && s > GAITS[i + 1][1]) i++; const u = clamp((s - GAITS[i][1]) / (GAITS[i + 1][1] - GAITS[i][1])), a = GAITS[i][0], b = GAITS[i + 1][0];
-    let len = lerp(mot.strideLength(a), mot.strideLength(b), u); const lw = ss(0.12, 0.55, leg), lr = ss(1.3, 2.4, s);
+    let len = lerp(mot.strideLength(a), mot.strideLength(b), u) * reach(s); const lw = ss(0.12, 0.55, leg), lr = ss(1.3, 2.4, s);
     if (lw > 0) len = lerp(len, lerp(mot.strideLength('limp'), mot.strideLength('limpRun'), lr), lw);
     const dz = c.injury.head > 0.35 && s < 2 ? ss(0.35, 0.8, c.injury.head) * 0.7 : 0; if (dz) len = lerp(len, mot.strideLength('drunk'), dz);
     [st.gA, st.gB, st.gU] = lw > 0.5 ? [lr > 0.5 ? 'limpRun' : 'limp', lr > 0.5 ? 'limpRun' : 'limp', 0] : [a, b, u];
-    stance(st.gA); stance(st.gB); // measured here, before the pose is worked out
+    stance(st.gA); stance(st.gB); if (s > 3.15) { lifts(a); lifts(b); } // measured here, before the pose is worked out
     // the first step from standing: the weight is on one foot, the other one goes. The foot on the side of the turn goes first, otherwise the one that is behind.
     if (st.rest && dt > 0) { st.rest = false; const t = st.goalTurn || 0, z = rig.P[I.footL].z - rig.P[I.footR].z, k = Math.abs(t) > 0.35 ? (t > 0 ? 1 : 0) : Math.abs(z) > 0.04 ? (z > 0 ? 0 : 1) : Math.random() < 0.5 ? 0 : 1, q = stance(a)[k]; st.stride = Math.floor(st.stride) + (q[0] + q[1] * 0.5) % 1; }
     const old = st.stride; st.stride += (st.back ? -1 : 1) * dt * s / Math.max(0.5, len); const ph = st.stride % 1, n = Math.floor(st.stride);
     mot.sampleStride(a, ph, n, tmp); if (u > 0) tmp.blend(mot.sampleStride(b, ph, n, tmp2), u);
+    if (s > 3.15 && lw < 0.5) stronger(tmp, a, b, u, s, ph);
     if (lw > 0) { mot.sampleStride(lr > 0.5 ? 'limpRun' : 'limp', ph, n, tmp2, mirrorLimp()); if (lr > 0 && lr < 1) tmp2.blend(mot.sampleStride(lr > 0.5 ? 'limp' : 'limpRun', ph, n, tmp3, mirrorLimp()), Math.min(lr, 1 - lr)); tmp.blend(tmp2, lw); }
     if (dz) tmp.blend(mot.sampleStride('drunk', ph, n, tmp2), dz);
     if (Math.abs(st.legYaw) > 0.02) sidestep(tmp, st.legYaw);
@@ -308,15 +331,16 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   };
   function vitals(dt, input) {
     const inj = c.injury, moving = c.mode === 'move', s = c.speed; let use = 0; if (moving && s > 3.6) use = lerp(3.2, 5.2, ss(3.6, 6, s)); else if (moving && s > 2) use = 0.75; else if (moving && s > 0.3 && c.stamina > 25) use = -1.6; else use = -(c.stamina < 30 ? 4 : 5.5); if (use > 0) use *= 1 + inj.torso * 1.2 + weightSeverity() * 0.6; else use *= 1 - inj.torso * 0.5; if (!c.alive) use = 0;
+    if (!c.tires) { use = 0; c.stamina = 100; }
     c.stamina = clamp(c.stamina - use * dt, 0, 100); if (c.stamina <= 0.5) c.exhausted = true; else if (c.stamina > 32) c.exhausted = false;
-    const want = clamp(1 - c.stamina / 88) * 0.95 + (moving && s > 3 ? 0.12 : 0); st.effort += (Math.min(1, want) - st.effort) * Math.min(1, dt * 0.9); const was = st.breath; st.breath = (st.breath + dt * lerp(0.24, 0.78, st.effort) * (c.alive ? 1 : 0)) % 1; if (c.alive) sound?.breathe(st.breath, st.effort, 1 - c.health / 100); else sound?.silence();
+    const want = clamp(1 - c.stamina / 88) * 0.95 + (moving && s > 3 ? (c.tires ? 0.12 : 0.05) : 0); st.effort += (Math.min(1, want) - st.effort) * Math.min(1, dt * 0.9); const was = st.breath; st.breath = (st.breath + dt * lerp(0.24, 0.78, st.effort) * (c.alive ? 1 : 0)) % 1; if (c.alive) sound?.breathe(st.breath, st.effort, 1 - c.health / 100); else sound?.silence();
     skin.uniforms.uSweat.value = st.effort; if (c.alive) { st.regen += dt; if (st.regen > 0) { if (c.health < 60) c.health = Math.min(60, c.health + dt * 0.7); for (const k in inj) inj[k] = Math.max(inj[k] > 0.6 ? 0.45 : 0, inj[k] - dt * 0.006); } if (c.health < 30) { st.heart -= dt; if (st.heart < 0) { st.heart = lerp(0.55, 0.95, c.health / 30); sound?.heart(); } } }
     // springs: recoil, sway in the car
     for (const a of ['x', 'y', 'z']) { st.flinchV[a] += (-st.flinch[a] * 90 - st.flinchV[a] * 11) * dt; st.flinch[a] = clamp(st.flinch[a] + st.flinchV[a] * dt, -0.9, 0.9); }
     for (const k of c.cars) if (k.burning && !c.car && c.alive && c.mode !== 'ragdoll') { const l = toCar(object.position, k), z = k.size || CAR, d = Math.hypot(Math.max(0, Math.abs(l.x) - z.width / 2), Math.max(0, Math.abs(l.z) - z.length / 2)); if (d < 1.6) { c.hurt(dt * 14 * (1 - d / 2), 'torso', Z, false); skin.uniforms.uSoot.value = clamp(skin.uniforms.uSoot.value + dt * 0.12, 0, 0.75); } }
     if (c.car && (c.mode === 'seat' || c.mode === 'ride') && c.car.burning && c.alive) { c.hurt(dt * 7, 'torso', Z, false); skin.uniforms.uSoot.value = clamp(skin.uniforms.uSoot.value + dt * 0.08, 0, 0.8); }
   }
-  c.maxSpeed = () => { const leg = weightSeverity(); let m = lerp(6, 3.45, ss(0.15, 0.45, leg)); m = lerp(m, 0.75, ss(0.38, 0.62, leg)); m *= lerp(0.72, 1, ss(0, 45, c.stamina)); if (c.exhausted) m = Math.min(m, 1.25); if (c.health < 25) m = Math.min(m, 1.1); return Math.min(m, lerp(6, 2.2, ss(0.4, 0.9, c.injury.torso))); };
+  c.maxSpeed = () => { const leg = weightSeverity(); const top = c.paces.sprint; let m = lerp(top, 3.45, ss(0.15, 0.45, leg)); m = lerp(m, 0.75, ss(0.38, 0.62, leg)); m *= lerp(0.72, 1, ss(0, 45, c.stamina)); if (c.exhausted) m = Math.min(m, 1.25); if (c.health < 25) m = Math.min(m, 1.1); return Math.min(m, lerp(top, 2.2, ss(0.4, 0.9, c.injury.torso))); };
   function walk(dt, input, cars) {
     let ix = input.x || 0, iz = input.z || 0, gait = input.gait || 'run', face = null;
     if (c.mode === 'toCar') { // walk round to the driver's door
@@ -324,7 +348,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
       const d = g.clone().sub(p); d.y = 0; const far = d.length(); if (ix || iz ? st.t > 0.4 && Math.hypot(input.x || 0, input.z || 0) > 0.5 : st.t > 9) { c.car = null; setMode('move'); } else if (g === T0 && far < 0.13) { ix = iz = 0; face = car.heading; if (Math.abs(wrap(face - c.heading)) < 0.12 && c.speed < 0.25) return beginEnter(car); } else { d.x *= sd; d.normalize().applyAxisAngle(Y, car.heading); const m = g === T0 ? clamp(far * 1.4, 0.35, 1) : 1; ix = d.x * m; iz = d.z * m; gait = far > 2.2 || g !== T0 ? 'run' : 'walk'; }
       if ((views.get(car)?.vel.length() ?? 0) > 2) { c.car = null; setMode('move'); }
     }
-    const mag = Math.min(1, Math.hypot(ix, iz)), top = Math.min(c.maxSpeed(), { walk: 1.4, run: 3.05, sprint: 6 }[gait]); let want = mag * top; if (!c.alive) want = 0;
+    const mag = Math.min(1, Math.hypot(ix, iz)), top = Math.min(c.maxSpeed(), c.paces[gait]); let want = mag * top; if (!c.alive) want = 0;
     // turn towards the wanted direction; quick turns are slower at speed, and a runner brakes before reversing
     const aim = c.mode === 'move' && input.face != null && Number.isFinite(input.face) ? input.face : null, go = mag > 0.05 ? Math.atan2(ix, iz) : null;
     const goal = face ?? aim ?? go ?? c.heading, diff = wrap(goal - c.heading), maxTurn = lerp(aim !== null ? 9 : clone ? 3.8 : 5.4, 2.9, ss(1, 5.5, c.speed)); st.goalTurn = diff;
@@ -333,11 +357,11 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const tw = clamp(diff * 7, -maxTurn, maxTurn); st.turnV += (tw - st.turnV) * Math.min(1, dt * 11); c.heading = wrap(c.heading + st.turnV * dt);
     // leaning on a car: whoever walks straight into it stands still, at an angle the walk goes on along its side (pushing and being pushed back every frame made the body tremble)
     if (want > 0 && go !== null && c.mode === 'move') for (const v of cars) { const q = blockedBy(v); if (!q) continue; const into = -(Math.sin(go) * q.x + Math.cos(go) * q.z); if (into > 0) { const along = Math.sqrt(Math.max(0, 1 - into * into)); want *= along < 0.35 ? 0 : along; } }
-    const up = lerp(4.2, 2.3, ss(1, 5, c.speed)), rate = want > c.speed ? up : lerp(4.5, 6.5, ss(1, 5, c.speed)), prev = c.speed; if (c.grounded) { st.a += (clamp((want - c.speed) * 7, -rate, rate) - st.a) * Math.min(1, dt * 14); c.speed = Math.max(0, c.speed + st.a * dt); if (Math.abs(want - c.speed) < 0.02 && Math.abs(st.a) < 0.4) { c.speed = want; st.a = 0; } } st.acc += ((c.speed - prev) / dt - st.acc) * Math.min(1, dt * 7);
+    const up = lerp(4.2, 2.3, ss(1, 5, c.speed)) * (c.paces.run / 3.05) ** 0.7, rate = want > c.speed ? up : lerp(4.5, 6.5, ss(1, 5, c.speed)) + 1.5 * ss(5, 8, c.speed), prev = c.speed; if (c.grounded) { st.a += (clamp((want - c.speed) * 7, -rate, rate) - st.a) * Math.min(1, dt * 14); c.speed = Math.max(0, c.speed + st.a * dt); if (Math.abs(want - c.speed) < 0.02 && Math.abs(st.a) < 0.4) { c.speed = want; st.a = 0; } } st.acc += ((c.speed - prev) / dt - st.acc) * Math.min(1, dt * 7);
     if (aim === null && c.speed < 0.05) st.dir = c.heading; { const a = wrap(st.dir - c.heading), A = Math.abs(a); st.back = st.back ? A > 1.65 : A > 1.95; const b = c.speed > 0.1 ? (st.back ? wrap(a + Math.PI) : a) : 0; st.legYaw += clamp((b - st.legYaw) * Math.min(1, dt * 10), -dt * 9, dt * 9); }
     const fwd = V(Math.sin(st.dir), 0, Math.cos(st.dir)); st.push = Math.max(0, (st.push || 0) - dt); st.bump = Math.max(0, (st.bump || 0) - dt); const own = fwd.clone().multiplyScalar(c.speed); if (st.push > 0) st.vel.lerp(own, Math.min(1, dt * 7)); else if (c.grounded) st.vel.copy(own);
     const pos = object.position; pos.x += st.vel.x * dt; pos.z += st.vel.z * dt;
-    const w = city?.collide?.(pos.x, pos.z, 0.27, pos.y + 0.9); if (w) { const into = -(st.vel.x * w.nx + st.vel.z * w.nz); pos.x = w.x; pos.z = w.z; if (into > 4.3) { c.hurt((into - 3.5) * 5, 'head', V(-w.nx, 0, -w.nz)); sound?.thud(into); c.knockDown(V(w.nx * 1.5, 0, w.nz * 1.5)); if (c.mode === 'ragdoll') return tumble(dt, cars, input); } if (into > 0.3) c.speed = Math.max(0, c.speed - into * dt * 8); }
+    const w = city?.collide?.(pos.x, pos.z, 0.27, pos.y + 0.9); if (w) { const into = -(st.vel.x * w.nx + st.vel.z * w.nz); pos.x = w.x; pos.z = w.z; const hard = c.paces.run + 1.25; if (into > hard) { c.hurt((into - hard + 0.8) * 5, 'head', V(-w.nx, 0, -w.nz)); sound?.thud(into); c.knockDown(V(w.nx * 1.5, 0, w.nz * 1.5)); if (c.mode === 'ragdoll') return tumble(dt, cars, input); } if (into > 0.3) c.speed = Math.max(0, c.speed - into * dt * 8); }
     // vertical: steps, falls, jumps
     const g = groundAt(pos.x, pos.z, pos.y); if (input.jump && c.grounded && st.jumpT < 0 && c.mode === 'move' && c.stamina > 8 && weightSeverity() < 0.5 && !c.exhausted) { st.jumpT = 0; }
     if (st.jumpT >= 0) { st.jumpT += dt; st.dropV += dt * 26; if (st.jumpT > (c.speed > 2 ? 0.07 : 0.15)) { st.jumpT = -1; st.jumped = true; c.vy = 3.1; c.grounded = false; st.dropV = -1.5; c.stamina = Math.max(0, c.stamina - 5); sound?.whoosh(); } }
@@ -346,7 +370,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     st.dropV += (-st.drop * 120 - st.dropV * 17) * dt; st.drop = clamp(st.drop + st.dropV * dt, -0.03, 0.42);
     if (c.mode === 'move' || c.mode === 'toCar') for (const v of cars) { carTouch(v); if (c.mode === 'ragdoll') return tumble(dt, cars, input); }
     // lean into turns and into speeding up
-    const lx = clamp(st.acc / 9.81 * 0.55, -0.16, 0.2), lz = -Math.tanh(c.speed * st.turnV / 9.81) * lerp(0.022, 0.085, ss(1.2, 5.5, c.speed)); st.leanX += (lx - st.leanX) * Math.min(1, dt * 7); st.leanZ += (lz - st.leanZ) * Math.min(1, dt * 5); lean.rotation.set(st.leanX, 0, st.leanZ); object.rotation.set(0, c.heading, 0);
+    const lx = clamp(st.acc / 9.81 * 0.55, -0.16, 0.2) + 0.075 * ss(2.8, 7.5, c.speed) * (1 - ss(0.3, 1.4, Math.abs(st.legYaw))), lz = -Math.tanh(c.speed * st.turnV / 9.81) * lerp(0.022, 0.066, ss(1.2, 7, c.speed)); st.leanX += (lx - st.leanX) * Math.min(1, dt * 7); st.leanZ += (lz - st.leanZ) * Math.min(1, dt * 5); lean.rotation.set(st.leanX, 0, st.leanZ); object.rotation.set(0, c.heading, 0);
     let ly = clamp(diff * 0.5 + st.turnV * 0.05, -0.85, 0.85), lp = 0; if (c.lookAt && c.speed < 3.5) { const d = c.lookAt.clone().sub(pos); const a = wrap(Math.atan2(d.x, d.z) - c.heading); if (Math.abs(a) < 1.9) { ly = clamp(a, -1.1, 1.1); lp = clamp(Math.atan2(d.y - 1.6, Math.hypot(d.x, d.z)), -0.5, 0.4); } } st.look += (ly - st.look) * Math.min(1, dt * 7); st.lookP += (lp - st.lookP) * Math.min(1, dt * 5);
     if (st.dying) { drop(dt); if (c.mode === 'ragdoll') return tumble(dt, cars, input); } acting(dt); locomotion(rig.pose, dt); air(dt); recoil(dt); finish(dt);
     if (st.mix > 0) { st.mix -= dt; rig.pose.blend(snap, ss(0, 1, st.mix / st.mixT)); rig.fk(); }

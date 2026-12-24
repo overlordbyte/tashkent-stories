@@ -95,7 +95,8 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     const g = { id, name, look: look(id) || 'person', buf: [], offset: Infinity, heard: 0, person: null, car: null, sign: tag(name), x: 0, z: 0, ok: false, stuck: 0 };
     const who = known(g.look.replace('-', '')) ? g.look.replace('-', '') : 'person';
     const c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base: root + 'character/', look: who, wear: wearOf(who, !g.look.endsWith('-')), gait: gaitOf(who), height: HEIGHT, lods: farLods(who, 40) });
-    c.object.visible = false; c.remote = true; c.playerId = id; g.person = c; people.push(c); c.ready.then(() => { g.ok = true; }, (e) => console.warn('multiplayer person', e)); list.set(id, g); return g;
+    c.object.visible = false; c.remote = true; c.playerId = id; if (c.paces) Object.assign(c.paces, { run: 4.7, sprint: 8 }); // a player runs faster than street people
+    g.person = c; people.push(c); c.ready.then(() => { g.ok = true; }, (e) => console.warn('multiplayer person', e)); list.set(id, g); return g;
   }
   function remove(id) { const g = list.get(id); if (!g) return; list.delete(id); people.splice(people.indexOf(g.person), 1); g.gone = true; g.person.ready.catch(() => {}).then(() => g.person.dispose()); g.car?.dispose(); scene.remove(g.sign); g.sign.material.map.dispose(); g.sign.material.dispose(); }
   function dress() { for (const g of [...list.values()]) if (g.look !== (look(g.id) || 'person')) remove(g.id); } // chose another person: comes back as them
@@ -150,7 +151,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     if (c.alive) c.health = Math.max(1, b[6]); c.stamina = 100;
     const ex = x - c.position.x, ez = z - c.position.z, walk = c.mode === 'move';
     if (walk && Math.hypot(ex, ez) > 3) { c.position.x = x; c.position.z = z; c.position.y = y; }
-    const vx = Math.sin(h) * sp + ex * 1.5, vz = Math.cos(h) * sp + ez * 1.5, v = Math.hypot(vx, vz), go = walk && v > 0.25 ? Math.min(1, v / (aims ? 1.4 : 6)) / v : 0;
+    const vx = Math.sin(h) * sp + ex * 1.5, vz = Math.cos(h) * sp + ez * 1.5, v = Math.hypot(vx, vz), go = walk && v > 0.25 ? Math.min(1, v / (aims ? 1.4 : c.paces?.sprint || 6)) / v : 0;
     if (g.hand) game.combat?.applyState?.(c, g.hand);
     c.step(dt, { x: vx * go, z: vz * go, gait: aims ? 'walk' : 'sprint', jump: walk && !!(b[7] & 2) && c.grounded });
     if (c.mode === 'move') { if (y > (city.heightAt?.(x, z, y) ?? 0) + 3) { c.position.y = y; c.vy = 0; } // under a parachute, not simply falling

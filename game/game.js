@@ -22,7 +22,7 @@ const HTML = `
   <div class="tg-sign"><b id="tg-street">Toshkent</b><span id="tg-dist"></span></div>
   <button class="tg-mini" id="tg-mini" aria-label="Shahar xaritasini ochish"><canvas width="360" height="260"></canvas></button>
   <div class="tg-hurt"></div>
-  <div class="tg-life" id="tg-life"><span>Sogʻliq</span><i id="tg-hp"></i><span>Kuch</span><i id="tg-st"></i><span class="tg-c">Mashina</span><i class="tg-c" id="tg-cp"></i></div>
+  <div class="tg-life" id="tg-life"><span>Sogʻliq</span><i id="tg-hp"></i><span class="tg-c">Mashina</span><i class="tg-c" id="tg-cp"></i></div>
   <div class="tg-mid"><p id="tg-msg" role="status"></p><button id="tg-use" hidden></button></div>
   <div class="tg-speed"><b id="tg-kmh">0</b><span>km/soat</span></div>
   <button id="tg-more" aria-label="Menyu">${ICON.menu}</button>
@@ -236,7 +236,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const sit = seated(), w = (id, v) => $(id).style.setProperty('--v', Math.max(0, v) / 100), hud = $('.tg-hud'), b = $('#tg-use'); w('#tg-cp', car.health ?? 100);
     if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; keysT = 0.01; if (!taught[sit]) { taught[sit] = 1; $('.tg-keys').innerHTML = keyRows((sit ? KEYS_CAR : KEYS_FOOT).slice(0, 5)); keysT = 8; $('.tg-keys').classList.add('on'); } } // the keys are shown once; later they are in the menu
     held = !quiet && car.audio?.state === 'blocked'; if (!hero) { $('#tg-life').hidden = true; return; }
-    w('#tg-hp', hero.health); w('#tg-st', hero.stamina); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
+    w('#tg-hp', hero.health); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
     let near, hint = null; for (const p of plugins) hint ??= p.useHint?.() ?? null; const t = !hero.alive ? '' : hint !== null ? hint : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t && b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = (touch ? '' : '<b>F</b>') + t; }
     if (keysT > 0 && !drop && (keysT -= 0.05) <= 0) $('.tg-keys').classList.remove('on');
     if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. ' + FIX : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. ' + FIX : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
