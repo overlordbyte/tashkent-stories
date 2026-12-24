@@ -757,7 +757,7 @@ impl Missions {
         }
         let d = &mut r.drones[0];
         let gap = d.pilot.left() - d.pilot.left_from(r.st.gone[r.st.gate], c.at.x, c.at.z);
-        d.pilot.limit = (26.0 - gap * 0.028).clamp(18.0, 34.0); // stays within reach: quicker when behind, easier when far ahead
+        d.pilot.limit = (26.0 + gap * 0.028).clamp(18.0, 34.0); // stays within reach: quicker when behind, easier when far ahead
         show.count = format!("{}-o‘rin, nuqta {}/{}", if gap > 0.0 { 1 } else { 2 }, r.st.gate, r.st.gates.len());
         if d.pilot.done || d.pilot.left() < 8.0 { return Out::Lose("Sardor marraga birinchi yetdi."); }
         Out::Stay
