@@ -1,7 +1,7 @@
-Oʻyinning yangi nomi: Tashkent Stories
-Tormoz ancha kuchli, 90 va 100 gradusli burilishlar oson, qoʻl tormozi bilan keskin burilsa boʻladi
-Shahar tabiiyroq: osmon, yorugʻlik va ranglar haqiqiy Toshkentga moslandi
-17 000 ta yangi daraxt, baland koʻcha chiroqlari, qizil oʻrta yoʻlak
-Rasm tiniqroq, qirralar silliqroq
-"Yuqori" va "Eng yuqori" sifatda burchak va daraxt ostida yumshoq soyalar
-Oʻyin ochilmasa, sababini oynada koʻrsatadi
+Endi piyoda yurasiz: yugurish, sakrash, mashinaga oʻtirish va tushish (F), mashinani chaqirish (R)
+Koʻchalarda odamlar yuradi, mashinadan qochadi, turtilsa yiqilib turadi
+Lokal tarmoqda doʻstingizning mashinasiga oʻtirib birga yurasiz
+Shahar saytdagidek: yangi daraxtlar, oʻt-oʻlan, doʻkonlar va yozuvlari, choyxonalar, bekatlar, panjaralar, koʻcha nomlari
+18 ta mashhur bino: Oʻzbekiston mehmonxonasi, Chorsu, Amir Temur muzeyi va boshqalar
+Asfaltda yamoq va yoriqlar, yoʻlkada tushgan barglar
+Dvigatel ovozi saytdagi bilan aynan bir xil

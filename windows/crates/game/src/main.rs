@@ -10,6 +10,7 @@ mod pak;
 mod people;
 mod plate;
 mod sound;
+mod synth;
 mod trouble;
 mod ui;
 mod update;

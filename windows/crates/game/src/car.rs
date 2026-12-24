@@ -1,6 +1,7 @@
 //! Vehicles. Every one on the stage carries a `Ride`: where it is, how it moves and who sits in it, for people, camera, sound and network alike.
 //! Those that this game moves also carry `Mine` with their physics; those that another player's game moves carry `Remote` (lan.rs).
 
+use crate::synth::{self, Voice};
 use crate::city::Town;
 use crate::lan::Net;
 use crate::look::{Solid, solid};
@@ -38,10 +39,11 @@ impl Cabin {
 }
 
 /// A model of vehicle; its place in `KINDS` is what other computers are told, so new ones go to the end
-pub struct Kind { file: &'static str, pub spec: &'static Spec, pub cabin: Cabin }
+pub struct Kind { file: &'static str, pub spec: &'static Spec, pub cabin: Cabin, pub voice: Voice }
 pub static KINDS: [Kind; 1] = [Kind {
     file: "cobalt", spec: &COBALT,
     cabin: Cabin { size: Vec3::new(1.735, 4.48, 1.51), seats: &[Vec3::new(0.33, 0.47, -0.12), Vec3::new(-0.33, 0.47, -0.12), Vec3::new(0.31, 0.49, -0.92), Vec3::new(-0.31, 0.49, -0.92)], wheel: Vec3::new(0.286, 0.797, 0.657), wheel_r: 0.188, open: false },
+    voice: synth::PLAIN,
 }];
 
 /// The outside of a vehicle for people: where it is and how fast it goes
