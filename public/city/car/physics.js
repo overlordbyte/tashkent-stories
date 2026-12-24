@@ -277,8 +277,8 @@ export class CarPhysics {
     const lockable = this.gear >= (s.cvt ? 1 : 2) && this.shift <= 0 && wt > 125 * Math.min(1, s.engine.redline / 4000) && this.throttle < .92 && sr > .8;
     this.lock = approach(this.lock, lockable ? 1 : 0, h * (lockable ? 2.2 : 10));
     if (this.lock > 0) { const c = clamp((this.we - wt) * 9, -1.3 * s.peakTorque, 1.3 * s.peakTorque) * this.lock; pump = pump * (1 - this.lock) + c; turb = turb * (1 - this.lock) + c; }
-    // how stiffly the driveline answers wheel speed: short gears on a strong engine need an implicit step
-    this.stiff = s.implicit || s.peakTorque > 400 ? (this.lock * 9 + (1 - this.lock) * 5.5 * cap * Math.max(this.we, wt)) * (this.ratio * s.finalDrive) ** 2 : 0;
+    // how stiffly the driveline answers wheel speed: short gears on light wheels or a strong engine need an implicit step (see "wheel spin")
+    this.stiff = (this.lock * 9 + (1 - this.lock) * 5.5 * cap * Math.max(this.we, wt)) * (this.ratio * s.finalDrive) ** 2;
     this.we = Math.max(0, this.we + (te - pump) / E.inertia * h); this.rpm = this.we * 30 / Math.PI;
     return turb * this.ratio * s.finalDrive * (turb > 0 ? s.efficiency : 1);
   }
@@ -395,7 +395,9 @@ export class CarPhysics {
       } else { w.ux *= .98; w.uy *= .98; w.slip = 0; w.slipSpeed = 0; w.power = 0; }
       w.ride = Math.max(rad - .07, rad - Math.max(0, pen)); w.px = p[0] + ax; w.py = p[1] + ay; w.pz = p[2] + az; w.nx = nx; w.ny = ny; w.nz = nz;
       // wheel spin
-      const share = w.front ? front : 1 - front, I = s.wheel.inertia + (share ? .25 + this.stiff * share * share / 2 * h : 0);
+      // `calm` slows the answer of the wheel to the driveline. Strong engines always have it; any other only where one step would answer
+      // more than the whole difference, else the wheel speed swings wider each step until it is no number (the buggy in reverse did that)
+      const share = w.front ? front : 1 - front, own = s.wheel.inertia + (share ? .25 : 0), calm = this.stiff * share * share / 2 * h, I = own + (s.implicit || s.peakTorque > 400 ? calm : Math.max(0, calm - own));
       w.omega += ((share ? axle * share / 2 - (w.omega - o.omega) * lsd * lk - (all ? (w.front ? oF - oR : oR - oF) * 3 * lk : 0) : 0) - Fx * re) / I * h;
       const slipR = (w.omega * re - vx) / Math.max(avx, 1);
       if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.13 ? Math.max(.12, w.abs - h * 14) : Math.min(1, w.abs + h * 5); else w.abs = 1;
