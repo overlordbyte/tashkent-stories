@@ -15,6 +15,7 @@ mod plate;
 mod sound;
 mod synth;
 mod trouble;
+mod tuning;
 mod ui;
 mod update;
 mod view;
@@ -27,7 +28,7 @@ use bevy::window::{PresentMode, WindowMode, WindowResolution};
 use shared::physics::Controls;
 use std::num::NonZero;
 
-/// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --car NAME (from cars.json), --window 1280x720, --quality 0..3, --scale PERCENT,
+/// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --car NAME (from cars.json; tried out, not owned), --garage 0..7 (begins inside that garage), --door 0..7 (in the car before its door), --window 1280x720, --quality 0..3, --scale PERCENT,
 /// --stats, --look 1.5,0.2 (side and height to look from), --eye X,Y,Z,X,Y,Z (stand there, look there), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
@@ -36,7 +37,7 @@ fn main() {
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default());
-    let mut trial = missions::Trial::default();
+    let (mut trial, mut shop) = (missions::Trial::default(), tuning::Trial::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -46,7 +47,8 @@ fn main() {
             "--join" => start = shared::net::parse_address(&value()).map(ui::Start::Join),
             "--name" => settings.name = shared::net::clean_name(&value()),
             "--colour" => settings.colour = value().parse().unwrap_or(0),
-            "--car" => { let v = value(); settings.car = car::KINDS.iter().position(|k| k.entry.id == v).or(v.parse().ok()).unwrap_or(0) as u8; }
+            "--car" => { let v = value(); shop.car = car::KINDS.iter().position(|k| k.entry.id == v).or(v.parse().ok()).map(|k| k as u8); }
+            "--garage" | "--door" => { shop.seated = a == "--door"; let n = value().parse().unwrap_or(1).min(tuning::places::ALL.len() - 1); shop.garage = Some(n); let [x, z, _] = tuning::places::ALL[n].pad(); at = Some([x, z]); }
             "--quality" => settings.quality = value().parse().ok().and_then(|i: usize| look::Level::ALL.get(i).copied()).unwrap_or_default(),
             "--scale" => settings.scale = value().parse().unwrap_or(0),
             "--window" => { size = value().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))); settings.full_screen = false; }
@@ -83,7 +85,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin));
+        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -92,7 +94,7 @@ fn main() {
     if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
     app.insert_resource(plan);
-    app.insert_resource(trial);
+    app.insert_resource(trial).insert_resource(shop);
     app.add_systems(Update, plate::put_on);
     traffic::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });

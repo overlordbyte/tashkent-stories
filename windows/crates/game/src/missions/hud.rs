@@ -117,13 +117,13 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
     commands.insert_resource(arrows);
 }
 
-fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, face: Res<Face>, bench: Res<crate::view::Bench>, arrows: Res<Arrows>, mut show: ResMut<Show>,
+fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, face: Res<Face>, bench: Res<crate::view::Bench>, cover: Res<crate::ui::Cover>, arrows: Res<Arrows>, mut show: ResMut<Show>,
     mut all: Query<(Entity, &Piece, &mut Node, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut ImageNode>, &mut Visibility)>, mut was: Local<(String, f32)>) {
     let dt = time.delta_secs().min(0.1);
     if !paused.0 { if let Some((_, t)) = &mut show.plus { *t -= dt; if *t <= 0.0 { show.plus = None; } } show.flash = (show.flash - dt * 2.2).max(0.0); }
     let (last, dark) = &mut *was;
     *dark = (*dark + if show.fade { dt / 0.3 } else { -dt / 0.5 }).clamp(0.0, 1.0);
-    let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on;
+    let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && !cover.0;
     let talk = show.talk.is_some();
     let row = show.clock.is_some() || !show.count.is_empty() || show.bar.is_some();
     for (e, piece, mut node, text, ink, back, image, mut seen) in &mut all {

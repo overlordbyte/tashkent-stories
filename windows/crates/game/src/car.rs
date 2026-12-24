@@ -6,10 +6,12 @@ use crate::city::Town;
 use crate::lan::Net;
 use crate::garage::{self, Garage, Shown};
 use crate::look::Solid;
+use crate::tuning::keep::Own;
 use crate::people::{Dice, People, Person, hero::Me};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::net::{Bump, CarState, Client, Key, VehicleState};
+use shared::style::{self, Style};
 use shared::physics::{CARS, World, Car, Circles, Controls, Entry, Spec};
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -107,7 +109,8 @@ impl Vehicle {
 #[derive(Component, Clone)]
 pub struct Ride {
     pub key: Key, pub kind: u8, pub colour: u8, /// what its number plate is made from
-    pub plate: u32, pub vehicle: Vehicle, pub turn: Quat, pub spin: Vec3, pub cabin: &'static Cabin,
+    pub plate: u32, /// what its owner has had done to it in the garage
+    pub style: Option<Style>, pub vehicle: Vehicle, pub turn: Quat, pub spin: Vec3, pub cabin: &'static Cabin,
     /// -1 to 1, and the pedal from 0 to 1
     pub steer: f32, pub gas: f32,
     /// 0 while nobody drives
@@ -122,11 +125,13 @@ impl Ride {
         let kind = (kind as usize % KINDS.len()) as u8; // whatever another computer says
         let cabin = &KINDS[kind as usize].cabin;
         let ahead = turn * Vec3::Z;
-        Ride { key, kind, colour, plate, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, people: [None; 4] }
+        Ride { key, kind, colour, plate, style: None, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, people: [None; 4] }
     }
     #[cfg(test)]
     pub fn test(v: Vehicle, kind: u8) -> Ride { let mut r = Ride::at(Key::default(), kind, 0, 0, v.place.as_vec3(), Quat::from_rotation_y(v.heading)); r.vehicle = v; r }
     pub fn spec(&self) -> &'static Spec { KINDS[self.kind as usize].spec }
+    /// How this very vehicle drives, with a stronger engine and better tyres if it has them
+    pub fn tuned(&self) -> &'static Spec { self.style.as_ref().map_or(self.spec(), |s| style::tuned(KINDS[self.kind as usize].entry, s)) }
 }
 
 /// Puts a vehicle on the stage; it gets its body as soon as its model has been read
@@ -145,18 +150,19 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
         if !s.dressed { continue; }
         s.spin = (s.spin + r.vehicle.speed.dot(r.turn * Vec3::Z) / c.wheel_radius as f32 * dt) % std::f32::consts::TAU;
         let angle = r.steer * c.steer_lock as f32;
+        let drop = r.style.as_ref().map_or(0.0, Style::drop); // a lowered body: the wheels stand higher in it
         let mut put = |e: Entity, to: Transform| if let Ok(mut p) = parts.get_mut(e) && *p != to { *p = to; };
         for (i, w) in s.wheels.iter().enumerate() {
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
             let (at, turn, spin, up) = if i > 3 {
                 let a = &e.axles[(i - 4) / 2];
-                (Vec3::new(a.x as f32 * side, c.wheel_radius as f32, a.z as f32), angle * a.turn.unwrap_or(0.0) as f32, mine.map_or(s.spin, |m| (m.car.wheels[if a.rear == Some(false) { 0 } else { 2 } + i % 2].angle % std::f64::consts::TAU) as f32), 0.0)
+                (Vec3::new(a.x as f32 * side, c.wheel_radius as f32 + drop, a.z as f32), angle * a.turn.unwrap_or(0.0) as f32, mine.map_or(s.spin, |m| (m.car.wheels[if a.rear == Some(false) { 0 } else { 2 } + i % 2].angle % std::f64::consts::TAU) as f32), 0.0)
             } else if let Some(m) = mine {
                 let w = &m.car.wheels[i];
                 (Vec3::from_array(m.car.wheel_centre(i).map(|v| v as f32)), w.steer as f32, (w.angle % std::f64::consts::TAU) as f32, w.y.max(0.0) as f32)
             } else {
                 let half = if i < 2 { c.half_track } else { c.half_track_rear } as f32;
-                (Vec3::new(half * side, c.wheel_radius as f32, c.wheelbase as f32 / 2.0 * if i < 2 { 1.0 } else { -1.0 }), if i < 2 { angle } else { 0.0 }, s.spin, 0.0)
+                (Vec3::new(half * side, c.wheel_radius as f32 + drop, c.wheelbase as f32 / 2.0 * if i < 2 { 1.0 } else { -1.0 }), if i < 2 { angle } else { 0.0 }, s.spin, 0.0)
             };
             put(*w, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_z(-side * (0.012 + up * 0.35)) * Quat::from_rotation_x(spin)));
         }
@@ -188,7 +194,7 @@ impl Mine {
     /// Works on a physics body that takes over from what was seen of a vehicle
     pub fn from_ride(number: u16, town: &Town, r: &Ride) -> Mine {
         let v = &r.vehicle;
-        let mut car = Car::new(&town.city, r.spec(), v.place.x, v.place.z, v.heading as f64);
+        let mut car = Car::new(&town.city, r.tuned(), v.place.x, v.place.z, v.heading as f64);
         car.reset(&town.city, v.place.x, v.place.z, v.heading as f64, v.place.y + 0.5);
         car.v = v.speed.to_array().map(f64::from);
         car.w[1] = r.spin.y as f64;
@@ -218,7 +224,7 @@ pub struct CarPlugin;
 impl Plugin for CarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Paused>().init_resource::<Auto>().init_resource::<Numbers>()
-            .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, settings: Res<crate::ui::Settings>| { let mut g = Garage::new(&mut store, &mut images, &mut meshes); g.get(settings.car); commands.insert_resource(g); })
+            .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, save: Res<crate::missions::save::Save>| { let mut g = Garage::new(&mut store, &mut images, &mut meshes); g.get(save.garage.own().kind()); commands.insert_resource(g); })
             .add_systems(Update, fleet.run_if(resource_exists::<Fleet>).run_if(in_state(crate::ui::Mode::Playing)))
             .add_systems(PreUpdate, (garage::arrive, garage::dress).chain())
             .add_systems(Update, (seats, controls, crate::traffic::run, drive).chain().run_if(resource_exists::<Me>).in_set(Driving))
@@ -229,22 +235,25 @@ impl Plugin for CarPlugin {
 #[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Driving;
 
-/// A vehicle of this game's own on the street nearest to a point
-pub fn park(commands: &mut Commands, town: &Town, numbers: &mut Numbers, kind: u8, colour: u8, plate: u32, place: [f64; 2]) -> (Entity, Ride) {
-    let to = town.city.place_on_road(place[0], place[1]).unwrap_or([place[0], place[1], 0.0]);
-    put(commands, town, numbers, kind, colour, plate, to)
-}
 /// A vehicle of this game's own exactly here: x, z, heading
-pub fn put(commands: &mut Commands, town: &Town, numbers: &mut Numbers, kind: u8, colour: u8, plate: u32, [x, z, h]: [f64; 3]) -> (Entity, Ride) {
-    let car = Car::new(&town.city, KINDS[kind as usize].spec, x, z, h);
+pub fn put(commands: &mut Commands, town: &Town, numbers: &mut Numbers, kind: u8, colour: u8, plate: u32, at: [f64; 3]) -> (Entity, Ride) { place(commands, town, numbers, (kind, colour, plate, None), at) }
+/// One of the player's own, as it left the garage
+pub fn put_own(commands: &mut Commands, town: &Town, numbers: &mut Numbers, own: &Own, at: [f64; 3]) -> (Entity, Ride) { place(commands, town, numbers, (own.kind(), OWN_COLOUR, 0, Some(own.style())), at) }
+fn place(commands: &mut Commands, town: &Town, numbers: &mut Numbers, (kind, colour, plate, style): (u8, u8, u32, Option<Style>), [x, z, h]: [f64; 3]) -> (Entity, Ride) {
+    let car = Car::new(&town.city, style.as_ref().map_or(KINDS[kind as usize].spec, |s| style::tuned(KINDS[kind as usize].entry, s)), x, z, h);
     let number = numbers.next();
-    let ride = Ride::at(Key { owner: 0, number }, kind, colour, plate, Vec3::from_array(car.origin().map(|v| v as f32)), Quat::from_array(car.q.map(|v| v as f32)));
+    let mut ride = Ride::at(Key { owner: 0, number }, kind, colour, plate, Vec3::from_array(car.origin().map(|v| v as f32)), Quat::from_array(car.q.map(|v| v as f32)));
+    ride.style = style;
     let e = show(commands, ride.clone());
     commands.entity(e).insert(Mine::new(number, None, car));
     (e, ride)
 }
 /// A vehicle that another player's game moves
-pub fn remote(commands: &mut Commands, key: Key, v: &VehicleState) -> Entity { show(commands, Ride::at(key, v.model, v.colour, v.plate, v.car.place.into(), Quat::from_array(v.car.turn))) }
+pub fn remote(commands: &mut Commands, key: Key, v: &VehicleState) -> Entity {
+    let mut ride = Ride::at(key, v.model, v.colour, v.plate, v.car.place.into(), Quat::from_array(v.car.turn));
+    ride.style = v.style;
+    show(commands, ride)
+}
 
 /// For trying the game out: every vehicle there is, in rows on the next open ground
 #[derive(Resource)]
@@ -403,5 +412,5 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query
 impl Ride {
     /// For the other players
     pub fn state(&self) -> CarState { CarState { place: self.vehicle.place.as_vec3().to_array(), turn: self.turn.to_array(), speed: self.vehicle.speed.to_array(), spin: self.spin.to_array(), steer: self.steer * self.spec().steer_lock as f32, rpm: self.rpm, load: self.load, braking: self.braking, horn: self.horn, blink: self.blink } }
-    pub fn told(&self, number: u16, was: Option<Key>) -> VehicleState { VehicleState { number, model: self.kind, colour: self.colour, plate: self.plate, car: self.state(), was } }
+    pub fn told(&self, number: u16, was: Option<Key>) -> VehicleState { VehicleState { number, model: self.kind, colour: self.colour, plate: self.plate, car: self.state(), was, style: self.style } }
 }

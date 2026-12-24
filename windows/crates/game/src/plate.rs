@@ -8,6 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use shared::style::plate_ok;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 const LETTERS: &[u8] = b"ABCDEFGHJKLMNOPQRSTUVXYZ";
@@ -26,6 +27,9 @@ const TALL: usize = 128;
 
 /// What a player's plate is made from: their name
 pub fn of_name(name: &str) -> u32 { name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) }
+
+/// The number of a vehicle that nobody has had tuned
+pub fn text(ride: &Ride) -> [u8; 8] { number(ride.plate, KINDS[ride.kind as usize].entry.street.as_ref().is_some_and(|s| s.company)).into_bytes().try_into().unwrap_or_default() }
 
 /// Private: 01 A 123 BC. Firms (buses, lorries): 01 123 ABC. By the rules of plates.js, so the same vehicle has the same number in both games
 fn number(id: u32, company: bool) -> String {
@@ -60,12 +64,12 @@ const NEAR: f32 = 48.0;
 #[derive(Component)]
 pub struct Plated([Option<Entity>; 2]);
 
-pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride, &Shown, Option<&Plated>)>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
+pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride, &Shown, Option<&Plated>, Has<crate::tuning::OnShow>)>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
     let mut next: Option<(f32, Entity, &Ride)> = None;
-    for (e, r, body, has) in &cars {
-        let d = r.vehicle.place.as_vec3().distance(eye.0);
+    for (e, r, body, has, shown) in &cars {
+        let d = if shown { 0.0 } else { r.vehicle.place.as_vec3().distance(eye.0) };
         if let Some(p) = has { if d > NEAR * 1.3 { for q in p.0.into_iter().flatten() { commands.entity(q).despawn(); } commands.entity(e).remove::<Plated>(); } continue; }
-        if d < NEAR && body.dressed && next.is_none_or(|n| d < n.0) { next = Some((d, e, r)); }
+        if d < NEAR && body.dressed && !(shown && r.style.is_none_or(|s| !plate_ok(&s.plate))) && next.is_none_or(|n| d < n.0) { next = Some((d, e, r)); }
     }
     let Some((_, car, ride)) = next else { return }; // one in a picture: writing it takes about a millisecond
     let kind = KINDS[ride.kind as usize].entry;
@@ -76,7 +80,7 @@ pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride,
         (image::load_from_memory(include_bytes!("../../../assets/plates.jpg")).expect("the picture of the plates").into_rgb8(), meshes.add(m))
     });
     let mut data = Vec::new();
-    let mips = with_mips(&picture(sheet, &number(ride.plate, kind.street.as_ref().is_some_and(|s| s.company))), W as u32, TALL as u32, true, &mut data);
+    let mips = with_mips(&picture(sheet, &ride.style.filter(|s| plate_ok(&s.plate)).map_or_else(|| number(ride.plate, kind.street.as_ref().is_some_and(|s| s.company)), |s| s.plate().into())), W as u32, TALL as u32, true, &mut data);
     let mut im = Image::new_uninit(Extent3d { width: W as u32, height: TALL as u32, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
