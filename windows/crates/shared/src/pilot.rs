@@ -40,6 +40,17 @@ impl Pilot {
         }
         start - best
     }
+    /// Somebody at this place who drives the same way after it
+    pub fn trail(&self, x: f64, z: f64) -> Pilot {
+        let (mut k, mut s, mut low) = (0, 0.0, f64::MAX);
+        for i in self.k.saturating_sub(1)..=self.k { for j in 0..=(self.routes[i].length() / 400.0) as usize {
+            let a = self.routes[i].near(x, z, j as f64 * 400.0);
+            if a.off < low - 0.5 { (k, s, low) = (i, a.s, a.off); }
+        } }
+        let mut p = Pilot::new(self.routes.clone(), self.limit, 5.2, 1.0);
+        (p.k, p.s, p.endless) = (k, s, true);
+        p
+    }
     /// True when an endless way needs another piece
     pub fn wants_more(&self) -> bool { self.endless && self.left() < 400.0 }
     pub fn end(&self) -> crate::nav::Place { let r = &self.routes[self.routes.len() - 1]; r.at(r.length()) }
@@ -126,7 +137,7 @@ impl Pilot {
 mod tests {
     use super::*;
     use crate::nav::tests::CENTRE;
-    use crate::physics::{COBALT, Car, Hit, Surface, World};
+    use crate::physics::{Car, car as model, Hit, Surface, World};
 
     struct Open;
     impl World for Open {
@@ -143,11 +154,11 @@ mod tests {
             let (length, seconds) = (r.length(), r.seconds);
             let mut p = Pilot::new(vec![r.clone()], 22.0, 5.2, 1.0);
             let [x, z, h] = p.place(0.0);
-            let mut car = Car::new(&Open, &COBALT, x, z, h);
+            let mut car = Car::new(&Open, &model("cobalt").spec, x, z, h);
             let (mut t, mut worst, mut last) = (0.0, 0.0f64, 0.0);
             while !(p.done && car.speed().abs() < 0.5) {
                 let o = car.origin();
-                let own = Own { at: [o[0], o[2]], heading: car.heading(), speed: car.speed(), lock: COBALT.steer_lock, flipped: car.upside_down() };
+                let own = Own { at: [o[0], o[2]], heading: car.heading(), speed: car.speed(), lock: car.spec.steer_lock, flipped: car.upside_down() };
                 match p.step(1.0 / 60.0, own, &[], false) { Do::Drive(c) => car.step(&Open, 1.0 / 60.0, &c), Do::Put(_) => panic!("lost its way") }
                 let on = r.near(o[0], o[2], last);
                 (last, worst) = (on.s, worst.max(on.off));

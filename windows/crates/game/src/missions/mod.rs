@@ -815,10 +815,12 @@ impl Missions {
         let follow = matches!(step, What::Chase { .. } | What::Tail { .. });
         let to = if follow { let Some(a) = at else { return }; [a.x, a.z] } else if let Some(g) = self.goal { g } else { return };
         let (far, race) = ((to[0] - c.at.x).hypot(to[1] - c.at.z), matches!(step, What::Race { .. }));
-        if t.pilot.as_ref().is_none_or(|(p, g)| (g[0] - to[0]).hypot(g[1] - to[1]) > if follow { 10.0 } else { 0.5 } || p.done && follow) && let Some(w) = self.nav.route([c.at.x, c.at.z], Some(c.heading), to, 2) { t.pilot = Some((Pilot::new(vec![w], 20.0, 5.2, 1.0), to)); }
+        // the same streets as the car it follows
+        if follow { if t.pilot.as_ref().is_none_or(|(p, _)| p.left() < 60.0) && let Some(d) = r.drones.last() { t.pilot = Some((d.pilot.trail(c.at.x, c.at.z), to)); } }
+        else if t.pilot.as_ref().is_none_or(|(_, g)| (g[0] - to[0]).hypot(g[1] - to[1]) > 0.5) && let Some(w) = self.nav.route([c.at.x, c.at.z], Some(c.heading), to, 2) { t.pilot = Some((Pilot::new(vec![w], 20.0, 5.2, 1.0), to)); }
         let Some((p, _)) = &mut t.pilot else { return };
-        p.limit = match step { What::Chase { .. } => (r.drones.last().map_or(0.0, |d| d.speed as f64) + (far - 9.0) * 0.3).clamp(3.0, 32.0), What::Tail { .. } => ((far - 45.0) * 0.4).clamp(0.0, 22.0), What::Race { .. } => 32.0, What::Go { cargo: Some(_), .. } => 11.0, _ => 20.0 };
-        if race || matches!(step, What::Chase { .. }) { p.endless = true; }
+        p.limit = match step { What::Chase { .. } => (r.drones.last().map_or(0.0, |d| d.speed as f64) + (far - 9.0) * 0.3).clamp(3.0, 32.0), What::Tail { .. } => ((far - 32.0) * 0.5).clamp(0.0, 27.0), What::Race { .. } => 32.0, What::Go { cargo: Some(_), .. } => 11.0, _ => 20.0 };
+        if race { p.endless = true; }
         let Ok((_, _, Some(m))) = s.rides.get(c.e) else { return };
         let own = Own { at: [c.at.x, c.at.z], heading: c.heading, speed: c.speed, lock: m.car.spec.steer_lock, flipped: m.car.upside_down() };
         // the ring is in the lane at the kerb
