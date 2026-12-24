@@ -3,7 +3,7 @@
 # The words that players read come from windows/YANGI.md, one new thing on each line.
 # usage, after pushing the code: windows/tools/release.sh path/to/toshkent.exe
 set -euo pipefail
-exe=$1 repo=overlordbyte/toshkent-game here=$(cd "$(dirname "$0")/.." && pwd)
+exe=$1 repo=${GITHUB_REPOSITORY:-overlordbyte/tashkent-stories} here=$(cd "$(dirname "$0")/.." && pwd)
 v=$(sed -n '/workspace.package/,/^$/s/^version = "\(.*\)"/\1/p' "$here/Cargo.toml")
 [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no version in Cargo.toml"; exit 1; }
 grep -aqF "toshkent-release-$v" "$exe" || { echo "$exe is not version $v: build it again"; exit 1; }

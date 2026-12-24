@@ -5,7 +5,7 @@ Brauzersiz oʻyin: bitta `GTA-in-Tashkent.exe`, oʻrnatish ham, yonida boshqa fa
 **Holati: birinchi sinov.** Shahar markazi (6 × 6 km), bitta mashina (Cobalt), haydash, lokal tarmoqda 16 kishigacha. Piyodalar, koʻcha harakati, missiyalar, politsiya, qurol va metro hali yoʻq.
 
 ## Oʻynash
-Oxirgi versiya: [Releases](https://github.com/overlordbyte/toshkent-game/releases). Faylni ochish kifoya.
+Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
 - **Tugmalar:** W A S D yoki strelkalar, boʻsh joy qoʻl tormozi, C kamera, R yoʻlga qaytish, H signal, F3 tezlik koʻrsatkichi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
@@ -35,7 +35,7 @@ Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida,
 ## Yangi versiya chiqarish
 1. `Cargo.toml` da `version` ni oshiring, `YANGI.md` ga nima yangiligini yozing. Tarmoq xabarlari oʻzgargan boʻlsa, `crates/shared/src/net.rs` dagi `MAGIC` ning oxirgi raqamini ham oshiring.
 2. `.exe` ni yigʻing, ishga tushirib koʻring, kodni push qiling.
-3. GitHubda [Actions](https://github.com/overlordbyte/toshkent-game/actions/workflows/windows.yml) → "Run workflow". GitHub oʻyinni oʻzi yigʻadi va e'lon qiladi. Fayl toʻliq yetib borgandan keyingina versiya koʻrinadi va oʻyinlar uni taklif qila boshlaydi.
+3. GitHubda [Actions](https://github.com/overlordbyte/tashkent-stories/actions/workflows/windows.yml) → "Run workflow". GitHub oʻyinni oʻzi yigʻadi va e'lon qiladi. Fayl toʻliq yetib borgandan keyingina versiya koʻrinadi va oʻyinlar uni taklif qila boshlaydi.
 
 Shu ishni oʻz kompyuteringizdan ham qilsa boʻladi: `windows/tools/release.sh toshkent.exe` ([gh](https://cli.github.com) kerak).
 

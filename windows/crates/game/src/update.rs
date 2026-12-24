@@ -13,9 +13,13 @@ use std::time::Duration;
 
 /// Set while building to try an update out against a server of one's own; never in a program that is given to players
 const TRIAL: Option<&str> = option_env!("TSH_TRIAL_UPDATES");
-const LIST: &str = if let Some(t) = TRIAL { t } else { "https://api.github.com/repos/overlordbyte/toshkent-game/releases?per_page=20" };
-/// Files are taken from nowhere else
-const FROM: &str = if TRIAL.is_some() { "http://" } else { "https://github.com/overlordbyte/toshkent-game/releases/download/" };
+const LIST: &str = if let Some(t) = TRIAL { t } else { "https://api.github.com/repos/overlordbyte/tashkent-stories/releases?per_page=20" };
+/// Files are taken from nowhere else. The repository's name is left open: GitHub sends old names on to the new one but lists files
+/// under the new one, and 0.1.0, which knew only its own name, stopped finding updates when the repository was renamed.
+const FROM: &str = if TRIAL.is_some() { "http://" } else { "https://github.com/overlordbyte/" };
+fn ours(url: &str) -> bool {
+    url.strip_prefix(FROM).is_some_and(|rest| TRIAL.is_some() || rest.split_once('/').is_some_and(|(repo, file)| !repo.is_empty() && file.starts_with("releases/download/")))
+}
 const MOST: u64 = 1 << 30;
 
 /// Read by tools/release.sh, so that a file never goes out under another number
@@ -44,7 +48,7 @@ fn newest(list: &[u8], than: Version) -> Option<New> {
     let list: Vec<Release> = serde_json::from_slice(list).ok()?;
     list.into_iter().filter(|r| !r.draft && !r.prerelease).filter_map(|r| {
         let version = version(&r.tag_name).filter(|v| *v > than)?;
-        let a = r.assets.into_iter().find(|a| a.name.ends_with(".exe") && a.size < MOST && a.browser_download_url.starts_with(FROM))?;
+        let a = r.assets.into_iter().find(|a| a.name.ends_with(".exe") && a.size < MOST && ours(&a.browser_download_url))?;
         let sha256 = a.digest?.strip_prefix("sha256:").filter(|h| h.len() == 64)?.to_ascii_lowercase();
         let notes = r.body.unwrap_or_default().lines().map(|l| l.trim_start_matches(['#', ' '])).filter(|l| !l.is_empty()).take(8).map(|l| l.chars().take(160).collect::<String>()).collect::<Vec<_>>().join("\n");
         Some(New { version, notes, size: a.size, url: a.browser_download_url, sha256 })
@@ -111,7 +115,7 @@ fn name() -> std::ffi::OsString {
 fn agent() -> ureq::Agent {
     // the system's own certificates: some networks and antivirus programs sign the traffic again with one that only Windows knows
     let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    ureq::Agent::config_builder().tls_config(tls).https_only(TRIAL.is_none()).user_agent("toshkent-game").timeout_resolve(Some(Duration::from_secs(8))).timeout_connect(Some(Duration::from_secs(8)))
+    ureq::Agent::config_builder().tls_config(tls).https_only(TRIAL.is_none()).user_agent("tashkent-stories").timeout_resolve(Some(Duration::from_secs(8))).timeout_connect(Some(Duration::from_secs(8)))
         .timeout_recv_response(Some(Duration::from_secs(20))).timeout_recv_body(Some(Duration::from_secs(3600))).build().new_agent()
 }
 
@@ -183,15 +187,24 @@ mod tests {
     }
     #[test]
     fn picks_the_newest_that_can_be_checked() {
+        let from = &format!("{FROM}tashkent-stories/releases/download/v1/");
         let good = format!("\"sha256:{}\"", "a".repeat(64));
         let list = format!("[{}]", [
-            release("v0.2.0", "", &good, FROM), release("v0.10.0", "", &good, FROM), release("v0.9.0", "", &good, FROM),
-            release("v3.0.0", r#","draft":true"#, &good, FROM), release("v4.0.0", r#","prerelease":true"#, &good, FROM),
-            release("v5.0.0", "", "null", FROM), release("v6.0.0", "", &good, "https://example.com/"), release("sayt-7", "", &good, FROM),
+            release("v0.2.0", "", &good, from), release("v0.10.0", "", &good, from), release("v0.9.0", "", &good, from),
+            release("v3.0.0", r#","draft":true"#, &good, from), release("v4.0.0", r#","prerelease":true"#, &good, from),
+            release("v5.0.0", "", "null", from), release("v6.0.0", "", &good, "https://example.com/"), release("sayt-7", "", &good, from),
         ].join(","));
         assert_eq!(newest(list.as_bytes(), [0, 1, 0]).unwrap().version, [0, 10, 0]);
         assert_eq!(newest(list.as_bytes(), [0, 10, 0]), None);
         assert_eq!(newest(b"{\"message\":\"rate limit\"}", [0, 1, 0]), None);
+    }
+    #[test]
+    fn files_come_from_our_repository_whatever_its_name() {
+        if TRIAL.is_some() { return; }
+        assert!(ours("https://github.com/overlordbyte/tashkent-stories/releases/download/v0.1.1/GTA-in-Tashkent.exe"));
+        assert!(ours("https://github.com/overlordbyte/another-name/releases/download/v0.1.1/GTA-in-Tashkent.exe"));
+        for bad in ["https://github.com/someone/tashkent-stories/releases/download/v9.0.0/a.exe", "http://github.com/overlordbyte/tashkent-stories/releases/download/v9.0.0/a.exe",
+            "https://github.com/overlordbyte/tashkent-stories/raw/main/a.exe", "https://github.com/overlordbyte//releases/download/v9.0.0/a.exe"] { assert!(!ours(bad), "{bad}"); }
     }
     #[test]
     fn notices_short_long_and_stopped_files() {
