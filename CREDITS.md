@@ -22,6 +22,7 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | Metro bekatlaridagi marmar va granit suratlari (Marble 01, Granite Tile) | [Poly Haven](https://polyhaven.com) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Radio musiqasi: CVP701 Jam, Chill lofi inspired, Lofi hip hop (omfgdude), A cup of tea, Bartender (TAD), Midnight Drive (congusbongus), Arabic / Eastern Electronic Synth (agent178), Space City (MintoDog), Slampe, Funky Disco Beats (Fupi), Midnight Cruiser, Wednesday Night, Rhythm Factory (Zane Little Music) | [OpenGameArt](https://opengameart.org), manzillari `public/city/vibe/CREDITS.txt` da | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Windows versiyasidagi shrift: [Golos Text](https://fonts.google.com/specimen/Golos+Text), `windows/assets/` | The Golos Text Project Authors (Paratype) | SIL OFL 1.1 |
+| Windows versiyasidagi metro shriftlari: [Oswald](https://fonts.google.com/specimen/Oswald), [Unbounded](https://fonts.google.com/specimen/Unbounded), `windows/assets/` | The Oswald Project Authors; The Unbounded Project Authors | SIL OFL 1.1 |
 | Windows versiyasining dvijogi: [Bevy](https://bevy.org) | Bevy hissadorlari | MIT yoki Apache 2.0 |
 | [three.js](https://threejs.org) | three.js authors | MIT |
 

@@ -81,7 +81,7 @@ fn put(mut commands: Commands, mut streets: ResMut<Streets>, mut images: ResMut<
 fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<&Person, With<Guest>>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {
     let Ok((node, mut seen)) = here.single_mut() else { return };
     let hero = me.as_ref().and_then(|m| people.get(m.hero).ok());
-    let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && show.talk.is_none() && hero.is_some();
+    let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && show.talk.is_none() && !show.below && hero.is_some();
     let v = if on { Visibility::Inherited } else { Visibility::Hidden };
     if *seen != v { *seen = v; }
     let (true, Some(me), Some(hero), Some(mut m)) = (on, me, hero, materials.get_mut(&node.0)) else { return };

@@ -2,7 +2,7 @@
 
 Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
-**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, metro, lokal tarmoqda 16 kishigacha. Missiyalar va politsiya hali yoʻq.
+**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, metro, 7 ta missiya, lokal tarmoqda 16 kishigacha. Politsiya hali yoʻq.
 
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
@@ -53,7 +53,7 @@ Saytdagi metroning oʻzi: bekat va poyezdlar `public/city/metro/` dagi kod bilan
 - Bekat eʼloni hozircha yozuv bilan, ovoz keyin qoʻshiladi.
 
 ## Umumiy asos: odam, mashina, tarmoq
-Koʻcha harakati, politsiya, qurol va missiyalar shu qismlar ustiga quriladi.
+Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, politsiya ham shunday quriladi.
 - **Mashina** (`car.rs`): har bir mashinada `Ride` bor (turi, joyi, tezligi, kim qaysi oʻrindiqda). `Mine`: uni shu kompyuter harakatlantiradi, `Remote`: boshqasi. `Robot(Controls)` qoʻyilgan `Mine` ni kod haydaydi. Turlari `cars.json` dan (`car::kind("nexia")`), tarmoqda tartib raqami yuboriladi. Koʻrinishi `garage.rs` da, raqam belgisi `plate.rs` da.
 - **Koʻcha harakati** (`traffic.rs`, `shared/traffic.rs`, `shared/lanes.rs`): haydovchilar yoʻl qatori boʻylab arzon yuradi (`Passing`), tegilgan zahoti toʻliq fizikali mashinaga aylanadi va keyin yoʻliga qaytadi. Tarmoqda har bir oʻyin oʻziga yaqin koʻchalarni yuritadi, svetofor vaqti oʻyin ochgan kompyuterniki. Chetda turganlar (`Parked`) hamma oʻyinda bir xil hisoblanadi va tegilgandagina yuboriladi.
 - **Odam** (`people/`): `Person` qahramonga, doʻstlarga va koʻchadagilarga umumiy (`body.rs` harakat, `fall.rs` yiqilish, `hero.rs` oʻyinchi, qolganlari koʻchadagi odamlar). Boʻlgan ishlar `Happened` xabari bilan aytiladi: qadam, eshik, yiqilish; ovoz shuni eshitadi.

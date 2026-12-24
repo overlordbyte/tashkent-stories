@@ -3,6 +3,7 @@
 use super::{Aboard, Clock, HEAD, Here, sound::Noises, stage::Stage};
 use crate::car::Paused;
 use crate::city::{Loading, Town};
+use crate::missions::hud::Show;
 use crate::pak;
 use crate::people::{Person, body::Mode as Body, hero::Me};
 use crate::ui::{self, ACCENT, DIM, Mode, PANEL};
@@ -166,9 +167,11 @@ fn trip(time: Res<Time<Real>>, town: Res<Town>, stage: Res<Stage>, clock: Res<Cl
     if over { trip.0 = None; }
 }
 
-fn strip(town: Res<Town>, here: Res<Here>, mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<Chart>, me: Option<ResMut<Me>>, loading: Res<Loading>, mut words: Query<(&Word, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut Node>, &mut Visibility)>) {
+fn strip(town: Res<Town>, here: Res<Here>, mut show: ResMut<Show>, mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<Chart>, me: Option<ResMut<Me>>, loading: Res<Loading>, mut words: Query<(&Word, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut Node>, &mut Visibility)>) {
     let m = &town.metro;
     let playing = *mode.get() == Mode::Playing && !paused.0 && !chart.open && loading.done();
+    let below = here.place.is_some() && here.at.is_some_and(|p| p.y < -1.0);
+    if show.below != below { show.below = below; }
     let mut warn = false;
     let mut share = 0.0;
     let say = match here.place.filter(|_| playing) {
@@ -192,7 +195,11 @@ fn strip(town: Res<Town>, here: Res<Here>, mode: Res<State<Mode>>, paused: Res<P
     for (w, text, colour, back, node, mut v) in &mut words {
         let dark = Color::srgb(0.08, 0.09, 0.11);
         match (w, &say) {
-            (Word::Strip, s) => { v.set_if_neq(if s.is_some() { Visibility::Inherited } else { Visibility::Hidden }); }
+            (Word::Strip, s) => {
+                v.set_if_neq(if s.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+                // under the words of a mission
+                if let Some(mut n) = node { let top = px(if show.goal.as_ref().is_some_and(|g| g.2) { 132 } else { 22 }); if n.top != top { n.top = top; } }
+            }
             (Word::Panel, Some(_)) => if let Some(mut b) = back { b.set_if_neq(BackgroundColor(if warn { Color::srgba(1.0, 0.776, 0.361, 0.95) } else { PANEL })); },
             (Word::Dot | Word::Bar, Some((l, _))) => {
                 let [r, g, b] = l.colour;

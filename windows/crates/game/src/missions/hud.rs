@@ -22,7 +22,8 @@ pub struct Show {
     pub plus: Option<(u64, f32)>, /// title, text with **the important part**, and whether a mission is on
     pub goal: Option<(String, String, bool)>, pub clock: Option<(String, bool)>, pub count: String, pub bar: Option<Bar>, pub guide: Option<Guide>, /// the way ahead, for the small map
     pub route: Vec<Vec2>, pub sub: Option<(String, String)>, pub tip: String, /// what E does now
-    pub act: String, pub number: String, pub big: Option<Big>, pub talk: Option<(String, String)>, pub fade: bool, pub flash: f32,
+    pub act: String, pub number: String, pub big: Option<Big>, pub talk: Option<(String, String)>, pub fade: bool, pub flash: f32, /// in the metro: no small map, no way ahead, and an offer waits
+    pub below: bool,
     /// for the pause menu: title, who and where, on the right, and 0 shut, 1 open, 2 done
     pub board: Vec<(String, String, String, u8)>,
 }
@@ -129,7 +130,7 @@ fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, p
     for (e, piece, mut node, text, ink, back, image, mut seen) in &mut all {
         let shown = match piece {
             Piece::Root => { let v = if on { Visibility::Inherited } else { Visibility::Hidden }; if *seen != v { *seen = v; } continue }
-            Piece::Goal => show.goal.is_some() && !talk && show.big.is_none(), Piece::Row => row, Piece::BarBox => show.bar.is_some(), Piece::Guide => show.guide.is_some() && !talk, Piece::SubBox => show.sub.is_some() && !talk, Piece::ActBox => !show.act.is_empty() && !talk && show.big.is_none(),
+            Piece::Goal => show.goal.as_ref().is_some_and(|g| g.2 || !show.below) && !talk && show.big.is_none(), Piece::Row => row, Piece::BarBox => show.bar.is_some(), Piece::Guide => show.guide.is_some() && !show.below && !talk, Piece::SubBox => show.sub.is_some() && !talk, Piece::ActBox => !show.act.is_empty() && !talk && show.big.is_none(),
             Piece::Big => show.big.is_some(), Piece::Talk => talk, Piece::Fade => *dark > 0.0, Piece::Flash => show.flash > 0.0,
             Piece::Clock => show.clock.is_some(), Piece::Count => !show.count.is_empty(), Piece::BigPay => show.big.as_ref().is_some_and(|b| !b.pay.is_empty()), Piece::BigKeys => show.big.as_ref().is_some_and(|b| !b.keys.is_empty()), _ => true,
         };

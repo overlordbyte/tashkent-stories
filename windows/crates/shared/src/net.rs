@@ -16,7 +16,7 @@ pub const PORT: u16 = 27115;
 pub const MAX_PLAYERS: usize = 16;
 /// States a second that a game sends at most
 pub const RATE: f64 = 128.0;
-const MAGIC: [u8; 4] = *b"TSH\x03"; // the last byte is the version: games of different versions do not meet
+const MAGIC: [u8; 4] = *b"TSH\x04"; // the last byte is the version: games of different versions do not meet
 const SILENT: Duration = Duration::from_secs(5);
 const NAME: usize = 20;
 
