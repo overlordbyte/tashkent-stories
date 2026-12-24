@@ -30,7 +30,13 @@ struct Root { at: Vec2, yaw: f32 }
 
 pub struct Track { roots: Vec<Root>, down: Vec<u8> }
 
-pub struct Book { tracks: Vec<Option<Track>>, takes: [Vec<Take>; 2], moments: Vec<Moment>, boxes: Vec<(Moment, Moment)>, mid: Moment, scale: Moment }
+/// A recorded jump: when it leaves the ground and comes down
+#[derive(Clone, Copy)]
+pub struct Leap { pub take: Take, pub up: f32, pub down: f32, pub kind: LeapKind }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum LeapKind { Run, Stand, Drop }
+
+pub struct Book { pub leaps: Vec<Leap>, tracks: Vec<Option<Track>>, takes: [Vec<Take>; 2], moments: Vec<Moment>, boxes: Vec<(Moment, Moment)>, mid: Moment, scale: Moment }
 
 /// Where in the recordings somebody is
 #[derive(Clone, Copy)]
@@ -41,22 +47,32 @@ fn spin(v: Vec2, a: f32) -> Vec2 { let (s, c) = a.sin_cos(); Vec2::new(v.x * c +
 impl Book {
     /// `lib`: the ways of walking of men and women
     pub fn new(m: &mut Motion, rig: &Rig, gaits: &Gaits) -> Book {
-        let mut b = Book { tracks: Vec::new(), takes: [Vec::new(), Vec::new()], moments: Vec::new(), boxes: Vec::new(), mid: [0.0; WIDE], scale: [1.0; WIDE] };
+        let mut b = Book { leaps: Vec::new(), tracks: Vec::new(), takes: [Vec::new(), Vec::new()], moments: Vec::new(), boxes: Vec::new(), mid: [0.0; WIDE], scale: [1.0; WIDE] };
         // the recordings of single movements
-        let list: Vec<ClipId> = (0..m.clips.len()).filter(|c| !m.clips[*c].tags.is_empty()).collect();
+        let list: Vec<ClipId> = (0..m.clips.len()).filter(|c| !m.clips[*c].tags.is_empty() && !m.clips[*c].down.is_empty()).collect();
         for c in list {
             let clip = &m.clips[c];
             if clip.cyclic { continue; }
             let has = |t: &str| clip.tags.iter().any(|x| x == t);
+            if let Some([up, down]) = clip.air {
+                if clip.both { continue; } // comes down on both feet, but wants to run on
+                if ["over", "far", "stop"].into_iter().any(|t| has(t) && !has("run")) || has("stop") { continue; }
+                if has("small") { continue; }
+                let kind = if has("run") { LeapKind::Run } else if has("drop") { LeapKind::Drop } else { LeapKind::Stand };
+                b.track(m, c, clip.down.clone());
+                for mirror in [false, true] { b.leaps.push(Leap { take: Take { clip: c, mirror, rate: 1.0, stretch: 1.0, first: 0, n: 0, style: 0, bias: 0.0, steady: false }, up, down, kind }); }
+                continue;
+            }
+            if ["roll", "stairs", "climb", "over", "getup", "stumble"].into_iter().any(|t| has(t)) { continue; }
             let (sex, run, side) = (clip.sex, has("run") || has("sprint"), has("side") || has("back"));
             let turns = !side && (has("curve") || has("corner"));
             let down = clip.down.clone();
             b.track(m, c, down);
             let mut ways = vec![(1.0, 1.0)];
-            if run { ways.extend([(1.1, 1.13), (1.22, 1.3), (1.38, 1.52)]); } else if turns || has("stop") { ways.push((1.12, 1.12)); }
+            if run { ways.extend([(1.1, 1.13), (1.22, 1.3), (1.38, 1.52)]); if has("stop") || has("pivot") || has("corner") { ways.push((1.5, 1.85)); } } else if turns || has("stop") { ways.push((1.12, 1.12)); }
             for sex in [0, 1].into_iter().filter(|s| sex.is_none_or(|x| x == *s)) {
                 for mirror in [false, true] { for (rate, stretch) in &ways {
-                    let bias = 0.35 + 0.5 * (stretch - 1.0) + if side { 0.6 } else { 0.0 };
+                    let bias = 0.5 + 4.0 * (stretch - 1.0) + if side { 0.6 } else { 0.0 };
                     b.take(m, rig, sex, Take { clip: c, mirror, rate: *rate, stretch: *stretch, first: 0, n: 0, style: 0, bias, steady: false });
                 } }
             }
@@ -114,7 +130,7 @@ impl Book {
             down.push((0..2).map(|k| (lib.carries(blend, k, phase.rem_euclid(1.0)) as u8) << k).sum());
             phase += s / FPS / len;
         }
-        let c = m.add(Clip { frames: LEN, length: (LEN - 1) as f32 / FPS, fps: FPS, speed: s, strides: 0.0, phase: 0.0, hips, turns, tags: Vec::new(), cyclic: false, sex: Some(sex), down: down.clone() });
+        let c = m.add(Clip { frames: LEN, length: (LEN - 1) as f32 / FPS, fps: FPS, speed: s, strides: 0.0, phase: 0.0, hips, turns, tags: Vec::new(), cyclic: false, sex: Some(sex), down: down.clone(), air: None, both: false });
         self.track(m, c, down);
         // straight on: neither the smoothing nor a sway of the shoulders bends the way
         for (i, r) in self.tracks[c].as_mut().unwrap().roots.iter_mut().enumerate() { *r = Root { at: Vec2::new(0.0, s * i as f32 / FPS), yaw: 0.0 }; }
@@ -221,19 +237,20 @@ impl Book {
     pub fn at(&self, sex: usize, s: &Spot) -> &Take { &self.takes[sex][s.take as usize] }
     pub fn frames(&self, t: &Take) -> f32 { (self.tracks[t.clip].as_ref().unwrap().roots.len() - 1) as f32 }
 
+    /// `steady`: only walking straight on at one speed.
     /// The best moment for `q`. `now`: where the person is; going on there costs a little less than a jump
-    pub fn find(&self, sex: usize, q: &Moment, style: u8, now: Option<Spot>) -> (Spot, f32) {
+    pub fn find(&self, sex: usize, q: &Moment, style: u8, now: Option<Spot>, steady: bool) -> (Spot, f32) {
         let mut v = [0.0; WIDE];
         for k in 0..WIDE { v[k] = (q[k] - self.mid[k]) * self.scale[k]; }
         let cost = |m: &Moment| { let mut c = 0.0; for k in 0..WIDE { let d = v[k] - m[k]; c += d * d; } c };
         let (mut best, mut low) = (Spot { take: 0, f: 0.0 }, f32::MAX);
-        if let Some(s) = now {
+        if let Some(s) = now.filter(|s| !steady || self.at(sex, s).steady) {
             let t = self.at(sex, &s);
             let i = s.f.round() as usize;
             if i < t.n { (best, low) = (s, cost(&self.moments[t.first + i]) + t.bias - 0.35); }
         }
         for (k, t) in self.takes[sex].iter().enumerate() {
-            if t.style != 0 && t.style != style || t.bias >= low { continue; }
+            if t.style != 0 && t.style != style || steady && !t.steady || t.bias >= low { continue; }
             let (mut i, end) = (t.first, t.first + t.n);
             while i < end {
                 let b = i / BOX;

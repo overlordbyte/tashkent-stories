@@ -13,13 +13,9 @@ pub struct Gait { pub clip: ClipId, pub speed: f32 }
 /// Of one way of walking. `stance`: from which part of the stride and for how long the left and the right foot carry weight
 pub struct Facts { pub stance: [[f32; 2]; 2], middle: [Quat; N], lift: [f32; 40] }
 
-/// `a`..`b`: the seconds of the recording in the air; `lead`: which foot is ahead (1 left), `land`: which one lands first
-#[derive(Clone, Copy)]
-pub struct Flight { pub clip: ClipId, pub a: f32, pub b: f32, pub lead: f32, pub land: f32 }
-
 pub struct Library {
     pub motion: Motion, pub ways: Gaits, /// starts, stops, turns and all steady walking, to be searched
-    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub flights: [Flight; 2], pub phones: Vec<ClipId>,
+    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub phones: Vec<ClipId>,
     /// What men and women do while they stand: talking, listening, alone, with a telephone
     pub acts: [Acts; 2],
 }
@@ -61,12 +57,11 @@ impl Library {
             Acts { talk: [id("fTalk"), id("fTalk2")], listen: id("fListen"), alone: vec![(id("fWait"), false), (id("fWait"), false), (id("fLook"), true), (id("fHair"), true)], phone: [id("fPhone"), id("fText")] },
         ];
         let facts = motion.walks().map(|c| (c, facts(&motion, rig, c))).collect();
-        let flights = ["jumpRun", "jumpStand"].map(|n| flight(&motion, rig, motion.id(n)));
         let phones = acts.iter().flat_map(|a| a.phone).collect();
-        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2")], id("sit"), ["upBack", "upSide", "upProne", "upProne2"].map(id));
+        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2")], id("sit"), ["upBack2", "upSide2", "upProne3", "upProne"].map(id));
         let ways = Gaits { facts, gaits, walks };
         let book = Book::new(&mut motion, rig, &ways);
-        Library { ways, book, idle, breaks, sit, ups, flights, phones, acts, motion }
+        Library { ways, book, idle, breaks, sit, ups, phones, acts, motion }
     }
 }
 
@@ -134,20 +129,4 @@ fn facts(m: &Motion, rig: &Rig, c: ClipId) -> Facts {
     let raw: Vec<[f32; 2]> = (0..40).map(|i| { m.stride(c, i as f32 / 40.0, scale, &mut p); let was = lowest(&p); legs(&mut p, |b| middle[b], REF); [was - lowest(&p), 0.04 + 1.0 - ss(0.02, 0.07, was)] }).collect();
     let lift = std::array::from_fn(|i| { let (mut v, mut w) = (0.0, 0.0); for k in 0..13 { let d = k as f32 - 6.0; let [x, y] = raw[(i + 34 + k) % 40]; let g = (-d * d / 5.0).exp() * y; v += x * g; w += g; } v / w / scale });
     Facts { stance, middle, lift }
-}
-
-fn flight(m: &Motion, rig: &Rig, clip: ClipId) -> Flight {
-    let (mut p, mut s) = (Pose::default(), Shape::default());
-    let y = m.rest[FOOT].y * rig.scale + 0.07;
-    let (mut a, mut b, mut lead) = (None, 0.0, 0.0);
-    let ahead = |s: &Shape| if s.p[FOOT].z > s.p[of(FOOT, 1)].z { 1.0 } else { -1.0 };
-    for i in 0..(m.clips[clip].length * 30.0) as usize {
-        let t = i as f32 / 30.0;
-        m.sample(clip, t, rig.scale, &mut p, false, false);
-        rig.work_out(&p, &mut s);
-        if s.p[FOOT].y > y && s.p[of(FOOT, 1)].y > y { if a.is_none() { a = Some(t); lead = ahead(&s); } b = t; }
-    }
-    m.sample(clip, b, rig.scale, &mut p, false, false);
-    rig.work_out(&p, &mut s);
-    Flight { clip, a: a.unwrap_or(0.0), b, lead, land: ahead(&s) }
 }

@@ -251,7 +251,7 @@ pub mod tests {
                 let mut q = want; q.jump = want.jump && i == 0;
                 b.step(DT, &q, &Flat, cars, ride);
                 b.events.clear();
-                write!(f, "{name} {:?} {:.4} {:.4} {:.4} {:.4} {:.4}", b.mode, b.place.x, b.place.y, b.place.z, b.heading, b.speed).unwrap();
+                write!(f, "{name} {:?}{} {:.4} {:.4} {:.4} {:.4} {:.4}", b.mode, b.what(), b.place.x, b.place.y, b.place.z, b.heading, b.speed).unwrap();
                 for j in 0..motion::N { let p = b.joint(j); write!(f, " {:.4} {:.4} {:.4}", p.x, p.y, p.z).unwrap(); }
                 writeln!(f).unwrap();
             }

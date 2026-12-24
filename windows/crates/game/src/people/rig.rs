@@ -69,7 +69,9 @@ impl Rig {
         let far = (t - a).length();
         if far < 1e-4 { return; }
         let dir = (t - a) / far;
-        let d = far.clamp((l1 - l2).abs() + 0.02, (l1 + l2) * 0.9985);
+        // a limb never quite stretches: near its full length the knee would snap to and fro
+        let (full, soft) = ((l1 + l2) * 0.9985, (l1 + l2) * 0.02);
+        let d = if far > full - soft { full - soft * (-(far - full + soft) / soft).exp() } else { far.max((l1 - l2).abs() + 0.02) };
         let ca = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0);
         let sa = (1.0 - ca * ca).sqrt();
         let cur = (s.p[l] - a).normalize_or(Vec3::NEG_Y);

@@ -174,6 +174,17 @@ impl Fall {
             self.x[by] -= d * r;
             self.was[by] -= d * r * damp;
         }
+        // nobody stays on their knees with the face on the ground: without strength the hips tip over to a side
+        let low = (self.x[HIP].y + self.x[HIP + 1].y) / 2.0 - self.ground[MID];
+        if self.time > 0.5 && self.muscle.brace == 0.0 && low > 0.2 && self.x[NECK_].y - self.ground[NECK_] < 0.6 {
+            let across = (self.x[HIP] - self.x[HIP + 1]).with_y(0.0).normalize_or(Vec3::X);
+            let mid = (self.x[KNEE] + self.x[KNEE + 1] + self.x[ANKLE] + self.x[ANKLE + 1]) * 0.25;
+            let side = if (self.x[HIP] + self.x[HIP + 1] - mid * 2.0).dot(across) >= 0.0 { across } else { -across };
+            let k = ss(0.2, 0.28, low) * (1.0 + self.time * 0.7).min(3.0) * H * H;
+            for j in [HIP, HIP + 1, MID] { self.x[j] += side * 6.0 * k; }
+            // and the knees slide away from under it
+            for s in 0..2 { let back = (self.x[KNEE + s] - self.x[NECK_]).with_y(0.0).normalize_or(-across); for j in [KNEE + s, ANKLE + s] { self.x[j] += back * 9.0 * k; } }
+        }
         // a body lying on the ground is not a ball: what little is left of the swing dies out
         for j in 0..J {
             if self.x[j].y - ROUND[j] - self.ground[j] < 0.03 {
@@ -316,8 +327,8 @@ impl Fall {
                 if bent > 0.05 {
                     let hinge = hinge / bent;
                     let cur = q * ax;
-                    if cur.dot(hinge) >= -0.3 {
-                        q = q.slerp(Quat::from_rotation_arc(cur, hinge) * q, ((bent - 0.05) / 0.3).min(1.0));
+                    if cur.dot(hinge) >= -0.6 { // little by little, or the foot would flip over
+                        q = q.slerp(Quat::from_rotation_arc(cur, hinge) * q, ((bent - 0.05) / 0.3).min(1.0) * ss(-0.6, 0.2, cur.dot(hinge)));
                         q = Quat::from_rotation_arc((q * a0).normalize(), a) * q;
                     }
                 }
