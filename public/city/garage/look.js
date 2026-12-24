@@ -104,6 +104,7 @@ export function createLook({ THREE, CARS }) {
     }
   }
   function rimsOn(wheels, model, l, root, fine) { // returns what to undo
+    if (l.rim || l.rimColor) root.userData.partWheels?.(); // car.js draws a wheel as one piece until somebody wants other rims
     if (!l.rim) { const undo = []; if (l.rimColor) for (const w of wheels) w.traverse((o) => { if (o.isMesh && /^rim/.test(o.material.name) && !o.userData.own) { const was = o.material; o.material = metal(l.rimColor); undo.push(() => { o.material = was; }); } }); return undo; }
     const undo = []; wheels.forEach((spin, i) => {
       const s = tyre(model, i, spin, root); if (!s) return; const hide = []; spin.traverse((o) => { if (o.isMesh && !/^(rubber|disc)$/.test(o.material.name) && !o.userData.own && o.visible) hide.push(o); }); for (const o of hide) o.visible = false;

@@ -4,6 +4,7 @@ import { Blow, WEAK } from './physics.js';
 import { CarAudio } from './audio.js';
 import { createEffects } from './effects.js';
 import { lightRig } from './lights.js';
+import { createWeld, geometry, join, plain, shadowFrom, solidMaterial, unpack } from './weld.js';
 
 const HERE = new URL('.', import.meta.url).href, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), R = (a = 1) => (Math.random() * 2 - 1) * a;
 export const BIKES = {
@@ -18,7 +19,7 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
   const phys = new BikePhysics({ heightAt: (x, z, y) => world.heightAt(x, z, y), collide: world.collide && ((x, z, r, y) => world.collide(x, z, r, y)), surfaceAt: world.surfaceAt ? (x, z, y) => world.surfaceAt(x, z, y) : roadKind }, cfg.spec), spec = phys.spec, S = spec.size;
   const audio = sound ? new CarAudio({ base: carBase, cylinders: cfg.cylinders, voice: { top: cfg.spec.engine.redline, ...cfg.voice }, weight: spec.mass }) : null, fx = effects || createEffects({ THREE, scene }), rig = lightRig(THREE, scene);
   const object = new THREE.Group(); object.name = model; scene.add(object);
-  let parts = {}, mats = {}, clock = 0, crashT = -9, lastBig = 0, lamps = false, burn = 0, bent = 0, lift = null;
+  let parts = {}, mats = {}, clock = 0, crashT = -9, lastBig = 0, lamps = false, burn = 0, bent = 0, lift = null, weld = null, posed = null, rest = 0;
   const prevHit = [0, 0], acc = {}, every = (k, rate, dt, f) => { acc[k] = (acc[k] || 0) + rate * dt; while (acc[k] >= 1) { acc[k]--; f(); } };
   const grips = { L: vec(cfg.grips.L), R: vec(cfg.grips.R) }, pegs = { L: vec(cfg.pegs.L), R: vec(cfg.pegs.R) }, HEAD = vec(cfg.head), AXIS = new V3(0, Math.cos(spec.rake), -Math.sin(spec.rake)), now = { L: new V3(), R: new V3() };
 
@@ -30,12 +31,26 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
     gripsNow() { for (const k of ['L', 'R']) now[k].copy(grips[k]).sub(HEAD).applyAxisAngle(AXIS, phys.steerAngle).add(HEAD); return now; },
   };
 
+  // Plain materials become one mesh per part; a motorcycle that stands is drawn as one piece (weld.js).
+  const CASTS = (k) => !/red|yellow|tailL|head|x_/.test(k);
   function build(root) {
-    for (const g of [...object.children]) object.remove(g); parts = {}; mats = {};
-    root.traverse((o) => { if (o.isMesh) { const k = o.material.name; o.receiveShadow = true; o.castShadow = !/red|yellow|tailL|head|x_/.test(k); const m = mats[k] ??= o.material.clone(); o.material = m; if (k === 'tailL') m.emissive = new THREE.Color('#ff1503'), m.emissiveIntensity = 0; if (k === 'head') m.emissive = new THREE.Color('#fff2d8'), m.emissiveIntensity = 0; m.userData.base ??= m.color.clone(); m.userData.rough ??= m.roughness; } });
-    for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) { const g = parts[k] = new THREE.Group(); g.name = k; const o = root.getObjectByName(k), home = g.userData.home = vec(cfg.pivots[k]); g.position.copy(home); o.position.sub(home); g.add(o); } // the node transform only unpacks the compressed vertices, so it stays inside the pivot
-    object.add(parts.body, parts.steer, parts.swing, parts.wheelR); parts.steer.add(parts.fork, parts.wheelF); parts.fork.position.set(0, 0, 0); parts.wheelF.userData.at = parts.wheelF.position.clone().sub(HEAD); if (color) { mats.paint?.color.set(color); mats.paint?.userData.base.set(color); } wreck();
+    weld?.dispose(); object.traverse((o) => { if (o.isMesh && o.parent.name === 'loose') o.geometry.dispose(); }); for (const g of [...object.children]) object.remove(g); parts = {}; mats = {}; posed = null; const all = [], M = new THREE.Matrix4(); root.updateMatrixWorld(true);
+    for (const name of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) {
+      const g = parts[name] = new THREE.Group(), loose = new THREE.Group(), by = new Map(), home = g.userData.home = vec(cfg.pivots[name]); g.name = name; loose.name = 'loose'; g.position.copy(home); g.add(loose); M.makeTranslation(-home.x, -home.y, -home.z);
+      root.getObjectByName(name).traverse((o) => { if (!o.isMesh) return; const q = unpack(THREE, o, o.matrixWorld.clone().premultiply(M)), k = plain(o.material) ? 'solid' : q.k; if (!by.has(k)) by.set(k, []); by.get(k).push(q); });
+      for (const [k, l] of by) {
+        const solid = k === 'solid', j = join(THREE, l, { solid, casts: CASTS }), m = mats[k] ??= solid ? solidMaterial(THREE) : l[0].material.clone(), o = new THREE.Mesh(geometry(THREE, j), m); if (k === 'tailL') m.emissive = new THREE.Color('#ff1503'), m.emissiveIntensity = 0; if (k === 'head') m.emissive = new THREE.Color('#fff2d8'), m.emissiveIntensity = 0;
+        m.userData.base ??= m.color.clone(); m.userData.rough ??= m.roughness; shadowFrom(o, j.cast); o.receiveShadow = true; o.userData.k = k; loose.add(o); all.push([o, k, j.cast < j.ix.length ? j.cast : Infinity]);
+      }
+    }
+    object.add(parts.body, parts.steer, parts.swing, parts.wheelR); parts.steer.add(parts.fork, parts.wheelF); parts.fork.position.set(0, 0, 0); parts.wheelF.userData.at = parts.wheelF.position.clone().sub(HEAD); parts.wheelF.position.copy(parts.wheelF.userData.at);
+    weld = createWeld(THREE, object, mats, [0, S.height / 2, 0, S.length / 2 + .6]); for (const w of all) weld.add('all', ...w); weld.build(); weld.live('all', true); weld.step(); if (color) { mats.paint?.color.set(color); mats.paint?.userData.base.set(color); } wreck();
   }
+  function park(dt) { // one piece only while nothing turns; one that has just been put down is taken as standing
+    if (!weld) return; const now = pose(), like = posed && now.every((v, i) => Math.abs(v - posed[i]) < .002);
+    if (!like) { posed = now; rest = 0; weld.live('all', true); } else if (weld.isLive('all') && (rest += dt) > 1.5) weld.bake('all'); weld.step();
+  }
+  const pose = () => [phys.wheels[0].y, phys.wheels[1].y, phys.wheels[0].angle * .5, phys.wheels[1].angle * .5, (phys.steerAngle || 0) * .08, bent];
   me.ready = (async () => {
     const L = GLTFLoader || (await import('three/addons/loaders/GLTFLoader.js')).GLTFLoader, loader = new L(); build((await loader.loadAsync(carBase + cfg.files[1])).scene); place();
     me.full = () => (me.detail ??= loader.loadAsync(carBase + cfg.files[0]).then((g) => { build(g.scene); place(); me.onBuild?.(); }).catch((e) => console.warn('bike detail', e.message))); if (!light) me.full(); // light: only the small model, until full() is called
@@ -63,7 +78,7 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
     phys.q = q.toArray(); phys.toMatrix(); phys.v = [0, 0, 0]; phys.w = [0, 0, 0]; phys.steerAngle = lift.bars * (1 - k); const c = phys.dir(...phys.cg); phys.p = [lift.x + c[0], y + c[1], lift.z + c[2]]; phys.sample(); if (lift.t >= 1) lift = null;
   }
   function repair() { me.health = 100; me.burning = me.wrecked = false; bent = 0; phys.enginePower = 1; phys.misfire = 0; phys.engineOn = true; for (const w of phys.wheels) Object.assign(w, { flat: 0, rim: 0, leak: 0, wear: 0, toe: 0, drag: 0 }); wreck(); }
-  function reset(x, z, heading = 0, y) { lift = null; repair(); phys.reset(x, z, heading, y); me.velocity.set(0, 0, 0); me.speed = 0; me.heading = heading; place(); }
+  function reset(x, z, heading = 0, y) { lift = null; repair(); phys.reset(x, z, heading, y); me.velocity.set(0, 0, 0); me.speed = 0; me.heading = heading; posed = pose(); rest = 2; place(); }
 
   // ---- frame
   let before = [0, 0, 0];
@@ -80,17 +95,17 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
   }
   me.wheelAt = (i, out = new V3()) => { const w = phys.wheels[i]; const c = phys.dir(0, w.rest + w.y, w.z); return out.set(phys.p[0] + c[0], phys.p[1] + c[1], phys.p[2] + c[2]); }; me.wheelRadius = spec.wheel.radius;
   const o3 = [0, 0, 0], M4 = new THREE.Matrix4();
-  function place() {
+  function place(dt = 0) {
     const Q = phys.R; phys.origin(o3); object.position.set(...o3); M4.set(Q[0], Q[1], Q[2], 0, Q[3], Q[4], Q[5], 0, Q[6], Q[7], Q[8], 0, 0, 0, 0, 1); object.quaternion.setFromRotationMatrix(M4);
     if (parts.steer) {
       const [F, B] = phys.wheels, f = clamp(F.y, -.06, .10), b = clamp(B.y, -.06, .10); parts.steer.quaternion.setFromAxisAngle(AXIS, phys.steerAngle + bent);
       parts.fork.position.copy(AXIS).multiplyScalar(f * .9); parts.wheelF.position.copy(parts.wheelF.userData.at).addScaledVector(AXIS, f * .9); parts.wheelF.rotation.x = F.angle;
       const sw = parts.swing.userData.home, a = b / Math.abs(parts.wheelR.userData.home.z - sw.z); parts.swing.rotation.x = a; parts.wheelR.position.copy(parts.wheelR.userData.home); parts.wheelR.position.y += b; parts.wheelR.rotation.x = B.angle;
-    } object.updateMatrixWorld();
+    } object.updateMatrixWorld(); park(dt);
   }
   const CP = new V3();
   function step(dt, input = {}) {
-    dt = Math.min(dt, .1); clock += dt; before = [...phys.v]; const dead = me.wrecked || !phys.rider || phys.fallen, quietEngine = phys.fallen || !phys.rider && Math.abs(phys.speed) < .5; if (lift) hoist(dt); else phys.step(dt, dead ? {} : input); phys.engineOn = !me.wrecked && !quietEngine; place(); events();
+    dt = Math.min(dt, .1); clock += dt; before = [...phys.v]; const dead = me.wrecked || !phys.rider || phys.fallen, quietEngine = phys.fallen || !phys.rider && Math.abs(phys.speed) < .5; if (lift) hoist(dt); else phys.step(dt, dead ? {} : input); phys.engineOn = !me.wrecked && !quietEngine; place(dt); events();
     const v = phys.speed, av = Math.abs(v), W = phys.wheels, vel = me.velocity.set(...phys.v), va = vel.toArray(), sp = vel.length(); me.speed = v; me.heading = phys.heading; me.steer = phys.steerAngle / spec.steerLock; me.throttle = phys.throttle;
     W.forEach((w, i) => { if (w.hit > .12 && w.hit > prevHit[i] + .1) audio?.play('thump', clamp(w.hit, .1, .8), { rate: 1.3 }); prevHit[i] = w.hit; });
     if (mats.tailL) mats.tailL.emissiveIntensity = me.wrecked ? 0 : phys.brake > .03 ? 3 : lamps ? .8 : 0; if (mats.head) mats.head.emissiveIntensity = lamps && !me.wrecked ? 3 : 0;
@@ -111,6 +126,6 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
     if (audio?.ready) audio.update({ rpm: phys.engineOn ? phys.rpm : 0, load: phys.engineLoad, throttle: phys.throttle, on: phys.engineOn ? 1 : 0, speed: sp, gearHz: av * 30, skidF: skid[0] * .8, skidR: skid[1] * .8, slideF: slide[0], slideR: slide[1], loose, roll: phys.grounded / 4 * .6, scrape: phys.scrape > .05 ? phys.scrape : 0, inside: 0, fire: fire * .7, steam: 0, horn: input.horn && !dead ? 1 : 0, misfire: phys.misfire || 0, flat: Math.max(...W.map((w) => (w.rim ? 0 : w.flat * w.flat))) * Math.min(1, av / 8), wheelHz: av / (Math.PI * 2 * spec.wheel.radius), rim, hissAir: leak, wind: me.inside ? 1.8 : 1.2 }, near, 0);
     lastBig *= Math.exp(-dt * 4); me.jolt = lastBig; me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .06 : 0);
   }
-  function dispose() { rig.drop(me); audio?.dispose(); scene.remove(object); object.traverse((o) => o.geometry?.dispose()); if (!effects) fx.dispose(); }
+  function dispose() { rig.drop(me); audio?.dispose(); scene.remove(object); weld?.dispose(); object.traverse((o) => o.geometry?.dispose()); if (!effects) fx.dispose(); }
   return me;
 }
