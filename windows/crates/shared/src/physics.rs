@@ -172,6 +172,12 @@ pub struct Entry {
     pub voice: VoiceOf,
     pub spec: Spec,
 }
+impl Entry {
+    /// A patrol car: somebody else's model with its own livery and lights on the roof
+    pub fn police(&self) -> bool { self.r#type == "politsiya" }
+    /// The name of its files in the packs
+    pub fn file(&self) -> &str { if self.police() { "cobalt" } else { &self.id } }
+}
 #[derive(Deserialize, Debug, Clone, Copy)]
 pub struct SteeringWheel { pub x: f64, pub y: f64, pub z: f64, pub r: f64 }
 /// x, y, z and how far it leans back
@@ -264,6 +270,9 @@ pub struct Wheel {
     sz: f64,
     abs: f64,
     ride: f64,
+    /// How much air is gone, 0 to 1, and how much goes in a second
+    pub flat: f64,
+    leak: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -392,6 +401,7 @@ impl Car {
         self.w = [0.0; 3];
         for w in &mut self.wheels {
             (w.y, w.vy, w.omega, w.ux, w.uy, w.steer, w.abs) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+            (w.flat, w.leak) = (0.0, 0.0);
         }
         self.rpm = s.idle;
         self.we = s.idle * std::f64::consts::PI / 30.0;
@@ -739,7 +749,10 @@ impl Car {
             let n = [-w.gx * nl, nl, -w.gz * nl];
             let ground = w.h + w.gx * (cx - w.sx) + w.gz * (cz - w.sz)
                 + rough * (noise(cx / wave, cz / wave) + 0.45 * noise(cx * 3.1 / wave, cz * 3.1 / wave));
-            let rad = s.wheel_radius;
+            // a tyre without air is lower, holds the road less and rolls hard
+            if w.leak > 0.0 { w.flat = (w.flat + w.leak * h).min(1.0); }
+            let soft = w.flat * w.flat;
+            let rad = s.wheel_radius * (1.0 - 0.16 * soft);
             let pen = rad + 0.012 - (cy - ground) * n[1];
             let foot = [at[0] - n[0] * rad, at[1] - n[1] * rad, at[2] - n[2] * rad];
             let pv = self.point_velocity(foot);
@@ -785,11 +798,11 @@ impl Car {
                 w.ux = (w.ux + sx * h) / (1.0 + roll * h / s.relax_x);
                 w.uy = (w.uy + sy * h) / (1.0 + avx * h / s.relax_y);
                 let mut a1 = w.ux / s.relax_x / s.peak_slip;
-                let mut a2 = w.uy / s.relax_y / s.peak_angle;
+                let mut a2 = w.uy / s.relax_y / (s.peak_angle * (1.0 + 1.3 * soft));
                 let mut sl = a1.hypot(a2);
                 let most = 1.0 + 9.0 * (length([avx, w.omega * rad, vy]) / 2.5).min(1.0);
                 if sl > most { let q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
-                let mu = s.mu * if w.front { 1.0 } else { s.rear_grip } * sf_mu * (1.0 - s.load_sens * (load / (2900.0 * lk) - 1.0)).max(0.6);
+                let mu = s.mu * if w.front { 1.0 } else { s.rear_grip } * sf_mu * (1.0 - s.load_sens * (load / (2900.0 * lk) - 1.0)).max(0.6) * (1.0 - 0.3 * soft);
                 let q = if sl > 1e-6 { mu * load * grip(sl) / sl } else { 0.0 };
                 fx = a1 * q * if a1 * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
                 let mut fy = a2 * q * self.side;
@@ -832,7 +845,7 @@ impl Car {
                 + if w.front { 0.0 } else { self.handbrake * self.scrub * s.handbrake_torque };
             if w.front && w.side * esc < 0.0 { tb += esc.abs() * s.brake_torque * 0.34; } // stability control brakes the outer front wheel
             if self.hold { tb += 700.0 * lk; }
-            tb += s.rolling * sf_roll * load * rad;
+            tb += (s.rolling * sf_roll + 0.045 * soft) * load * rad;
             let stop = tb / i_w * h;
             w.omega = if w.omega.abs() <= stop { 0.0 } else { w.omega - sign(w.omega) * stop };
             w.angle = (w.angle + w.omega * h) % std::f64::consts::TAU;
@@ -932,6 +945,8 @@ impl Car {
         let a = self.dir([-self.cg[0], -self.cg[1], -self.cg[2]]);
         std::array::from_fn(|i| self.p[i] + a[i] + self.v[i] * self.acc)
     }
+    /// A tyre loses its air within so many seconds
+    pub fn puncture(&mut self, i: usize, seconds: f64) { let w = &mut self.wheels[i]; if w.flat < 1.0 { w.leak = w.leak.max(1.0 / seconds.max(0.05)); } }
     /// Wheel centre in the car's own space, measured from its origin
     pub fn wheel_centre(&self, i: usize) -> V3 {
         let w = &self.wheels[i];
@@ -1063,5 +1078,22 @@ mod tests {
             }).collect()
         }).collect();
         std::fs::write("/tmp/drive-trace.json", serde_json::to_vec(&all).unwrap()).unwrap();
+    }
+
+    /// Spikes in the road: the car goes on, but slower and lower
+    #[test]
+    fn flat_tyres_slow_a_car_down() {
+        let run = |flat: bool| {
+            let w = Flat { wall: None };
+            let mut c = Car::new(&w, &car("cobalt").spec, 0.0, 0.0, 0.0);
+            for i in 0..60 * 20 {
+                if i == 600 && flat { for k in 0..4 { c.puncture(k, 0.8); } }
+                c.step(&w, 1.0 / 60.0, &Controls { throttle: 1.0, ..Default::default() });
+            }
+            (c.speed(), c.wheels[0].flat, c.origin()[1])
+        };
+        let (a, b) = (run(false), run(true));
+        println!("{a:?} {b:?}");
+        assert!(a.1 == 0.0 && b.1 == 1.0 && b.0 < a.0 * 0.93 && b.0 > 8.0 && b.2 < a.2 - 0.02);
     }
 }

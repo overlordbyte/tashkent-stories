@@ -75,7 +75,7 @@ pub struct Model { details: Vec<Detail>, hinge: [Vec3; 2], paint: StandardMateri
 pub struct Garage {
     models: Vec<Option<Arc<Model>>>, tasks: HashMap<usize, Task<Raw>>,
     figures: [Handle<Mesh>; 2], plain: Handle<Solid>, /// off, on, braking, indicator
-    tail: [Handle<Solid>; 4], head: [Handle<Solid>; 2], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>,
+    tail: [Handle<Solid>; 4], head: [Handle<Solid>; 2], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>, bar: Bar,
     /// for tuned vehicles: paints by group, colour and finish, metals of the rims, dark glass, drawn rims by vehicle, axle, style and detail
     coats: HashMap<(usize, [u8; 3], u8), Paint>, metals: HashMap<u8, Handle<Solid>>, tints: HashMap<(usize, u8), Handle<Solid>>, rims: HashMap<(u8, usize, u8, usize), Handle<Mesh>>, wings: HashMap<(u8, u8), [Option<Handle<Mesh>>; 2]>,
 }
@@ -147,7 +147,7 @@ fn read(e: &Entry) -> Raw {
     let mut names: Vec<String> = Vec::new(); // of `own`
     let mut painted = false;
     for lod in 0..3 {
-        let bytes = pak::read(&format!("car/{}.lod{lod}.glb", e.id));
+        let bytes = pak::read(&format!("car/{}.lod{lod}.glb", e.file()));
         let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
         let j: Value = serde_json::from_slice(&bytes[20..20 + len]).expect("the description of a vehicle");
         let data = &bytes[20 + len + 8..];
@@ -253,6 +253,7 @@ fn read(e: &Entry) -> Raw {
                 out.paint_picture = Some(picture(&data[at..at + n], (e.id != "bus").then_some(&uv[..])));
             } else { out.own[own].1 = Some(picture(&data[at..at + n], None)); }
         }
+        if e.police() { for p in &mut parts { if let Some(h) = p.get_mut(&Skin::Paint) { livery(h); } } }
         let steering = around[STEER];
         if lod < 2 { fit_out(e, &mut parts); }
         let middle = |k: usize| (around[k].0 + around[k].1) / 2.0;
@@ -274,7 +275,84 @@ fn read(e: &Entry) -> Raw {
         out.glass = names.iter().position(|n| n == "glass");
         out.lods.push(Lod { parts, hinge: [door, steer] });
     }
+    if e.police() { out.paint_picture = Some(picture(&pak::read("police/livery.webp"), None)); }
     out
+}
+
+/// Lays the police livery flat on the painted panels, as wrapPaint in cruiser.js: every triangle takes the side it faces most
+fn livery(h: &mut Heap) {
+    // the picture: 1024 x 1024, two sides of 312 lines with 4.6 m along them, and the top below
+    const ROW: f32 = 312.0 / 1024.0;
+    const LONG: f32 = 4.6;
+    let (high, wide) = (LONG * ROW, LONG * (1.0 - 2.0 * ROW));
+    let old = std::mem::take(h);
+    let mut seen: HashMap<(u32, u8), u32> = HashMap::new();
+    for t in old.i.chunks_exact(3) {
+        let q = [0, 1, 2].map(|k| Vec3::from_array(old.p[t[k] as usize]));
+        let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero();
+        let a = n.abs();
+        let face = if a.x > a.z * 0.62 && a.x > a.y * 0.8 { if n.x > 0.0 { 0 } else { 1 } } else if a.y > a.z * 0.9 && n.y > 0.0 { 2 } else { 3 };
+        for (k, w) in t.iter().zip(q) {
+            let id = *seen.entry((*k, face)).or_insert_with(|| {
+                let i = *k as usize;
+                let u = w.z / LONG + 0.5;
+                let uv = match face { 0 => [1.0 - u, ROW * (2.0 - w.y / high)], 1 => [u, ROW * (1.0 - w.y / high)], 2 => [u, 2.0 * ROW + (0.5 - w.x / wide) * (1.0 - 2.0 * ROW)], _ => [0.5, 0.004] };
+                h.p.push(old.p[i]);
+                h.n.extend(&old.n[i * 4..i * 4 + 4]);
+                h.c.extend(&old.c[i * 4..i * 4 + 4]);
+                h.uv.extend(uv);
+                h.p.len() as u32 - 1
+            });
+            h.i.push(id);
+        }
+    }
+}
+
+/// The lights on the roof of a patrol car
+struct Bar { base: Handle<Mesh>, half: Handle<Mesh>, flare: Handle<Mesh>, dark: Handle<Solid>, /// red and blue, dark and lit
+    lamp: [[Handle<Solid>; 2]; 2], glow: [Handle<Solid>; 2] }
+impl Bar {
+    fn new(store: &mut Assets<Solid>, images: &mut Assets<Image>, meshes: &mut Assets<Mesh>) -> Bar {
+        let round = image::RgbaImage::from_fn(64, 64, |x, y| { // a soft spot
+            let r = Vec2::new(x as f32 - 31.5, y as f32 - 31.5).length() / 32.0;
+            let v = [(0.0, 1.0), (0.18, 0.55), (0.5, 0.13), (1.0, 0.0), (9.0, 0.0)].windows(2).find(|w| r <= w[1].0).map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (r - w[0].0) / (w[1].0 - w[0].0));
+            image::Rgba([255, 255, 255, (v * 255.0) as u8])
+        });
+        let round = images.add(Image::new(Extent3d { width: 64, height: 64, depth_or_array_layers: 1 }, TextureDimension::D2, round.into_raw(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD));
+        let mut lamp = |c: [f32; 3], glow: [f32; 3]| store.add(solid(StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), perceptual_roughness: 0.25, emissive: LinearRgba::rgb(glow[0], glow[1], glow[2]), ..default() }));
+        let lamp = [[lamp([0.22, 0.01, 0.01], [0.0; 3]), lamp([0.9, 0.05, 0.03], [5.0, 0.25, 0.15])], [lamp([0.01, 0.02, 0.24], [0.0; 3]), lamp([0.05, 0.12, 0.9], [0.3, 0.8, 5.5])]];
+        let mut glow = |c: [f32; 3]| store.add(solid(StandardMaterial { base_color: Color::linear_rgba(c[0], c[1], c[2], 0.75), base_color_texture: Some(round.clone()), unlit: true, alpha_mode: AlphaMode::Add, fog_enabled: false, cull_mode: None, ..default() }));
+        let glow = [glow([1.0, 0.05, 0.02]), glow([0.05, 0.16, 1.0])];
+        Bar { base: meshes.add(Cuboid::new(1.06, 0.045, 0.2)), half: meshes.add(Cuboid::new(0.46, 0.085, 0.17)), flare: meshes.add(Rectangle::new(1.0, 1.0)), dark: store.add(solid(StandardMaterial { base_color: Color::srgb_u8(0x15, 0x18, 0x1c), perceptual_roughness: 0.5, ..default() })), lamp, glow }
+    }
+    /// The two lamps and the shine round them
+    fn fit(&self, commands: &mut Commands, car: Entity) -> [Entity; 4] {
+        let near = VisibilityRange::abrupt(0.0, 260.0);
+        let at = |x: f32, y: f32, z: f32| Transform::from_xyz(x, 1.545 + y, -0.22 + z);
+        commands.spawn((Mesh3d(self.base.clone()), MeshMaterial3d(self.dark.clone()), at(0.0, -0.06, 0.0), near.clone(), ChildOf(car)));
+        let lamps = [0, 1].map(|i| commands.spawn((Mesh3d(self.half.clone()), MeshMaterial3d(self.lamp[i][0].clone()), at(i as f32 * 0.53 - 0.265, 0.0, 0.0), near.clone(), ChildOf(car))).id());
+        let flares = [0, 1].map(|i| commands.spawn((Mesh3d(self.flare.clone()), MeshMaterial3d(self.glow[i].clone()), at(i as f32 * 0.53 - 0.265, 0.0, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(car))).id());
+        [lamps[0], lamps[1], flares[0], flares[1]]
+    }
+}
+
+/// Two quick red flashes, then two quick blue ones
+pub fn beacons(time: Res<Time>, garage: Res<Garage>, camera: Query<&Transform, (With<Camera3d>, Without<Shown>)>, mut cars: Query<(&Ride, &mut Shown)>, mut lamps: Query<&mut MeshMaterial3d<Solid>>, mut flares: Query<(&mut Transform, &mut Visibility), (Without<Shown>, Without<Camera3d>)>) {
+    let Ok(camera) = camera.single() else { return };
+    let p = (time.elapsed_secs() * 2.1) % 1.0;
+    let quick = |p: f32| (0.0..0.42).contains(&p) && p * 10.0 % 2.0 < 1.35;
+    for (r, mut s) in &mut cars {
+        let Some(bar) = s.bar else { continue };
+        let now = if !r.siren { 0 } else if quick(p) { 1 } else if quick(p - 0.5) { 2 } else { 0 };
+        if now > 0 && let Ok((mut t, _)) = flares.get_mut(bar[1 + now]) { t.rotation = r.turn.inverse() * camera.rotation; }
+        if s.flash == now as u8 { continue; }
+        s.flash = now as u8;
+        for i in 0..2 {
+            let on = now == i + 1;
+            if let Ok(mut m) = lamps.get_mut(bar[i]) { m.0 = garage.bar.lamp[i][on as usize].clone(); }
+            if let Ok((_, mut v)) = flares.get_mut(bar[2 + i]) { *v = if on { Visibility::Inherited } else { Visibility::Hidden }; }
+        }
+    }
 }
 
 /// A plain driver behind the glass, measured from the seat, as `person` in fleet.js
@@ -312,7 +390,8 @@ impl Garage {
         let tail = [lamp(red, [0.0; 3]), lamp(red, [0.6, 0.01, 0.005]), lamp(red, [3.2, 0.05, 0.02]), lamp(red, orange)];
         let head = [lamp(white, [0.10, 0.095, 0.08]), lamp(white, orange)];
         let plain = store.add(solid(StandardMaterial { perceptual_roughness: 1.0, metallic: 1.0, metallic_roughness_texture: Some(images.add(table)), ..two }));
-        Garage { figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new(), coats: HashMap::new(), metals: HashMap::new(), tints: HashMap::new(), rims: HashMap::new(), wings: HashMap::new() }
+        let bar = Bar::new(store, images, meshes);
+        Garage { bar, figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new(), coats: HashMap::new(), metals: HashMap::new(), tints: HashMap::new(), rims: HashMap::new(), wings: HashMap::new() }
     }
     /// The model, if it has been read; if not, it will be before long
     pub fn get(&mut self, kind: u8) -> Option<Arc<Model>> {
@@ -380,7 +459,8 @@ pub struct Shown {
     pub door: f32, pub opened: f32, /// the plain driver of the traffic, and whether they can be seen
     pub figure: Option<(Entity, bool)>,
     /// what it wears, and everything that was put on it
-    style: Option<Style>, all: Vec<Entity>,
+    style: Option<Style>, all: Vec<Entity>, /// lamps and shine on the roof of a patrol car, and which of them is lit
+    bar: Option<[Entity; 4]>, flash: u8,
 }
 
 /// Gives vehicles their body as soon as it has been read; the closest first and few in one picture
@@ -408,7 +488,9 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         let mut part = |at: Vec3| commands.spawn((Transform::from_translation(at), Visibility::default(), ChildOf(e))).id();
         s.wheels = (0..4 + kind.entry.axles.len() * 2).map(|_| part(Vec3::ZERO)).collect();
         s.hinged = model.hinge.iter().map(|h| (part(*h), *h)).collect();
+        let bar = kind.entry.police().then(|| garage.bar.fit(&mut commands, e));
         s.dressed = true;
+        s.bar = bar;
         let s = &mut *s;
         let seat = Vec3::from_array(kind.entry.seats[0].map(|v| v as f32));
         let mesh = garage.figures[kind.entry.street.as_ref().is_some_and(|t| t.bus) as usize].clone();

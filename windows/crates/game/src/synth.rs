@@ -302,6 +302,44 @@ impl CarSynth {
     }
 }
 
+/// The siren of a patrol car, after `police/siren.js` of the browser game: a slow wail from far away, a quick yelp close by, through a horn that distorts it
+pub struct Siren { sweep: f64, at: [f64; 2], f: f64, high: [Low; 2], body: Band, air: Low, /// loudness and side now
+    now: [f64; 2] }
+/// How it is heard: metres, how fast it moves away (m/s), loudness, side
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wail { pub d: f64, pub away: f64, pub gain: f64, pub pan: f64 }
+impl Siren {
+    /// `n` keeps two of them from sounding as one
+    pub fn new(n: u32) -> Siren { Siren { sweep: (n % 7) as f64 * 0.37, at: [0.0; 2], f: 800.0, high: [Low::new(420.0), Low::new(420.0)], body: Band::new(1500.0, 0.9), air: Low::new(7000.0), now: [0.0; 2] } }
+    pub fn silent(&self) -> bool { self.now[0] < 1e-4 }
+    pub fn add(&mut self, t: &Wail, out: &mut [[f32; 2]; BLOCK]) {
+        let close = t.d < 30.0;
+        self.sweep += BLOCK as f64 / SR / if close { 0.34 } else { 4.4 };
+        let p = self.sweep.fract();
+        let w = if close { if p < 0.7 { p / 0.7 } else { (1.0 - p) / 0.3 } } else { 0.5 - 0.5 * (TAU * p.powf(0.8)).cos() };
+        let to = (620.0 + 830.0 * w) * 343.0 / (343.0 + t.away.clamp(-60.0, 60.0));
+        self.air.set((7000.0 / (1.0 + t.d / 90.0)).max(900.0));
+        // rounds the jumps of the waves, so that they do not ring falsely
+        let round = |p: f64, d: f64| if p < d { let x = p / d; x + x - x * x - 1.0 } else if p > 1.0 - d { let x = (p - 1.0) / d; x * x + x + x + 1.0 } else { 0.0 };
+        for o in out {
+            self.f += (to - self.f) * 0.0017;
+            self.now[0] += (t.gain - self.now[0]) * 0.00035;
+            self.now[1] += (t.pan - self.now[1]) * 0.0004;
+            let step = [self.f / SR, self.f * 1.004 / SR];
+            for (a, d) in self.at.iter_mut().zip(step) { *a = (*a + d).fract(); }
+            let [a, b] = self.at;
+            let saw = 2.0 * a - 1.0 - round(a, step[0]);
+            let square = if b < 0.5 { 1.0 } else { -1.0 } + round(b, step[1]) - round((b + 0.5).fract(), step[1]);
+            let mut x = ((saw + square) * 0.42 * 2.6).tanh();
+            for h in &mut self.high { x -= h.run(x); }
+            x += 1.82 * self.body.run(x);
+            let x = self.air.run(x) * self.now[0];
+            o[0] += (x * (1.0 - self.now[1].max(0.0) * 0.7)) as f32;
+            o[1] += (x * (1.0 + self.now[1].min(0.0) * 0.7)) as f32;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,6 +382,21 @@ mod tests {
             let (mut c, t) = (CarSynth::new(voice, 1), std::time::Instant::now());
             for _ in 0..3750 { c.render(&Params { rpm: 5000.0, load: 1.0, throttle: 1.0, on: 1.0, speed: 30.0, roll: 1.0, wind: 1.0, ..Params::default() }, &mut [[0.0; 2]; BLOCK]); }
             println!("{n} cylinders: {:.1} % of one thread", t.elapsed().as_secs_f64() * 10.0);
+        }
+    }
+
+    #[test]
+    fn the_siren_goes_up_and_down() {
+        for (d, low, high) in [(100.0, 600.0, 1470.0), (10.0, 600.0, 1470.0)] {
+            let mut s = Siren::new(0);
+            let (mut f, mut top, mut sum) = ((f64::MAX, 0.0f64), 0.0f32, 0.0f64);
+            for i in 0..375 * 6 {
+                let mut o = [[0.0; 2]; BLOCK];
+                s.add(&Wail { d, away: 0.0, gain: 0.3, pan: 0.0 }, &mut o);
+                if i > 375 { f = (f.0.min(s.f), f.1.max(s.f)); for v in o { assert!(v[0].is_finite()); top = top.max(v[0].abs()); sum += (v[0] * v[0]) as f64; } }
+            }
+            println!("{d} m: {:.0} to {:.0} Hz, peak {top:.2}, mean {:.3}", f.0, f.1, (sum / (375 * 5 * BLOCK) as f64).sqrt());
+            assert!(f.0 > low && f.1 < high && f.1 > f.0 * 1.4 && top < 1.2 && top > 0.1);
         }
     }
 }

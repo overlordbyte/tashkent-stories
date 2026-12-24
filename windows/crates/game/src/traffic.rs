@@ -131,12 +131,13 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
 
     // ---------- one step
     let closest = |x: f64, z: f64| { let own = (x - centre.x).hypot(z - centre.z); players.iter().all(|p| (x - p[0]).hypot(z - p[1]) >= own) };
+    let sirens: Vec<[f64; 3]> = cars.iter().filter(|c| c.1.wail && c.1.rpm > 0.0).map(|c| [c.1.vehicle.place.x, c.1.vehicle.place.z, c.1.vehicle.heading as f64]).collect();
     let garage = RefCell::new(&mut *garage);
     s.traffic.clock = net.clock().unwrap_or(time.elapsed_secs_f64());
     // down in the metro the street need not be busy; it fills again on the way up
     let count = if s.on && centre.y > crate::metro::DEEP { most(quality.0).saturating_sub(guests) } else { 0 };
     s.traffic.step(dt as f64, &Around {
-        centre: [centre.x, centre.z], city: &town.city, count, reach: REACH, others: &others, sirens: &[],
+        centre: [centre.x, centre.z], city: &town.city, count, reach: REACH, others: &others, sirens: &sirens,
         ready: &|k| garage.borrow_mut().get(k as u8).is_some(), mine: &closest,
         sees: &|p, r| frustum.intersects_sphere(&Ball { center: Vec3::from_array(p.map(|v| v as f32)).into(), radius: r as f32 }, false),
     });
@@ -165,7 +166,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     // ---------- vehicles of other games that are nearer to this player
     if players.is_empty() { return; }
     for (e, mut r, passing, _, _, remote, _) in &mut cars {
-        if !remote || passing.is_some() || r.rpm <= 0.0 || r.driver().is_some() { continue; }
+        if !remote || passing.is_some() || r.rpm <= 0.0 || KINDS[r.kind as usize].entry.police() || r.driver().is_some() { continue; }
         let at = r.vehicle.place;
         let own = at.distance(centre);
         // clearly nearer, so that a vehicle between two players does not go to and fro

@@ -14,6 +14,7 @@ mod missions;
 mod pak;
 mod people;
 mod plate;
+mod police;
 mod sound;
 mod synth;
 mod trouble;
@@ -35,12 +36,12 @@ use std::num::NonZero;
 /// --fight "2:arm,9 3:aim 4:fire 5:rest" (weapon by number, aim on and off, trigger; also load, punch, face, car, look,YAW,PITCH, kerb,M and street,M to go to a vehicle),
 /// --tour STATION,STOPS,SIT (rides the metro by itself: number of the station, how many stops, 1 to sit down; 0 stops only stands on the platform),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
-    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default());
+    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None);
     let (mut trial, mut shop) = (missions::Trial::default(), tuning::Trial::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -67,6 +68,7 @@ fn main() {
             "--mission" => trial.id = Some(value()),
             "--play" => trial.play = true,
             "--tries" => { value(); }
+            "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
             "--stats" => stats = true,
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {
@@ -91,7 +93,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
+        .add_plugins((warm::WarmPlugin, look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -104,6 +106,7 @@ fn main() {
     app.insert_resource(tour);
     app.insert_resource(trial);
     app.insert_resource(shop);
+    app.world_mut().resource_mut::<police::Police>().trial = stars;
     app.add_systems(Update, plate::put_on);
     traffic::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });

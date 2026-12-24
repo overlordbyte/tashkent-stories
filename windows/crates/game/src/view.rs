@@ -49,8 +49,9 @@ pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was
     pub zoom: f32, /// through a scope of this magnification
     pub lens: Option<f32>, /// how many degrees narrower the picture gets with it
     pub deep: f32, /// set from outside for a talk; afterwards the camera glides back
-    pub scene: Option<Transform> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None } } }
+    pub scene: Option<Transform>, /// goes round the player from this side, as during an arrest
+    pub orbit: Option<f32> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, orbit: None } } }
 impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
@@ -164,6 +165,12 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
     c.glide = (c.glide - dt / 0.7).max(0.0);
     let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
     *t = if g > 0.0 { Transform::from_translation(at.translation.lerp(c.from.0, g)).with_rotation(at.rotation.slerp(c.from.1, g)) } else { at };
+    if let Some(a) = c.orbit {
+        let p = person.body.chest().as_vec3().with_y(person.body.place.y as f32);
+        let way = Vec3::new(a.sin(), 0.0, a.cos());
+        let r = (4..14).map(|k| k as f32 * 0.5).find(|k| { let q = p + way * *k; town.city.collide(q.x as f64, q.z as f64, 0.4, p.y as f64 + 1.5).is_some() }).map_or(6.5, |k| k - 0.5);
+        *t = Transform::from_translation(p + way * r + Vec3::Y * 2.6).looking_at(p + Vec3::Y, Vec3::Y);
+    }
     if let Some([x, y, z, a, b, d]) = c.post.get((clock.elapsed_secs() / 6.0) as usize % c.post.len().max(1)).copied() { *t = Transform::from_xyz(x, y, z).looking_at(Vec3::new(a, b, d), Vec3::Y); }
     eye.0 = t.translation;
 }
