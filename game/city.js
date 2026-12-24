@@ -33,13 +33,13 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
 
   // ---------- materials
   const look = createLook({ THREE, base, q, noise, uni }), bMat = look.walls, flat = look.flat;
-  const mGround = flat(0, { vertexColors: false, color: '#96876a' }), mArea = flat(1), mWater = flat(2), mRoad = flat(3), mMark = flat(3.5);
+  const mGround = flat(0, { vertexColors: false, color: '#8c8472' }), mArea = flat(1), mWater = flat(2), mRoad = flat(3), mMark = flat(3.5);
   const mBed = new THREE.MeshBasicMaterial({ colorWrite: false }); // the ground's depth, for contact shadows and to hide the sky behind it
   const mDeck = flat(4, { depthWrite: true, side: THREE.DoubleSide });
   const mDeckLine = flat(5, { depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), mKerb = flat(6, { depthWrite: true });
-  const mLamp = new THREE.MeshStandardMaterial({ color: '#7b8184', roughness: 0.55, metalness: 0.4 }), mPole = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.95 }), mWire = new THREE.LineBasicMaterial({ color: '#1d1d1f' });
+  const mLamp = new THREE.MeshStandardMaterial({ color: '#b4b8b9', roughness: 0.6, metalness: 0.2 }), mPole = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.95 }), mWire = new THREE.LineBasicMaterial({ color: '#1d1d1f' });
   const mBulb = new THREE.MeshBasicMaterial({ color: '#fff' });
-  const mGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.12, 0.36), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+  const mGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.2, 0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
     map: new THREE.CanvasTexture(canvas(64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#999'); r.addColorStop(0.4, '#444'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); })) });
 
   // ---------- meshes from the numbers of tiles.js
@@ -60,6 +60,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const merge = (list) => { const P = [], N = []; for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return o; };
   const arm = (x0, y0, x1, y1, r) => { const L = Math.hypot(x1 - x0, y1 - y0); return new THREE.CylinderGeometry(r, r, L, 6, 1, true).translate(0, L / 2, 0).rotateZ(-Math.atan2(x1 - x0, y1 - y0)).translate(x0, y0, 0); };
   const poleGeo = merge([new THREE.CylinderGeometry(0.17, 0.2, 0.9, 8).translate(0, 0.45, 0), new THREE.CylinderGeometry(0.065, 0.12, 8, 8, 1, true).translate(0, 4.6, 0), arm(0, 8.5, 0.5, 9.1, 0.05), arm(0.5, 9.1, 1.4, 9.35, 0.045), arm(1.4, 9.35, 2.1, 9.35, 0.045), new THREE.BoxGeometry(0.75, 0.12, 0.3).translate(2.3, 9.36, 0)]), bulbGeo = new THREE.BoxGeometry(0.6, 0.03, 0.22).translate(2.3, 9.285, 0);
+  // the tall lamp of the median: two arms that rise in a V and carry two heads each
+  const mastArm = (s) => [arm(0, 8.1, s * 1.1, 9.5, 0.05), arm(s * 1.1, 9.5, s * 2.5, 9.7, 0.04), arm(0, 9.1, s * 1.1, 9.5, 0.03), new THREE.BoxGeometry(0.7, 0.1, 0.3).translate(s * 2.3, 9.4, 0), new THREE.BoxGeometry(0.55, 0.1, 0.26).translate(s * 1.25, 9.6, 0)], mastGeo = merge([new THREE.CylinderGeometry(0.2, 0.26, 1.1, 8).translate(0, 0.55, 0), new THREE.CylinderGeometry(0.07, 0.14, 8.6, 8, 1, true).translate(0, 5.1, 0), ...mastArm(1), ...mastArm(-1)]);
   const postGeo = merge([new THREE.CylinderGeometry(0.1, 0.17, 8.6, 7).translate(0, 4.3, 0), new THREE.BoxGeometry(0.09, 0.11, 1.8).translate(0, 8.1, 0), ...[-0.8, 0, 0.8].map((z) => new THREE.CylinderGeometry(0.04, 0.05, 0.18, 6).translate(0, z ? 8.24 : 8.7, z))]);
   const glowGeo = new THREE.PlaneGeometry(28, 28).rotateX(-Math.PI / 2).translate(4, 0, 0);
   const S = new THREE.Vector3(), T = new THREE.Vector3();
@@ -74,7 +76,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; return t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] === 1; };
 
   // ---------- a finished tile becomes meshes, a little in every frame
-  const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
+  const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], mast: [mastGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
   const HEAD = (() => { bulbGeo.computeBoundingBox(); const c = bulbGeo.boundingBox.getCenter(new THREE.Vector3()); return [c.x, c.y - 0.3, c.z]; })();
   function* attach(t, r) {
     const g = t.group, cell = (m, b, far) => { m.visible = false; t.cells.push({ m, x: b[0] + t.X, z: b[2] + t.Z, far: far + b[3] }); };
@@ -160,10 +162,10 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(), sunT = new THREE.Vector3(1e9, 0, 0), sunD = new THREE.Vector3();
   scene.add(hemi, sun, sun.target);
   // Real light of the few closest street lamps. Their number never changes, only the place, so no shader is rebuilt.
-  const bulbs = Array.from({ length: q.lamps }, () => new THREE.PointLight('#ffbf78', 0, 34, 1.6)); if (bulbs.length) scene.add(...bulbs);
+  const bulbs = Array.from({ length: q.lamps }, () => new THREE.PointLight('#ffcb94', 0, 34, 1.6)); if (bulbs.length) scene.add(...bulbs);
   function lampLight(x, z) {
     if (!bulbs.length) return; const on = uni.night.value > 0.2 ? 1 : 0, c = [];
-    if (on) { for (const t of tiles.values()) if (t.lamps && x > t.X - 60 && x < t.X + TS + 60 && z > t.Z - 60 && z < t.Z + TS + 60) for (const l of t.lamps) { const d = (l[0] - x) ** 2 + (l[1] - z) ** 2; if (d < 4900) c.push([Math.sqrt(d), ...l, 90]); }
+    if (on) { for (const t of tiles.values()) if (t.lamps && x > t.X - 60 && x < t.X + TS + 60 && z > t.Z - 60 && z < t.Z + TS + 60) for (const l of t.lamps) { const d = (l[0] - x) ** 2 + (l[1] - z) ** 2; if (d < 4900) c.push([Math.sqrt(d), ...l, 46]); }
       for (const s of tea) { const d = Math.hypot(s.x - x, s.z - z); if (d < 70) c.push([d * 0.7, s.x + 1.85 * Math.cos(s.heading), s.z - 1.85 * Math.sin(s.heading), 2.55, 14]); } c.sort((a, b) => a[0] - b[0]); }
     const far = c[bulbs.length] ? c[bulbs.length][0] : 70; bulbs.forEach((b, i) => { const l = c[i]; if (!l) return void (b.intensity = 0); b.position.set(l[1], l[3], l[2]); b.intensity = l[4] * uni.night.value * Math.min(1, (1 - l[0] / far) * 4); }); // fades out before another lamp takes its place
   }
@@ -182,8 +184,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     if (day) sunD.set(Math.cos(Math.PI * u), Math.max(0.035, Math.sin(Math.PI * u) * 1.05), 0.2 + 0.34 * Math.sin(Math.PI * u)); else sunD.set(0.4, 0.7, -0.5); sunD.normalize(); uni.sunDir.value.copy(sunD);
     const I = hourMix(h, 'sunI') * (1 - gloom), low = hourMix(h, 'low', skyU.low.value), top = hourMix(h, 'top', skyU.top.value); GREY.setScalar(0.30 * (1 - night) + 0.03); top.lerp(GREY, gloom); GREY.setRGB(0.42, 0.45, 0.5).multiplyScalar(1 - night * 0.88); low.lerp(GREY, gloom);
     hourMix(h, 'sun', CA); sun.color.copy(CA); sun.intensity = I; uni.sunCol.value.copy(CA).multiplyScalar(I); skyU.cloud.value = hourMix(h, 'cloud') + rain * 0.42;
-    scene.fog.color.copy(low); scene.fog.near = radius * (0.3 - rain * 0.2); scene.fog.far = radius * (0.99 - rain * 0.28); hemi.color.copy(low); hemi.groundColor.set('#6b5a44'); hemi.intensity = hourMix(h, 'fill') * (1 + rain * 0.35); scene.environmentIntensity = hourMix(h, 'env'); if (renderer) renderer.toneMappingExposure = hourMix(h, 'exp');
-    const lit = Math.min(1, Math.max(0, (night - 0.2) / 0.35)); mBulb.color.set('#d9dde0').lerp(CB.set('#ffd9a0'), lit).multiplyScalar(1 + lit * 5); mGlow.opacity = lit * 0.8; for (const q of tiles.values()) if (q.glow) q.glow.visible = lit > 0;
+    skyU.bright.value = 1 + 0.62 * (1 - night) * (1 - gloom); scene.fog.color.copy(low).multiplyScalar(skyU.bright.value); scene.fog.near = radius * (0.3 - rain * 0.2); scene.fog.far = radius * (0.99 - rain * 0.28); hemi.color.copy(low).lerp(GREY.setScalar((low.r + low.g + low.b) / 3), 0.6 * (1 - night)); hemi.groundColor.set('#66605a'); hemi.intensity = hourMix(h, 'fill') * (1 + rain * 0.35); scene.environmentIntensity = hourMix(h, 'env'); if (renderer) renderer.toneMappingExposure = hourMix(h, 'exp');
+    const lit = Math.min(1, Math.max(0, (night - 0.2) / 0.35)); mBulb.color.set('#d9dde0').lerp(CB.set('#ffd9a0'), lit).multiplyScalar(1 + lit * 5); mGlow.opacity = lit * 0.4; for (const q of tiles.values()) if (q.glow) q.glow.visible = lit > 0;
     if (force || Math.abs(h - envH) > 0.075 || Math.abs(rain - envRain) > 0.12) { envH = h; envRain = rain; light(); } placeSun();
   }
   const setTime = (name) => setClock({ day: 13, evening: 17.9, night: 22 }[name], 0, uni.wet.value, true);

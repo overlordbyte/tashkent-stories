@@ -5,14 +5,14 @@ export const KINDS = ['chinar', 'qayragʻoch', 'terak', 'archa'];
 export function createPlanting(THREE) {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), T = new THREE.Vector3(), Sc = new THREE.Vector3(), C = new THREE.Color();
   const SHAPE = [
-    { h: 13, r: 5.2, y: 8.2, ry: 4.9, trunk: 0.34, clear: 3.2, sheet: 0, card: 2.7, n: [92, 30] },
-    { h: 8.5, r: 3.6, y: 5.4, ry: 3.2, trunk: 0.2, clear: 2.1, sheet: 1, card: 2.0, n: [84, 26] },
-    { h: 15, r: 1.35, y: 8.6, ry: 6.8, trunk: 0.2, clear: 1.4, sheet: 1, card: 1.6, n: [84, 26] },
-    { h: 8, r: 1.9, y: 4.2, ry: 4.0, trunk: 0.16, clear: 0.5, sheet: 2, card: 1.7, n: [88, 28] },
+    { h: 13, r: 5.2, y: 8.2, ry: 4.9, trunk: 0.34, clear: 3.2, sheet: 0, card: 2.7, n: [82, 28] },
+    { h: 8.5, r: 3.6, y: 5.4, ry: 3.2, trunk: 0.2, clear: 2.1, sheet: 1, card: 2.0, n: [76, 25] },
+    { h: 15, r: 1.35, y: 8.6, ry: 6.8, trunk: 0.2, clear: 1.4, sheet: 1, card: 1.6, n: [76, 25] },
+    { h: 8, r: 1.9, y: 4.2, ry: 4.0, trunk: 0.16, clear: 0.5, sheet: 2, card: 1.7, n: [78, 26] },
   ];
   const kind = (s) => { const f = ((s * 7919) % 97) / 97; return f < 0.34 ? 0 : f < 0.76 ? 1 : f < 0.9 ? 2 : 3; };
   const place = (x, z, s) => { const f = ((s * 104729) % 89) / 89, k = 0.72 + f * 0.55; return M.compose(T.set(x, 0, z), Q.setFromAxisAngle(UP, s * 1.7), Sc.set(k, k * (0.92 + ((s * 31) % 17) / 100), k)); };
-  const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.86 + a * 0.36, 0.92 + b * 0.22, 0.75 + a * 0.2); };
+  const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.84 + a * 0.24, 0.9 + b * 0.14, 0.8 + a * 0.16); };
   // far trees of one block; pts: [x, z, seed]
   function block(pts) {
     const n = pts.length, matrix = new Float32Array(n * 16), color = new Float32Array(n * 3), kd = new Float32Array(n), grow = new THREE.Matrix4(); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -30,20 +30,20 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   const cell = (i, f) => { g.save(); g.beginPath(); g.rect((i % 2) * H, (i >> 1) * H, H, H); g.clip(); g.translate((i % 2) * H + H / 2, (i >> 1) * H + H / 2); f(); g.restore(); };
   function twig(n, len, leaf) { // branchlets from the middle outwards, leaves from back to front
     const pts = []; g.lineCap = 'round';
-    for (let i = 0; i < n; i++) { let a = rnd() * 6.28, x = 0, y = 0; const L = len * rr(0.55, 1), st = 9; g.strokeStyle = hsl(30, 22, rr(16, 26)); for (let k = 0; k < st; k++) { const X = x + Math.cos(a) * L / st, Y = y + Math.sin(a) * L / st; g.lineWidth = 4 * (1 - k / st) + 1; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; a += rr(-0.3, 0.3); if (k > 1) for (let j = 0; j < 3; j++) pts.push([x + rr(-12, 12), y + rr(-12, 12), a + rr(-1.4, 1.4), k]); } }
+    for (let i = 0; i < n; i++) { let a = (i + rnd() * 0.8) / n * 6.28 * 3, x = 0, y = 0; const L = len * rr(0.6, 1), st = 9; g.strokeStyle = hsl(30, 22, rr(16, 26)); for (let k = 0; k < st; k++) { const X = x + Math.cos(a) * L / st, Y = y + Math.sin(a) * L / st; g.lineWidth = 4 * (1 - k / st) + 1; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; a += rr(-0.3, 0.3); if (k > 1) for (let j = 0; j < 3; j++) pts.push([x + rr(-24, 24), y + rr(-24, 24), a + rr(-1.4, 1.4), k]); } }
     pts.sort(() => rnd() - 0.5); pts.forEach((p, i) => leaf(p, i / pts.length));
   }
-  cell(0, () => twig(17, H * 0.44, ([x, y, a], z) => { // chinar: five-pointed leaves
-    if (Math.hypot(x, y) > H * 0.46) return; const R = rr(15, 25), c = rr(78, 102); g.save(); g.translate(x, y); g.rotate(a); g.scale(1, rr(0.55, 1)); g.beginPath();
-    for (let k = 0; k <= 10; k++) { const b = -2.3 + k * 0.46, r2 = k % 2 ? R * 0.52 : R * (k === 0 || k === 10 ? 0.7 : 1); g.lineTo(Math.cos(b) * r2, Math.sin(b) * r2); } g.closePath(); g.fillStyle = hsl(c, rr(28, 42), 13 + z * 19 + rr(-3, 5)); g.fill(); g.strokeStyle = hsl(c - 10, 30, 30 + z * 14); g.lineWidth = 1; for (const b of [-0.9, 0, 0.9]) { g.beginPath(); g.moveTo(-R * 0.3, 0); g.lineTo(Math.cos(b) * R * 0.8, Math.sin(b) * R * 0.8); g.stroke(); } g.restore(); }));
-  cell(1, () => twig(30, H * 0.45, ([x, y, a], z) => { if (Math.hypot(x, y) > H * 0.47) return; for (let k = 0; k < 2; k++) { const R = rr(8, 14), c = rr(74, 98); g.save(); g.translate(x + rr(-9, 9), y + rr(-9, 9)); g.rotate(a + rr(-0.8, 0.8)); g.beginPath(); g.ellipse(R * 0.8, 0, R, R * rr(0.32, 0.55), 0, 0, 7); g.fillStyle = hsl(c, rr(28, 44), 12 + z * 20 + rr(-3, 6)); g.fill(); g.restore(); } }));
-  cell(2, () => twig(30, H * 0.45, ([x, y, a, k], z) => { if (Math.hypot(x, y) > H * 0.46) return; g.strokeStyle = hsl(rr(95, 135), rr(18, 30), 9 + z * 17 + rr(-2, 5)); g.lineWidth = 2; for (let j = 0; j < 7; j++) { const b = a + rr(-0.9, 0.9), R = rr(10, 22); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * R, y + Math.sin(b) * R); g.stroke(); } }));
+  cell(0, () => twig(26, H * 0.45, ([x, y, a], z) => { // chinar: five-pointed leaves
+    if (Math.hypot(x, y) > H * 0.46) return; const R = rr(9, 16), c = rr(76, 94); g.save(); g.translate(x, y); g.rotate(a); g.scale(1, rr(0.55, 1)); g.beginPath();
+    for (let k = 0; k <= 10; k++) { const b = -2.3 + k * 0.46, r2 = k % 2 ? R * 0.52 : R * (k === 0 || k === 10 ? 0.7 : 1); g.lineTo(Math.cos(b) * r2, Math.sin(b) * r2); } g.closePath(); g.fillStyle = hsl(c, rr(22, 32), 17 + z * 20 + rr(-3, 6)); g.fill(); g.strokeStyle = hsl(c - 6, 24, 28 + z * 14); g.lineWidth = 1; for (const b of [-0.9, 0, 0.9]) { g.beginPath(); g.moveTo(-R * 0.3, 0); g.lineTo(Math.cos(b) * R * 0.8, Math.sin(b) * R * 0.8); g.stroke(); } g.restore(); }));
+  cell(1, () => twig(30, H * 0.45, ([x, y, a], z) => { if (Math.hypot(x, y) > H * 0.47) return; for (let k = 0; k < 2; k++) { const R = rr(6, 11), c = rr(78, 96); g.save(); g.translate(x + rr(-9, 9), y + rr(-9, 9)); g.rotate(a + rr(-0.8, 0.8)); g.beginPath(); g.ellipse(R * 0.8, 0, R, R * rr(0.32, 0.55), 0, 0, 7); g.fillStyle = hsl(c, rr(22, 32), 16 + z * 20 + rr(-3, 6)); g.fill(); g.restore(); } }));
+  cell(2, () => twig(30, H * 0.45, ([x, y, a, k], z) => { if (Math.hypot(x, y) > H * 0.46) return; g.strokeStyle = hsl(rr(84, 112), rr(16, 24), 11 + z * 17 + rr(-2, 5)); g.lineWidth = 2; for (let j = 0; j < 7; j++) { const b = a + rr(-0.9, 0.9), R = rr(10, 22); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * R, y + Math.sin(b) * R); g.stroke(); } }));
   cell(3, () => { for (const [o, white] of [[-H / 2, 0], [0, 1]]) { g.fillStyle = white ? '#d9d5ca' : '#6d6050'; g.fillRect(o, -H / 2, H / 2, H); for (let k = 0; k < 900; k++) { const x = o + rnd() * H / 2, y = -H / 2 + rnd() * H, w = rr(2, 7), l = rr(8, 46), v = rnd(); g.fillStyle = white ? `rgba(${v < 0.5 ? '120,110,95' : '255,255,250'},${rr(0.04, 0.2)})` : `rgba(${v < 0.5 ? '40,32,24' : '150,138,118'},${rr(0.08, 0.38)})`; g.beginPath(); g.ellipse(x, y, w, l, rr(-0.1, 0.1), 0, 7); g.fill(); } } });
-  { // spread leaf colour into the clear parts, so that small mip levels do not turn dark
+  let leaves; { // spread leaf colour into the clear parts, so that small mip levels do not turn dark
     const d = g.getImageData(0, 0, S, S), a = d.data; const av = [0, 1, 2].map((i) => { let r = 0, G = 0, b = 0, n = 0; for (let y = 0; y < H; y += 3) for (let x = 0; x < H; x += 3) { const o = (((i >> 1) * H + y) * S + (i % 2) * H + x) * 4; if (a[o + 3] > 200) { r += a[o]; G += a[o + 1]; b += a[o + 2]; n++; } } return [r / n, G / n, b / n]; });
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = (x >= H) + 2 * (y >= H), o = (y * S + x) * 4; if (i < 3 && a[o + 3] < 128) { a[o] = av[i][0]; a[o + 1] = av[i][1]; a[o + 2] = av[i][2]; if (a[o + 3] < 2) a[o + 3] = 2; } }
-    g.putImageData(d, 0, 0); }
-  const sheet = new THREE.DataTexture(new Uint8Array(g.getImageData(0, 0, S, S).data), S, S); Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+    leaves = d.data; } // taken as it is: a canvas would round the colour of nearly clear points to pure green or yellow
+  const sheet = new THREE.DataTexture(new Uint8Array(leaves.buffer), S, S); Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
 
   // ---------- models. Height in metres at scale 1
   const { SHAPE, kind, place, tint } = createPlanting(THREE);
@@ -62,8 +62,8 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
       const y = 1 - 2 * ((i + 0.5) / n), a = i * 2.39996, w = Math.sqrt(1 - y * y), d = V(Math.cos(a) * w, y, Math.sin(a) * w), inner = i % 4 === 0; let f = inner ? rr(0.35, 0.6) : rr(0.74, 0.92); if (k < 2) for (const [l, z] of lumps) f += Math.max(0, d.dot(l) - 0.72) * z * 3 - 0.012;
       const p = inCrown(d, f), sz = s.card * (lod ? 1.72 : 1) * rr(0.8, 1.2) * (k === 3 ? 0.65 + 0.5 * (1 - (y + 1) / 2) : 1); if (!lod && i % 5 === 1) tips.push(p);
       const face = d.clone().add(V(rr(-0.7, 0.7), rr(-0.5, 0.7), rr(-0.7, 0.7))).normalize(), up = Math.abs(face.y) > 0.92 ? V(1, 0, 0) : V(0, 1, 0), ex = up.clone().cross(face).normalize(), ey = face.clone().cross(ex), roll = rnd() * 6.28, A = ex.clone().multiplyScalar(Math.cos(roll)).addScaledVector(ey, Math.sin(roll)), Bv = ey.clone().multiplyScalar(Math.cos(roll)).addScaledVector(ex, -Math.sin(roll));
-      const U0 = (s.sheet % 2) * 0.5, W0 = (s.sheet >> 1) * 0.5, light = (inner ? 0.42 : 0.72 + 0.28 * f) * (0.72 + 0.28 * (y * 0.5 + 0.5)), ids = [];
-      for (const [i1, j1] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const c = p.clone().addScaledVector(A, i1 * sz / 2).addScaledVector(Bv, j1 * sz / 2), nn = c.clone().sub(cx).divide(V(s.r, s.ry, s.r)).normalize().lerp(face, 0.2).add(V(0, 0.25, 0)).normalize(); ids.push(add(c, nn, U0 + (i1 * 0.49 + 0.5) * 0.5, W0 + (j1 * 0.49 + 0.5) * 0.5, light)); }
+      const U0 = (s.sheet % 2) * 0.5, W0 = (s.sheet >> 1) * 0.5, light = (inner ? 0.55 : 0.8 + 0.25 * f) * (0.82 + 0.2 * (y * 0.5 + 0.5)), ids = [];
+      for (const [i1, j1] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const c = p.clone().addScaledVector(A, i1 * sz / 2).addScaledVector(Bv, j1 * sz / 2), nn = c.clone().sub(cx).divide(V(s.r, s.ry, s.r)).normalize().lerp(face, 0.42).add(V(0, 0.25, 0)).normalize(); ids.push(add(c, nn, U0 + (i1 * 0.49 + 0.5) * 0.5, W0 + (j1 * 0.49 + 0.5) * 0.5, light)); }
       I.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]);
     }
     for (const t of tips.slice(0, 13)) { const b = at(Math.min(0.92, Math.max(s.clear / top.y, (t.y - s.r * 0.6) / top.y))); limb(b, b.clone().lerp(t, 0.9), s.trunk * 0.32, s.trunk * 0.07, 4); }
@@ -81,7 +81,7 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   (s) => look.swap(s, 'fragmentShader', [['#include <common>', '#include <common>\nuniform vec3 sunDir, sunCol; uniform float night; varying vec3 vWv;'],
     ['#include <alphatest_fragment>', `{ vec2 tx = vMapUv * ${far ? 512 : 1024}.; float lod = .5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))); diffuseColor.a *= 1. + max(0., lod) * .22; }\n#include <alphatest_fragment>`],
     ['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'],
-    ['#include <emissivemap_fragment>', 'vec3 toEye = normalize(cameraPosition - vWv); totalEmissiveRadiance += diffuseColor.rgb * vec3(1.05, 1.1, .55) * sunCol * (pow(max(dot(toEye, -sunDir), 0.), 3.) * .11 + .02) * (1. - night * .7);']]));
+    ['#include <emissivemap_fragment>', 'vec3 toEye = normalize(cameraPosition - vWv); totalEmissiveRadiance += diffuseColor.rgb * vec3(1., 1.05, .7) * sunCol * (pow(max(dot(toEye, -sunDir), 0.), 3.) * .09 + .015) * (1. - night * .7);']]));
   const near = leafy(new THREE.MeshStandardMaterial({ map: sheet, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }), 'leaf', false);
 
   // ---------- far pictures, drawn once from the models

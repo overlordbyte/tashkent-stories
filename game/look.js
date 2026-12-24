@@ -1,25 +1,26 @@
 // How the city looks: surface textures, facades, sky, haze and quality levels. Used by city.js.
 
 export const QUALITY = {
-  low: { name: 'Past', radius: 1000, fine: 230, poles: 260, lamps: 0, near: 60, mid: 170, shadow: 1024, reach: 50, tex: 512, fac: 256, relief: false, rooms: false, detail: 70, grass: 0, post: 0, ratio: 1.25 },
-  medium: { name: 'Oʻrta', radius: 1500, fine: 340, poles: 420, lamps: 3, near: 90, mid: 300, shadow: 2048, reach: 95, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, grass: 28, post: 1, ratio: 1.25 },
-  high: { name: 'Yuqori', radius: 2000, fine: 520, poles: 700, lamps: 5, near: 130, mid: 420, shadow: 4096, reach: 170, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, grass: 45, post: 2, ratio: 1.75 },
+  low: { name: 'Past', radius: 1000, fine: 230, poles: 260, lamps: 0, near: 48, mid: 160, shadow: 1024, reach: 50, tex: 512, fac: 256, relief: false, rooms: false, detail: 70, grass: 0, post: 0, ratio: 1.25 },
+  medium: { name: 'Oʻrta', radius: 1500, fine: 340, poles: 420, lamps: 3, near: 60, mid: 260, shadow: 2048, reach: 95, tex: 512, fac: 512, relief: true, rooms: true, detail: 130, grass: 28, post: 1, ratio: 1.25 },
+  high: { name: 'Yuqori', radius: 2000, fine: 520, poles: 700, lamps: 5, near: 115, mid: 400, shadow: 4096, reach: 170, tex: 1024, fac: 512, relief: true, rooms: true, detail: 190, grass: 45, post: 2, ratio: 1.75 },
 };
 
 // top, low: sky overhead and at the horizon; env: strength of sky light; exp: exposure
 // The whole day, by the hour: colours are mixed between these lines. Night ends and starts with the sun just under the horizon.
 export const HOURS = [
-  [0, { top: '#080c1a', low: '#3f3a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
-  [4.6, { top: '#0a1022', low: '#3f3a4e', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.4 }],
+  [0, { top: '#080c1a', low: '#343a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
+  [4.6, { top: '#0a1022', low: '#363c50', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.4 }],
   [5.6, { top: '#26396f', low: '#c98a78', sun: '#ff9a62', sunI: 0, env: 1.5, fill: 0.7, night: 0.6, exp: 1.25, cloud: 0.5 }],
-  [6.7, { top: '#3f6fae', low: '#f0c39a', sun: '#ffb87c', sunI: 3.4, env: 1.9, fill: 0.85, night: 0.1, exp: 1.08, cloud: 0.55 }],
-  [8.8, { top: '#2766b8', low: '#c4d5e2', sun: '#ffe6c2', sunI: 4.8, env: 1.4, fill: 0.55, night: 0, exp: 1, cloud: 0.55 }],
-  [15.4, { top: '#235fb2', low: '#c6d3dc', sun: '#ffe9c8', sunI: 4.9, env: 1.4, fill: 0.55, night: 0, exp: 1, cloud: 0.55 }],
-  [17.2, { top: '#2f62a6', low: '#ecc592', sun: '#ffc683', sunI: 5, env: 2, fill: 0.95, night: 0.04, exp: 1.06, cloud: 0.58 }],
-  [18.3, { top: '#36508f', low: '#f0a070', sun: '#ff9550', sunI: 3.6, env: 2.1, fill: 1, night: 0.34, exp: 1.2, cloud: 0.62 }],
+  [6.5, { top: '#4f86c8', low: '#e6cdb0', sun: '#ffc794', sunI: 3.6, env: 1.7, fill: 0.8, night: 0.06, exp: 1.08, cloud: 0.4 }],
+  [7.6, { top: '#4781f0', low: '#aecbf6', sun: '#ffe9cf', sunI: 4.8, env: 1.25, fill: 0.5, night: 0, exp: 1, cloud: 0.3 }], // the drive filmed in Tashkent that the look follows: clear, light blue down to the roofs, neutral light
+  [12, { top: '#3f7aee', low: '#a9c9f8', sun: '#fff4e4', sunI: 5, env: 1.2, fill: 0.5, night: 0, exp: 1, cloud: 0.26 }],
+  [16.9, { top: '#4781f0', low: '#b4cdf2', sun: '#ffeace', sunI: 4.9, env: 1.3, fill: 0.55, night: 0, exp: 1, cloud: 0.34 }],
+  [17.9, { top: '#4a80c4', low: '#e8cfae', sun: '#ffc58a', sunI: 4.4, env: 1.7, fill: 0.8, night: 0.08, exp: 1.06, cloud: 0.42 }],
+  [18.5, { top: '#3c5c9c', low: '#eca67c', sun: '#ff9a58', sunI: 3, env: 2, fill: 0.95, night: 0.4, exp: 1.2, cloud: 0.48 }],
   [19, { top: '#2b4274', low: '#bb8478', sun: '#ff7a4a', sunI: 0, env: 2.1, fill: 0.9, night: 0.75, exp: 1.5, cloud: 0.55 }],
-  [20.2, { top: '#0f1730', low: '#51465c', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.42 }],
-  [24, { top: '#080c1a', low: '#3f3a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
+  [20.2, { top: '#0f1730', low: '#464a62', sun: '#93abf0', sunI: 0.9, env: 2.9, fill: 1.3, night: 1, exp: 1.95, cloud: 0.42 }],
+  [24, { top: '#080c1a', low: '#343a4c', sun: '#93abf0', sunI: 1.1, env: 3.1, fill: 1.4, night: 1, exp: 2, cloud: 0.38 }],
 ];
 export const DAWN = 5.6, DUSK = 19; // the sun and the moon change places here, while neither gives light
 
@@ -95,7 +96,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
     () => each((x, y) => { // 3 panjara: lattice sun screens
       box(0, 0, 3.2, 0.12, '#ddd5c4', 176); shade(0, 0.12, 3.2, 0.2, 0.26);
       if (x % 2) { window_(0.6, 0.75, 1.9, 1.55, rnd() < 0.6 ? PVC : WOOD, [0.36]); return; }
-      box(0.12, 0.3, 2.96, 2.6, '#4b453d', 60); glass(0.6, 0.6, 2, 1.7, 40); shade(0.12, 0.3, 2.96, 0.5, 0.45);
+      box(0.12, 0.3, 2.96, 2.6, '#8b8171', 60); glass(0.6, 0.6, 2, 1.7, 40); shade(0.12, 0.3, 2.96, 0.5, 0.45);
       const d = 0.62; for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) for (const [c, k, o] of [['#ebe5d6', 0.085, h], ['', 0.085, h]]) {
         const X = ox + (0.15 + i * d + d / 2 - 0.02) * m, Y = oy + (0.32 + j * d + d / 2 + 0.02) * m, R = (d / 2) * m, path = (t) => { t.beginPath(); t.moveTo(X, Y - R); t.quadraticCurveTo(X + R * 0.35, Y - R * 0.35, X + R, Y); t.quadraticCurveTo(X + R * 0.35, Y + R * 0.35, X, Y + R); t.quadraticCurveTo(X - R * 0.35, Y + R * 0.35, X - R, Y); t.quadraticCurveTo(X - R * 0.35, Y - R * 0.35, X, Y - R); t.closePath(); t.lineWidth = k * m; t.stroke(); };
         g.strokeStyle = '#ebe5d6'; path(g); h.strokeStyle = grey(180); path(h); gl.strokeStyle = '#000'; path(gl); break; }
@@ -141,7 +142,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
 
   // ---------- walls and roofs. tuv: bays / 4, floors / 4, facade layer; layers of 20 and more are plain surfaces (20 + SURF).
   const walls = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), 'wall', (s) => swap(s, 'vertexShader', VERT), (s) => swap(s, 'fragmentShader', [
-    ['#include <common>', `#include <common>\n${GLSL}\nuniform sampler2DArray fC, fN; varying vec3 vT, vWp, vWn; float gGlass; vec3 gRoom;`],
+    ['#include <common>', `#include <common>\n${GLSL}\nuniform sampler2DArray fC, fN; uniform vec3 top, low; varying vec3 vT, vWp, vWn; float gGlass; vec3 gRoom;`],
     ['#include <map_fragment>', `
       float lay = floor(vT.z + .5); vec3 Nw = normalize(vWn), Tw = normalize(vec3(Nw.z, 0., -Nw.x) + vec3(1e-5, 0., 0.)); vec4 fx = vec4(1., 1., 1., 0.), fn = vec4(.5, .5, .88, .5); int sl = 5; vec2 sp; gRoom = vec3(0.); float up = step(.35, abs(Nw.y));
       if (up > .5) { vec2 dn = normalize(Nw.xz + vec2(1e-4)); sp = abs(Nw.y) > .97 ? vWp.xz : vec2(dot(vWp.xz, vec2(dn.y, -dn.x)), dot(vWp.xz, dn)); sl = lay > 19.5 ? int(lay) - 20 : 7; }
@@ -166,7 +167,8 @@ export function createLook({ THREE, base, q, noise, uni }) {
     ['#include <normal_fragment_maps>', q.relief ? `{ float fade = 1. - smoothstep(60., 220., vFogDepth); vec3 dn2 = surfN(sl, sp); vec3 wn; vec2 a = (fn.xy * 2. - 1.) * fade * (1. - gGlass * .6), b = (dn2.xy * 2. - 1.) * fade * (1. - gGlass);
         if (up > .5) { vec2 dn = abs(Nw.y) > .97 ? vec2(0., 1.) : normalize(Nw.xz); wn = normalize(Nw + vec3(dn.y, 0., -dn.x) * b.x - vec3(dn.x, 0., dn.y) * b.y); }
         else { if (gGlass > .5) { vec2 pane = floor(vT.xy * vec2(8., 4.)); a += (vec2(h21(pane), h21(pane + 9.)) - .5) * .035; } wn = normalize(Nw + Tw * (a.x + b.x * .6) + vec3(0., 1., 0.) * (a.y + b.y * .6)); } ${VIEW} }` : ''],
-    ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += gRoom * gGlass;'],
+    ['#include <emissivemap_fragment>', `if (gGlass > .01) { vec3 rv = normalize(vWp - cameraPosition); float fr = pow(1. - abs(dot(rv, Nw)), 3.), ry = rv.y; // the open sky in the panes, brighter at a slant
+        totalEmissiveRadiance += gGlass * (gRoom * (1. - fr * .6) + mix(low, top, clamp(ry * 1.6, 0., 1.)) * smoothstep(-.12, .1, ry) * (lay == 4. ? .34 : .13) * (1. + fr * 1.6) * (1. - night * .8)); }`],
     ['void main() {', `float q0(int l, vec2 p){ ${q.relief ? 'return surfN(l, p).z;' : 'return .88;'} }\nvoid main() {`],
   ]));
 
@@ -181,11 +183,11 @@ export function createLook({ THREE, base, q, noise, uni }) {
         gN = normalize(vec3(-e.x * .5, 1., -e.y * .5)); gR = .07;` : `
         int l = int(vT.z + .5); vec2 p = vWp.xz; vec3 c = surfC(l, p); float n1 = texture2D(noi, p * .037).r, n2 = texture2D(noi, p * .0061).r, far = smoothstep(150., 500., vFogDepth);
         if (abs(vWn.y) < .5) c = surfC(l, vec2(vWp.x + vWp.z, vWp.y));
-        ${all ? 'float gm = smoothstep(.47, .60, texture2D(noi, p * .021).r * .7 + texture2D(noi, p * .11).r * .3); if (gm > .01) { c = mix(c, surfC(2, p), gm); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.135, .155, .058), gm * .85); if (gm > .5) l = 2; }' : ''}
+        ${all ? 'float gm = smoothstep(.38, .52, texture2D(noi, p * .021).r * .7 + texture2D(noi, p * .11).r * .3); if (gm > .01) { c = mix(c, surfC(2, p), gm); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .135, .05), gm * .9); if (gm > .5) l = 2; }' : ''}
         c = mix(c, vec3(1.), far * .7); diffuseColor.rgb *= c * (.62 + n1 * .38 + n2 * .38); gR = .92;
         if (l == 0 && vT.y > .5) { // wheel tracks, oil between them, dust at the edges
           float x = fract(vT.x * vT.y), tr = exp(-pow((abs(x - .5) - .26) * 11., 2.)), oil = exp(-pow((x - .5) * 9., 2.)) * smoothstep(.45, .7, texture2D(noi, p * .09).r); float ed = min(vT.x, 1. - vT.x) * vT.y; diffuseColor.rgb *= 1. - tr * .13 - oil * .28; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .2, .15), smoothstep(.22, .0, ed) * .35 * n1 * 2.); gR -= tr * .12 + oil * .2; }
-        if (l == 2) { float dry = smoothstep(.5, .72, texture2D(noi, p * .017).r); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.12, .75), dry * .7); }
+        if (l == 2) { float dry = smoothstep(.5, .72, texture2D(noi, p * .017).r); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.3, 1.1, .85), dry * .4); }
         ${q.relief ? 'vec3 s3 = surfN(l, p); float fd = 1. - smoothstep(40., 140., vFogDepth); vec2 nn = (s3.xy * 2. - 1.) * fd; gN = abs(vWn.y) > .5 ? normalize(vec3(nn.x, 1., -nn.y)) : vWn; gR = mix(gR, gR * s3.z / .88, .8);' : 'gN = vWn;'}
         gMir = 0.; if (wet > .01 && vWn.y > .5) { // rain: dark stone, puddles in the hollows, a film of water on the road
           float hard = l == 0 ? 1. : l == 1 || l == 4 ? .8 : .12, pud = smoothstep(.47, .6, texture2D(noi, p * .043).r * .75 + texture2D(noi, p * .31).r * .25) * hard;
@@ -197,17 +199,18 @@ export function createLook({ THREE, base, q, noise, uni }) {
   };
 
   // ---------- sky
-  const skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: uni.sunCol, dir: uni.sunDir, night: uni.night, wet: uni.wet, cloud: { value: 0.5 }, noi: { value: noise }, time: uni.time, env: { value: 0 } };
+  const skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: uni.sunCol, dir: uni.sunDir, night: uni.night, wet: uni.wet, cloud: { value: 0.5 }, noi: { value: noise }, time: uni.time, env: { value: 0 }, bright: { value: 1 } };
+  U.top = skyU.top; U.low = skyU.low;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: skyU,
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .9999999; }', // behind everything, so only the open sky is computed
-    fragmentShader: `uniform vec3 top, low, sun, dir; uniform float night, cloud, time, env; uniform sampler2D noi; varying vec3 d;
+    fragmentShader: `uniform vec3 top, low, sun, dir; uniform float night, cloud, time, env, bright; uniform sampler2D noi; varying vec3 d;
       float h(float x){ return fract(sin(x * 127.1) * 43758.5); } float n(float x){ float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.), f * f * (3. - 2. * f)); }
-      float fb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += texture2D(noi, p).r * a; p = mat2(.8, .6, -.6, .8) * p * 2.07 + .13; a *= .5; } return s / .97; }
+      float fb(vec2 p, float l){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += textureLod(noi, p, max(0., l + float(i) * 1.05)).r * a; p = mat2(.8, .6, -.6, .8) * p * 2.07 + .13; a *= .5; } return s / .97; }
       void main(){ vec3 v = normalize(d), S = normalize(dir); float y = max(v.y, 0.), m = max(dot(v, S), 0.), lowS = 1. - smoothstep(.1, .5, S.y);
         vec3 c = mix(low, top, 1. - exp(-y * 4.2)); c = mix(c, low * 1.12, exp(-y * 16.) * .6);
         c += sun * (pow(m, 6.) * .035 + pow(m, 60.) * .09) * mix(1., 1.8, lowS) * (1. - night * .8);
-        if (v.y > .015 && cloud > 0.) { vec2 p = v.xz / (v.y + .12) * .055 + time * .00025; float a = fb(p), k = smoothstep(1. - cloud, 1.18 - cloud * .8, a) * smoothstep(.015, .16, v.y); float lit = clamp((a - fb(p + S.xz * .012)) * 5. + .62, 0., 1.);
-          vec3 cl = mix(mix(top, low, .55) * .85, sun * .235 + low * .38, lit) * mix(1., .28, night * night); c = mix(c, cl + sun * pow(m, 14.) * .12, k * .82); }
+        if (v.y > .015 && cloud > 0.) { vec2 p = v.xz / (v.y + .12) * .055 + time * .00025; float lv = log2(.028 / ((v.y + .12) * (v.y + .12))), a = fb(p, lv), k = smoothstep(1. - cloud, 1.18 - cloud * .8, a) * smoothstep(.015, .16, v.y); if (k > .003) { float lit = clamp((a - fb(p + S.xz * .012, lv)) * 5. + .62, 0., 1.);
+          vec3 cl = mix(mix(top, low, .55) * .85, sun * .235 + low * .38, lit) * mix(1., .28, night * night); c = mix(c, cl + sun * pow(m, 14.) * .12, k * .82); } }
         c += sun * smoothstep(.99955, .99985, m) * (env > .5 ? 0. : mix(9., .35, night)) ;
         float a = atan(v.z, v.x), east = smoothstep(1.5, .5, abs(a + .55));             // Chimgan range, north-east
         float r = (.022 + .03 * n(a * 7. + 3.) + .014 * n(a * 23.) + .006 * n(a * 71.) + .003 * n(a * 190.)) * east, k2 = smoothstep(r * .5, r * .8, v.y + .008 * n(a * 90.) + .004 * n(a * 260.));
@@ -215,6 +218,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
         vec3 q = floor(v * 260.); float st = fract(sin(dot(q, vec3(12.9, 78.2, 37.7))) * 43758.5); c += step(.9985, st) * smoothstep(.6, 1., night) * smoothstep(.05, .3, v.y) * .8;
         if (env > .5) { // what glass and paint reflect near and below the horizon: a dim street instead of sky
           float sk = .05 + .07 * n(a * 9.) + .05 * n(a * 31.); vec3 st2 = mix(vec3(.16, .145, .12) * (sun * .16 + low * .5), low * .4, .25) * mix(1., .35, night); c = mix(st2, c, smoothstep(sk - .012, sk + .012, v.y)); }
+        if (env > .5) c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, .24 + .66 * night); else c *= bright; // a camera takes the blue out of the shade
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

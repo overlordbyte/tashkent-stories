@@ -21,9 +21,9 @@ const ROOFS = {
   4: ['#a39c90', '#8c949a', '#a8664c'], 5: ['#8fa0a8', '#aab3b5', '#7c98a4'], 7: ['#c9b48b'], 8: ['#cfc3a8'],
 };
 // surface, colour and drawing order of the ground areas
-const AREA = [[2, '#6d7a45'], [2, '#5f6d3b'], [2, '#5f8047'], [2, '#978a56'], [1, '#a79e90'], [0, '#6d6a66'], [3, '#2b4a4a'], [1, '#a1988a'], [2, '#7d7a4c'], [3, '#c2ad82']];
+const AREA = [[2, '#5d6e3f'], [2, '#526338'], [2, '#567741'], [2, '#857f54'], [1, '#a5a098'], [0, '#6b6a68'], [3, '#2b4a4a'], [1, '#9f9a91'], [2, '#6d7147'], [3, '#b3a588']];
 const ORDER = [3, 7, 0, 8, 1, 9, 4, 5, 2];
-const ROAD = { '-1': '#6f665a', 0: '#a39a8b', 1: '#6b6862', 2: '#64615d', 3: '#5d5b59', 4: '#585756', 5: '#545454', 6: '#505051' };
+const ROAD = { '-1': '#6f665a', 0: '#a09b92', 1: '#6b6a68', 2: '#646362', 3: '#5e5e5e', 4: '#58595a', 5: '#545556', 6: '#505152' };
 
 export const G1 = 30, G2 = 60, G3 = 90; // squares in metres for looking up walls, streets, and walls that get balconies
 
@@ -185,7 +185,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     const n = Math.max(1, Math.round(w / 3.4));
     if (ow) for (let i = 1; i < n; i++) dash(-w / 2 + (w / n) * i);
     else { if (rank >= 4) { solid(-0.17); solid(0.17); for (let i = 1; i < n / 2 - 0.4; i++) { dash((w / n) * i); dash((-w / n) * i); } } else dash(0); }
-    if (rank >= 5) { solid(-w / 2 + 0.4); solid(w / 2 - 0.4); }
+    if (rank >= 5) { if (ow) ribbon(buf, cutLine(P, a, b), -w / 2 + 0.3, 0.2, rgb('#c99a2b'), y); else solid(-w / 2 + 0.4); solid(w / 2 - 0.4); }
   }
   function sides(buf, P, w, pier) { // concrete sides of ramps and bridges
     const c = rgb('#a9a59c'), c2 = rgb('#cfcabd');
@@ -225,7 +225,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     for (const a of d.a) cap(a[0] === 6 ? water : areas, a.slice(1).map(ring), 0, rgb(AREA[a[0]][1]), AREA[a[0]][0]);
     areas.pack(out, 'area'); water.pack(out, 'water'); yield;
     let turn = 0; const R = d.r.map((r) => { const P = []; for (let i = 0; i < r[5].length; i += 3) P.push([r[5][i] / 10, r[5][i + 1] / 10, r[5][i + 2] / 10]); return { r, P, up: P.some((p) => p[2]) }; }).sort((a, b) => a.r[0] - b.r[0]);
-    const walk = rgb('#a89f91'), ditch = rgb('#544c40');
+    const walk = rgb('#a5a099'), ditch = rgb('#544c40');
     for (const { r, P, up } of R) if (!up && r[0] >= 3 && r[0] < 6) { ribbon(road, P, 0, r[1] / 10 + 5, walk, 0, 1); }
     yield;
     for (const { r, P, up } of R) {
@@ -246,19 +246,21 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     deck.pack(out, 'deck'); dl.pack(out, 'deckLine'); yield;
 
     // kerbs, irrigation ditches (ariq), street poles with wires: broken off where another road crosses
-    const kerb = new Buf(), kc = rgb('#b9b4a9'), posts = [], wires = [], own = [], free = (x, z, m) => { let ok = true; near(t, x + t.X, z + t.Z, (o, dd) => { if (o[7] > 0 && dd < o[6] / 2 + m) ok = false; }); return ok; };
+    const kerb = new Buf(), kc = rgb('#c6c4be'), paver = rgb('#a4594a'), masts = [], posts = [], wires = [], own = [], free = (x, z, m) => { let ok = true; near(t, x + t.X, z + t.Z, (o, dd) => { if (o[7] > 0 && dd < o[6] / 2 + m) ok = false; }); return ok; };
     let nk = 0;
     for (const { r, P, up } of R) {
       if (up || r[0] < 2) continue; const w = r[1] / 10, L = len(P), st = Math.max(2, L / Math.ceil(L / 5)); if (L < 8) continue;
       for (const sd of [-1, 1]) {
-        let run = []; const flush = () => { if (run.length > 1) { const o = sd * (w / 2 + 0.13); ribbon(kerb, run.map((p) => [p[0], p[1], 0.14]), o, 0.18, kc, 0, 4); for (const [a, dir] of [[o - 0.09, -1], [o + 0.09, 1]]) for (let i = 1; i < run.length; i++) { const p = run[i - 1], e = run[i], nx = (-p[3] * dir), nz = p[2] * dir, X = -p[3] * a, Z = p[2] * a, X2 = -e[3] * a, Z2 = e[2] * a, A = kerb.add(p[0] + X, 0, p[1] + Z, nx, 0, nz, kc, 0, 0, 4), B2 = kerb.add(e[0] + X2, 0, e[1] + Z2, nx, 0, nz, kc, 0, 0, 4), C2 = kerb.add(e[0] + X2, 0.14, e[1] + Z2, nx, 0, nz, kc, 0, 0, 4), D2 = kerb.add(p[0] + X, 0.14, p[1] + Z, nx, 0, nz, kc, 0, 0, 4); dir > 0 ? kerb.i.push(A, C2, D2, A, B2, C2) : kerb.i.push(A, D2, C2, A, C2, B2); } if (r[0] > 2 && r[0] < 6) { ribbon(mark, run, sd * (w / 2 + 0.95), 0.75, kc, 0, 4); ribbon(mark, run, sd * (w / 2 + 0.95), 0.45, ditch, 0, 3); } } run = []; };
+        let run = []; const flush = () => { if (run.length > 1) { const o = sd * (w / 2 + 0.13); ribbon(kerb, run.map((p) => [p[0], p[1], 0.14]), o, 0.18, kc, 0, 4); for (const [a, dir] of [[o - 0.09, -1], [o + 0.09, 1]]) for (let i = 1; i < run.length; i++) { const p = run[i - 1], e = run[i], nx = (-p[3] * dir), nz = p[2] * dir, X = -p[3] * a, Z = p[2] * a, X2 = -e[3] * a, Z2 = e[2] * a, A = kerb.add(p[0] + X, 0, p[1] + Z, nx, 0, nz, kc, 0, 0, 4), B2 = kerb.add(e[0] + X2, 0, e[1] + Z2, nx, 0, nz, kc, 0, 0, 4), C2 = kerb.add(e[0] + X2, 0.14, e[1] + Z2, nx, 0, nz, kc, 0, 0, 4), D2 = kerb.add(p[0] + X, 0.14, p[1] + Z, nx, 0, nz, kc, 0, 0, 4); dir > 0 ? kerb.i.push(A, C2, D2, A, B2, C2) : kerb.i.push(A, D2, C2, A, C2, B2); } const low = run.map((p) => [p[0], p[1], 0]); if (r[0] > 4 && r[2] && sd < 0) ribbon(mark, low, sd * (w / 2 + 0.85), 1.25, paver, 0, 1); // the median: red paving
+          else if (r[0] > 2 && r[0] < 6) { ribbon(mark, low, sd * (w / 2 + 0.95), 0.75, kc, 0, 4); ribbon(mark, low, sd * (w / 2 + 0.95), 0.45, ditch, 0, 3); } } run = []; };
         for (let a = 0; a <= L + 0.01; a += st) { const c2 = cutLine(P, Math.max(0, Math.min(a, L - 0.6)), Math.min(L, a + 0.6)); if (c2.length < 2) { flush(); continue; } const [p, e] = [c2[0], c2[c2.length - 1]], l = Math.hypot(e[0] - p[0], e[1] - p[1]) || 1, tx = (e[0] - p[0]) / l, tz = (e[1] - p[1]) / l, o = sd * (w / 2 + 0.3), pt = a > L - 0.6 ? e : p; if (free(pt[0] - tz * o, pt[1] + tx * o, 0.05)) run.push([pt[0], pt[1], tx, tz]); else flush(); }
         flush();
       }
       if (r[0] < 3 && L > 70) { let last = null; for (let a = 12; a < L - 6; a += 36) { const c2 = cutLine(P, a, a + 1), [p, e] = [c2[0], c2[c2.length - 1]], l = Math.hypot(e[0] - p[0], e[1] - p[1]) || 1, tx = (e[0] - p[0]) / l, tz = (e[1] - p[1]) / l, x = p[0] - tz * (w / 2 + 0.75), z = p[1] + tx * (w / 2 + 0.75); if (!free(x, z, 0.4)) { last = null; continue; } posts.push([x, z, Math.atan2(-tz, tx)]);
         if (last) for (const o of [-0.8, 0, 0.8]) { let pr = null; for (let k = 0; k <= 6; k++) { const u = k / 6, X = last[0] + (x - last[0]) * u - tz * o, Z = last[1] + (z - last[1]) * u + tx * o, Y = (o ? 8.33 : 8.8) - Math.sin(u * Math.PI) * 0.75; if (pr) wires.push(...pr, X, Y, Z); pr = [X, Y, Z]; } } last = [x, z]; } }
-      if (r[0] > 2 && r[0] < 7 && L > 22) for (let a = Math.min(12, L / 2); a < L - 4; a += 30) for (const sd of r[2] ? [1] : [-1, 1]) { // street lamps where the map data has none
+      if (r[0] > 2 && r[0] < 7 && L > 22) for (let a = Math.min(12, L / 2); a < L - 4; a += 30) for (const sd of r[2] ? (r[0] > 4 && a % 60 < 30 ? [1, -1] : [1]) : [-1, 1]) { // street lamps where the map data has none
         const c2 = cutLine(P, a, a + 1), [p, e] = [c2[0], c2[c2.length - 1]], l = Math.hypot(e[0] - p[0], e[1] - p[1]) || 1, tx = (e[0] - p[0]) / l, tz = (e[1] - p[1]) / l;
+        if (r[2] && sd < 0) { const o = -(w / 2 + 0.9), x = p[0] - tz * o, z = p[1] + tx * o; if (free(x, z, 0.4) && !masts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 40)) masts.push([x, z, Math.atan2(tx, tz)]); continue; }
         for (const off of [0.9, 1.8, 3.2, 5.6, 7.4]) { const o = sd * (w / 2 + off), x = p[0] - tz * o, z = p[1] + tx * o; if (!free(x, z, 0.4)) continue; if (!own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 20)) own.push([x, z, Math.atan2(tx * sd, tz * sd)]); break; } }
       if (++nk % 12 === 0) yield;
     }
@@ -278,7 +280,9 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     const L = []; for (let i = 0; i < d.l.length; i += 2) { const x = d.l[i] / 10, z = d.l[i + 1] / 10, a = facing(t, x, z); L.push([x, z, a]); }
     const given = L.length; for (const [x, z, a] of own) { let ok = true; for (let i = 0; ok && i < given; i++) if (Math.hypot(L[i][0] - x, L[i][1] - z) < 30) ok = false; if (ok) L.push([x, z, a]); }
     const lamps = L.map(([x, z, a]) => [x + t.X + Math.cos(a) * HEAD[0] + Math.sin(a) * HEAD[2], z + t.Z - Math.sin(a) * HEAD[0] + Math.cos(a) * HEAD[2], HEAD[1]]);
-    scatter(out, 'lamp', L, 0, q.poles); scatter(out, 'bulb', L, 0, q.poles * 2); scatter(out, 'glow', L, 0.02);
+    const pairs = masts.flatMap(([x, z, a]) => [[x, z, a], [x, z, a + Math.PI]]); for (const [x, z] of masts) lamps.push([x + t.X, z + t.Z, HEAD[1]]); // one light for both heads
+    scatter(out, 'mast', masts, 0, q.poles); L.push(...pairs); // the lit heads of the masts; their poles come from the mast itself
+    scatter(out, 'lamp', L.slice(0, L.length - pairs.length), 0, q.poles); scatter(out, 'bulb', L, 0, q.poles * 2); scatter(out, 'glow', L.filter((_, i) => i < L.length - pairs.length || (i - L.length + pairs.length) % 2), 0.02);
     let green = null;
     if (q.grass) { // where grass may grow: 2.5 m squares
       const n = 600, k = n / TS, hf = n / 2; green = new Uint8Array(n * n);

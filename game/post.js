@@ -41,7 +41,7 @@ export function createPost({ THREE, renderer, level, uni }) {
       gl_FragColor = vec4(max(c, 0.), 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      vec3 o = gl_FragColor.rgb; float l = dot(o, vec3(.299, .587, .114)); o = mix(vec3(l), o, 1.14); o = mix(o, o * o * (3. - 2. * o), .46); o *= mix(vec3(.93, 1., 1.05), vec3(1.05, 1.005, .92), smoothstep(.1, .7, l)); // warm light, teal shade
+      vec3 o = gl_FragColor.rgb; float l = dot(o, vec3(.299, .587, .114)); o = mix(vec3(l), o, 1.1); o = mix(o, o * o * (3. - 2. * o), .4); o *= mix(vec3(.985, 1., 1.015), vec3(1.012, 1., .985), smoothstep(.1, .7, l)); // nearly neutral, like a camera in daylight
       vec2 q = vUv - .5; o *= 1. - dot(q, q) * .46; o += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 60., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .014; gl_FragColor.rgb = o; }`, { toneMapped: true, defines: { WET: 1 } });
   const mDry = mk(mEnd.uniforms, mEnd.fragmentShader.replace('varying vec2 vUv;\n', ''), { toneMapped: true }); // the mirror of a wet street costs half of the picture's time, even behind an `if`: a dry street gets a shader without it
   const pass = (m, t) => { tri.material = m; renderer.setRenderTarget(t); renderer.render(tri, cam); };
