@@ -24,7 +24,8 @@ jobs:
           sudo apt-get install -y mingw-w64 pkg-config libasound2-dev libudev-dev libssl-dev
           npm ci
           npm install -g playwright
-          npx playwright install --with-deps chromium
+          playwright install --with-deps chromium
+          cd windows && rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --target x86_64-pc-windows-gnu --no-self-update
       - name: City
         run: node windows/tools/pack.mjs
       - name: Tests
@@ -32,8 +33,6 @@ jobs:
         run: cargo test -p shared
       - name: Program
         working-directory: windows
-        run: |
-          rustup target add x86_64-pc-windows-gnu
-          cargo build --release --target x86_64-pc-windows-gnu -p toshkent
+        run: cargo build --release --target x86_64-pc-windows-gnu -p toshkent
       - name: Release
         run: windows/tools/release.sh windows/target/x86_64-pc-windows-gnu/release/toshkent.exe
