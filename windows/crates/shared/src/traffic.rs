@@ -87,7 +87,7 @@ pub struct Driver {
     /// Without one everybody drives by the same rules
     pub mind: Option<Temper>, /// seconds of fear for their life: away from here, as fast as the bends allow
     pub panic: f64, /// had to be saved from a crash by the hard rules: something to practise
-    pub mistake: Option<Lesson>, foot: f64, foot_t: f64, timid: f64, brace: f64, counted: bool, let_t: f64,
+    pub mistake: Option<Lesson>, foot: f64, foot_t: f64, timid: f64, brace: f64, counted: bool, let_t: f64, lets: bool,
 }
 impl Driver {
     pub fn place(&self) -> [f64; 3] { [(self.front[0] + self.rear[0]) / 2.0, (self.front[2] + self.rear[2]) / 2.0, (self.front[1] + self.rear[1]) / 2.0] }
@@ -494,7 +494,12 @@ impl Traffic {
         match v.lead.filter(|b| b.gap < 7.0 && v.speed < 0.6 && v.hold != Hold::Red && v.dwell <= 0.0) {
             Some(b) => {
                 v.stuck += dt;
-                if v.stuck > 12.0 && !v.counted { v.counted = true; if let Some(l) = v.lane() { *self.trouble.entry(self.net.edges[l.edge].id).or_default() += 1.0; } }
+                if v.stuck > 12.0 && !v.counted {
+                    v.counted = true;
+                    // a queue before a red light is no trouble
+                    let mut q = self.drivers.get(b.solid.slot);
+                    for _ in 0..12 { match q.filter(|d| d.hold != Hold::Red).and_then(|d| d.lead).filter(|l| l.gap < 9.0) { Some(l) => q = self.drivers.get(l.solid.slot), None => break } }
+                    if !q.is_some_and(|d| d.hold == Hold::Red) && let Some(l) = v.lane() { *self.trouble.entry(self.net.edges[l.edge].id).or_default() += 1.0; } }
                 v.honk_t -= dt;
                 let o = b.solid;
                 let other = self.drivers.get(o.slot);
@@ -521,9 +526,10 @@ impl Traffic {
             let (dx, dz) = (o.place[0] - v.front[0], o.place[2] - v.front[1]);
             let (along, side) = (dx * s + dz * k, dx * k - dz * s);
             // near enough to matter, far enough to stop gently
-            (along - v.nose > v.speed * v.speed / 5.0 + 1.0 && along < 32.0 && side.abs() < wide).then_some(along - v.nose - 2.6)
+            (along - v.nose > if v.lets { v.speed * v.speed / 10.0 } else { v.speed * v.speed / 5.0 + 1.0 } && along < 75.0 && side.abs() < wide).then_some(along - v.nose - 2.6)
         }).fold(f64::MAX, f64::min);
-        if far == f64::MAX { v.let_t = (v.let_t - 0.05).max(0.0); return None; }
+        v.lets = far < f64::MAX;
+        if !v.lets { v.let_t = (v.let_t - 0.05).max(0.0); return None; }
         if v.speed < 0.6 { v.let_t += 0.1; }
         (v.let_t < 6.0).then_some(far.max(0.1))
     }

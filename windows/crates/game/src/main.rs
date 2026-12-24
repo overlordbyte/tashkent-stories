@@ -18,6 +18,7 @@ mod traffic;
 mod lan;
 mod look;
 mod metro;
+mod minds;
 mod missions;
 mod pak;
 mod people;
@@ -51,6 +52,7 @@ use std::num::NonZero;
 /// --hour 21.5 (the clock stands still there), --rain 0..1,
 /// --radio 8,20 (turns the car radio on to the next station at these seconds),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
+/// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -59,6 +61,7 @@ fn main() {
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None);
     let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
     let mut dial = radio::Tuner::default();
+    let mut folk = String::new();
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
@@ -80,6 +83,7 @@ fn main() {
             "--at" => at = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--walk" => plan = people::hero::Plan::read(&value()),
             "--fight" => drill = arms::Drill::read(&value()),
+            "--folk" => folk = value(),
             "--tour" => tour.plan = <[i32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<i32>>()).ok(),
             "--character" => settings.look = value().parse().unwrap_or(0),
             "--hurt" => hurt = damage::Trouble::read(&value()),
@@ -129,6 +133,7 @@ fn main() {
     app.insert_resource(plan);
     app.insert_resource(hurt);
     app.insert_resource(drill);
+    app.insert_resource(minds::trial::Trial(folk));
     app.insert_resource(tour);
     app.insert_resource(trial);
     app.insert_resource(shop);
@@ -140,6 +145,7 @@ fn main() {
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);
     shade::plugin(&mut app);
+    minds::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

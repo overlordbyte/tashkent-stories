@@ -10,7 +10,7 @@ use crate::garage::Garage;
 use crate::lan::{Guest, Net, Remote};
 use crate::look::{Level, Quality, Solid as Skin, solid};
 use crate::pak;
-use crate::people::{Person, Ride, body::Mode, hero::Me};
+use crate::people::{Person, Ride, body::Mode, crowd::Passer, hero::Me};
 use bevy::camera::{primitives::{Frustum, Sphere as Ball}, visibility::VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -28,8 +28,9 @@ pub const KERB: u8 = 250;
 
 /// A vehicle of the street: `driver` is its number in the traffic, 0 when nobody drives it. It comes and goes with the street
 #[derive(Component, Debug)]
-pub struct Passing { driver: u32, pub number: u16, pub was: Option<Key>, rest: f32, calm: f32 }
-impl Passing { pub fn new(driver: u32, number: u16, was: Option<Key>) -> Passing { Passing { driver, number, was, rest: 0.0, calm: 0.0 } } }
+pub struct Passing { pub driver: u32, pub number: u16, pub was: Option<Key>, rest: f32, calm: f32, /// seconds that the driver has something to say to somebody before driving on
+    pub hold: f32 }
+impl Passing { pub fn new(driver: u32, number: u16, was: Option<Key>) -> Passing { Passing { driver, number, was, rest: 0.0, calm: 0.0, hold: 0.0 } } }
 /// Stands at the kerb, only drawn until something touches it
 #[derive(Component)]
 pub struct Parked;
@@ -46,7 +47,9 @@ pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: Ha
 struct Spot { gid: u32, kind: u8, colour: u8, lane: Arc<Lane>, s: f64, side: f64, turn: f64, at: [f64; 2], free: Option<Option<[f64; 4]>>, here: Option<Entity> }
 
 impl Streets { /// This vehicle on the stage belongs to that driver of the traffic
-    pub fn put(&mut self, driver: u32, e: Entity) { self.stage.insert(driver, e); } }
+    pub fn put(&mut self, driver: u32, e: Entity) { self.stage.insert(driver, e); }
+    /// Nobody of the traffic drives it any more
+    pub fn release(&mut self, driver: u32) { if let Some(d) = self.traffic.find(driver) { d.gone = true; } self.stage.remove(&driver); } }
 
 pub fn most(l: Level) -> usize { match l { Level::Low => 22, Level::Medium => 34, _ => 44 } }
 
@@ -72,11 +75,11 @@ fn body(who: Who, r: &Ride) -> Solid {
 
 /// Drives everybody one step on and settles who is touched, who can go on and who changes hands
 pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Net>, me: Res<Me>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, mut numbers: ResMut<Numbers>, camera: Query<&Frustum, With<Camera3d>>,
-    people: Query<(Entity, &Person, Option<&Guest>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>, &Damage)>) {
+    people: Query<(Entity, &Person, Option<&Guest>, Option<&Passer>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>, &Damage)>) {
     let s = &mut *streets;
     let jolts = std::mem::take(&mut s.jolts);
     let (dt, id) = (time.delta_secs(), net.id());
-    let Ok((_, hero, _)) = people.get(me.hero) else { return };
+    let Ok((_, hero, ..)) = people.get(me.hero) else { return };
     let Ok(frustum) = camera.single() else { return };
     let centre = hero.body.place;
     let players: Vec<[f64; 2]> = people.iter().filter(|p| p.2.is_some_and(|g| !g.name.is_empty())).map(|p| [p.1.body.place.x, p.1.body.place.z]).collect();
@@ -94,7 +97,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             if remote && ride.rpm > 0.0 && ride.driver().is_none() && ride.vehicle.place.distance(centre) < REACH { guests += 1; }
             others.push(body(Who::Other(e.to_bits()), &ride));
             // somebody's car touches a parked one
-            if parked && (jolts.iter().any(|j| j.0 == e) || touched(e, &ride, &movers, dt)) { let Some(spot) = s.rows.values_mut().flatten().find(|q| q.here == Some(e)) else { continue }; spot.here = None; s.used.insert(spot.gid); wake(&mut commands, &town, e, &ride, Passing { driver: 0, number: numbers.next(), was: Some(ride.key), rest: 0.0, calm: 0.0 }, &jolts); }
+            if parked && (jolts.iter().any(|j| j.0 == e) || touched(e, &ride, &movers, dt)) { let Some(spot) = s.rows.values_mut().flatten().find(|q| q.here == Some(e)) else { continue }; spot.here = None; s.used.insert(spot.gid); wake(&mut commands, &town, e, &ride, Passing::new(0, numbers.next(), Some(ride.key)), &jolts); }
             continue;
         };
         if ride.driver().is_some() { // a person took it: from now on it is a vehicle like the player's own
@@ -110,7 +113,8 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             continue;
         };
         if d.rails {
-            if wanted.contains(&e) { d.wait(0.5); }
+            if wanted.contains(&e) || p.hold > 0.0 { d.wait(0.5); }
+            p.hold = (p.hold - dt).max(0.0);
             if !jolts.iter().any(|j| j.0 == e) && !touched(e, &ride, &movers, dt) { continue; }
             d.rails = false;
             (p.rest, p.calm) = (0.0, 0.0);
@@ -131,13 +135,16 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         let (id, stands) = (d.id, v.speed.length() < 0.3 && ride.turn.mul_vec3(Vec3::Y).y > 0.8);
         if !damage.fit() { d.stalled = true; }
         ride.blink = if hit || d.stalled { 3 } else { 0 };
-        if !d.stalled && !wanted.contains(&e) && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
+        p.hold = (p.hold - dt).max(0.0);
+        if !d.stalled && p.hold <= 0.0 && !wanted.contains(&e) && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
             if s.traffic.rejoin(id) { debug!("{id} drives on after {:.1} s", p.rest); commands.entity(e).remove::<(Mine, Robot)>(); } else { p.rest = 0.5; }
         }
     }
-    for (e, p, _) in &people {
+    for (e, p, _, w) in &people {
         let b = &p.body;
-        if !b.in_car() { others.push(Solid::person(Who::Other(e.to_bits()), b.place.to_array(), b.heading as f64, b.velocity.with_y(0.0).length() as f64)); }
+        if b.in_car() { continue; }
+        let s = Solid::person(Who::Other(e.to_bits()), b.place.to_array(), b.heading as f64, b.velocity.with_y(0.0).length() as f64);
+        others.push(if w.is_some_and(|w| w.waits) { s.waiting() } else { s });
     }
 
     // ---------- one step
@@ -162,7 +169,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             let mut r = Ride::at(Key { owner: id, number }, d.kind, car::paint_of(d.kind, &mut dice), mix(number as u32, d.id ^ time.elapsed().subsec_nanos()), Vec3::ZERO, Quat::IDENTITY);
             place(&mut r, d, &town, 0.0, id, number);
             let e = car::show(&mut commands, r);
-            commands.entity(e).insert(Passing { driver: d.id, number, was: None, rest: 0.0, calm: 0.0 });
+            commands.entity(e).insert(Passing::new(d.id, number, None));
             s.stage.insert(d.id, e);
             continue;
         };
@@ -187,7 +194,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         let (number, was) = (numbers.next(), Some(r.key));
         r.key = Key { owner: id, number };
         debug!("vehicle {:?} is driven here now", was);
-        commands.entity(e).remove::<Remote>().insert(Passing { driver: d, number, was, rest: 0.0, calm: 0.0 });
+        commands.entity(e).remove::<Remote>().insert(Passing::new(d, number, was));
         s.stage.insert(d, e);
     }
 }

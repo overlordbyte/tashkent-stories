@@ -11,6 +11,7 @@ use super::{Dice, Moves, People, Person, Ride, hero::Me, spawn};
 use crate::car::{Mine, Numbers};
 use crate::lan::{Guest, Net, Remote};
 use crate::police::Beat;
+use crate::minds::{Mind, Minds};
 use crate::traffic::{Borrowed, Passing, Streets};
 
 use bevy::prelude::*;
@@ -34,10 +35,16 @@ pub struct Folk(pub u16);
 #[derive(Component)]
 pub struct Chauffeur;
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Mood { Runs, Calls, Angry }
+pub enum Mood { Runs, Calls, Angry }
 /// Was dragged out of this car
 #[derive(Component)]
-struct Robbed { car: Entity, mood: Mood, t: f32, talk: usize }
+pub struct Robbed { car: Entity, mood: Mood, t: f32, talk: usize }
+impl Robbed {
+    /// Got out by themselves and wants to drive on now
+    pub fn back(car: Entity) -> Robbed { Robbed { car, mood: Mood::Angry, t: 0.0, talk: 0 } }
+    /// Leaves the car behind and runs
+    pub fn runs(car: Entity) -> Robbed { Robbed { car, mood: Mood::Runs, t: 0.0, talk: 0 } }
+}
 
 /// Seconds since a real driver was last seen at the wheel of a vehicle. When two games tell each other, one of them may have dragged the driver out already
 /// while the other still reaches for him: the seat is empty then, and nobody new sits in it
@@ -51,7 +58,7 @@ const FAR: f64 = 20.0;
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Stolen>().init_resource::<Lately>()
-        .add_systems(Update, (drivers, robbed).chain().after(crowd::Think).in_set(People::Think))
+        .add_systems(Update, (drivers, robbed).chain().after(crowd::Think).after(crate::minds::Walk).in_set(People::Think))
         .add_systems(Update, hands.in_set(People::Move).before(super::step))
         .add_systems(Update, lost.in_set(People::After).after(People::Move));
 }
@@ -66,8 +73,8 @@ impl Ride {
 pub fn plays(me: &Me, e: Entity, guest: Option<&Guest>) -> bool { e == me.hero || guest.is_some_and(|g| !g.name.is_empty()) }
 
 /// Drivers near a player become people, and figures again when nobody is near
-fn drivers(mut commands: Commands, time: Res<Time>, mut lately: ResMut<Lately>, me: Option<Res<Me>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut street: ResMut<Street>, mut numbers: ResMut<Numbers>,
-    people: Query<(Entity, &Person, Option<&Guest>, Has<Chauffeur>)>, rides: Query<(Entity, &Ride, Option<&Crew>, Has<Remote>, Has<Beat>)>) {
+fn drivers(mut commands: Commands, time: Res<Time>, mut lately: ResMut<Lately>, me: Option<Res<Me>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut street: ResMut<Street>, mut numbers: ResMut<Numbers>, minds: Res<Minds>,
+    people: Query<(Entity, &Person, Option<&Guest>, Has<Chauffeur>)>, rides: Query<(Entity, &Ride, Option<&Crew>, Has<Remote>, Has<Beat>)>, passing: Query<&Passing>) {
     let Some(me) = me else { for (e, .., c) in &people { if c { commands.entity(e).despawn(); } } return };
     let players: Vec<_> = people.iter().filter(|p| plays(&me, p.0, p.2)).map(|p| p.1.body.place).collect();
     let near = |r: &Ride| players.iter().map(|p| p.distance(r.vehicle.place)).fold(f64::MAX, f64::min);
@@ -84,7 +91,10 @@ fn drivers(mut commands: Commands, time: Res<Time>, mut lately: ResMut<Lately>, 
     let Some((_, car, ride, crew)) = next else { return };
     let number = numbers.next();
     // of today's people somebody whose pictures are there already
-    let look = crew.map_or_else(|| { crowd::today(&mut street, 12); let n = street.looks.len(); let k = street.dice.below(n); (0..n).map(|i| street.looks[(i + k) % n]).find(|l| looks.get(*l, false).is_some()) }, |c| Some(c.look));
+    let look = crew.map_or_else(|| { crowd::today(&mut street, 12); let n = street.looks.len(); let k = street.dice.below(n); 
+        let woman = passing.get(car).ok().and_then(|p| minds.woman_at(p.driver));
+        let fits: Vec<u8> = (0..n).map(|i| street.looks[(i + k) % n]).filter(|l| looks.get(*l, false).is_some()).collect();
+        fits.iter().copied().find(|l| woman == Some(WHO[*l as usize % WHO.len()].woman())).or(fits.first().copied()) }, |c| Some(c.look));
     let Some((look, model)) = look.and_then(|l| Some((l, looks.get(l, false)?))) else { return };
     let e = spawn(&mut commands, &moves, model, look, crowd::size(look, number), STREET, number as u32, ride.vehicle.place, ride.vehicle.heading);
     commands.entity(e).insert((Chauffeur, Folk(number))).entry::<Person>().and_modify(move |mut p| p.body.sit(Seat { car, n: 0 }));
@@ -116,16 +126,17 @@ fn hands(me: Option<Res<Me>>, lately: Res<Lately>, rides: Query<&Ride>, mut peop
 }
 
 /// What the driver makes of it
-fn lost(mut commands: Commands, mut told: MessageReader<Stolen>, me: Option<Res<Me>>, drivers: Query<&Folk, With<Chauffeur>>, crews: Query<(), With<Crew>>, rides: Query<&Ride>, mut others: Query<(&mut Passer, &mut Person)>) {
+fn lost(mut commands: Commands, mut told: MessageReader<Stolen>, me: Option<Res<Me>>, mut minds: ResMut<Minds>, drivers: Query<(&Folk, Option<&Mind>), With<Chauffeur>>, crews: Query<(), With<Crew>>, rides: Query<&Ride>, mut others: Query<(&mut Passer, &mut Person)>) {
     for s in told.read() {
         // half of the people close by do not want to be next
         if me.as_ref().is_some_and(|m| m.hero == s.thief) && let Ok(r) = rides.get(s.car) { for (mut w, mut p) in &mut others { w.shy(&mut p, r.vehicle.place); } }
-        let Some((d, number)) = s.driver.and_then(|d| Some((d, drivers.get(d).ok()?.0))) else { continue };
+        let Some((d, (Folk(number), mind))) = s.driver.and_then(|d| Some((d, drivers.get(d).ok()?))) else { continue };
         commands.entity(d).remove::<Chauffeur>();
         if crews.contains(s.car) { continue; }
+        let number = *number;
         let mut dice = Dice::new(number as u32 * 31 + 5);
         let brave = dice.roll();
-        let mood = if brave < 0.3 { Mood::Runs } else if brave < 0.45 { Mood::Calls } else { Mood::Angry };
+        let mood = if let Some(m) = mind { minds.robbed(d, m, me.as_ref().is_some_and(|m| m.hero == s.thief)) } else if brave < 0.3 { Mood::Runs } else if brave < 0.45 { Mood::Calls } else { Mood::Angry };
         debug!("the driver {number} was dragged out: {mood:?}");
         commands.entity(d).remove::<Folk>().insert((Passer::new(number, 1.8), Robbed { car: s.car, mood, t: 0.0, talk: dice.below(2) }));
     }
@@ -151,6 +162,7 @@ fn robbed(mut commands: Commands, time: Res<Time>, me: Option<Res<Me>>, moves: R
             ride.key = Key { owner: net.id(), number };
             commands.entity(r.car).remove::<(Mine, Remote, Borrowed)>().insert(Passing::new(d, number, was));
             streets.put(d, r.car);
+            debug!("{} drives on in their own car", w.number);
             commands.entity(e).remove::<Passer>().insert((Chauffeur, Folk(w.number)));
             continue;
         }
