@@ -89,7 +89,7 @@ Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida
 
 ## Politsiya
 Qoidalari brauzerdagidek (`public/city/police/`). Har bir oʻyin oʻz oʻyinchisi atrofidagi patrullarni yuritadi, boshqalar ularni tarmoqdan oddiy mashina va odam sifatida koʻradi.
-- `police/mod.rs`: `Police` resursi. Boshqa modullar uchun: `stars`, `crime(ball, eng_kami, matn)`, `clear()`, `say(matn, soniya)`, `enabled`. Shu yerda oʻyinchi nima qilgani topiladi: odamni yoki mashinani urish, qizil chiroq.
+- `police/mod.rs`: `Police` resursi. Boshqa modullar uchun: `stars`, `crime(ball, eng_kami, matn)`, `clear()`, `say(matn, soniya)`, `enabled`. Shu yerda oʻyinchi nima qilgani topiladi: odamni yoki mashinani urish, qizil chiroq, oʻq uzish va hujum (`arms::Violence` xabari). Hibs paytida `Me.caught` qahramonni toʻxtatadi, `Me.hold` ga tegilmaydi.
 - `police/beat.rs`: patrul, quvish, yoʻl toʻsish va tikanli lenta, jarima, hibs. Jarima `missions::save::Save` dagi puldan yechiladi; pul boʻlmasa ogohlantirish yoziladi. Hibsda ketayotgan missiya yutqaziladi.
 - `police/walk.rs`: xodim mashinalarni aylanib yuradi. `people/tablet.rs`: qoʻldagi planshet va jarima varaqasi. `police/hud.rs`: yulduzlar va hibs yozuvi. `police/tour.rs`: `--cruise`.
 - `shared/pursuit.rs`: quvib haydash va iz; `shared/nav.rs`: koʻchalar boʻylab yoʻl; `Car::puncture`: teshilgan balon.
