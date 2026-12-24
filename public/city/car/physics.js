@@ -53,6 +53,10 @@ export function vehicle(o) {
   };
 }
 
+const SWING = 1.9; // rad/s: how fast the handbrake swings the car round with the wheel turned
+const SCRUB = .7; // extra grip during and just after a handbrake turn
+const TOWN = .4; // extra share of sideways grip up to 43 km/h, gone at 94 km/h
+const BITE = 1.45; // braking grip with the pedal down, as a share of the tyre's own; brakeGrip in the spec overrides it
 const SIDE = 1.45; // sideGrip of a car whose spec does not name one
 export const SURFACES = {
   asphalt: { mu: 1, rolling: 1, rough: 0.0022, wave: 0.9 },
@@ -286,14 +290,16 @@ export class CarPhysics {
     const q = this.spec; this.vector = q.vector ?? .3;
     // sideways grip as a share of the grip ahead: more than a street tyre has, so that a fast car turns as a player expects. The extra part
     // acts at the height of the centre of mass (see the tyre force below), so it neither rolls the body further nor tips a tall vehicle over
-    this.side = q.sideGrip ?? (q.mass > 5000 ? 1.2 : SIDE);
+    // At town speed there is more of it still: a street corner is only 8 to 12 m wide, and a player takes it with keys, not with a wheel.
+    this.side = (q.sideGrip ?? (q.mass > 5000 ? 1.35 : SIDE)) * (1 + TOWN * clamp((26 - Math.abs(v)) / 14, 0, 1)); this.bite = 1 + ((q.brakeGrip ?? BITE) - 1) * this.brake;
+    this.scrub = 1 + SCRUB * Math.min(1, (this.slide || 0) * 2); this.side *= this.scrub; // a car swung round with the handbrake digs in and goes where it points
     const s = this.spec, W = this.wheels, T = s.tyre, L = s.wheelbase, a = W[0].z, b = -W[2].z, calm = (1 + (s.calm || 1)) / 2 * (this.tow ? .55 : 1), side = this.side, road = (SURFACES[W[0].surface]?.mu ?? 1);
     const l = W[0].load + W[2].load, r0 = W[1].load + W[3].load, tip = 1 - .6 * clamp((Math.abs(l - r0) / Math.max(l + r0, 1) - .74) / .26, 0, 1); // ease off when the inner wheels grow light
-    const most = (v < 0 ? .35 : 1) * calm * tip * .93 * T.mu * side * road * (G + (s.downforce || 0) * v * v / s.mass), push = Math.abs(this.steer), way = Math.sign(this.steer), part = push * (2 - push), slow = way * Math.min(s.steerLock * push, Math.atan(L * most * part / Math.max(v * v, 1)) + .03 * push), k = clamp((v - 3) / 4, 0, 1);
-    let rate = way * Math.min(Math.abs(v) * Math.tan(s.steerLock * push) / L, most * part / Math.max(Math.abs(v), 1)); this.asked = rate; if (!k) return slow; // half the lock already asks for three quarters of the grip
-    const tail = Math.atan2(lateral - yaw * b, v), room = T.peakAngle * (1.05 + 4.5 * this.handbrake); if (Math.abs(tail) > room) rate += 6 * (tail - Math.sign(tail) * room);
+    const most = (v < 0 ? .35 : 1) * calm * tip * .93 * T.mu * side * road * (G + (s.downforce || 0) * v * v / s.mass), full = s.steerLock * (s.mass > 5000 ? 1 : 1.14), push = Math.abs(this.steer), way = Math.sign(this.steer), part = push * (2 - push), slow = way * Math.min(full * push, Math.atan(L * most * part / Math.max(v * v, 1)) + .03 * push), k = clamp((v - 3) / 4, 0, 1);
+    let rate = way * Math.min(Math.abs(v) * Math.tan(full * push) / L, most * part / Math.max(Math.abs(v), 1)); this.asked = rate; this.grasp = most; if (!k) return slow; // half the lock already asks for three quarters of the grip
+    const tail = Math.atan2(lateral - yaw * b, v), room = T.peakAngle * (1.05 + 9 * this.handbrake); if (Math.abs(tail) > room) { const back = rate + 6 * (tail - Math.sign(tail) * room); rate = this.slide > 0 && way * back < way * rate * .3 ? rate * .3 : back; } // after a handbrake turn the player who still holds the key wants the nose to stay round
     const grips = T.mu * side * road * (W[0].load + W[1].load), need = (s.mass * b / L * v * rate + s.inertia[1] * 7 * (rate - yaw) / a) / Math.max(grips, s.mass), r = clamp(need, -.985, .985);
-    const slip = Math.sign(r) * Math.tan(Math.asin(Math.abs(r)) / 1.48) / 1.786 * T.peakAngle, d = clamp(Math.atan2(lateral + yaw * a, v) + slip, -s.steerLock, s.steerLock);
+    const slip = Math.sign(r) * Math.tan(Math.asin(Math.abs(r)) / 1.48) / 1.786 * T.peakAngle, d = clamp(Math.atan2(lateral + yaw * a, v) + slip, -full, full);
     return slow + (d - slow) * k;
   }
 
@@ -310,8 +316,8 @@ export class CarPhysics {
     // ---- driver: feet and hands take time
     const v = this.speed, av = Math.abs(v);
     this.throttle = approach(this.throttle, clamp(ctl.throttle || 0, 0, 1), h * (ctl.throttle > this.throttle ? 5 : 8));
-    this.brake = approach(this.brake, clamp(ctl.brake || 0, 0, 1), h * (ctl.brake > this.brake ? 5.5 : 9));
-    this.handbrake = approach(this.handbrake, clamp(ctl.handbrake || 0, 0, 1), h * 9);
+    this.brake = approach(this.brake, clamp(ctl.brake || 0, 0, 1), h * (ctl.brake > this.brake ? 11 : 12));
+    this.slide = ctl.handbrake && this.steer ? 1.2 : Math.max(0, (this.slide || 0) - h); this.handbrake = approach(this.handbrake, clamp(ctl.handbrake || 0, 0, 1), h * 9);
     const want = clamp(ctl.steer || 0, -1, 1);
     this.steer = approach(this.steer, want, h * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 8 : 5));
     const lateral = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = this.w[0] * R[1] + this.w[1] * R[4] + this.w[2] * R[7];
@@ -379,11 +385,11 @@ export class CarPhysics {
         const most = 1 + 9 * Math.min(1, Math.hypot(avx, w.omega * re, vy) / 2.5);
         if (sl > most) { const q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
         const mu = T.mu * (w.front ? 1 : s.rearGrip || 1) * sf.mu * Math.max(.6, 1 - T.loadSens * (load / (2900 * lk) - 1)) * (1 - soft * .30 - w.rim * .28);
-        const F = mu * load * grip(sl), q = sl > 1e-6 ? F / sl : 0; Fx = a1 * q; Fy = a2 * q * side;
+        const F = mu * load * grip(sl), q = sl > 1e-6 ? F / sl : 0; Fx = a1 * q * (a1 * vx < 0 ? this.bite * this.scrub : 1); Fy = a2 * q * side;
         const still = Math.max(0, 1 - avx / 2.5); // tyre rubber damping, needed near standstill
-        if (still > 0) { Fx += sx * 900 * lk * still; Fy += sy * 1500 * lk * still; const t = Math.hypot(Fx, Fy), m = mu * load; if (t > m * side) { Fx *= m / t; Fy *= m / t; } }
+        if (still > 0) { Fx += sx * 900 * lk * still; Fy += sy * 1500 * lk * still; const t = Math.hypot(Fx, Fy), m = mu * load; if (t > m * side) { Fx *= m * side / t; Fy *= m * side / t; } }
         w.slip = sl; w.slipSpeed = Math.hypot(sx, vy); w.power = Math.hypot(Fx, Fy) * w.slipSpeed;
-        const Fo = Fy / side, Fe = Fy - Fo; add(hx * Fx + lx * Fo, hy * Fx + ly * Fo, hz * Fx + lz * Fo, ax, ay, az); add(lx * Fe, ly * Fe, lz * Fe, ax - ux * (ax * ux + ay * uy + az * uz), ay - uy * (ax * ux + ay * uy + az * uz), az - uz * (ax * ux + ay * uy + az * uz));
+        const bite = Fx * vx < 0 ? this.bite * this.scrub : 1, Fo = Fy / side, Fe = Fy - Fo, Ho = Fx / bite, He = Fx - Ho; add(hx * Ho + lx * Fo, hy * Ho + ly * Fo, hz * Ho + lz * Fo, ax, ay, az); add(hx * He + lx * Fe, hy * He + ly * Fe, hz * He + lz * Fe, ax - ux * (ax * ux + ay * uy + az * uz), ay - uy * (ax * ux + ay * uy + az * uz), az - uz * (ax * ux + ay * uy + az * uz));
         // the normal force tilts with the ground: add its part across the strut
         const hxn = nx - up * ux, hyn = ny - up * uy, hzn = nz - up * uz; add(hxn * load, hyn * load, hzn * load, ax, ay, az);
       } else { w.ux *= .98; w.uy *= .98; w.slip = 0; w.slipSpeed = 0; w.power = 0; }
@@ -393,7 +399,7 @@ export class CarPhysics {
       w.omega += ((share ? axle * share / 2 - (w.omega - o.omega) * lsd * lk - (all ? (w.front ? oF - oR : oR - oF) * 3 * lk : 0) : 0) - Fx * re) / I * h;
       const slipR = (w.omega * re - vx) / Math.max(avx, 1);
       if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.13 ? Math.max(.12, w.abs - h * 14) : Math.min(1, w.abs + h * 5); else w.abs = 1;
-      let tb = this.brake * s.brakeTorque * (w.front ? s.brakeFront : 1 - s.brakeFront) / 2 * w.abs + (w.front ? 0 : this.handbrake * s.handbrakeTorque);
+      let tb = this.brake * this.bite * 1.1 * s.brakeTorque * (w.front ? s.brakeFront : 1 - s.brakeFront) / 2 * w.abs + (w.front ? 0 : this.handbrake * this.scrub * s.handbrakeTorque);
       if (this.esc && w.front && w.side * this.esc < 0) tb += Math.abs(this.esc) * s.brakeTorque * .34; // stability control brakes the outer front wheel
       if (this.hold) tb += 700 * lk;
       tb += (s.rolling * sf.rolling + soft * .045 + w.rim * .03) * load * re + w.drag * 260 * lk;
@@ -416,7 +422,7 @@ export class CarPhysics {
 
     this.tow?.pull(this, add, fx, fz);
     // torque vectoring (vector 0..1): the driven wheels turn the car to the yaw rate the steering asks for and damp any swing
-    if (this.vector && grounded > 2 && av > 4 && !this.handbrake) { const most = s.tyre.mu * s.mass * G * s.halfTrack * .55 * this.vector, rate = clamp(this.asked * Math.sign(v), -2.2, 2.2), M = clamp((rate - yaw) * s.inertia[1] * 7 * this.vector, -most, most); tx += R[1] * M; ty += R[4] * M; tz += R[7] * M; }
+    if (this.vector && grounded > 2 && av > 4) { const hb = this.handbrake * (s.mass > 5000 ? .4 : 1), whirl = this.steer * hb * SWING * clamp((av - 4) / 4, 0, 1), aid = this.vector + hb, most = s.tyre.mu * s.mass * G * s.halfTrack * .55 * aid * (1 + hb), rate = clamp((hb > .1 ? whirl : this.asked) * Math.sign(v), -2.2, 2.2), M = hb > .1 && !this.steer ? 0 : clamp((rate - yaw) * s.inertia[1] * 7 * aid, -most, most); tx += R[1] * M; ty += R[4] * M; tz += R[7] * M; }
     // ---- integrate
     const m = s.mass, I = s.inertia, V = this.v;
     this.G[0] += ((R[0] * fx + R[3] * fy + R[6] * fz) / m - this.G[0]) * h * 12; this.G[2] += ((R[2] * fx + R[5] * fy + R[8] * fz) / m - this.G[2]) * h * 12;
@@ -449,7 +455,9 @@ export class CarPhysics {
     if (Math.abs(v) > 1) { this.brakeReleased = false; this.stopped = 0; } else { this.stopped = (this.stopped || 0) + 1 / 60; if (back < .1 || this.stopped > .45) this.brakeReleased = true; }
     const throttle = this.gear < 0 ? back : go, brake = this.gear < 0 ? go : back;
     if (throttle > .03) this.hold = false; else if (Math.abs(v) < .25 && Math.hypot(...this.v) < .5) this.hold = true; else if (Math.abs(v) > .6) this.hold = false;
-    return { throttle, brake: this.gear < 0 && v > .6 ? Math.max(brake, back) : brake, steer: input.steer || 0, handbrake: +input.handbrake || 0 };
+    // the brake wins over the throttle: a player often keeps W down while braking; and a car held on full lock lifts off by itself
+    const g = this.gear > 0 ? throttle * (1 - Math.min(1, brake * 1.5)) * (1 - .8 * clamp((Math.abs(v * this.w[1]) / (this.grasp || G) - .55) / .3, 0, 1) * clamp((30 - v) / 8, 0, 1) * Math.min(1, Math.abs(this.steer))) : throttle;
+    return { throttle: v > .6 ? g : throttle, brake: this.gear < 0 && v > .6 ? Math.max(brake, back) : brake, steer: input.steer || 0, handbrake: +input.handbrake || 0 };
   }
 
   step(dt, input) {

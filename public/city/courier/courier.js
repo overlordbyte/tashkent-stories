@@ -79,7 +79,7 @@ export async function create({ THREE: T, GLTFLoader, game, base }) {
     step(dt) {
       clock += dt; job.step(dt); const traffic = game.traffic; if (!traffic || !game.crowd?.add || gone) return; if (crowd !== game.crowd) { crowd = game.crowd; before = null; } if (crowd.mind !== mind) { before = crowd.mind; crowd.mind = mind; }
       const me = game.player.position, busy = !!game.modes?.match; for (const r of [...riders.values()]) follow(r, dt); if (busy) return;
-      if ((plugin.wait = (plugin.wait || 0) - dt) < 0) { plugin.wait = 0.4; for (const v of traffic.vehicles) if (v.two && !v.guest && !riders.has(v) && !v.empty && !v.gone && !v.down && !v.wrecked && v.onRails && v.riding && riders.size < (game.touch ? 2 : 4) && gap(v.position, me) < NEAR) { seat(v); break; } }
+      if ((plugin.wait = (plugin.wait || 0) - dt) < 0) { plugin.wait = 0.4; for (const v of traffic.vehicles) if (v.two && v.brand && !v.guest && !riders.has(v) && !v.empty && !v.gone && !v.down && !v.wrecked && v.onRails && v.riding && riders.size < (game.touch ? 2 : 4) && gap(v.position, me) < NEAR) { seat(v); break; } }
     },
     onReset() { for (const r of [...riders.values()]) unseat(r); job.onReset?.(); }, onTake: (c) => job.onTake(c),
     dispose() { gone = true; for (const r of [...riders.values()]) unseat(r); if (crowd && crowd.mind === mind) crowd.mind = before; job.dispose(); if (game.couriers === plugin) game.couriers = null; },

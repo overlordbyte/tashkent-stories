@@ -272,11 +272,13 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (c.mode !== 'ride') return false; if (v.length() > 1) { if (!jump) return false; const fast = v.length(); thrown(car, v.clone().add(V(r.side * 2.4, 0.6, 0).applyAxisAngle(Y, car.heading))); c.hurt(Math.max(0, fast - 4) ** 2 * 0.13, r.side > 0 ? 'armL' : 'armR', V(0, -1, 0)); return true; } setMode('exit'); return true; };
   c.enter = (car) => { if (!c.canEnter(car)) return false; c.car = car; setMode('toCar'); return true; };
   c.exit = () => { if (c.mode !== 'seat' || !c.alive) return false; if ((views.get(c.car)?.vel.length() ?? 0) > (c.car.bike ? 2.5 : 1)) return false; setMode('exit'); return true; };
+  // seconds from standing at the door to sitting with it shut, and back; the same for everybody. LIFT: picking a motorcycle up first
+  const IN = 1.4, OUT = 1.4, BIKE_IN = 1.3, BIKE_OUT = 1.2, LIFT = 1.2;
   // body in car space. u: 0 standing by the door .. 1 seated; d: door 0..1; h: reaching for the handle
   function carPose(car, u, h, close) {
     const guest = c.riding?.car === car, back = guest && c.riding.seat.z < (car.seat?.z ?? 0) - 0.4; const s = seatOf(car), k = mot.scale, x0 = doorX(car), p = rig.pose, w = ss(0.1, 0.75, u); mot.sample('idle', st.idleT, p); mot.sample('sit', st.t % 6, tmp); const standY = p.hips.y; p.blend(tmp, w); p.n[0].slerp(Q(), w);
     const a = ss(0, 0.45, u), b = ss(0.25, 0.8, u), e = ss(0.6, 1, u); p.hips.set(lerp(lerp(x0, s.x + 0.42, a), s.x, b), lerp(lerp(standY, 0.72, a), s.y, ss(0.35, 0.9, u)), lerp(doorZ(car), s.z, ss(0, 0.6, u)));
-    const duck = Math.sin(Math.PI * clamp(u * 1.05)), rec = -0.3 * e; p.n[0].premultiply(rx(rec * 0.8 + duck * 0.3)); turn('spine', rx(duck * 0.3 + st.sway.x * 0.5).multiply(rz(duck * 0.16))); turn('spine1', rx(duck * 0.3 + rec * 0.15 + st.sway.x * 0.5).multiply(rz(st.sway.z * 0.7 + duck * 0.12))); turn('neck', rx(duck * 0.25 - rec * 0.1 + st.flinch.x).multiply(rz(-st.sway.z * 0.6))); turn('head', rx(-rec * 0.05 + duck * 0.1 + st.flinch.x * 0.8).multiply(ry(st.look * 0.6)));
+    if (e > 0 && !car.open) p.hips.y -= e * clamp(s.y + 0.98 - ((car.size || CAR).height - 0.17), 0, 0.15); /* a low roof: sit deeper, no cap through the roof */ const duck = Math.sin(Math.PI * clamp(u * 1.05)), rec = -0.3 * e; p.n[0].premultiply(rx(rec * 0.8 + duck * 0.3)); turn('spine', rx(duck * 0.3 + st.sway.x * 0.5).multiply(rz(duck * 0.16))); turn('spine1', rx(duck * 0.3 + rec * 0.15 + st.sway.x * 0.5).multiply(rz(st.sway.z * 0.7 + duck * 0.12))); turn('neck', rx(duck * 0.25 - rec * 0.1 + st.flinch.x).multiply(rz(-st.sway.z * 0.6))); turn('head', rx(-rec * 0.05 + duck * 0.1 + st.flinch.x * 0.8).multiply(ry(st.look * 0.6)));
     const br = Math.sin(st.breath * 6.283) * (0.01 + 0.04 * st.effort); turn('spine2', rx(-br)); rig.fk();
     // right leg first, then the left follows the body in
     const arc = (A, B, t, lift) => A.clone().lerp(B, ss(0, 1, t)).add(V(0, Math.sin(Math.PI * clamp(t)) * lift, 0)); const fy = Math.max(s.y - 0.3, 0.34), reach = back ? -0.16 : 0;
@@ -308,13 +310,13 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   // leaving the saddle the hard way
   function thrown(car, v) { if (c.car !== car || c.mode === 'ragdoll') return; unhook(car); c.car = null; st.off = car; st.vel.copy(v); fall(() => v.clone().add(V((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4))); c.onThrown?.(v); }
   function onBike(dt) {
-    const car = c.car; if (c.mode === 'enter' && st.lift < 1.8 && (car.down || st.lift)) { object.position.y = groundAt(object.position.x, object.position.z, car.position.y); } if (c.mode === 'seat') { if (car.rider === false && car.down) return thrown(car, views.get(car)?.vel.clone() ?? V()); return bikePose(car, 1, dt); }
-    if (c.mode === 'enter') { if ((car.down && !st.picked) || (st.lift && st.lift < 1.8)) { // squat, take the bars, stand up with the bike
-        st.lift += dt; st.t = 0; const u = st.lift / 1.8; object.quaternion.setFromAxisAngle(Y, car.heading); mot.sample('crouchOut', lerp(0.1, mot.clips.crouchOut.dur, ss(0.3, 1, u)), rig.pose, { loop: false }); rig.pose.hips.x += doorX(car) + 0.22 * (1 - ss(0.5, 1, u)); rig.fk();
+    const car = c.car; if (c.mode === 'enter' && st.lift < LIFT && (car.down || st.lift)) { object.position.y = groundAt(object.position.x, object.position.z, car.position.y); } if (c.mode === 'seat') { if (car.rider === false && car.down) return thrown(car, views.get(car)?.vel.clone() ?? V()); return bikePose(car, 1, dt); }
+    if (c.mode === 'enter') { if ((car.down && !st.picked) || (st.lift && st.lift < LIFT)) { // squat, take the bars, stand up with the bike
+        st.lift += dt; st.t = 0; const u = st.lift / LIFT; object.quaternion.setFromAxisAngle(Y, car.heading); mot.sample('crouchOut', lerp(0.1, mot.clips.crouchOut.dur, ss(0.3, 1, u)), rig.pose, { loop: false }); rig.pose.hips.x += doorX(car) + 0.22 * (1 - ss(0.5, 1, u)); rig.fk();
         if (u > 0.2 && car.object && car.gripsNow) { object.updateMatrixWorld(true); const g = object.worldToLocal(car.object.localToWorld(V().copy(car.gripsNow().L))); g.y = Math.max(g.y, 0.12); hand('R', g.add(V(0.02, 0.04, -0.06)), ss(0.2, 0.4, u) * (1 - ss(0.9, 1, u) * 0.6), V(-0.4, -0.6, -0.5)); }
-        if (u < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, u)); rig.fk(); } if (u >= 0.35 && !st.picked) { st.picked = true; car.pickUp?.(0.95); } if (st.lift >= 1.8) { snap.copy(rig.pose); if (car.down) { st.lift = 0; toSide(car, 0); } } return; }
-      const t = st.t / 2, u = ss(0, 1, t); bikePose(car, u, dt); if (st.t < 0.35) { rig.pose.blend(snap, 1 - ss(0, 0.35, st.t)); rig.fk(); } if (t >= 1) { st.lift = 0; st.picked = false; car.rider = true; const prev = car.onThrow; hooks.set(car, prev); car.onThrow = (v) => { prev?.(v); thrown(car, v); }; setMode('seat'); } }
-    else if (c.mode === 'exit') { if (car.rider && st.t > 0.15) car.rider = false; const t = st.t / 1.8; bikePose(car, 1 - ss(0, 1, t), dt); if (t >= 1) { unhook(car); toSide(car, doorX(car)); } }
+        if (u < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, u)); rig.fk(); } if (u >= 0.35 && !st.picked) { st.picked = true; car.pickUp?.(0.95); } if (st.lift >= LIFT) { snap.copy(rig.pose); if (car.down) { st.lift = 0; toSide(car, 0); } } return; }
+      const t = st.t / BIKE_IN, u = ss(0, 1, t); bikePose(car, u, dt); if (st.t < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, st.t)); rig.fk(); } if (t >= 1) { st.lift = 0; st.picked = false; car.rider = true; const prev = car.onThrow; hooks.set(car, prev); car.onThrow = (v) => { prev?.(v); thrown(car, v); }; setMode('seat'); } }
+    else if (c.mode === 'exit') { if (car.rider && st.t > 0.15) car.rider = false; const t = st.t / BIKE_OUT; bikePose(car, 1 - ss(0, 1, t), dt); if (t >= 1) { unhook(car); toSide(car, doorX(car)); } }
   }
   function toSide(car, x) { const z = x ? car.seat.z : 0, p = fromCar(V(x || doorX(car), 0, z), car); snap.copy(rig.pose); if (x) snap.hips.sub(V(x, 0, z)); object.position.set(p.x, groundAt(p.x, p.z, p.y), p.z); c.heading = st.dir = car.heading; object.rotation.set(0, c.heading, 0); c.car = null; for (const q of ['L', 'R']) Object.assign(st.plant[q], plant()); st.mix = st.mixT = 0.4; st.idle = IDLE; setMode('move'); }
   function ride(car) { const o = car.object; object.position.copy(car.position); if (o) object.quaternion.copy(o.quaternion); else object.rotation.set(0, car.heading, 0); lean.quaternion.identity(); st.leanX = st.leanZ = 0; }
@@ -326,7 +328,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     else if (c.mode === 'ragdoll') tumble(dt, cars, input);
     else if (c.mode === 'getup') rise(dt, cars);
     else if (c.mode === 'sit') table(dt, input);
-    else inCar(dt);
+    else inCar(dt, input);
     rig.apply(); skin.step(dt, c.alive && c.health > 60 ? 0.0006 : 0);
   };
   function vitals(dt, input) {
@@ -345,7 +347,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     let ix = input.x || 0, iz = input.z || 0, gait = input.gait || 'run', face = null;
     if (c.mode === 'toCar') { // walk round to the driver's door
       const car = c.car, sd = sideOf(car), p = toCar(object.position, car), hw = (car.size || CAR).width / 2, hl = (car.size || CAR).length / 2, T0 = V(doorX(car), 0, doorZ(car)); p.x *= sd; let g = T0; if (p.x < hw + 0.12) { const e = (p.z > 0 ? 1 : -1) * (hl + 0.5); g = Math.abs(p.z) < hl + 0.25 ? V(Math.min(p.x, -hw - 0.5), 0, e) : V(hw + 0.55, 0, e); }
-      const d = g.clone().sub(p); d.y = 0; const far = d.length(); if (ix || iz ? st.t > 0.4 && Math.hypot(input.x || 0, input.z || 0) > 0.5 : st.t > 9) { c.car = null; setMode('move'); } else if (g === T0 && far < 0.13) { ix = iz = 0; face = car.heading; if (Math.abs(wrap(face - c.heading)) < 0.12 && c.speed < 0.25) return beginEnter(car); } else { d.x *= sd; d.normalize().applyAxisAngle(Y, car.heading); const m = g === T0 ? clamp(far * 1.4, 0.35, 1) : 1; ix = d.x * m; iz = d.z * m; gait = far > 2.2 || g !== T0 ? 'run' : 'walk'; }
+      const d = g.clone().sub(p); d.y = 0; const far = d.length(); const push = Math.hypot(input.x || 0, input.z || 0) > 0.5; if (st.t < 0.05) st.held = push; else if (!push) st.held = false; /* keys still held from before do not call it off */ if (push ? !st.held && st.t > 0.3 : st.t > 9) { c.car = null; setMode('move'); } else if (g === T0 && far < 0.42) return beginEnter(car); /* the last step already goes over into opening the door */ else { d.x *= sd; d.normalize().applyAxisAngle(Y, car.heading); const m = g === T0 ? clamp(far * 0.6, 0.35, 1) : 1; ix = d.x * m; iz = d.z * m; gait = 'run'; }
       if ((views.get(car)?.vel.length() ?? 0) > 2) { c.car = null; setMode('move'); }
     }
     const mag = Math.min(1, Math.hypot(ix, iz)), top = Math.min(c.maxSpeed(), c.paces[gait]); let want = mag * top; if (!c.alive) want = 0;
@@ -420,14 +422,14 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     for (const s of ['L', 'R']) { const f = rig.P[I['foot' + s]]; if (f.y < 0.07) foot(s, f.clone().setY(0.07)); const h = rig.P[I['hand' + s]]; if (h.y < 0.05) hand(s, h.clone().setY(0.05)); } }
 
   function beginEnter(car) { const rel = toCar(object.position, car), yaw = wrap(c.heading - car.heading); snap.copy(rig.pose); snap.hips.applyAxisAngle(Y, yaw).add(rel); snap.n[0].premultiply(ry(yaw)); c.speed = 0; st.vel.set(0, 0, 0); st.lift = 0; st.picked = false; st.down = 1; setMode('enter'); inCar(1e-4); }
-  function inCar(dt) {
+  function inCar(dt, input = {}) {
     const car = c.car, v = views.get(car) || view(car, dt); ride(car);
     const a = v.vel.clone().sub(st.cv || v.vel).divideScalar(Math.max(dt, 1e-3)).applyAxisAngle(Y, -car.heading); st.cv = v.vel.clone(); if (a.length() > 60) a.setLength(60); const slump = c.alive ? 0 : 0.75; st.sway.x += (clamp(-a.z * 0.012, -0.2, 0.35) + slump - st.sway.x) * Math.min(1, dt * 6); st.sway.z += ((car.bike ? 0 : clamp(a.x * 0.022, -0.3, 0.3)) - st.sway.z) * Math.min(1, dt * 6); st.look += ((car.steer ?? 0) * 0.45 * (c.alive ? 1 : 0) - st.look) * Math.min(1, dt * 4); st.idleT += dt; if (car.bike) return onBike(dt); if (c.riding) { c.heading = car.heading; if (c.mode === 'ride') return carPose(car, 1, { w: 0, r: 0 }, 0); }
     const still = c.riding && !car.setSeatDoor; // a door that cannot open: no waiting for it
-    if (c.mode === 'enter') { const t = still ? 0.2 + st.t / 2.7 : st.t / 2.7, u = clamp((t - 0.26) / 0.56); doorTo(car, t < 0.86 ? ss(0.1, 0.28, t) : 1 - ss(0.88, 0.98, t)); carPose(car, u, { w: ss(0.02, 0.1, t) * (1 - ss(0.3, 0.42, t)), r: 1 - ss(0.1, 0.28, t) }, ss(0.8, 0.87, t) * (1 - ss(0.96, 1, t))); if (st.t < 0.35) { rig.pose.blend(snap, 1 - ss(0, 0.35, st.t)); rig.fk(); } if (t >= (still ? 0.84 : 1)) { doorTo(car, 0); hookCrash(car); setMode(c.riding ? 'ride' : 'seat'); } }
+    if (c.mode === 'enter') { const t = (still ? 0.2 : 0) + st.t / IN, u = clamp((t - 0.26) / 0.56); doorTo(car, t < 0.86 ? ss(0.1, 0.28, t) : 1 - ss(0.88, 0.98, t)); carPose(car, u, { w: ss(0.02, 0.1, t) * (1 - ss(0.3, 0.42, t)), r: 1 - ss(0.1, 0.28, t) }, ss(0.8, 0.87, t) * (1 - ss(0.96, 1, t))); if (st.t < 0.3) { rig.pose.blend(snap, 1 - ss(0, 0.3, st.t)); rig.fk(); } if (t >= (still ? 0.84 : 1)) { doorTo(car, 0); hookCrash(car); setMode(c.riding ? 'ride' : 'seat'); } }
     else if (c.mode === 'seat') carPose(car, 1, { w: 0, r: 0 }, 0);
-    else if (c.mode === 'exit') { const t = st.t / 2.4, u = 1 - clamp((t - 0.16) / 0.6); doorTo(car, t < 0.8 ? ss(0.05, 0.2, t) : 1 - ss(0.84, 0.97, t)); carPose(car, u, { w: ss(0.76, 0.84, t) * (1 - ss(0.96, 1, t)), r: 1 - ss(0.84, 0.97, t) }, ss(0, 0.06, t) * (1 - ss(0.2, 0.32, t)));
-      if (t >= (still ? 0.8 : 1)) { doorTo(car, 0); const x = doorX(car) * sideOf(car), z = doorZ(car), p = fromCar(V(x, 0, z), car); snap.copy(rig.pose); snap.hips.sub(V(x, 0, z)); object.position.set(p.x, groundAt(p.x, p.z, p.y), p.z); c.heading = car.heading; object.rotation.set(0, c.heading, 0); c.car = null; unhook(car); st.mix = st.mixT = 0.35; st.idle = IDLE; setMode('move'); } }
+    else if (c.mode === 'exit') { const t = st.t / OUT, u = 1 - clamp((t - 0.16) / 0.6); doorTo(car, t < 0.8 ? ss(0.05, 0.2, t) : 1 - ss(0.84, 0.97, t)); carPose(car, u, { w: ss(0.76, 0.84, t) * (1 - ss(0.96, 1, t)), r: 1 - ss(0.84, 0.97, t) }, ss(0, 0.06, t) * (1 - ss(0.2, 0.32, t)));
+      if (t >= (still ? 0.8 : 1) || (t > 0.8 && Math.hypot(input.x || 0, input.z || 0) > 0.3)) { doorTo(car, 0); const x = doorX(car) * sideOf(car), z = doorZ(car), p = fromCar(V(x, 0, z), car); snap.copy(rig.pose); snap.hips.sub(V(x, 0, z)); object.position.set(p.x, groundAt(p.x, p.z, p.y), p.z); c.heading = car.heading; object.rotation.set(0, c.heading, 0); c.car = null; unhook(car); st.mix = st.mixT = 0.35; st.idle = IDLE; setMode('move'); } }
   }
   // the car's own crash event hurts whoever sits in it
   const hooks = new Map(); function hookCrash(car) { const prev = car.onCrash; hooks.set(car, prev); car.onCrash = (dv, dir) => { prev?.(dv, dir); c.crash(dv, dir); }; } function unhook(car) { if (hooks.has(car)) { if (car.bike) car.onThrow = hooks.get(car); else car.onCrash = hooks.get(car); hooks.delete(car); } }
