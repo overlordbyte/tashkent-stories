@@ -125,6 +125,13 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
 impl Missions {
     /// Somebody talks, or a mission is on
     pub fn busy(&self) -> bool { self.talk.is_some() || self.retry.is_some() || self.run.is_some() || self.big.is_some() }
+    // for the big map
+    pub fn on(&self) -> bool { self.run.is_some() }
+    pub fn nav(&self) -> &Arc<Nav> { &self.nav }
+    /// Where the mission goes now, or its next giver
+    pub fn goal(&self) -> Option<[f64; 2]> { self.goal }
+    /// Who waits with a task, and where
+    pub fn waiting_at(&self) -> impl Iterator<Item = (&Mission, DVec3)> { self.posts.iter().filter(|_| self.run.is_none()).map(|p| (&*p.mission, p.at())) }
     // ---------- words
 
     fn say(&mut self, s: &mut Stage, show: &mut Show, l: &Said, t: f32) { show.sub = Some((l.0.clone(), l.1.clone())); self.sub = t; s.tune(Tune::Line); }

@@ -1,5 +1,6 @@
 //! Menus, settings and what is written over the picture while driving.
 
+use crate::atlas::Atlas;
 use crate::garage::Garage;
 use crate::car::{KINDS, Mine, Numbers, Paused, Ride};
 use crate::city::{Loading, Town};
@@ -62,7 +63,7 @@ enum Page { Main, Cars, Settings, Missions, Report, Update }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Volume, Blood, Bench, Update, Fetch, Stop }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Map, Leave, Quit, Quality, Scale, Full, Sync, Volume, Blood, Bench, Update, Fetch, Stop }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool }
@@ -193,6 +194,7 @@ struct Game<'w, 's> {
     store: ResMut<'w, Assets<Solid>>,
     chase: ResMut<'w, Chase>,
     at: Res<'w, At>,
+    atlas: ResMut<'w, Atlas>,
 }
 
 impl Game<'_, '_> {
@@ -275,6 +277,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Stop => newer.cancel(),
             Act::Back => { g.menu.page = Page::Main; bench.report = None; }
             Act::Resume => g.paused.0 = false,
+            Act::Map => { g.paused.0 = false; g.atlas.wish = true; }
             Act::Leave => g.leave(""),
             Act::Quit => { g.settings.save(); exit.write(AppExit::Success); }
             Act::Quality => { let q = Level::ALL[(g.settings.quality as usize + 1) % 4]; g.settings.quality = q; g.quality.0 = q; g.settings.save(); }
@@ -421,6 +424,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                         small(p, &format!("Do‘stlaringiz o‘yinni ro‘yxatda ko‘radi yoki shu manzilni yozadi: {}", if list.is_empty() { "tarmoq topilmadi".into() } else { list.join(", ") }));
                     }
                     button(p, Act::Resume, "Davom etish", None, true);
+                    button(p, Act::Map, "Xarita", Some("M".into()), false);
                     button(p, Act::Cars, "Mashinalarim", Some(car.clone()), false);
                     button(p, Act::Missions, "Missiyalar", Some(som(missions.money)), false);
                     button(p, Act::Settings, "Sozlamalar", None, false);
@@ -431,7 +435,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
                     small(p, "Missiyalar. E: gaplashish va harakat. X: missiyani to‘xtatish");
                     small(p, "Garaj. E: eshigi oldida ichkariga kirish. Mashina sotib olish va tyuning o‘sha yerda");
-                    small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
+                    small(p, "Sichqoncha: atrofga qarash. C: kamera. M: shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi. F3: tezlik ko‘rsatkichi");
                 }
                 Page::Main => {
                     let busy = *mode.get() == Mode::Joining;
@@ -552,7 +556,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover): (Res<Paus
 }
 
 /// Names over the heads of the others
-fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
+fn tags(mut commands: Commands, cover: Res<Cover>, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
     let (Some(face), Ok((camera, eye)), Ok(w)) = (face, camera.single(), w.single()) else { return };
     let mut without: Vec<Entity> = guests.iter().filter(|g| !g.1.name.is_empty()).map(|g| g.0).collect();
     for (e, tag, mut node, mut text, mut seen) in &mut tags {
@@ -560,7 +564,7 @@ fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera,
         without.retain(|x| *x != tag.0);
         let at = person.body.chest().as_vec3() + Vec3::Y * if person.body.in_car() { 1.1 } else { 1.05 };
         let far = eye.translation().distance(at);
-        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0);
+        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0 && !cover.0);
         *seen = if p.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         let Some(p) = p else { continue };
         node.left = px((p.x * 0.5 + 0.5) * w.width() / scale.0 - 100.0);

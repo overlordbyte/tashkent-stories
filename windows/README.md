@@ -7,7 +7,7 @@ Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa f
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M sxemani istalgan joyda koʻrish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M shahar xaritasi, undan Tab metro sxemasi. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -82,6 +82,19 @@ Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bil
 - Boshqa qismlar uchun: pul `missions::save::Save` da (`earn`, `spend`, keyin `write`). Suhbat paytida `Me.hold` qahramonni toʻxtatadi, `Chase.scene` kamerani oladi.
 - Tarmoqda har kim oʻz missiyasini oʻynaydi, missiya odamlari va mashinalari faqat uning oʻzida koʻrinadi.
 - Sinash: `--mission issiq-non` shu missiyadan boshlaydi, `--play` missiyalarni oʻzi oʻynaydi va jurnalga yozib boradi: `cargo run -- --alone --window 640x360 --quality 0 --mission ogrini-quv --play`. Nomlar: issiq-non, nahorgi-osh, poyezdga-ulgur, toy-torti, tungi-poyga, ogrini-quv, yashirin-kuzatuv.
+
+## Katta xarita
+
+M (yoki pauzadagi “Xarita” qatori) toʻliq ekran xaritani ochadi: koʻcha, bogʻ, suv, bino, metro, mashhur joylar, garajlar, topshiriq beruvchilar, doʻstlar, oʻz mashinangiz, soat va ob-havo. Sichqoncha bilan yoki W A S D bilan suriladi, gʻildirak kursor turgan joyga yaqinlashtiradi, chap tugma (yoki Enter) nuqta qoʻyadi va oladi, boʻsh joy oʻyinchiga qaytaradi, Tab metro sxemasiga oʻtadi. Yakka oʻyinda xarita ochiqligida vaqt toʻxtaydi, tarmoqda toʻxtamaydi. Garajda, suhbatda va oʻlganda ochilmaydi.
+
+- Kod `crates/game/src/atlas/` ichida: `data.rs` faylni ochadi, `sheet.rs` va `atlas.wesl` chizadi (koʻchalar har kattalikda aniq, chunki rasm emas, chiziq), `names.rs` nomlarga boʻsh joy topadi, `page.rs` yozuv va belgilar, `icons.rs` belgilar, `mod.rs` tugmalar, yoʻl va nuqta.
+- Nuqta `way::Way.mark` da turadi, kichik xarita va yoʻl koʻrsatkich oʻsha yerdan oladi. Shaharda u baland pushti nur, 15 m qolganda oʻzi oʻchadi. `Way.job` xaritada yashil yoʻl bilan koʻrinadi. Nuqta saqlanmaydi.
+- **Belgi qoʻshish:** istalgan entityga `atlas::Pin` qoʻying, entity yoʻqolsa belgi ham yoʻqoladi. `at: None` boʻlsa belgi entityning `Transform`i bilan yuradi:
+  `commands.spawn(Pin { name: "Non doʻkoni".into(), icon: Icon::Food, colour: Icon::Food.colour(), at: Some(Vec2::new(x, z)) })`
+  Yangi tur kerak boʻlsa `icons.rs` dagi `Icon`, `ALL` va `draw` ga qoʻshing, izohlar roʻyxatiga oʻzi tushadi. `blip: true` boʻlgan `marks::Mark` ham oʻzi koʻrinadi. Xaritani koddan ochish: `Atlas.wish = true`.
+- Ekranni yopadigan boshqa sahifa `ui::Cover` ni `tuning::Doors` dan keyin yozsin, aks holda garaj uni oʻchirib qoʻyadi.
+- `atlas/city.bin` ni `node windows/tools/atlas.mjs` yozadi (`three` kerak). Shahar kattalashsa, uni qayta ishga tushiring. Videoxotirada 8 MB atrofida joy oladi.
+- Sinash: `--map X,Z,KATTALIK` xarita ochiq holda boshlaydi (0.14 butun shahar, 6 eng yaqin), `--mark X,Z` nuqta bilan.
 
 ## Garaj
 
