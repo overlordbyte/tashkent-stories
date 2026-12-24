@@ -157,10 +157,15 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
     eye.0 = t.translation;
 }
 
-/// In a narrow place the camera may end up inside the player, who is not drawn then
-fn hide(c: Res<Chase>, me: Option<Res<Me>>, bench: Res<Bench>, mut people: Query<&mut Visibility, With<Person>>) {
-    let Some(mut v) = me.and_then(|me| people.get_mut(me.hero).ok()) else { return };
-    v.set_if_neq(if !c.in_car && !bench.on && c.post.is_empty() && c.reach < 0.55 { Visibility::Hidden } else { Visibility::Inherited });
+/// In a narrow place the camera may end up inside the player or somebody next to them, who is not drawn then
+fn hide(c: Res<Chase>, me: Option<Res<Me>>, bench: Res<Bench>, eye: Res<Eye>, mut people: Query<(Entity, &Person, &mut Visibility)>) {
+    let Some(me) = me else { return };
+    let on = !c.in_car && !bench.on && c.post.is_empty();
+    for (e, p, mut v) in &mut people {
+        let d = eye.0 - p.body.place.as_vec3();
+        let inside = d.xz().length() < 0.36 && d.y > -0.2 && d.y < 2.0 || e == me.hero && c.reach < 0.55;
+        v.set_if_neq(if on && inside { Visibility::Hidden } else { Visibility::Inherited });
+    }
 }
 
 impl Chase {
