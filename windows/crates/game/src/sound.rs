@@ -6,7 +6,7 @@ use crate::people::{Happened, People, body::Event, hero::Me};
 use crate::city::Eye;
 use crate::synth::{self, BLOCK, CarSynth, Low, Params, Voice};
 use crate::ui::{Mode, Settings};
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
 use shared::physics::Surface;
 use std::f32::consts::TAU;
@@ -146,12 +146,10 @@ struct Orders { cars: Vec<Heard>, crashes: Vec<(f32, f32)>, /// steps and the li
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Noise { Step, Thud, Open, Shut }
 
-#[derive(Asset, TypePath, Clone)]
 struct Mixer(Arc<Mutex<Orders>>);
 struct Playing { orders: Arc<Mutex<Orders>>, cars: Vec<Singer>, bank: Vec<Vec<f32>>, shots: Vec<(usize, f32, f32, f32, f32)>, echo: Vec<f32>, at: usize, block: [[f32; 2]; BLOCK], i: usize, volume: f32, loud: f32, turn: usize, step: usize }
 
-impl Decodable for Mixer {
-    type Decoder = Playing;
+impl Mixer {
     fn decoder(&self) -> Playing {
         let bank = [0.08, 0.16, 0.22, 0.42, 0.5, 0.58, 0.9, 1.0, 1.0].iter().enumerate().map(|(i, p)| crash(*p, i as u32 + 1)).chain((0..4).map(step)).chain((0..3).map(thud)).chain([door(true), door(false)]).collect();
         Playing { orders: self.0.clone(), cars: Vec::new(), bank, shots: Vec::new(), echo: vec![0.0; 16384], at: 0, block: [[0.0; 2]; BLOCK], i: BLOCK * 2, volume: 0.0, loud: 0.0, turn: 0, step: 0 }
@@ -233,8 +231,9 @@ pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         let orders = Arc::new(Mutex::new(Orders::default()));
-        app.add_audio_source::<Mixer>().insert_resource(Sound(orders.clone()))
-            .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Mixer>>| { commands.spawn(AudioPlayer(all.add(Mixer(orders.clone())))); })
+        let mixer = Mixer(orders.clone());
+        app.world_mut().get_resource_or_init::<crate::speaker::Speaker>().always(move || mixer.decoder());
+        app.insert_resource(Sound(orders))
             .add_systems(PostUpdate, listen.after(People::After));
     }
 }
