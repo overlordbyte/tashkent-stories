@@ -1,8 +1,8 @@
-// Choosing who you are: the "Personaj" tab of the pause menu with all 50 people of roster.js. A plugin for plugins.json.
+// Choosing who you are: the "Personaj" tab of the pause menu with all 51 people of roster.js. A plugin for plugins.json.
 // Kept in this browser; game.wardrobe is for whoever saves it in the account or shows it to other players:
 //   wardrobe.value -> { look: 'm7', hat: true }   wardrobe.set({ look, hat })   wardrobe.onChange((value, byPlayer) => ...) -> stop()
 import { PEOPLE, known, wearOf, who } from './roster.js';
-const KEY = 'toshkent-personaj', COLS = 10, ROWS = 5;
+const KEY = 'toshkent-personaj', COLS = 10, ROWS = 6;
 const CSS = `
 .wd{display:grid;grid-template-columns:minmax(200px,250px) minmax(0,1fr);gap:20px 32px;align-items:start}
 .wd-now{position:sticky;top:0;display:grid;gap:2px}.wd-now h3{margin:12px 0 2px;font-size:28px;color:#fff}.wd-now p{margin:0 0 14px;font-size:16px}

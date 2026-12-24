@@ -2,7 +2,7 @@
 // Metres, Y up, +Z forward, `position` is the point between the feet. No physics library.
 //   const c = createCharacter({ THREE, GLTFLoader, scene, city, base: './' }); await c.ready; c.cars = [car];
 // Crowd use: lods: [{ url, distance }], clone (SkeletonUtils.clone), gait: 'f' for the women's recordings; files are fetched once.
-// wear: any of 'doppi', 'iroqi' (coloured doppi), 'chopon', 'atlas'; the player's own character has a doppi unless wear is given.
+// wear: any of 'doppi', 'iroqi' (coloured doppi), 'andijon', 'chopon', 'atlas'; the player's own character has a doppi unless wear is given.
 //   c.step(dt, { x, z, gait: 'walk' | 'run' | 'sprint', jump })   x,z = where to go, world axes, length 0..1
 // look: an id from roster.js; c.change(look, { wear }) puts on another one while playing. child: true: nothing can hurt this person.
 // To use another model: pass model: 'my-model.glb' (any humanoid skeleton with Mixamo, Rocketbox or Unreal bone names).
@@ -23,7 +23,7 @@ const stances = new Map(), means = new Map(), lift = new Map();
 export const PACES = { walk: 1.4, run: 3.05, sprint: 6 }, HERO_PACES = { walk: 1.4, run: 4.7, sprint: 8 };
 const CAR = { width: 1.735, length: 4.48, height: 1.51 };
 
-export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './', model = null, lods = null, look = null, clone = null, gait = look ? gaitOf(look) : '', walks = null, height = look ? HEIGHT : null, sound = null, child = false, wear = look ? wearOf(look) : clone ? [] : ['doppi'] }) {
+export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './', model = null, lods = null, look = null, clone = null, gait = look ? gaitOf(look) : '', walks = null, height = look ? HEIGHT : null, sound = null, child = false, wear = look ? wearOf(look) : clone ? [] : wearOf('person') }) {
   if (look && !lods) lods = lodsOf(look);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), Q = () => new T.Quaternion(), X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
   const rx = (a) => Q().setFromAxisAngle(X, a), ry = (a) => Q().setFromAxisAngle(Y, a), rz = (a) => Q().setFromAxisAngle(Z, a);
@@ -64,7 +64,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   function build(json, bin, root) {
     mot = new Motion(T, json, bin); rig = new Rig(T, root, mot, height); I = rig.idx; if (clone) rig.meshes.forEach((m) => { if (m.skeleton.bones.length === rig.meshes[0].skeleton.bones.length) m.skeleton = rig.meshes[0].skeleton; }); lean.add(rig.holder); skin = woundable(T, rig.meshes); skin.uniforms.uUnit.value = 1;
     base0 = new Pose(T, rig.N); tmp = new Pose(T, rig.N); tmp2 = new Pose(T, rig.N); tmp3 = new Pose(T, rig.N); snap = new Pose(T, rig.N); rag = new Ragdoll(T, rig, city); for (const m of ready0) mot.add(...m); flights();
-    clothe(rig.meshes, lods ? ['doppi', 'iroqi'] : wear, lods?.at(-1).url); c.rig = rig; c.motion = mot; c.ragdoll = rag; c.skin = skin; ready = true; locomotion(rig.pose, 0); finish(0); rig.apply();
+    clothe(rig.meshes, lods ? ['doppi', 'iroqi', 'andijon'] : wear, lods?.at(-1).url); c.rig = rig; c.motion = mot; c.ragdoll = rag; c.skin = skin; ready = true; locomotion(rig.pose, 0); finish(0); rig.apply();
   }
   c.updateDetail = (camera) => { const d = camera.position.distanceTo(object.position); let k = 0; lod.forEach((l, i) => { if (d >= l.d) k = i; }); if (clone && d > 14) { const e = camera.matrixWorld.elements, o = camera.position, q = object.position; if ((o.x - q.x) * e[8] + (o.y - q.y) * e[9] + (o.z - q.z) * e[10] < d * 0.36) k = -1; } if (clone) worn.forEach((m) => { m.visible = k >= 0; }); lod.forEach((l, i) => l.m.forEach((m) => { m.visible = i === k; })); c.lod = k; c.distance = d; };
 

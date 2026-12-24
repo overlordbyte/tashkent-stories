@@ -1,5 +1,5 @@
 // Uzbek clothes for any of the people: doppi (skullcap), chopon (quilted robe with a belbog'), atlas (ikat dress).
-//   const w = dress(THREE, { rig, meshes, wear: ['doppi', 'chopon'], seed }); meshes: skinned meshes of one file, already on the rig.
+//   const w = dress(THREE, { rig, meshes, wear: ['doppi', 'chopon'], seed }); meshes: skinned meshes of one file, already on the rig. wear 'andijon': the black and white cap of Andijon.
 // Everything is cut from the body it is worn on, in the bind pose, and moves with the same skeleton. Patterns are drawn here, no image files.
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
 const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
@@ -12,8 +12,29 @@ function almond(g, s) {
   g.beginPath(); g.moveTo(0, s); g.bezierCurveTo(s * 0.75, s * 0.75, s * 0.62, -s * 0.15, s * 0.16, -s * 0.55); g.bezierCurveTo(-s * 0.02, -s * 0.74, -s * 0.3, -s * 0.86, -s * 0.46, -s * 0.66); g.bezierCurveTo(-s * 0.28, -s * 0.66, -s * 0.2, -s * 0.5, -s * 0.3, -s * 0.28); g.bezierCurveTo(-s * 0.62, s * 0.2, -s * 0.62, s * 0.8, 0, s); g.closePath();
 }
 // one picture: the top half is the crown seen from above, the lower half the band all the way round
-const DOPPI = { doppi: ['#0d1013', '#f3f1ea'], iroqi: ['#5b1024', '#e9c65a'] };
+// Andijon doppi: a big almond in every quarter of the crown, its long tail bent round, two rings inside, small flowers beside it;
+// round the band wide and narrow arches in turn, a plain ribbed edge below. Drawn from scratch.
+function andijon(g) {
+  const W = '#eceae4', B = '#0b0c0e', ring = (x, y, r, w) => { g.lineWidth = w; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); };
+  const at = (t) => { const k = 1 - t, P = [[-58, -34], [18, -118], [112, -30], [74, 74]]; return [0, 1].map((i) => k * k * k * P[0][i] + 3 * k * k * t * P[1][i] + 3 * k * t * t * P[2][i] + t * t * t * P[3][i]); };
+  const body = (grow) => { const L = [], Q = []; for (let i = 0; i <= 30; i++) { const t = i / 30, [x, y] = at(t), [a, b] = at(Math.min(1, t + 0.01)), [c, d] = at(Math.max(0, t - 0.01)), l = Math.hypot(a - c, b - d) || 1, w = Math.max(0, (33 * Math.sqrt(Math.max(0, 1 - t)) * (1 - 0.45 * t)) + grow * (1 - t * 0.55)); L.push([x - (b - d) / l * w, y + (a - c) / l * w]); Q.unshift([x + (b - d) / l * w, y - (a - c) / l * w]); }
+    const [hx, hy] = at(0), r = 33 + grow, a0 = Math.atan2(L[0][1] - hy, L[0][0] - hx); g.beginPath(); g.moveTo(...L[0]); L.forEach((q) => g.lineTo(...q)); Q.forEach((q) => g.lineTo(...q)); g.arc(hx, hy, Math.max(1, r), a0 + Math.PI, a0, true); g.closePath(); };
+  g.fillStyle = B; g.fillRect(0, 0, 1024, 1024); g.lineJoin = g.lineCap = 'round';
+  for (let i = 0; i < 4; i++) { g.save(); g.translate(256, 256); g.rotate(i * TAU / 4); g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -250); g.stroke(); g.rotate(TAU / 8); g.translate(-6, -136); g.scale(1.16, 1.16);
+    g.strokeStyle = g.fillStyle = W; body(4); g.fill(); g.fillStyle = B; body(-2); g.fill(); g.fillStyle = W; body(-7); g.fill(); g.fillStyle = B; body(-12); g.fill(); // white lines one inside the other
+    g.fillStyle = W; const [ex, ey] = at(0.02), [fx, fy] = at(0.33); for (const [x, y, r] of [[ex, ey, 14], [fx, fy, 11]]) { ring(x, y, r, 3); ring(x, y, r * 0.58, 2.6); g.beginPath(); g.arc(x, y, r * 0.22, 0, TAU); g.fill(); } g.lineWidth = 2.6; for (const t of [0.14, 0.185, 0.23]) { const [x, y] = at(t); g.beginPath(); g.moveTo(x - 6, y - 12); g.lineTo(x + 6, y + 12); g.stroke(); }
+    for (const [x, y, r] of [[-14, 34, 7], [30, 8, 5], [-52, 46, 4], [8, 74, 4]]) { if (r < 6) { ring(x, y, r, 2.4); continue; } for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(x + Math.cos(k * TAU / 6) * r, y + Math.sin(k * TAU / 6) * r, 2.6, 0, TAU); g.fill(); } }
+    g.restore(); }
+  // the band: 1 unit across = 3.1 units up on this sheet, so that a circle stays a circle on the cap
+  g.save(); g.translate(0, 930); g.scale(1, 3.1); const arch = (x, w, h, l) => { const r = Math.min(w, h * 0.62); g.lineWidth = l; g.beginPath(); g.moveTo(x - w, 0); g.lineTo(x - w, -h + r); g.arcTo(x - w, -h, x - w + r, -h, r); g.lineTo(x + w - r, -h); g.arcTo(x + w, -h, x + w, -h + r, r); g.lineTo(x + w, 0); g.stroke(); };
+  g.strokeStyle = g.fillStyle = W; for (let i = 0; i < 8; i++) { const x = i * 128 + 42, y = i * 128 + 107; arch(x, 38, 46, 3); arch(x, 32, 40, 2.4); arch(x, 26, 34, 2.4); g.lineWidth = 2; for (const q of [-9, -17]) { g.beginPath(); g.ellipse(x, q, 17, 3.2, 0, 0, TAU); g.stroke(); } ring(x, -26, 3.4, 2); arch(y, 17, 30, 3); arch(y, 11.5, 24, 2.2); ring(y, -10, 5, 2.2); g.beginPath(); g.arc(y, -10, 1.8, 0, TAU); g.fill(); g.beginPath(); g.arc(y, -39, 2.2, 0, TAU); g.fill(); }
+  g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, 1.5); g.lineTo(1024, 1.5); g.stroke(); g.restore();
+  g.fillStyle = '#121316'; g.fillRect(0, 944, 1024, 80); g.fillStyle = 'rgba(255,255,255,.07)'; for (let x = 0; x < 1024; x += 5) g.fillRect(x, 944, 2, 80);
+  for (let i = 0; i < 26000; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.07)'; g.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); }
+}
+const DOPPI = { andijon: ['#0b0c0e', '#eceae4'], doppi: ['#0d1013', '#f3f1ea'], iroqi: ['#5b1024', '#e9c65a'] };
 const doppiMap = (T, kind) => once('doppi' + kind, () => texture(T, canvas(1024, 1024, (g) => {
+  if (kind === 'andijon') return andijon(g);
   const [cloth, thread] = DOPPI[kind], colours = ['#e9c65a', '#2f8f5b', '#e8e2d2', '#c9345a', '#3f7fc4']; g.fillStyle = cloth; g.fillRect(0, 0, 1024, 1024); g.strokeStyle = g.fillStyle = thread; g.lineJoin = g.lineCap = 'round';
   for (let i = 0; i < 4; i++) { g.save(); g.translate(256, 256); g.rotate(i * TAU / 4); // four quarters
     g.lineWidth = 3; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -250); g.stroke(); g.globalAlpha = 1; g.rotate(TAU / 8); g.translate(0, -128);
@@ -55,18 +76,18 @@ const put = (T, B, rows, extra = {}) => { // rows: [position, weights, uv | vec4
   g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('skinIndex', new T.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4)); for (const [k, size] of Object.entries(extra)) { const a = new Float32Array(n * size); rows.forEach((r, i) => a.set(r[k], i * size)); g.setAttribute(k, new T.BufferAttribute(a, size)); } return g; };
 
 // ---------- doppi
-function doppi(T, B) {
+function doppi(T, B, tall = false) { // tall: the Andijon one, higher and with four sharp folds
   const skull = B.pts.filter((q) => q.main === 'head' && !q.mask), top = Math.max(...skull.map((q) => q.p.y)), hair = Math.max(top, ...B.pts.filter((q) => q.main === 'head' && q.mask && q.p.y < top + 0.04).map((q) => q.p.y)), crown = skull.filter((q) => q.p.y > top - 0.1), zs = crown.map((q) => q.p.z), cz = (Math.min(...zs) + Math.max(...zs)) / 2 - 0.004, tilt = 0.17, low = top - 0.066, C = new T.Vector3(0, low, cz);
   const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(1), -tilt), up = new T.Vector3(0, 1).applyQuaternion(q), qi = q.clone().invert(), N = 48, R = new Array(N).fill(0.07);
   for (const s of skull) { const l = s.p.clone().sub(C).applyQuaternion(qi); if (l.y < -0.012 || l.y > 0.05) continue; const r = Math.hypot(l.x, l.z), a = (Math.atan2(l.x, l.z) / TAU + 1) % 1 * N; for (let k = -4; k <= 4; k++) { const j = (Math.floor(a) + k + N) % N; R[j] = Math.max(R[j], r * Math.cos(k * TAU / N * 0.6)); } }
   for (let k = 0; k < 5; k++) { const S = R.slice(); for (let i = 0; i < N; i++) R[i] = (S[(i + N - 1) % N] + 2 * S[i] + S[(i + 1) % N]) / 4; } const wide = R.reduce((a, b) => a + b) / N; if (wide > 0.093) for (let i = 0; i < N; i++) R[i] *= 0.093 / wide; // thick hair: the cap presses it down
   const pad = 0.006 + clamp(hair - top, 0, 0.012) * 0.5, mean = R.reduce((a, b) => a + b) / N + pad;
-  const h = 0.052 + clamp(hair - top, 0, 0.012), rows = [], ix = [], w = [[B.slot('head'), 1], [0, 0], [0, 0], [0, 0]], point = (l, u, v) => rows.push({ p: l.applyQuaternion(q).add(C), w, uv: [u, v] });
-  const square = (a) => { const c = Math.abs(Math.cos(a * 2)); return mix(1.045, 0.965, c); }; // four soft corners
+  const h = (tall ? 0.056 : 0.052) + clamp(hair - top, 0, 0.012), rows = [], ix = [], w = [[B.slot('head'), 1], [0, 0], [0, 0], [0, 0]], point = (l, u, v) => rows.push({ p: l.applyQuaternion(q).add(C), w, uv: [u, v] });
+  const square = (a) => { const c = Math.abs(Math.cos(a * 2)); return tall ? mix(0.95, 1.075, c ** 1.6) : mix(1.045, 0.965, c); }; // four soft corners
   // band, leaning in a little, then the four ridges of the crown
   const rad = (i, y) => { const r = R[i % N] + pad, t = clamp(y / h); return mix(r, mix(r, mean, 0.5) * square(i / N * TAU), ss(0, 1, t)) * (1 - 0.055 * t); };
   for (let j = 0; j <= 4; j++) for (let i = 0; i <= N; i++) { const a = i / N * TAU, y = j / 4 * h, r = rad(i, y); point(new T.Vector3(Math.sin(a) * r, y, Math.cos(a) * r), i / N, 0.03 + 0.28 * j / 4); }
-  const base = rows.length, K = 7; for (let j = 0; j <= K; j++) for (let i = 0; i <= N; i++) { const a = i / N * TAU, t = j / K, r = rad(i, h) * (1 - t), ridge = Math.abs(Math.cos(a * 2)), y = h + 0.03 * Math.sin(t * Math.PI / 2) * mix(0.72 + 0.28 * t, 1, ridge) - 0.002 * (1 - t); point(new T.Vector3(Math.sin(a) * r, y, Math.cos(a) * r), 0.25 + Math.sin(a) * 0.245 * (1 - t), 0.75 - Math.cos(a) * 0.245 * (1 - t)); }
+  const base = rows.length, K = 7; for (let j = 0; j <= K; j++) for (let i = 0; i <= N; i++) { const a = i / N * TAU, t = j / K, r = rad(i, h) * (1 - t), ridge = Math.abs(Math.cos(a * 2)) ** (tall ? 2.5 : 1), y = h + (tall ? 0.04 : 0.03) * Math.sin(t * Math.PI / 2) * mix((tall ? 0.6 : 0.72) + (tall ? 0.4 : 0.28) * t, 1, ridge) - 0.002 * (1 - t); point(new T.Vector3(Math.sin(a) * r, y, Math.cos(a) * r), 0.25 + Math.sin(a) * 0.245 * (1 - t), 0.75 - Math.cos(a) * 0.245 * (1 - t)); }
   const grid = (o, n, m) => { for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const a = o + j * (n + 1) + i, b = a + n + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); } }; grid(0, N, 4); grid(base, N, K);
   const g = put(T, B, rows, { uv: 2 }); g.setIndex(ix); g.computeVertexNormals();
   // everything of the head above this plane is under the cap: hair must not stick out through it
@@ -113,7 +134,7 @@ float trim=min(e,vQ.w>.1?vO.y-uCut.z:1.);if(trim<.02)diffuseColor.rgb=mix(vec3(.
 export function dress(T, { rig, meshes, wear, key = null, seed = Math.random() }) {
   const out = { meshes: [], plane: null }, sk = meshes[0].skeleton; let B = null; const body = () => (B ||= read(T, rig, meshes)), keep = (k, f) => (key ? once(key + k, f) : f());
   const add = (g, mat) => { const m = new T.SkinnedMesh(g, mat); m.bind(sk, new T.Matrix4()); m.bindMode = 'attached'; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.wear = true; rig.holder.add(m); out.meshes.push(m); return m; };
-  const cap = wear.find((w) => w === 'doppi' || w === 'iroqi'); if (cap) { const d = keep('doppi', () => doppi(T, body())); add(d.g, new T.MeshStandardMaterial({ map: doppiMap(T, cap), roughness: 0.82, side: T.DoubleSide })); out.plane = d.plane; }
+  const cap = wear.find((w) => w in DOPPI); if (cap) { const d = keep(cap === 'andijon' ? cap : 'doppi', () => doppi(T, body(), cap === 'andijon')); add(d.g, new T.MeshStandardMaterial({ map: doppiMap(T, cap), roughness: 0.82, side: T.DoubleSide })); out.plane = d.plane; }
   for (const kind of ['chopon', 'atlas']) if (wear.includes(kind)) { const r = keep(kind, () => ({ ...robe(T, body(), kind), inv: body().inv })), open = kind === 'chopon', L = open ? STRIPE : IKAT, k = Math.floor(seed * 997) % L.length; add(r.g, cloth(T, open ? robeMap(T, k) : ikatMap(T, k), r.cut, open, r.inv)); if (r.belt) add(r.belt, new T.MeshStandardMaterial({ map: beltMap(T), roughness: 0.75, side: T.DoubleSide })); }
   return out;
 }

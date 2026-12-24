@@ -5,11 +5,11 @@ import { createPlates, plateOf } from './plates.js';
 const SCOOTER = { wheelbase: 1.3, halfTrack: 0, wheel: { radius: 0.235 }, size: { length: 1.89, width: 0.73, height: 1.65 }, mass: 205, bodyCentre: -0.03 }, SCOOTER_PLATE = { rear: [0, 0.56, -0.90, 0.25] };
 // The order is part of the messages between players (multiplayer/share.js): only add at the end.
 export const TYPES = {
-  // share: how common; core: always among the traffic, the others take turns (CAST in traffic.js); most: how many at once; company: number plate of a firm.
+  // plain: the colour in the model's picture is taken out, so that it can have any paint. share: how common; core: always among the traffic, the others take turns (CAST in traffic.js); most: how many at once; company: number plate of a firm.
   // Size, wheels, weight, seat and places of the plates come from car/physics.js and car/catalog.js
   cobalt: { spec: 'COBALT', core: true, plates: { front: [0, 0.43, 2.2, 0], rear: [0, 0.475, -2.212, 0] }, share: 34, paints: ['#e9e9e6', '#e9e9e6', '#dfe0de', '#8f9396', '#3a3d40', '#14161a', '#7a1f1f', '#24415f'], seat: [0.33, 0.47, -0.12], credit: { title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7' } },
   nexia: { spec: 'NEXIA', core: true, plates: { front: [0, 0.42, 2.192, 0], rear: [0, 0.655, -2.334, 0] }, share: 38, paints: ['#e6e6e2', '#e6e6e2', '#c9ccce', '#9aa0a4', '#2d3033', '#5b1f22', '#27405a', '#6d7a5e'], seat: [0.34, 0.44, -0.12] },
-  tico: { spec: 'TICO', plates: { front: [0, 0.38, 1.712, 0], rear: [0, 0.565, -1.505, 0.2] }, share: 16, paints: ['#ffffff', '#ffffff', '#c8d4dc', '#d8c27a', '#a33a32', '#4d7a68'], seat: [0.3, 0.42, -0.1] },
+  tico: { spec: 'TICO', plates: { front: [0, 0.38, 1.712, 0], rear: [0, 0.565, -1.505, 0.2] }, share: 16, plain: true, paints: ['#ffffff', '#ffffff', '#c8d4dc', '#d8c27a', '#a33a32', '#4d7a68'], seat: [0.3, 0.42, -0.1] },
   // couriers on scooters (courier/): `two` = two wheels, `most` = how many at once. In their files the rider is a node of his own.
   kuryer1: { data: SCOOTER, core: true, plates: SCOOTER_PLATE, share: 8, most: 2, two: true, brand: 1, paints: ['#ffffff', '#ffffff', '#d8dcdf', '#2b2f35'], seat: [0, 0.745, -0.3] },
   kuryer2: { data: SCOOTER, core: true, plates: SCOOTER_PLATE, share: 8, most: 2, two: true, brand: 2, paints: ['#ffffff', '#ffffff', '#d8dcdf', '#2b2f35'], seat: [0, 0.745, -0.3] },
@@ -35,6 +35,14 @@ export const TYPES = {
   arslon: { share: 1.6, most: 1, paints: ['#c4511d', '#d9a514', '#101214', '#1f3f73'] },
   burgut: { share: 1, most: 1, paints: ['#c01818', '#e0b010', '#e8e8e6', '#1f5f3f'] },
 };
+// Colours as on the streets of Tashkent: about two of three cars are white, then black, grey and silver; a coloured one now and then.
+const STREET = [[64, ['#ececea', '#f1f1ee', '#e4e4e0']], [77, ['#121417', '#1a1c1f']], [87, ['#4c5358', '#3a3d40', '#6f757a']], [96, ['#c9ccce', '#a9adb0']]];
+const bright = (c) => { const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return Math.max(...v) - Math.min(...v) > 24; };
+/** A body colour for a new vehicle. Buses, scooters, lorries and sports cars keep to their own list. */
+export function paintOf(type) {
+  const T = TYPES[type], any = (a) => a[(Math.random() * a.length) | 0]; if (T.bus || T.two || T.big || T.share < 2) return any(T.paints);
+  const r = Math.random() * 100, own = T.paints.filter(bright); return any((STREET.find(([to]) => r < to) || [0, own.length ? own : STREET[0][1]])[1]);
+}
 const KIND = { paint: 1, head: 2, lamps: 5, tailL: 3, tailR: 3, brake: 3, lampsR: 3, redlens: 3, orange: 4 }, GLASS = /^(glass|lens|redlens)$/, FAR = 36;
 
 export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, cars = {}, shadows = true, types = Object.keys(TYPES) }) {
@@ -64,14 +72,15 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, cars = {
     if (!map?.image) return null; let d = pics.get(map); if (!d) { const im = map.image, w = Math.min(256, im.width), h = Math.min(256, im.height), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); pics.set(map, (d = { w, h, p: g.getImageData(0, 0, w, h).data })); }
     const f = (v) => v - Math.floor(v), lin = (v) => { v /= 255; return v < 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return (u, v) => { const x = Math.min(d.w - 1, (f(u) * d.w) | 0), y = Math.min(d.h - 1, (f(map.flipY ? 1 - v : v) * d.h) | 0), i = (y * d.w + x) * 4; return [lin(d.p[i]), lin(d.p[i + 1]), lin(d.p[i + 2])]; };
   }
-  async function pack(list, far, out = null) { // meshes -> {solid, glass} geometry in car space; with pauses, so that no picture has to wait
+  async function pack(list, far, out = null, plain = false) { // meshes -> {solid, glass} geometry in car space; with pauses, so that no picture has to wait
     const make = () => ({ p: [], n: [], c: [], a: [], i: [] }); out ||= { solid: make(), glass: make() }; const v = new THREE.Vector3(), N = new THREE.Matrix3(); let t0 = performance.now();
     for (const o of list) { if (performance.now() - t0 > 3) { await breath(); t0 = performance.now(); }
       const g = o.geometry, m = o.material, name = m.name, isGlass = GLASS.test(name) && !far, b = isGlass ? out.glass : out.solid; if (far && name === 'lens') continue;
       const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, tex = uv && sampler(m.map), kind = KIND[name] || 0, met = m.metalness ?? 0, col = [m.color.r, m.color.g, m.color.b], white = kind === 1 && !tex, base = b.p.length / 3, ix = g.index.array; N.getNormalMatrix(o.matrixWorld);
       const put = (i, tint) => { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); b.p.push(v.x, v.y, v.z); const z = v.z; v.fromBufferAttribute(nor, i).applyMatrix3(N).normalize(); b.n.push(v.x, v.y, v.z); const c = tint || (white ? [1, 1, 1] : col); b.c.push(c[0], c[1], c[2], isGlass ? m.opacity : 1); b.a.push(kind === 5 ? (z < 0 ? 3 : 2) : kind, name === 'paint' ? Math.min(m.roughness, 0.36) : m.roughness, name === 'paint' ? 0.2 : name === 'chrome' ? 0.9 : Math.min(met, 0.9)); };
-      if (tex) { // one colour per triangle, so that small painted details keep clean edges
+      if (tex) { const from = b.c.length; // one colour per triangle, so that small painted details keep clean edges
         for (let k = 0; k < ix.length; k += 3) { const q = [ix[k], ix[k + 1], ix[k + 2]], w = q.map((i) => [uv.getX(i), uv.getY(i)]), mix = [0, 0, 0]; for (const [r, s, t] of [[.34, .33, .33], [.7, .15, .15], [.15, .7, .15], [.15, .15, .7]]) tex(w[0][0] * r + w[1][0] * s + w[2][0] * t, w[0][1] * r + w[1][1] * s + w[2][1] * t).forEach((e, j) => (mix[j] += e / 4 * col[j])); const at = b.p.length / 3; q.forEach((i) => put(i, mix)); b.i.push(at, at + 1, at + 2); }
+        if (plain && kind === 1) { const c = b.c, luma = (i) => 0.21 * c[i] + 0.72 * c[i + 1] + 0.07 * c[i + 2], all = []; for (let i = from; i < c.length; i += 4) all.push(luma(i)); const top = all.sort((x, y) => x - y)[(all.length * 0.6) | 0] || 1; for (let i = from; i < c.length; i += 4) c[i] = c[i + 1] = c[i + 2] = Math.min(1, Math.max(0.55, luma(i) / top)); }
       } else { for (let i = 0; i < pos.count; i++) put(i); for (const i of ix) b.i.push(base + i); }
     }
     return out;
@@ -98,7 +107,7 @@ export function createFleet({ THREE, GLTFLoader, scene, carBase, specs, cars = {
     const still = far && !T.two; // far away the wheels are part of the body: one draw call for each kind of vehicle
     if (still) for (const [i, k] of ['wheel', 'wheel', 'wheelR', 'wheelR'].entries()) { const s = models[name].spec, left = i % 2 === 0, from = parts[k].length ? parts[k] : parts.wheel, c = middle(from), t = i < 2 ? s.halfTrack : s.halfTrackRear || s.halfTrack, at = new THREE.Matrix4().makeRotationY(left ? Math.PI : 0).setPosition(left ? t : -t, s.wheel.radius, (i < 2 ? 1 : -1) * s.wheelbase / 2).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)); for (const o of from) parts.body.push({ geometry: o.geometry, material: o.material, matrixWorld: at.clone().multiply(o.matrixWorld) }); }
     const hub = async (list) => { if (!list.length) return null; const c = middle(list); list.forEach((o) => { o.matrixWorld = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z).multiply(o.matrixWorld); }); return (await pack(list, true)).solid; };
-    const body = await pack(parts.body, far); if (parts.rider.length) { const from = body.solid.p.length / 3; await pack(parts.rider, far, body); body.solid.figure = [from, body.solid.p.length / 3]; } else if (!far) person(body.solid, T.seat, T.bus);
+    const body = await pack(parts.body, far, null, T.plain); if (parts.rider.length) { const from = body.solid.p.length / 3; await pack(parts.rider, far, body); body.solid.figure = [from, body.solid.p.length / 3]; } else if (!far) person(body.solid, T.seat, T.bus);
     const w = still ? null : geometry(await hub(parts.wheel)), wr = !still && parts.wheelR.length ? geometry(await hub(parts.wheelR)) : null; if (gone) return; const n = far ? max : 28; await breath();
     models[name].lod[lod] = { solid: batch(geometry(body.solid), solid, n, true), glass: batch(geometry(body.glass), glass, n), wheel: batch(w, solid, n * 4, !far), wheelR: batch(wr, solid, n * 2, !far) };
     root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const t of Object.values(o.material)) if (t?.isTexture) { pics.delete(t); t.dispose(); t.image?.close?.(); } o.material.dispose(); } });

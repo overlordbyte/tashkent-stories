@@ -1,7 +1,7 @@
-// Everybody there is a model for. 50 grown-ups a player can be (all the same height, on the same skeleton) and four children for the street.
-// [id, name, m/f, age, what they wear, hat]   hat: has their own headgear, so no doppi. Files: people/<id>.lod0|1|2.glb, the first one is person.*.
+// Everybody there is a model for. 51 grown-ups a player can be (all the same height, on the same skeleton) and four children for the street.
+// [id, name, m/f, age, what they wear, hat]   hat: has their own headgear, so no doppi. Files: people/<id>.lod0|1|2.glb, the first one, the player until they choose, is person.*.
 const LIST = [
-  ['person', 'Sardor', 'm', 22, 'Futbolka va shorti'], ['m1', 'Gʻofur ota', 'm', 62, 'Pidjak'], ['m2', 'Toʻlqin', 'm', 52, 'Nimcha'], ['m3', 'Jasur', 'm', 30, 'Kulrang kurtka'], ['m4', 'Rustam', 'm', 44, 'Koʻylak va shim'],
+  ['person', 'Abduraxmon', 'm', 23, 'Och jigarrang kurtka'], ['m31', 'Sardor', 'm', 22, 'Futbolka va shorti'], ['m1', 'Gʻofur ota', 'm', 62, 'Pidjak'], ['m2', 'Toʻlqin', 'm', 52, 'Nimcha'], ['m3', 'Jasur', 'm', 30, 'Kulrang kurtka'], ['m4', 'Rustam', 'm', 44, 'Koʻylak va shim'],
   ['m5', 'Otabek', 'm', 27, 'Sviter'], ['m6', 'Marlon', 'm', 25, 'Kapyushonli kurtka'], ['m7', 'Temur', 'm', 24, 'Qizil koʻylak'], ['m8', 'Bekzod', 'm', 26, 'Havorang koʻylak'], ['m9', 'Artur', 'm', 28, 'Qora futbolka'],
   ['m10', 'Javohir', 'm', 21, 'Sport kurtka'], ['m11', 'Sherzod', 'm', 33, 'Qora koʻylak va jinsi'], ['m12', 'Devid', 'm', 29, 'Jinsi kurtka'], ['m13', 'Ulugʻbek', 'm', 48, 'Rombli jilet'], ['m14', 'Karim', 'm', 31, 'Oq uzun koʻylak va doʻppi', 1],
   ['m15', 'Denis', 'm', 23, 'Koʻk futbolka'], ['m16', 'Aziz', 'm', 24, 'Kepka va xudi', 1], ['m17', 'Kris', 'm', 26, 'Kapyushon', 1], ['m18', 'Farruh', 'm', 35, 'Jigarrang xudi'], ['m19', 'Diyor', 'm', 32, 'Qora kostyum'],
@@ -18,11 +18,12 @@ export const PEOPLE = LIST.map(([id, name, sex, age, about, hat]) => ({ id, name
 export const KIDS = [{ id: 'k1', sex: 'f', height: 1.36 }, { id: 'k2', sex: 'f', height: 1.3 }, { id: 'k3', sex: 'm', height: 1.4 }, { id: 'k4', sex: 'm', height: 1.26 }];
 /** All players are this tall, so that one set of hit areas fits everybody. */
 export const HEIGHT = 1.78;
+// 'person' stands for "nobody chosen" everywhere (saved games, other players), so he is never in the street.
 const by = new Map(PEOPLE.map((p) => [p.id, p]));
 export const known = (id) => by.has(id), who = (id) => by.get(id) || by.get('person');
 export const gaitOf = (id) => (who(id).sex === 'f' ? 'f' : '');
 /** What somebody wears on top: men without a hat of their own a doppi. */
-export const wearOf = (id, hat = true) => { const p = who(id); return !hat || p.hat ? [] : p.sex === 'f' ? ['iroqi'] : ['doppi']; };
+export const wearOf = (id, hat = true) => { const p = who(id); return !hat || p.hat ? [] : p.sex === 'f' ? ['iroqi'] : [id === 'person' ? 'andijon' : 'doppi']; };
 const path = (id) => (id === 'person' ? 'person' : `people/${known(id) || /^k\d$/.test(id) ? id : 'm1'}`);
 export const lodsOf = (id) => [[0, 0], [1, 14], [2, 45]].map(([n, distance]) => ({ url: `${path(id)}.lod${n}.glb`, distance }));
 /** The two light ones, for people who are not the player. */

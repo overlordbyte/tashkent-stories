@@ -13,6 +13,7 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | Skuter “Chumoli”, kuryerlar va yetkazish qutilari | shu oʻyin uchun chizilgan, `public/city/courier/`, `public/city/car/` | oʻyinning oʻzi bilan bir xil |
 | [Tashkent Tower 2.0](https://sketchfab.com/3d-models/tashkent-tower-20-with-texture-ae10501c06404ee6b6a154dcb96186fd) | nuraliblender (Sketchfab) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Qahramon, 50 personaj, koʻchadagi odamlar va bolalar, yurish va yugurish: [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT, matni `public/city/character/CREDITS.txt` da |
+| Bosh qahramon "Abduraxmon": boshi Male_Adult_10, tanasi Male_Adult_12 ([Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)), shakli va boʻyogʻi shu oʻyin uchun qoʻlda oʻzgartirilgan; Andijon doʻppisi naqshi oʻzimizniki | Microsoft | MIT, matni `public/city/character/CREDITS.txt` da |
 | Turish va sakrash harakatlari: [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), NSF EIA-0196217 mablagʻi bilan yaratilgan | Carnegie Mellon University | erkin foydalanish |
 | Jang harakatlari: [Universal Animation Library](https://quaternius.com) | Quaternius | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | 49 ta transport vositasi (15 tur) va ikki tirkama | shu oʻyin uchun Blenderda chizilgan, `public/city/car/catalog.js` | oʻyinning oʻzi bilan bir xil |

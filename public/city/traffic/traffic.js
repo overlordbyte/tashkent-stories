@@ -1,7 +1,7 @@
 // Self-driving street traffic. Vehicles exist only near the player: they appear out of sight, follow lanes, keep distance,
 // obey lights and right of way, brake for people and cars, go round obstacles, and become loose bodies when they are hit.
 import { createNetwork, at, project } from './network.js';
-import { createFleet, TYPES } from './fleet.js';
+import { createFleet, paintOf, TYPES } from './fleet.js';
 import { createLights } from './lights.js';
 import { createTrafficSound } from './sound.js';
 import { collideCars } from './contact.js';
@@ -38,7 +38,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
   function make(type, l, s, speed) { // l null: a guest, moved by show()
     const spec = fleet.spec(type), T = { ...catalog[type], ...TYPES[type] }, object = new THREE.Object3D(), wb = spec.wheelbase, mid = spec.bodyCentre || 0;
     const v = { id: ++ids, gid: (Math.random() * 0xffffffff) >>> 0 || 1, traffic: true, big: !!(T.bus || T.big), locked: true, type, spec, bus: !!T.bus, name: type, object, position: object.position, velocity: new V3(), heading: 0, speed, accel: 0, size: spec.size, mass: spec.mass, centre: mid, seat: new V3(...T.seat), wb, nose: spec.size.length / 2 + mid - wb / 2,
-      paint: new THREE.Color(T.paints[(Math.random() * T.paints.length) | 0]), color: '', lamp: [0, 0, 0, 0], chassis: new THREE.Matrix4(), roll: Math.random() * 6, wheelTurn: 0, drop: [0, 0, 0, 0], path: [l], s, next: null, side: { from: 0, to: 0, len: 1, hold: null, done: 0 }, front: [0, 0, 0], rear: [0, 0, 0],
+      paint: new THREE.Color(paintOf(type)), color: '', lamp: [0, 0, 0, 0], chassis: new THREE.Matrix4(), roll: Math.random() * 6, wheelTurn: 0, drop: [0, 0, 0, 0], path: [l], s, next: null, side: { from: 0, to: 0, len: 1, hold: null, done: 0 }, front: [0, 0, 0], rear: [0, 0, 0],
       temper: T.bus || T.big ? rnd(0.72, 0.86) : rnd(0.8, 1.12), pull: T.bus || T.big ? 1.1 : rnd(1.5, 2.3), headway: T.bus || T.big ? 1.7 : rnd(1, 1.6), ahead: [], think: Math.random() * 0.1, lead: null, stop: 1e9, hold: '', wait: 0, stuck: 0, limit: 99, ignore: null, ignoreT: 0, honkT: rnd(2.5, 5), dwell: 0, served: -1, pitch: 0, lean: 0, spin: 0,
       two: !!T.two, brand: T.brand || 0, riding: true, down: false, fell: 0, hug: 0, errand: null, onThrow: null,
       onRails: true, stalled: false, health: 100, blow: new specs.Blow(), burning: false, wrecked: false, burn: 0, fierce: 0, rest: 0, seen: false, eyeDist: 99, own: null, struck: (...a) => { if (mine(v)) struck(v, ...a); }, shove: (x, z) => { if (Math.hypot(x, z) > 0.002 && mine(v)) shove(v, x, z); }, applyImpulse: (j, p) => { const dv = Math.hypot(j.x, j.z) / v.mass; if (dv > 0.35 && mine(v)) struck(v, j.x, j.z, p?.x ?? v.position.x, p?.z ?? v.position.z, j.x / dv / v.mass, j.z / dv / v.mass, dv); }, damage: (sev) => { if (mine(v)) wear(v, 24.4 * sev); } };
