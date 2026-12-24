@@ -65,7 +65,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
   const cars = [], parked = [], plugins = [], markers = []; // cars: every car in the city; parked: those the game itself steps
-  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
+  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, /* on foot */ drive = 0, /* in a vehicle: see VIEWS */ ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
   // The clock of the city, moved on by vibe/vibe.js; missions may set it with setTime('day' | 'evening' | 'night').
   const HOUR = { day: 11, evening: 17.6, night: 21.5 }, clock = { rain: 0, wet: 0, hour: 17.1,
     run(h, now = false) { clock.hour = (clock.hour + h) % 24; clockT += h; if (!now && clockT < 0.006 && Math.abs(clock.wet - city.uni.wet.value) < 0.02) return; clockT = 0; city.setClock(clock.hour, clock.rain, clock.wet, now); const n = city.uni.night.value; ti = n > 0.8 ? 2 : n > 0.2 ? 1 : 0; const l = n > 0.2 || clock.rain > 0.5; if (l !== lampsOn) { lampsOn = l; car?.lights?.(l); } } };
@@ -85,7 +85,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     for (const [w, c, k] of [[26, C.edge, 0], [16, C.road, 1]]) for (const [r, p] of m.roads) { g.strokeStyle = k && r === 6 ? C.main : c; g.lineWidth = Math.max(k ? 0.8 : 1.4, w * s * (r - 2) * 0.55); path(p); g.stroke(); }
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['C', 'kamera'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
@@ -139,7 +140,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   // ---------- input
   const KEY = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand' };
   on(window, 'keydown', (e) => { if (mode !== 'drive' || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) return; if (drop && !e.repeat) drop.t = Math.max(drop.t, DROP * 3); if (e.code === 'Escape') return e.repeat ? undefined : menu.show(); if (e.code === 'KeyM' && !e.repeat) return menu.show('map');
-    if (KEY[e.code]) { keys[KEY[e.code]] = 1; e.preventDefault(); } else if (e.code.startsWith('Shift')) keys.run = 1; else if (e.repeat) return; else if (e.code === 'KeyF') use(); else if (e.code === 'KeyH') keys.horn = 1; else if (e.code === 'KeyC') camMode = (camMode + 1) % 3; else if (e.code === 'KeyR') fix(); });
+    if (KEY[e.code]) { keys[KEY[e.code]] = 1; e.preventDefault(); } else if (e.code.startsWith('Shift')) keys.run = 1; else if (e.repeat) return; else if (e.code === 'KeyF') use(); else if (e.code === 'KeyH') keys.horn = 1; else if (e.code === 'KeyV' || e.code === 'KeyC') turnView(1); else if (e.code === 'KeyR') fix(); });
   on(window, 'keyup', (e) => { if (KEY[e.code]) keys[KEY[e.code]] = 0; if (e.code.startsWith('Shift')) keys.run = 0; if (e.code === 'KeyH') keys.horn = 0; }); on(window, 'blur', () => { for (const k in keys) keys[k] = 0; });
   root.querySelectorAll('[data-k]').forEach((b) => { const k = b.dataset.k; on(b, 'pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); keys[k] = 1; }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, t, () => (keys[k] = 0)); on(b, 'contextmenu', (e) => e.preventDefault()); });
   const fix = () => { const p = me().position; target = { x: p.x, z: p.z, t: 0, near: 1 }; };
@@ -156,7 +157,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   menu.row(set, { id: 'tg-q', label: 'Grafika sifati', value: () => QUALITY[want_].name, turn(by) { want_ = LEVELS[(LEVELS.indexOf(want_) + by + LEVELS.length) % LEVELS.length]; try { localStorage.setItem('toshkent-sifat', want_); } catch { /* storage is off */ } $('#tg-apply').hidden = want_ === quality; } });
   const speed = document.createElement('p'); speed.id = 'tg-speed'; speed.setAttribute('aria-live', 'off'); $('#tg-q').after(speed); // what a player can read out when the game is slow
   const paintSpeed = () => { speed.textContent = `Oʻyin tezligi: sekundiga ${Math.round(1000 / ms)} kadr. Rasm: ${view.width} × ${view.height}. ` + (gpu.soft ? NOCARD : `Videokarta: ${(/ANGLE \([^,]*, (.*?)(?: \(0x| Direct3D| OpenGL|, |\)$)/.exec(gpu.name)?.[1] || gpu.name).slice(0, 60)}.`); };
-  menu.row(set, { id: 'tg-cam', label: 'Kamera', value: () => ['Oddiy', 'Uzoqdan', 'Yaqindan'][camMode], turn(by) { camMode = (camMode + by + 3) % 3; } });
+  menu.row(set, { id: 'tg-cam', label: 'Kamera', value: () => (seated() ? VIEWS : ['Oddiy', 'Uzoqdan', 'Yaqindan'])[seated() ? drive : camMode], turn: turnView });
   menu.row(set, { id: 'tg-time', label: 'Kun vaqti', value: () => { const h = clock.hour; return h < 5 || h >= 20.5 ? 'Tun' : h < 10 ? 'Ertalab' : h < 16.5 ? 'Kunduzi' : 'Kechqurun'; }, turn(by) { const P = [8, 12.5, 18, 22], h = clock.hour, i = h < 5 || h >= 20.5 ? 3 : h < 10 ? 0 : h < 16.5 ? 1 : 2; clock.hour = P[(i + by + 4) % 4]; clock.run(0, true); } });
   menu.row(set, { id: 'tg-fix', label: 'Mashinani yoʻlga qaytarish', turn() { fix(); menu.close(); } });
   { const b = document.createElement('button'), k = document.createElement('div'); b.id = 'tg-apply'; b.type = 'button'; b.hidden = true; b.textContent = 'Yangi sifat uchun sahifani yangilash'; on(b, 'click', () => location.reload()); $('#tg-q').after(b);
@@ -200,20 +201,35 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     cam.position.y = Math.max(cam.position.y, city.heightAt(cam.position.x, cam.position.z, p.y + 0.5) + 0.3); city.keepIn?.(cam.position, p); look.set(focus.x + rx, focus.y, focus.z + rz); cam.lookAt(look); eye.set(0, 0, 0);
   }
   // the view widens with speed, so that speed is felt
-  function widen(dt) { const sp = seated() ? Math.abs(car.speed) : 0, w = Math.min(15, Math.max(0, sp - 6) * 0.42) * (camMode === 2 ? 0.5 : 1), z = zoom_ + (w - zoom_) * (1 - Math.exp(-dt * 2.6)); if (Math.abs(z - zoom_) < 0.004) return; zoom_ = z; cam.fov = wide + z; cam.updateProjectionMatrix(); }
+  function widen(dt) { const sp = seated() ? Math.abs(car.speed) : 0, w = Math.min(15, Math.max(0, sp - 6) * 0.42) * (drive > 1 ? 0.5 : 1), z = zoom_ + (w - zoom_) * (1 - Math.exp(-dt * 2.6)); if (Math.abs(z - zoom_) < 0.004) return; zoom_ = z; cam.fov = wide + z; cam.updateProjectionMatrix(); }
   function camera(dt) {
-    car.inside = false; for (const p of plugins) if (p.camera?.(dt)) { eye.set(0, 0, 0); return; } widen(dt); if (!seated()) return walkCam(dt);
-    carCam(dt);
+    const near = drive > 1 && !drop && !still && seated() && driving(); car.inside = false; for (const p of plugins) if (p.camera?.(dt)) { eye.set(0, 0, 0); from(false); return; } from(near && drive === 3); widen(dt); if (!seated()) return walkCam(dt);
+    if (near) nearCam(dt); else { turned = null; carCam(dt); }
   }
   const turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)), ease = (u) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+  // In a vehicle: the views of VIEWS, one after another
+  const spun = new THREE.Quaternion(), tilt = new THREE.Euler(0, 0, 0, 'YXZ'); let turned = null, headless = null;
+  function turnView(by) { if (seated()) { drive = (drive + by + 4) % 4; drift = 9; if (drive > 1) { yaw = car.heading; pitch = drive === 3 && car.bike ? 0.3 : 0.04; } else if (pitch < 0.1) pitch = 0.15; } else camMode = (camMode + by + 3) % 3; }
+  /** Through the eyes or not: clear windows, no head in the picture (on a motorcycle nothing above the waist: a rider leans into it), and things close by are drawn */
+  function from(eyes) {
+    car.inside = eyes; const near = eyes ? 0.1 : 0.25; if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix(); }
+    const head = eyes ? hero?.rig?.write.find((w) => w.k === hero.rig.idx[car.bike ? 'spine' : 'head'])?.b : null; if (head === headless) return;
+    headless?.scale.setScalar(1); headless = head ?? null; headless?.scale.setScalar(0.0001);
+  }
+  // Fixed to the car, so nothing of it trembles in the picture; the mouse turns the head, which comes back to the road by itself
+  function nearCam(dt) {
+    const at = drive === 3 ? car.eye : car.hood, o = car.object; const rest = drive === 3 && car.bike ? 0.3 : 0.04; /* the handlebars are to be seen */ if (turned !== null) yaw += turnTo(turned, car.heading); turned = car.heading; drift += dt;
+    let side = turnTo(car.heading, yaw); if (drift > 1.3 && Math.abs(car.speed) > 1) { side *= Math.exp(-dt * 4); pitch += (rest - pitch) * (1 - Math.exp(-dt * 4)); } side = Math.min(2.2, Math.max(-2.2, side)); yaw = car.heading + side; pitch = Math.min(0.9, Math.max(-0.6, pitch));
+    o.updateWorldMatrix(true, false); cam.position.copy(at); if (drive === 3 && car.bike) { cam.position.y -= 0.04; cam.position.z += 0.13; } /* in front of the neck, which would fill the picture */ else if (drive === 3) { cam.position.x += Math.sin(side) * 0.05 - Math.sign(at.x) * Math.max(0, Math.abs(side) - 1.4) * 0.12; } o.localToWorld(cam.position);
+    cam.quaternion.copy(o.quaternion).multiply(spun.setFromEuler(tilt.set(-pitch, side + Math.PI, 0))); focY = null; eye.set(0, 0, 0);
+  }
   // Behind the car, but free: the mouse looks around, and after a moment the view swings back behind. In bends it lags, so the car is seen from the side.
   function carCam(dt) {
     const p = car.position, sp = Math.abs(car.speed), len = car.size?.length || 4.4, v3 = car.velocity; drift += dt; slow += (sp - slow) * (1 - Math.exp(-dt * 1.8)); surge += (Math.min(1.3, Math.max(-1, (sp - slow) * 0.24)) - surge) * (1 - Math.exp(-dt * 5));
-    if (drift > 1.3) { let to = car.heading; if (v3 && car.speed > 6) to += turnTo(car.heading, Math.atan2(v3.x, v3.z)) * 0.45; yaw += turnTo(yaw, to) * (1 - Math.exp(-dt * (camMode === 2 ? 9 : 1.7 + Math.min(30, sp) * 0.15))); pitch += ((camMode === 2 ? 0.03 : 0.15) - pitch) * (1 - Math.exp(-dt * 2)); }
+    if (drift > 1.3) { let to = car.heading; if (v3 && car.speed > 6) to += turnTo(car.heading, Math.atan2(v3.x, v3.z)) * 0.45; yaw += turnTo(yaw, to) * (1 - Math.exp(-dt * (1.7 + Math.min(30, sp) * 0.15))); pitch += (0.15 - pitch) * (1 - Math.exp(-dt * 2)); }
     const cp = Math.cos(pitch), fx = Math.sin(yaw), fz = Math.cos(yaw), jolt = car.jolt ?? 0, amp = still ? 0 : Math.min(0.32, Math.max(0, jolt - 0.12) * 0.22), n = last * 0.001, jx = Math.sin(n * 47) * amp, jy = Math.sin(n * 61 + 2) * amp;
-    if (camMode === 2) { const s = Math.sin(car.heading), c = Math.cos(car.heading); cam.position.set(p.x + s, p.y + 1.35 + jy * 0.4, p.z + c); cam.lookAt(p.x + s + fx * cp * 30, p.y + 1.35 - Math.sin(pitch) * 30, p.z + c + fz * cp * 30); focY = null; return; }
-    const top = Math.max(1.05, (car.size?.height || 1.5) * 0.78), D = Math.max(4.1, len * (camMode ? 2.3 : 1.22) + 0.6) + surge + sp * 0.012; focY = focY === null || Math.abs(focY - p.y) > 2.5 ? p.y : focY + (p.y - focY) * (1 - Math.exp(-dt * 9)); focus.set(p.x, focY + top, p.z);
-    const dy = Math.sin(pitch + (camMode ? 0.14 : 0)); let k = arm(dt, D, 1.4, 0.4, 1.8, (s) => focus.y + dy * s - p.y < 2.5 && !!city.collide(p.x - fx * cp * s, p.z - fz * cp * s, 0.4, Math.max(0, p.y)));
+    const top = Math.max(1.05, (car.size?.height || 1.5) * 0.78), D = Math.max(4.1, len * (drive === 1 ? 2.3 : 1.22) + 0.6) + surge + sp * 0.012; focY = focY === null || Math.abs(focY - p.y) > 2.5 ? p.y : focY + (p.y - focY) * (1 - Math.exp(-dt * 9)); focus.set(p.x, focY + top, p.z);
+    const dy = Math.sin(pitch + (drive === 1 ? 0.14 : 0)); let k = arm(dt, D, 1.4, 0.4, 1.8, (s) => focus.y + dy * s - p.y < 2.5 && !!city.collide(p.x - fx * cp * s, p.z - fz * cp * s, 0.4, Math.max(0, p.y)));
     want.set(focus.x - fx * cp * k, focus.y + dy * k + 0.35, focus.z - fz * cp * k); want.y = Math.max(want.y, city.heightAt(want.x, want.z, p.y + 1) + 0.5); cam.position.copy(want); cam.position.y += jy; cam.lookAt(focus.x + fx * 1.5 + jx * 0.4, focus.y + 0.3, focus.z + fz * 1.5);
   }
   // Coming down from the sky in jumps, onto the hero: how the game opens, and how far journeys end.
@@ -294,7 +310,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     } else {
       if (target) { city.update(target.x, target.z, 20); target.since ??= performance.now(); const wait = performance.now() - target.since; if (!land(wait > 9000) && wait > 20000) target = null; } // a slow line needs time, a wrong street is worse
       else { if (!menu.open || api.others?.length || api.modes?.match) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
-      camera(dt); if (drop) fallCam(dt); post.rush(still || !seated() || drop ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
+      camera(dt); if (drop) fallCam(dt); post.rush(still || !seated() || drop || car.inside ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
       if (now - roadT > 300) { roadT = now; const p = me().position, r = city.roadAt(p.x, p.z, p.y); if (r && r.dist < r.width + 6) $('#tg-street').textContent = r.name || 'Nomsiz koʻcha'; const d = city.meta.districts.find((q) => q[3].some((f) => inside(f, p.x, p.z))); $('#tg-dist').textContent = d ? d[0] + ' tumani' : 'Shahar chekkasi'; }
       if (!document.hidden) pace.tick(raw);
     }
