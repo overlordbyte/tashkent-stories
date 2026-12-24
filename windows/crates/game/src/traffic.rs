@@ -98,6 +98,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
             if !touched(e, &ride, &movers, dt) { continue; }
             d.rails = false;
             (p.rest, p.calm) = (0.0, 0.0);
+            debug!("{} {} was touched", KINDS[ride.kind as usize].entry.id, d.id);
             let (number, was) = (p.number, p.was);
             commands.entity(e).insert((Mine::from_ride(number, &town, &ride).instead_of(was), Robot(Controls { throttle: 0.0, brake: 0.3, steer: 0.0, handbrake: 0.0 })));
             continue;
@@ -114,7 +115,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         let (id, stands) = (d.id, v.speed.length() < 0.3 && ride.turn.mul_vec3(Vec3::Y).y > 0.8);
         ride.blink = if hit { 3 } else { 0 };
         if !d.stalled && (!hit && p.calm > 0.3 || stands && p.rest > 2.0 && p.calm > 1.5) && !touched(e, &ride, &movers, dt) {
-            if s.traffic.rejoin(id) { commands.entity(e).remove::<(Mine, Robot)>(); } else { p.rest = 0.5; }
+            if s.traffic.rejoin(id) { debug!("{id} drives on after {:.1} s", p.rest); commands.entity(e).remove::<(Mine, Robot)>(); } else { p.rest = 0.5; }
         }
     }
     for (e, p, _) in &people {
@@ -166,12 +167,14 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
         let Some(d) = s.traffic.adopt(r.kind, at.to_array(), r.vehicle.heading as f64, speed) else { continue };
         let (number, was) = (numbers.next(), Some(r.key));
         r.key = Key { owner: id, number };
+        debug!("vehicle {:?} is driven here now", was);
         commands.entity(e).remove::<Remote>().insert(Passing { driver: d, number, was, rest: 0.0, calm: 0.0 });
         s.stage.insert(d, e);
     }
 }
 
 fn wake(commands: &mut Commands, town: &Town, e: Entity, r: &Ride, p: Passing) {
+    debug!("parked {} was touched", KINDS[r.kind as usize].entry.id);
     let mine = Mine::from_ride(p.number, town, r).instead_of(p.was);
     commands.entity(e).remove::<Parked>().insert((mine, p));
 }

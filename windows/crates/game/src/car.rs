@@ -176,14 +176,15 @@ pub struct Mine {
     pub number: u16, /// what it was called before this player took it over
     pub was: Option<Key>, pub car: Car, pub controls: Controls, pub horn: bool,
     /// Blows since the last picture, metres a second
-    pub crash: Vec<f32>, stuck: f32, still: f32, touched: HashMap<Entity, f64>,
+    pub crash: Vec<f32>, /// the hardest of them, for whoever looks before the next step
+    blow: f32, stuck: f32, still: f32, touched: HashMap<Entity, f64>,
 }
 impl Mine {
-    pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), stuck: 0.0, still: 0.0, touched: HashMap::new() } }
+    pub fn new(number: u16, was: Option<Key>, car: Car) -> Mine { Mine { number, was, car, controls: PARKED, horn: false, crash: Vec::new(), blow: 0.0, stuck: 0.0, still: 0.0, touched: HashMap::new() } }
     /// Another game knows this vehicle by that name
     pub fn instead_of(self, was: Option<Key>) -> Mine { Mine { was, ..self } }
-    /// Whether a blow was felt since the last picture
-    pub fn struck(&self) -> bool { self.crash.iter().any(|v| *v > 0.3) }
+    /// Whether a blow was felt in the last step
+    pub fn struck(&self) -> bool { self.blow > 0.3 }
     /// Works on a physics body that takes over from what was seen of a vehicle
     pub fn from_ride(number: u16, town: &Town, r: &Ride) -> Mine {
         let v = &r.vehicle;
@@ -316,13 +317,13 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
 struct Body { e: Entity, key: Key, mine: bool, place: Vec3, ahead: DVec3, speed: Vec3, spin: Vec3, mass: f64, round: Circles }
 
 /// Vehicles of this game answer at once and never wait for the network
-fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query<(Entity, &mut Ride, Option<&mut Mine>)>) {
+fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query<(Entity, &mut Ride, Option<&mut Mine>, Has<Robot>)>) {
     let (clock, dt) = (time.elapsed_secs_f64(), time.delta_secs_f64());
     let id = net.id();
-    let all: Vec<Body> = cars.iter().map(|(e, r, m)| Body { e, key: r.key, mine: m.is_some(), place: r.vehicle.place.as_vec3(), ahead: (r.turn * Vec3::Z).as_dvec3(), speed: r.vehicle.speed, spin: r.spin, mass: r.spec().mass, round: r.spec().circles() }).collect();
+    let all: Vec<Body> = cars.iter().map(|(e, r, m, _)| Body { e, key: r.key, mine: m.is_some(), place: r.vehicle.place.as_vec3(), ahead: (r.turn * Vec3::Z).as_dvec3(), speed: r.vehicle.speed, spin: r.spin, mass: r.spec().mass, round: r.spec().circles() }).collect();
     let blows: Vec<Bump> = net.client.as_ref().map_or(Vec::new(), Client::bumps);
     let mut back: Vec<(Entity, [f64; 3], Vec3)> = Vec::new(); // blows to other vehicles of this game
-    for (e, ride, mine) in &mut cars {
+    for (e, ride, mine, _) in &mut cars {
         let Some(mut mine) = mine else { continue };
         let Mine { car, controls, crash, still, touched, number, .. } = &mut *mine;
         // blows that another game has noticed first
@@ -374,16 +375,17 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut cars: Query
         for i in car.impacts.drain(..) { crash.push(i.dv as f32); }
     }
     for (to, push, at) in back {
-        let Ok((.., Some(mut m))) = cars.get_mut(to) else { continue };
+        let Ok((_, _, Some(mut m), _)) = cars.get_mut(to) else { continue };
         let arm = std::array::from_fn(|i| (at.to_array()[i] as f64 - m.car.p[i]).clamp(-2.5, 2.5));
         m.car.kick(push, arm);
         m.still = 0.0;
         let dv = push.iter().map(|v| v * v).sum::<f64>().sqrt() / m.car.spec.mass;
         m.crash.push(dv as f32);
     }
-    for (_, mut r, m) in &mut cars {
-        let Some(m) = m else { continue };
-        let (car, on) = (&m.car, r.driver().is_some());
+    for (_, mut r, m, robot) in &mut cars {
+        let Some(mut m) = m else { continue };
+        m.blow = m.crash.iter().copied().fold(0.0, f32::max);
+        let (car, on) = (&m.car, robot || r.driver().is_some());
         r.key = Key { owner: id, number: m.number };
         r.vehicle.place = DVec3::from_array(car.origin());
         r.vehicle.heading = car.heading() as f32;
