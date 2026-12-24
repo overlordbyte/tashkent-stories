@@ -11,8 +11,9 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export async function create({ THREE: T, game, base }) {
   const { city, scene, root } = game, uni = city.uni;
   const ac = new AbortController(), on = (t, e, f, o) => t.addEventListener(e, f, { signal: ac.signal, ...o });
-  const el = document.createElement('div'); el.className = 'vb'; el.innerHTML = '<div class="vb-radio" role="status"><small></small><b></b><span></span></div><div class="vb-car"></div><time class="vb-clock"></time>'; game.hud.append(el);
-  const $ = (s) => el.querySelector(s), box = $('.vb-radio'); let radioT = 0, carT = 0, was = null, wasSeat = false, clockS = '';
+  const el = document.createElement('div'); el.className = 'vb'; el.innerHTML = '<div class="vb-radio" role="status"><small></small><b></b><span></span></div><time class="vb-clock"></time>'; game.hud.append(el);
+  const model = document.createElement('em'); model.className = 'tg-model'; game.hud.querySelector('.tg-speed').append(model); // the vehicle's name over the speed, as long as the player sits in it
+  const $ = (s) => el.querySelector(s), box = $('.vb-radio'); let radioT = 0, wasSeat = false, clockS = '';
 
   // ---------- weather: dry most of the time, a shower now and then; the street dries slowly
   const sky = { rain: 0, wet: 0, want: 0, left: 210 + Math.random() * 120, beat: 0, thunder: 9, flash: 0 };
@@ -71,9 +72,9 @@ export async function create({ THREE: T, game, base }) {
       // lightning
       if (sky.rain > 0.6 && (sky.thunder -= dt) < 0) { sky.thunder = 9 + Math.random() * 22; sky.flash = 1; if (snd && !game.quiet) boom(snd, Math.random()); } if (sky.flash > 0) { sky.flash -= dt * 3.2; const k = Math.max(0, sky.flash) * (Math.sin(sky.flash * 40) > -0.2 ? 1 : 0.25); scene.environmentIntensity = (sky.env ??= scene.environmentIntensity) * (1 + k * 3.5); if (sky.flash <= 0) { scene.environmentIntensity = sky.env; sky.env = undefined; } }
       const v = drops.visible = sky.rain > 0.02 && !game.below; if (v) { const u = drops.material.uniforms; u.at.value.copy(game.camera.position); u.t.value += dt; u.amt.value = sky.rain; u.low.value.copy(scene.fog.color); u.vel.value.copy(seated ? car.velocity : hero.velocity || u.vel.value.set(0, 0, 0)); }
-      if (seated !== wasSeat || car !== was) { if (seated && car.name) { $('.vb-car').textContent = String(car.name); $('.vb-car').classList.add('on'); carT = 4; } wasSeat = seated; was = car; }
+      wasSeat = seated; const name = seated ? String((hero?.car || car).name || car.name || '') : ''; if (model.textContent !== name) model.textContent = name;
       radio.step(game.audio, seated && !car.bike && !car.wrecked, game.quiet, !!car.inside); ambience(dt, seated);
-      if (radioT > 0 && (radioT -= dt) <= 0) box.classList.remove('on'); if (carT > 0 && (carT -= dt) <= 0) $('.vb-car').classList.remove('on');
+      if (radioT > 0 && (radioT -= dt) <= 0) box.classList.remove('on');
       const m = Math.floor((h * 60) / 5) * 5, s = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (s !== clockS) $('.vb-clock').textContent = clockS = s;
     },
     dispose() { ac.abort(); radio.dispose(); snd?.out.disconnect(); scene.remove(drops); geo.dispose(); drops.material.dispose(); el.remove(); tab?.remove(); if (game.vibe === me) game.vibe = null; },
