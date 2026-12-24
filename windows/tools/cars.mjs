@@ -1,0 +1,50 @@
+// Writes crates/shared/src/cars.json: how every four-wheeled vehicle of the browser game drives, sounds and seats people, taken from the
+// browser game's own files. The order is what computers on the network call the vehicles by, so new ones only ever go to the end.
+import { writeFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const here = (p) => fileURLToPath(new URL(p, import.meta.url)), CITY = '../../public/city/';
+const urls = {};
+for (const f of ['physics', 'bike-physics', 'kinds', 'supercars', 'catalog']) { // each may need those before it
+  const s = readFileSync(here(CITY + `car/${f}.js`), 'utf8').replace(/from '\.\/([\w-]+)\.js'/g, (_, n) => { if (!urls[n]) throw new Error(`${f}.js needs ${n}.js`); return `from '${urls[n]}'`; });
+  urls[f] = 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
+}
+const P = await import(urls.physics), { CATALOG } = await import(urls.catalog);
+// car.js holds the cars that came first; it needs a browser, so its table is read on its own
+const src = readFileSync(here(CITY + 'car/car.js'), 'utf8'), table = src.slice(src.indexOf('export const CARS = {') + 20, src.indexOf('...BIKES')) + '}';
+const FIRST = new Function('COBALT', 'TICO', 'NEXIA', 'CHAZOR', 'BUS', 'return ' + table)(P.COBALT, P.TICO, P.NEXIA, P.CHAZOR, P.BUS);
+// the Chazor's licence forbids earning money with it, so it stays out here; motorcycles drive by rules of their own
+const LEFT_OUT = ['chazor', 'matiz'];
+
+// how common each one is in the street, its colours there and, for those without them in catalog.js, the places of the plates
+const fleet = readFileSync(here(CITY + 'traffic/fleet.js'), 'utf8'), from = fleet.indexOf('export const TYPES = {') + 21;
+const TYPES = new Function('SCOOTER', 'SCOOTER_PLATE', 'return ' + fleet.slice(from, fleet.indexOf('\n};', from) + 2))({}, {});
+
+const street = (t) => t && { share: t.share, core: !!t.core, group: t.group || 'car', most: t.most || 99, bus: !!t.bus, big: !!t.big, company: !!t.company, own: !!(t.bus || t.big || t.fixed || t.group === 'super'), paints: t.paints };
+
+const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_OUT.includes(k) && !c.bike && c.spec).map(([id, c]) => {
+  const s = c.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine, heavy = s.mass > 5000;
+  // How hard the engine answers wheel speed in the shortest gear; above 2 the plain calculation runs away until the car vanishes (the buggy in reverse did)
+  const part = s.drive === 'all' ? Math.max(s.driveFront ?? .5, 1 - (s.driveFront ?? .5)) : 1, stiff = e ? 5.5 * s.converter * e.cut * Math.PI / 30 * (Math.max(s.reverse, ...s.gears) * s.finalDrive * part) ** 2 / 960 / (w.inertia + .25) : 0;
+  const [x, y, d] = c.seat, seats = c.seats || (z.length < 6 ? [[-Math.abs(x), y, d], [Math.abs(x) * .95, y + .02, d - .8], [-Math.abs(x) * .95, y + .02, d - .8]] : []);
+  return {
+    id, name: c.name, type: c.type || (id === 'bus' ? 'avtobus' : 'sedan'), top: c.top || 0, price: c.price || 0, tough: c.tough || 1, paint: c.paint || null,
+    seats: [c.seat, ...seats].slice(0, 4), eye: c.eye, wheel: c.wheel, steerTilt: c.steerTilt ?? .42, hood: c.hood, roof: c.type !== 'kabriolet' && id !== 'tofon' && id !== 'boron',
+    plates: c.plates || TYPES[id]?.plates || null, street: street(TYPES[id]), fit: c.fit || null, axles: c.axles || [], lampY: c.lampY || .72, air: !!c.voice?.air,
+    voice: { cylinders: c.cylinders, top: e?.redline ?? null, ...c.voice, air: undefined },
+    spec: {
+      mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter ?? 0, inertia: s.inertia, wheelbase: s.wheelbase,
+      halfTrack: s.halfTrack, halfTrackRear: s.halfTrackRear || s.halfTrack, bodyCentre: s.bodyCentre || 0, length: z.length, width: z.width, height: z.height,
+      wheelRadius: w.radius, wheelMass: w.mass, wheelInertia: w.inertia, tyreStiffness: w.stiffness, tyreDamping: w.damping,
+      spring: s.spring, bump: s.bump, rebound: s.rebound, antiRoll: s.antiRoll, travel: s.travel,
+      mu: t.mu, loadSens: t.loadSens, peakSlip: t.peakSlip, peakAngle: t.peakAngle, relaxX: t.relaxX, relaxY: t.relaxY, steerLock: s.steerLock,
+      brakeTorque: s.brakeTorque, brakeFront: s.brakeFront, handbrakeTorque: s.handbrakeTorque, dragArea: s.dragArea, rolling: s.rolling,
+      engineInertia: e?.inertia ?? 0, idle: e?.idle ?? 0, redline: e?.redline ?? 0, cut: e?.cut ?? 0, curve: e?.curve ?? [], electric: s.electric ? [s.electric.power, s.electric.topRpm] : null, cvt: s.cvt ?? null,
+      gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
+      front: s.drive === 'all' ? s.driveFront ?? .5 : s.drive === 'rear' ? 0 : 1, lsd: s.lsd || 2.2, tc: s.tc || 0, vector: s.vector ?? .3, calm: s.calm || 1, rearGrip: s.rearGrip || 1,
+      downforce: s.downforce || 0, downFront: s.downFront ?? .45, sideGrip: s.sideGrip ?? (heavy ? 1.35 : 1.45), brakeGrip: s.brakeGrip ?? 1.45, implicit: !!s.implicit || stiff > 2.2,
+    },
+  };
+});
+writeFileSync(here('../crates/shared/src/cars.json'), '[\n' + list.map((c) => JSON.stringify(c, (_, v) => (typeof v === 'number' ? +v.toPrecision(15) : v))).join(',\n') + '\n]\n');
+console.log(`${list.length} vehicles`);

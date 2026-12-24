@@ -4489,6 +4489,8 @@ name = "shared"
 version = "0.1.2"
 dependencies = [
  "if-addrs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
