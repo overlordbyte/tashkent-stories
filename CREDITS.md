@@ -12,7 +12,7 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | [Motorcycle Custom Bike "JAWA"](https://sketchfab.com/3d-models/motorcycle-custom-bike-jawa-low-poly-13771fe558604aedae09b5157029e790) | kreems (Sketchfab) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Skuter “Chumoli”, kuryerlar va yetkazish qutilari | shu oʻyin uchun chizilgan, `public/city/courier/`, `public/city/car/` | oʻyinning oʻzi bilan bir xil |
 | [Tashkent Tower 2.0](https://sketchfab.com/3d-models/tashkent-tower-20-with-texture-ae10501c06404ee6b6a154dcb96186fd) | nuraliblender (Sketchfab) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Qahramon, odamlar, yurish va yugurish: [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT, matni `public/city/character/CREDITS.txt` da |
+| Qahramon, 50 personaj, koʻchadagi odamlar va bolalar, yurish va yugurish: [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT, matni `public/city/character/CREDITS.txt` da |
 | Turish va sakrash harakatlari: [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), NSF EIA-0196217 mablagʻi bilan yaratilgan | Carnegie Mellon University | erkin foydalanish |
 | Jang harakatlari: [Universal Animation Library](https://quaternius.com) | Quaternius | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Qurollar va granatalar (17 ta model) | shu oʻyin uchun Blenderda chizilgan, `public/city/combat/CREDITS.txt` | oʻyinning oʻzi bilan bir xil |

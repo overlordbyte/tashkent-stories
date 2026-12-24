@@ -37,7 +37,9 @@ export class Motion {
     this.scale = 1; this._a = new T.Quaternion(); this._b = new T.Quaternion();
   }
   // more clips from another file, made for the same bones
-  add(clips, bin) { const N = this.names.length; for (const [k, c] of Object.entries(clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); } this.clips[k] = c; } }
+  add(clips, bin) { const N = this.names.length; for (const [k, c] of Object.entries(clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); if (c.strides) c.h = this.smooth(c.h, c.n); } this.clips[k] = c; } }
+  // the hips of a repeating clip, freed of the recording's frame-to-frame shake (a copy: the file itself is shared)
+  smooth(h, n) { const L = n - 1, o = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const k = i % L; o[i * 3 + a] = h[k * 3 + a] * 0.5 + (h[((k + 1) % L) * 3 + a] + h[((k + L - 1) % L) * 3 + a]) * 0.25; } let z = 0; for (let k = 0; k < L; k++) z += o[k * 3 + 2] / L; for (let i = 0; i < n; i++) o[i * 3 + 2] -= z; return o; } // every gait keeps the hips over the same point, so mixing them does not push the body about
   // t in seconds, wraps. mirror swaps left and right.
   sample(name, t, out, { mirror = false, loop = true } = {}) {
     const c = this.clips[name], N = this.names.length, L = c.n - 1;
@@ -50,8 +52,9 @@ export class Motion {
       const o = out.n[k]; o.set(a.x * (1 - u) + b.x * sg, a.y * (1 - u) + b.y * sg, a.z * (1 - u) + b.z * sg, a.w * (1 - u) + b.w * sg).normalize();
       if (mirror) { o.y = -o.y; o.z = -o.z; }
     }
-    const p = i * 3;
-    out.hips.set((h[p] * (1 - u) + h[p + 3] * u) * (mirror ? -1 : 1), h[p + 1] * (1 - u) + h[p + 4] * u, h[p + 2] * (1 - u) + h[p + 5] * u).multiplyScalar(this.scale);
+    const p = i * 3, wrap = c.strides && loop, p0 = i > 0 ? p - 3 : wrap ? (L - 1) * 3 : p, p3 = i + 2 <= L ? p + 6 : wrap ? 3 : p + 3; // a curve through the frames, so the body does not jerk between them
+    const at = (a) => { const x0 = h[p0 + a], x1 = h[p + a], x2 = h[p + 3 + a], x3 = h[p3 + a]; return x1 + 0.5 * u * (x2 - x0 + u * (2 * x0 - 5 * x1 + 4 * x2 - x3 + u * (3 * (x1 - x2) + x3 - x0))); };
+    out.hips.set(at(0) * (mirror ? -1 : 1), at(1), at(2)).multiplyScalar(this.scale);
     return out;
   }
   // stride phase 0..1, 0 = left foot furthest ahead; `count` picks the stride in clips that hold several

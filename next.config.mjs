@@ -1,8 +1,21 @@
-/** Map tiles change only when the map is rebuilt, so browsers may keep them for a day. */
-export default {
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
+import { listFiles } from './scripts/files.mjs';
+
+const config = {
   serverExternalPackages: ['ws'],
   output: process.env.BUILD_STANDALONE ? 'standalone' : undefined, // set in the Dockerfile
   async headers() {
-    return [{ source: '/city/tiles/:file*', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }] }];
+    const keep = (value) => [{ key: 'Cache-Control', value }];
+    return [
+      { source: '/city/tiles/:file*', headers: keep('public, max-age=86400') }, // browsers without the worker below
+      { source: '/city/:file*', has: [{ type: 'query', key: 'h' }], headers: keep('public, max-age=31536000, immutable') }, // public/sw.js asks with the file's fingerprint
+      { source: '/start/:file*', headers: keep('public, max-age=2592000') }, // the video of the first page: give a new one a new name
+      { source: '/sw.js', headers: keep('no-cache') },
+    ];
   },
 };
+
+export default async function settings(phase) {
+  if (phase === PHASE_PRODUCTION_BUILD) await listFiles();
+  return config;
+}

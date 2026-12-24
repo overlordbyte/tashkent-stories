@@ -35,7 +35,7 @@ const HTML = `
   <footer><p><b>Q</b><b>E</b> boʻlimlar <b>↑</b><b>↓</b> tanlash <b>Esc</b> oʻyinga qaytish</p><button id="tg-close">Davom etish</button></footer></div>
 <div class="tg-credit">Xarita: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari, Overture Maps <details id="tg-by" hidden><summary>Modellar</summary></details></div>`;
 
-export function startGame({ THREE, root, base = './', GLTFLoader = null, clone = null, makeCar = null }) {
+export function startGame({ THREE, root, base = './', GLTFLoader = null, clone = null, makeCar = null, onLoad = null }) {
   root.classList.add('tg'); root.innerHTML = HTML;
   const $ = (s) => root.querySelector(s), touch = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (touch) root.classList.add('tg-coarse');
@@ -46,7 +46,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const quality = QUALITY[saved] ? saved : touch || gpu.weak || gpu.soft ? 'low' : 'medium', level = QUALITY[quality];
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !level.post, stencil: !level.post, powerPreference: 'high-performance' }); }
-  catch { $('#tg-err').textContent = 'Bu brauzerda 3D grafika (WebGL) oʻchirilgan. Boshqa brauzerda ochib koʻring.'; return { stop() {} }; }
+  catch { const t = 'Bu brauzerda 3D grafika (WebGL) oʻchirilgan. Boshqa brauzerda ochib koʻring.'; $('#tg-err').textContent = t; queueMicrotask(() => onLoad?.(0, new Error(t))); return { stop() {} }; }
+  if (onLoad) $('.tg-start').hidden = true; // the page has its own first screen (app/Start.jsx) and shows the progress there
   if (gpu.soft) $('#tg-err').textContent = 'Brauzer videokartadan foydalanmayapti, shuning uchun oʻyin sekin boʻladi. Brauzer sozlamalarida grafik tezlashtirishni (hardware acceleration) yoqing.';
   renderer.debug.checkShaderErrors = false; // asking after every shader would make the page wait for the driver
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = level.shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -166,7 +167,9 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   on(window, 'resize', () => { if (menu.current === 'map') paintBig(); });
   on(view, 'click', grab); on($('#tg-more'), 'click', () => menu.show()); on($('#tg-mini'), 'click', () => menu.show('map')); on($('#tg-close'), 'click', () => menu.close());
   PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => go(...city.lonLat(lo, la))); $('#tg-places').append(b); });
-  on($('#tg-go'), 'click', () => { mode = 'drive'; set.append($('#tg-by')); fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); });
+  function begin() { mode = 'drive'; set.append($('#tg-by')); fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); }
+  on($('#tg-go'), 'click', begin);
+  on(view, 'webglcontextlost', () => { say('Videokarta oʻyinni toʻxtatdi. Sahifani yangilang.', 60); });
 
   // ---------- frame
   const inside = (f, x, z) => { let r = false; for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) if (f[i + 1] > z !== f[j + 1] > z && x < ((f[j] - f[i]) * (z - f[i + 1])) / (f[j + 1] - f[i + 1]) + f[i]) r = !r; return r; };
@@ -244,16 +247,29 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const list = await fetch(base + 'plugins.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
     for (const u of list) try { const m = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
   }
+  let staff = false, turns = 0, shown = -1; const LOOKS = 12;
+  async function shaders() {
+    const t = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); let job; try { job = renderer.compileAsync(scene, cam); } catch (e) { console.warn('shaders', e); } renderer.setRenderTarget(t);
+    await Promise.race([job, new Promise((ok) => setTimeout(ok, 15000))]).catch(() => {});
+    const seen = new Set(); scene.traverse((o) => { for (const m of [o.material].flat()) if (m) for (const k in m) if (m[k]?.isTexture && !m[k].isRenderTargetTexture && m[k].image) seen.add(m[k]); });
+    let t0 = performance.now(); for (const x of seen) { try { renderer.initTexture(x); } catch { /* sent when it is first drawn */ } if (performance.now() - t0 > 12) { await new Promise((ok) => setTimeout(ok)); if (dead) return; t0 = performance.now(); } }
+  }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, (now - last) / 1000 || 0.016), raw = now - last; last = now;
-    if (mode === 'intro') { city.update(intro.x, intro.z, warm < 3 ? 40 : 14, cam);
+    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2) city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
       const a = still ? 2.5 : 2.5 + now * 0.00004; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
-      const q = city.progress(), b = $('#tg-go'); b.firstChild.style.width = q * (warm < 3 ? 90 : 100) + '%'; 
-      // Nothing is drawn until the city stands: that loads faster. Then the shaders are prepared all at once, in the background.
-      if (warm < 3) { if (q === 1 && !warm && ++settle > 25) { warm = 1; const t = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); let job; try { job = renderer.compileAsync(scene, cam); } catch (e) { console.warn('shaders', e); } renderer.setRenderTarget(t); Promise.race([job, new Promise((ok) => setTimeout(ok, 15000))]).catch(() => {}).then(() => { warm = 3; root.classList.add('tg-seen'); }); } return; }
-      if (q === 1 && b.disabled && car && land(true)) { b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (!touch) b.focus(); }
+      // Nothing is drawn until the city stands: that loads faster. Then everything slow happens here, before the player drives:
+      // shaders, pictures to the graphics card, and the first look in every direction.
+      const q = city.progress(), b = $('#tg-go'), part = !staff || !car ? q * 0.6 : q < 1 ? 0.1 + q * 0.6 : [0.72, 0.8, 0.9][Math.min(2, warm)] + (warm > 1 ? 0.09 * Math.min(1, turns / LOOKS) : 0);
+      if (part > shown) { shown = part; b.firstChild.style.width = part * 100 + '%'; onLoad?.(part); }
+      if (!staff || !car || q < 1) return;
+      if (!warm) { if (++settle < 12) return; warm = 1; shaders().then(() => { warm = 2; }); }
+      if (warm < 2) return;
+      if (turns < LOOKS) { const a = (turns / LOOKS) * 6.2832 * 2, up = turns < LOOKS / 2 ? 3 : 60; cam.position.set(target.x, up, target.z); cam.lookAt(target.x + Math.sin(a) * 100, up - (up > 3 ? 40 : 0), target.z + Math.cos(a) * 100); cam.updateMatrixWorld(); city.update(target.x, target.z, 14, cam); post.render(scene, cam); turns++; return; }
+      if (warm === 2 && land(true)) { warm = 3; root.classList.add('tg-seen'); b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (onLoad) { begin(); onLoad(1); } else if (!touch) b.focus(); }
+      if (onLoad || warm < 3) return; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
     } else {
-      if (target) { city.update(target.x, target.z, 20); target.t += raw; if (!land(target.t > 6000) && target?.t > 12000) target = null; }
+      if (target) { city.update(target.x, target.z, 20); target.since ??= performance.now(); const wait = performance.now() - target.since; if (!land(wait > 9000) && wait > 20000) target = null; } // a slow line needs time, a wrong street is worse
       else { if (!menu.open || api.others?.length || api.modes?.match) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
       camera(dt); if (drop) fallCam(dt); post.rush(still || !seated() || drop ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
       if (now - roadT > 300) { roadT = now; const p = me().position, r = city.roadAt(p.x, p.z, p.y); if (r && r.dist < r.width + 6) $('#tg-street').textContent = r.name || 'Nomsiz koʻcha'; const d = city.meta.districts.find((q) => q[3].some((f) => inside(f, p.x, p.z))); $('#tg-dist').textContent = d ? d[0] + ' tumani' : 'Shahar chekkasi'; }
@@ -266,7 +282,9 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const p = document.createElement('p'), link = (t, u) => { const e = document.createElement('a'); e.textContent = t; e.href = u; e.target = '_blank'; e.rel = 'noopener'; return e; };
     p.append(link(m.title, m.source), `, muallif ${m.author}, `, link(m.license, m.licenseUrl), '. Oʻyin uchun moslashtirilgan.'); $('#tg-by').append(p); $('#tg-by').hidden = false;
   });
-  city.ready.then(async () => { credits([...city.models, ...BY]); const [x, z] = city.lonLat(69.2560, 41.3118); intro.x = x; intro.z = z; makeMini(); fetch(base + 'names.json').then((r) => r.json()).then((d) => { names = createMapNames(d, PLACES.map(([n, lo, la]) => [n, ...city.lonLat(lo, la)])); }).catch((e) => console.warn('names', e)); await cast(); await extras(); const s = city.lonLat(69.2526, 41.3165); target = { x: s[0], z: s[1], t: 0 }; clock.run(0, true); renderer.setAnimationLoop(tick); })
-    .catch((e) => { console.error(e); $('#tg-err').textContent = 'Xarita fayllari yuklanmadi. Internetni tekshirib, sahifani yangilang.'; });
+  city.ready.then(async () => { credits([...city.models, ...BY]); const [x, z] = city.lonLat(69.2560, 41.3118); intro.x = x; intro.z = z; makeMini(); fetch(base + 'names.json').then((r) => r.json()).then((d) => { names = createMapNames(d, PLACES.map(([n, lo, la]) => [n, ...city.lonLat(lo, la)])); }).catch((e) => console.warn('names', e)); const s = city.lonLat(69.2526, 41.3165); target ??= { x: s[0], z: s[1], t: 0 }; clock.run(0, true); renderer.setAnimationLoop(tick);
+    const pump = setInterval(() => { if (dead || mode !== 'intro') clearInterval(pump); else if (document.hidden) tick(performance.now()); }, 250); // loading goes on while the player looks at another tab
+    await cast(); await extras(); staff = true; })
+    .catch((e) => { console.error(e); $('#tg-err').textContent = 'Xarita fayllari yuklanmadi. Internetni tekshirib, sahifani yangilang.'; onLoad?.(0, e); });
   return { api, city, quality, gpu, pace, post, play, status, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, keys, camera: cam, renderer, scene, setTime, travel, tick, stop() { dead = true; for (const p of plugins) p.dispose?.(); crowd?.dispose(); car?.dispose?.(); car?.audio?.ctx?.close(); voice?.context?.close(); renderer.setAnimationLoop(null); post.dispose(); ac.abort(); ro.disconnect(); city.dispose(); renderer.dispose(); root.innerHTML = ''; } };
 }

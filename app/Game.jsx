@@ -1,18 +1,17 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Account from './Account.jsx';
+import Start from './Start.jsx';
 
-// The 3D scene runs on the player's GPU, so three.js loads only in the browser.
+// The first page is only a video. three.js, the city and everything else load after the press on "Oʻynash".
 export default function Game() {
-  const root = useRef(null), [running, setRunning] = useState(null);
-  useEffect(() => {
-    let game, gone = false;
-    Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js'), import('../game/game.js')]).then(([THREE, { GLTFLoader }, { clone }, { startGame }]) => {
-      if (gone) return;
-      game = startGame({ THREE, GLTFLoader, clone, root: root.current, base: '/city/' });
-      setRunning(game);
-    });
-    return () => { gone = true; setRunning(null); game?.stop(); };
+  const root = useRef(null), alive = useRef(true), [running, setRunning] = useState(null), [playing, setPlaying] = useState(false);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => () => running?.stop(), [running]);
+  const load = useCallback(async (onStep) => {
+    const { loadGame } = await import('./load.js');
+    await loadGame({ root: root.current, onStep, onGame: setRunning, alive: () => alive.current });
+    setPlaying(true);
   }, []);
-  return <><main ref={root} style={{ height: '100%' }} /><Account game={running} /></>;
+  return <><main style={{ height: '100%' }}><div ref={root} style={{ height: '100%' }} />{!playing && <Start load={load} />}</main><Account game={running} /></>;
 }

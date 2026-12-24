@@ -51,7 +51,7 @@ export function createSync({ onSignedOut }) {
       if (dressing.look) wardrobe.set(dressing.look); else look = wardrobe.value; // nothing saved yet: keep what was chosen in this browser
       dressing = null;
     }
-    if (travelTo && started()) { const p = travelTo; travelTo = null; game.travel(p.x, p.z); }
+    if (travelTo && game) { const p = travelTo; travelTo = null; game.travel(p.x, p.z); } // before the start this only sets which part of the city is loaded
   }
 
   async function send(keepalive) {

@@ -1,6 +1,27 @@
 // Trees: leaf-card models close by, lighter ones further off, flat pictures of the same trees in the distance.
 export const KINDS = ['chinar', 'qayragʻoch', 'terak', 'archa'];
 
+/** Which kind of tree stands where, how tall and in what green: the same answer for the near models, the far pictures and the tile worker. */
+export function createPlanting(THREE) {
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), T = new THREE.Vector3(), Sc = new THREE.Vector3(), C = new THREE.Color();
+  const SHAPE = [
+    { h: 13, r: 5.2, y: 8.2, ry: 4.9, trunk: 0.34, clear: 3.2, sheet: 0, card: 2.7, n: [92, 30] },
+    { h: 8.5, r: 3.6, y: 5.4, ry: 3.2, trunk: 0.2, clear: 2.1, sheet: 1, card: 2.0, n: [84, 26] },
+    { h: 15, r: 1.35, y: 8.6, ry: 6.8, trunk: 0.2, clear: 1.4, sheet: 1, card: 1.6, n: [84, 26] },
+    { h: 8, r: 1.9, y: 4.2, ry: 4.0, trunk: 0.16, clear: 0.5, sheet: 2, card: 1.7, n: [88, 28] },
+  ];
+  const kind = (s) => { const f = ((s * 7919) % 97) / 97; return f < 0.34 ? 0 : f < 0.76 ? 1 : f < 0.9 ? 2 : 3; };
+  const place = (x, z, s) => { const f = ((s * 104729) % 89) / 89, k = 0.72 + f * 0.55; return M.compose(T.set(x, 0, z), Q.setFromAxisAngle(UP, s * 1.7), Sc.set(k, k * (0.92 + ((s * 31) % 17) / 100), k)); };
+  const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.86 + a * 0.36, 0.92 + b * 0.22, 0.75 + a * 0.2); };
+  // far trees of one block; pts: [x, z, seed]
+  function block(pts) {
+    const n = pts.length, matrix = new Float32Array(n * 16), color = new Float32Array(n * 3), kd = new Float32Array(n), grow = new THREE.Matrix4(); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    pts.forEach((p, i) => { const k = (kd[i] = kind(p[2])), s = SHAPE[k], w = s.r * 1.45; place(...p).multiply(grow.makeScale(w, s.h * 1.08, w)).toArray(matrix, i * 16); tint(p[2]).toArray(color, i * 3); if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; });
+    return { matrix, color, kd, ball: [(x0 + x1) / 2, 9, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 18] };
+  }
+  return { SHAPE, kind, place, tint, block };
+}
+
 export function createTrees({ THREE, q, look, uni, renderer }) {
   let sd = 9; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + (b - a) * rnd();
   // ---------- picture sheet: 0 broad leaves, 1 small leaves, 2 needles, 3 bark (left plain, right whitewashed)
@@ -25,12 +46,7 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   const sheet = new THREE.DataTexture(new Uint8Array(g.getImageData(0, 0, S, S).data), S, S); Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
 
   // ---------- models. Height in metres at scale 1
-  const SHAPE = [
-    { h: 13, r: 5.2, y: 8.2, ry: 4.9, trunk: 0.34, clear: 3.2, sheet: 0, card: 2.7, n: [92, 30] },
-    { h: 8.5, r: 3.6, y: 5.4, ry: 3.2, trunk: 0.2, clear: 2.1, sheet: 1, card: 2.0, n: [84, 26] },
-    { h: 15, r: 1.35, y: 8.6, ry: 6.8, trunk: 0.2, clear: 1.4, sheet: 1, card: 1.6, n: [84, 26] },
-    { h: 8, r: 1.9, y: 4.2, ry: 4.0, trunk: 0.16, clear: 0.5, sheet: 2, card: 1.7, n: [88, 28] },
-  ];
+  const { SHAPE, kind, place, tint } = createPlanting(THREE);
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   function model(k, lod) {
     const s = SHAPE[k]; sd = 71 + k * 131; const P = [], NN = [], UV = [], COL = [], I = []; let v = 0;
@@ -83,26 +99,22 @@ export function createTrees({ THREE, q, look, uni, renderer }) {
   }
 
   // ---------- which tree stands where
-  const group = new THREE.Group(), cap = [900, 5200], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = V(0, 1, 0), T = V(0, 0, 0), Sc = V(1, 1, 1), C = new THREE.Color();
-  const kind = (s) => { const f = ((s * 7919) % 97) / 97; return f < 0.34 ? 0 : f < 0.76 ? 1 : f < 0.9 ? 2 : 3; };
-  const place = (x, z, s) => { const f = ((s * 104729) % 89) / 89, k = 0.72 + f * 0.55; return M.compose(T.set(x, 0, z), Q.setFromAxisAngle(UP, s * 1.7), Sc.set(k, k * (0.92 + ((s * 31) % 17) / 100), k)); };
-  const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.86 + a * 0.36, 0.92 + b * 0.22, 0.75 + a * 0.2); };
+  const group = new THREE.Group(), cap = [900, 5200], C = new THREE.Color();
   const sets = [0, 1].map((lod) => KINDS.map((_, k) => { const m = new THREE.InstancedMesh(model(k, lod), near, cap[lod] >> (k > 1 ? 1 : 0)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, C.set('#fff')); m.count = 0; m.frustumCulled = false; m.castShadow = q.shadow > 0; m.receiveShadow = q.post > 0; group.add(m); return m; }));
   let lx = 1e9, lz = 1e9, dx0 = 0, dz0 = 0, ver = -1;
   return {
     group,
-    // far trees of one block, as children of the tile; pts: [x, z, seed]
-    block(pts, parent) {
-      if (!farGeo || !pts.length) return; const g = farGeo.clone(), kd = new Float32Array(pts.length), m = new THREE.InstancedMesh(g, farMat, pts.length), grow = new THREE.Matrix4(); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 1));
-      pts.forEach((p, i) => { const k = (kd[i] = kind(p[2])), s = SHAPE[k], w = s.r * 1.45; m.setMatrixAt(i, place(...p).multiply(grow.makeScale(w, s.h * 1.08, w))); m.setColorAt(i, tint(p[2])); }); m.userData.own = true;
-      m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.receiveShadow = false; parent.add(m); m.matrixWorld.copy(parent.matrixWorld);
+    // far trees of one block, made by createPlanting().block(), as children of the tile
+    block({ matrix, color, kd, ball }, parent) {
+      if (!farGeo) return; const g = farGeo.clone(), m = new THREE.InstancedMesh(g, farMat, 0); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 1)); m.count = kd.length; m.instanceMatrix = new THREE.InstancedBufferAttribute(matrix, 16); m.instanceColor = new THREE.InstancedBufferAttribute(color, 3); m.userData.own = true;
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(ball[0], ball[1], ball[2]), ball[3]); m.matrixAutoUpdate = false; m.receiveShadow = false; parent.add(m); m.matrixWorld.copy(parent.matrixWorld);
     },
     // blocks: [{ x, z, r, pts, X, Z }] in the city; called every frame, works only after some metres
     // trees behind the camera are left out, except those close enough to throw a shadow into the picture
     update(x, z, blocks, version, force, camera) {
       let fx = 0, fz = 0, wide = -2; if (camera) { const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); if (l > 0.5) { fx = -e[8] / l; fz = -e[10] / l; wide = Math.cos(Math.min(3, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + 0.42)); } }
       if (!force && version === ver && (x - lx) ** 2 + (z - lz) ** 2 < 100 && (fx === 0 && fz === 0 || fx * dx0 + fz * dz0 > 0.978)) return; lx = x; lz = z; dx0 = fx; dz0 = fz; ver = version; eyeR.value.set(x, 0, z, q.mid); const n = [[0, 0, 0, 0], [0, 0, 0, 0]], a = q.near * q.near, b = q.mid * q.mid;
-      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (const p of o.pts) { const X = p[0] + o.X, Z = p[1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b || d > 2500 && (X - x) * fx + (Z - z) * fz < wide * Math.sqrt(d)) continue; const lod = d < a ? 0 : 1, k = kind(p[2]), m = sets[lod][k], i = n[lod][k]; if (i >= m.instanceMatrix.count) continue; place(X, Z, p[2]).toArray(m.instanceMatrix.array, i * 16); tint(p[2]).toArray(m.instanceColor.array, i * 3); n[lod][k]++; } }
+      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (let e = 0; e < o.pts.length; e += 3) { const seed = o.pts[e + 2], X = o.pts[e] + o.X, Z = o.pts[e + 1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b || d > 2500 && (X - x) * fx + (Z - z) * fz < wide * Math.sqrt(d)) continue; const lod = d < a ? 0 : 1, k = kind(seed), m = sets[lod][k], i = n[lod][k]; if (i >= m.instanceMatrix.count) continue; place(X, Z, seed).toArray(m.instanceMatrix.array, i * 16); tint(seed).toArray(m.instanceColor.array, i * 3); n[lod][k]++; } }
       sets.forEach((l, i) => l.forEach((m, k) => { m.count = n[i][k]; m.visible = m.count > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, m.count * 3); m.instanceColor.needsUpdate = true; }));
     },
     stats: () => sets.map((l) => l.map((m) => m.count)),

@@ -4,10 +4,12 @@
 // Crowd use: lods: [{ url, distance }], clone (SkeletonUtils.clone), gait: 'f' for the women's recordings; files are fetched once.
 // wear: any of 'doppi', 'iroqi' (coloured doppi), 'chopon', 'atlas'; the player's own character has a doppi unless wear is given.
 //   c.step(dt, { x, z, gait: 'walk' | 'run' | 'sprint', jump })   x,z = where to go, world axes, length 0..1
+// look: an id from roster.js; c.change(look, { wear }) puts on another one while playing. child: true: nothing can hurt this person.
 // To use another model: pass model: 'my-model.glb' (any humanoid skeleton with Mixamo, Rocketbox or Unreal bone names).
 import { Motion, Rig, Pose, fuse } from './rig.js';
 import { Ragdoll, REGION, carBoxes } from './ragdoll.js';
-import { woundable } from './wounds.js';
+import { woundable, blood } from './wounds.js';
+import { gaitOf, lodsOf, wearOf, HEIGHT } from './roster.js';
 import { dress } from './national.js';
 import { createSeat } from './table.js';
 
@@ -16,18 +18,20 @@ const ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GAITS_OF = { '': [['walkSlow', 0.82], ['walk', 1.4], ['jog', 2.41], ['run', 3.07], ['sprint', 5.84]], f: [['fWalkSlow', 0.89], ['fWalk', 1.29], ['fJog', 2.27], ['fRun', 3.16], ['fSprint', 5.38]] };
 const files = new Map(), once = (k, f) => { if (!files.has(k)) files.set(k, f().catch((e) => { files.delete(k); throw e; })); return files.get(k); };
+const stances = new Map();
 const CAR = { width: 1.735, length: 4.48, height: 1.51 };
 
-export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './', model = null, lods = null, clone = null, gait = '', walks = null, height = null, sound = null, wear = clone ? [] : ['doppi'] }) {
+export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './', model = null, lods = null, look = null, clone = null, gait = look ? gaitOf(look) : '', walks = null, height = look ? HEIGHT : null, sound = null, child = false, wear = look ? wearOf(look) : clone ? [] : ['doppi'] }) {
+  if (look && !lods) lods = lodsOf(look);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), Q = () => new T.Quaternion(), X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
   const rx = (a) => Q().setFromAxisAngle(X, a), ry = (a) => Q().setFromAxisAngle(Y, a), rz = (a) => Q().setFromAxisAngle(Z, a);
   const object = new T.Group(), lean = new T.Group(); object.add(lean); object.name = 'character'; scene.add(object);
-  const GAITS = GAITS_OF[gait].map((g) => [...g]); for (const [i, n, v] of walks || []) GAITS[i] = [n, v]; const IDLE = gait === 'f' ? 'fIdle' : 'idle';
+  let GAITS = GAITS_OF[gait].map((g) => [...g]); for (const [i, n, v] of walks || []) GAITS[i] = [n, v]; let IDLE = gait === 'f' ? 'fIdle' : 'idle';
   let rig, mot, rag, skin, I, base0, tmp, tmp2, tmp3, snap, lod = [], ready = false, gone = false;
 
-  const c = { object, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
+  const c = { object, look: look || 'person', child, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
     injury: { head: 0, torso: 0, armL: 0, armR: 0, legL: 0, legR: 0 }, cars: [], car: null, sound, lookAt: null, layers: [], act: null, more: null, onHurt: null, onDeath: null, onMode: null };
-  const st = { stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, jumpT: -1, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
+  const st = { a: 0, rest: true, gA: null, gB: null, gU: 0, goalTurn: 0, stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, jumpT: -1, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
   function plant() { return { on: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, step: -1, dur: 0.3, fx: 0, fz: 0, fy: 0, lift: 0, ax: 0, az: 0 }; }
   const setMode = (m) => { if (m !== 'toCar' && m !== 'enter' && m !== 'ride' && m !== 'exit') c.riding = null; c.mode = m; st.t = 0; c.onMode?.(m); };
   const groundAt = (x, z, y) => city?.heightAt?.(x, z, y) ?? 0;
@@ -41,8 +45,17 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     else if (!model) { lod = [{ m: rig.meshes, d: 0 }]; Promise.all([load('person.lod0.glb'), load('person.lod2.glb')]).then(([near, far]) => { const a = adopt(near.scene), f = adopt(far.scene); lod = [{ m: a, d: 0 }, { m: rig.meshes, d: 14 }, { m: f, d: 45 }]; c.detail = 'full'; }).catch((e) => console.warn('character detail', e)); }
     return c;
   })();
+  // Another person in the same place: the files are loaded first, then swapped the next time he stands or walks. The rig object stays the same one, so whoever holds it keeps working.
+  let next = null, asked = 0;
+  c.change = async (id, { wear: put = wearOf(id) } = {}) => {
+    const turn = ++asked, L = lodsOf(id), [j, b, ...g] = await Promise.all([once(base + 'motion.json'), once(base + 'motion.bin'), ...L.map((l) => load(l.url))]); await c.ready.catch(() => {}); if (gone || turn !== asked) return false;
+    return new Promise((done) => { next?.done(false); next = { done, go() {
+      const old = [...lod.flatMap((l) => l.m), ...worn], was = rig, body = new Set(old.concat(rig.meshes)); lean.remove(was.holder); for (const m of body) { if (!clone) { m.geometry.dispose(); for (const k of [].concat(m.material)) { k.map?.dispose(); k.normalMap?.dispose(); } } m.skeleton?.dispose(); [].concat(m.material).forEach((k) => k.dispose()); }
+      worn.length = 0; wear = put; lods = L; height = HEIGHT; const sex = gaitOf(id); if (sex !== gait) { gait = sex; GAITS = GAITS_OF[gait].map((q) => [...q]); IDLE = gait === 'f' ? 'fIdle' : 'idle'; } st.idle = IDLE; st.idleT = 0;
+      build(j, b, g.at(-1).scene); rig = Object.assign(was, rig); c.rig = rig; const near = g.slice(0, -1).map((x) => adopt(x.scene)); lod = [...near.map((m, i) => ({ m, d: L[i].distance })), { m: rig.meshes, d: L.at(-1).distance }]; clothe(near[0], ['chopon', 'atlas'], L[0].url);
+      for (const s of ['L', 'R']) Object.assign(st.plant[s], plant()); st.mix = 0; c.look = id; c.wear = wear; c.onLook?.(id); } }; }); };
   // extra clips (json.clips, bin); may be called before or after `ready`
-  const ready0 = []; c.addClips = (clips, bin) => { if (mot) mot.add(clips, bin); else ready0.push([clips, bin]); };
+  const ready0 = []; c.addClips = (clips, bin) => { ready0.push([clips, bin]); if (mot) mot.add(clips, bin); };
   const worn = [], seed = Math.random(); function clothe(meshes, kinds, key) { const list = wear.filter((w) => kinds.includes(w)); if (!list.length) return; const d = dress(T, { rig, meshes, wear: list, key, seed }); if (d.plane) skin.uniforms.uHat.value.copy(d.plane); worn.push(...d.meshes); c.worn = worn; }
   function adopt(root) { const out = []; root.traverse((o) => o.isSkinnedMesh && out.push(o)); const byName = Object.fromEntries(rig.write.map((w) => [w.b.name, w.b])); const sk = out[0].skeleton, one = new T.Skeleton(sk.bones.map((b) => byName[b.name]), sk.boneInverses); // one skin per file
     out.forEach((m) => { m.removeFromParent(); m.bind(one, new T.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; rig.holder.add(m); }); skin.add(out); return out; }
@@ -62,6 +75,15 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   // the bruised walk was recorded with a sore right leg; mirror it when the left one is worse
   const mirrorLimp = () => c.injury.legL > c.injury.legR;
 
+  // When each foot carries weight in a recording: [from, to] in stride phase, left and right. Worked out once per clip for everybody.
+  function stance(name) { let r = stances.get(name); if (r) return r; const n = 48, cl = mot.clips[name], v = cl.speed * mot.scale, h = cl.dur / cl.strides / n, F = []; r = [];
+    for (let i = 0; i <= n; i++) { mot.sampleStride(name, i / n, 0, tmp3); rig.fk(tmp3); F.push(['L', 'R'].map((s) => [rig.P[I['toe' + s]].clone(), rig.P[I['foot' + s]].clone()])); }
+    for (const s of [0, 1]) { const lt = Math.min(...F.map((f) => f[s][0].y)), la = Math.min(...F.map((f) => f[s][1].y)), on = []; for (let i = 0; i < n; i++) { const a = F[i][s], b = F[i + 1][s], slow = (k) => Math.abs((b[k].z - a[k].z) / h + v) < 0.3 * v + 0.12; on.push((a[0].y < lt + 0.03 && slow(0)) || (a[1].y < la + 0.025 && slow(1))); }
+      let best = 0, at = 0; for (let i = 0; i < n; i++) { let k = 0; while (k < n && (on[(i + k) % n] || on[(i + k + 1) % n])) k++; if (k > best) { best = k; at = i; } } r.push([at / n, best / n]); }
+    stances.set(name, r); return r; }
+  // is the foot down at this phase? a and b are the two gaits being mixed
+  const down = (s, ph) => { const k = s === 'L' ? 0 : 1, A = stance(st.gA)[k], B = stance(st.gB)[k], from = A[0] + wrap((B[0] - A[0]) * 6.28318531) / 6.28318531 * st.gU, len = lerp(A[1], B[1], st.gU); return (((ph - from) % 1) + 1) % 1 < len; };
+
   function locomotion(out, dt) {
     const s = c.speed, leg = weightSeverity();
     // standing: a calm breathing loop, broken up now and then
@@ -69,11 +91,15 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (st.idleT > cl.dur) { st.idleT -= cl.dur; st.idleNext -= cl.dur; if (st.idle !== IDLE) st.idle = IDLE; else if (st.idleNext < 0) { st.idleNext = 8 + Math.random() * 14; st.idle = c.health < 45 && Math.random() < 0.6 ? 'cough' : c.injury.head > 0.4 ? 'sway' : Math.random() < 0.5 ? 'look' : 'idle2'; } }
     mot.sample(st.idle, st.idleT, out); if (st.idle !== IDLE) { const e = Math.min(st.idleT, cl.dur - st.idleT); if (e < 0.5) { mot.sample(IDLE, 0, tmp3); out.blend(tmp3, 1 - ss(0, 0.5, e)); } } else { const e = Math.min(st.idleT, cl.dur - st.idleT); if (e < 0.5) { mot.sample(IDLE, 0, tmp3); out.blend(tmp3, 1 - ss(0, 0.5, e)); } }
     if (st.actW > 0.001 && mot.clips[st.actName]) out.blend(mot.sample(st.actName, st.actT, tmp3), ss(0, 1, st.actW));
-    const mv = ss(0.02, 0.75, s); if (mv <= 0) return out;
+    const mv = ss(0.02, 0.75, s); if (mv <= 0) { st.rest = true; return out; }
     let i = 0; while (i < GAITS.length - 2 && s > GAITS[i + 1][1]) i++; const u = clamp((s - GAITS[i][1]) / (GAITS[i + 1][1] - GAITS[i][1])), a = GAITS[i][0], b = GAITS[i + 1][0];
     let len = lerp(mot.strideLength(a), mot.strideLength(b), u); const lw = ss(0.12, 0.55, leg), lr = ss(1.3, 2.4, s);
     if (lw > 0) len = lerp(len, lerp(mot.strideLength('limp'), mot.strideLength('limpRun'), lr), lw);
     const dz = c.injury.head > 0.35 && s < 2 ? ss(0.35, 0.8, c.injury.head) * 0.7 : 0; if (dz) len = lerp(len, mot.strideLength('drunk'), dz);
+    [st.gA, st.gB, st.gU] = lw > 0.5 ? [lr > 0.5 ? 'limpRun' : 'limp', lr > 0.5 ? 'limpRun' : 'limp', 0] : [a, b, u];
+    stance(st.gA); stance(st.gB); // measured here, before the pose is worked out
+    // the first step from standing: the weight is on one foot, the other one goes. The foot on the side of the turn goes first, otherwise the one that is behind.
+    if (st.rest && dt > 0) { st.rest = false; const t = st.goalTurn || 0, z = rig.P[I.footL].z - rig.P[I.footR].z, k = Math.abs(t) > 0.35 ? (t > 0 ? 1 : 0) : Math.abs(z) > 0.04 ? (z > 0 ? 0 : 1) : Math.random() < 0.5 ? 0 : 1, q = stance(a)[k]; st.stride = Math.floor(st.stride) + (q[0] + q[1] * 0.5) % 1; }
     const old = st.stride; st.stride += (st.back ? -1 : 1) * dt * s / Math.max(0.5, len); const ph = st.stride % 1, n = Math.floor(st.stride);
     mot.sampleStride(a, ph, n, tmp); if (u > 0) tmp.blend(mot.sampleStride(b, ph, n, tmp2), u);
     if (lw > 0) { mot.sampleStride(lr > 0.5 ? 'limpRun' : 'limp', ph, n, tmp2, mirrorLimp()); if (lr > 0 && lr < 1) tmp2.blend(mot.sampleStride(lr > 0.5 ? 'limp' : 'limpRun', ph, n, tmp3, mirrorLimp()), Math.min(lr, 1 - lr)); tmp.blend(tmp2, lw); }
@@ -97,7 +123,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   function overlay(dt, moving = true) {
     const b = Math.sin(st.breath * 2 * Math.PI - Math.PI / 2) * 0.5 + 0.5, e = st.effort, amp = 0.012 + 0.085 * e, inj = c.injury;
     const slump = e * 0.2 * (1 - ss(3.5, 5.5, c.speed)) + inj.torso * 0.22 + (1 - c.health / 100) * 0.1;
-    turn('spine', rx(slump * 0.5 + st.flinch.x * 0.4 + st.sway.x * 0.4)); turn('spine1', rx(slump * 0.45 - b * amp * 0.45 + st.flinch.x * 0.35).multiply(rz(st.flinch.z * 0.4 + st.sway.z * 0.5)).multiply(ry(st.flinch.y * 0.5))); turn('spine2', rx(slump * 0.25 - b * amp * 0.75 + st.flinch.x * 0.25).multiply(rz(st.flinch.z * 0.3)));
+    turn('spine', rx(slump * 0.5 + st.flinch.x * 0.4 + st.sway.x * 0.4)); turn('spine1', rx(slump * 0.45 - b * amp * 0.45 + st.flinch.x * 0.35).multiply(rz(st.flinch.z * 0.4 + st.sway.z * 0.5)).multiply(ry(st.flinch.y * 0.5 + st.look * 0.14))); turn('spine2', rx(slump * 0.25 - b * amp * 0.75 + st.flinch.x * 0.25).multiply(rz(st.flinch.z * 0.3)));
     for (const [s, k] of [['L', 1], ['R', -1]]) { turn('clavicle' + s, rz(k * b * amp * 0.9)); turn('upperArm' + s, rz(k * (b * amp * 0.35))); }
     turn('neck', rx(-slump * 0.45 + b * amp * 0.5 - st.flinch.x * 0.3 - st.lookP * 0.4).multiply(ry(st.look * 0.45)).multiply(rz(-st.flinch.z * 0.3))); turn('head', rx(-slump * 0.2 + b * amp * 0.35 + inj.head * 0.12 - st.lookP * 0.5).multiply(ry(st.look * 0.5)).multiply(rz(inj.head * 0.1)));
   }
@@ -105,20 +131,19 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   // taking a step. Hips go down for landings and uneven ground.
   function feet(dt) {
     rig.fk(); const P = rig.P, w = c.grounded ? 1 - ss(2.5, 5, c.speed) * 0.7 : 0, FT = { L: P[I.footL].clone(), R: P[I.footR].clone() }, rot = {}; let low = 0, moved = false;
-    const cs = Math.cos(c.heading), sn = Math.sin(c.heading), ox = object.position.x, oz = object.position.z, on = dt > 0 && c.grounded && c.mode !== 'ragdoll' && (c.distance ?? 0) < 30, still = c.speed < 0.25, ankle = mot.rest[I.footL].y * mot.scale;
-    for (const s of ['L', 'R']) { const f = FT[s], p = st.plant[s], q = st.plant[s === 'L' ? 'R' : 'L'], wx = ox + f.x * cs + f.z * sn, wz = oz - f.x * sn + f.z * cs, sp = dt > 0 ? Math.hypot(wx - p.ax, wz - p.az) / dt : 0; p.ax = wx; p.az = wz;
-      const down = on && (still || (f.y < ankle + (p.on ? 0.045 : 0.03) && sp < (p.on ? 0.75 : 0.5) + c.speed * 0.22)); // low, and nearly standing in the recording
-      if (!on) { p.on = false; p.step = -1; p.ox = p.oz = p.oy = 0; continue; }
+    const cs = Math.cos(c.heading), sn = Math.sin(c.heading), ox = object.position.x, oz = object.position.z, on = dt > 0 && c.grounded && c.mode !== 'ragdoll' && (c.distance ?? 0) < 30, still = c.speed < 0.25;
+    for (const s of ['L', 'R']) { const f = FT[s], b = P[I['toe' + s]], p = st.plant[s], q = st.plant[s === 'L' ? 'R' : 'L'], wx = ox + b.x * cs + b.z * sn, wz = oz - b.x * sn + b.z * cs, weight = on && (still || (st.gA && down(s, st.stride % 1)));
+      if (!on || (p.on && Math.hypot(p.x - wx, p.z - wz) > 0.9)) { p.on = false; p.step = -1; p.ox = p.oz = p.oy = 0; continue; } // put down somewhere else: start afresh
       let lift = 0;
       if (p.step >= 0) { // a step on the spot
         p.step += dt / p.dur; const u = Math.min(1, p.step), e = 1 - u * u * (3 - 2 * u); p.ox = p.fx * e; p.oz = p.fz * e; p.oy = p.fy * e; lift = Math.sin(Math.PI * u) * p.lift; if (u >= 1) { p.step = -1; p.on = false; sound?.step(0.5); } else if (!still) { p.step = -1; p.on = false; } }
       if (p.step < 0) {
-        if (down) { if (!p.on) { p.on = true; p.x = wx + p.ox; p.z = wz + p.oz; p.yaw = c.heading + p.oy; } p.ox = p.x - wx; p.oz = p.z - wz; p.oy = wrap(p.yaw - c.heading); const d = Math.hypot(p.ox, p.oz), far = d > 0.13 || Math.abs(p.oy) > 0.5;
+        if (weight) { if (!p.on) { p.on = true; p.x = wx + p.ox; p.z = wz + p.oz; p.yaw = c.heading + p.oy; } p.ox = p.x - wx; p.oz = p.z - wz; p.oy = wrap(p.yaw - c.heading); const d = Math.hypot(p.ox, p.oz), far = d > 0.13 || Math.abs(p.oy) > 0.5;
           if (still) { if (q.step < 0 && (far || (d > 0.045 && st.calm > 0.35)) && (Math.hypot(q.ox, q.oz) + Math.abs(q.oy) * 0.25 <= d + Math.abs(p.oy) * 0.25 + 0.01)) { p.step = 0; p.fx = p.ox; p.fz = p.oz; p.fy = p.oy; const big = Math.min(1, d / 0.3 + Math.abs(p.oy) / 1.6); p.dur = lerp(0.34, 0.24, big); p.lift = lerp(0.035, 0.085, big); }
             const m = 0.34; if (d > m) { p.x = wx + p.ox * m / d; p.z = wz + p.oz * m / d; } if (Math.abs(p.oy) > 1.05) p.yaw = c.heading + Math.sign(p.oy) * 1.05; }
-          else if (d > 0.16 || Math.abs(p.oy) > 0.75) { const k = Math.min(1, dt * 14); p.x -= p.ox * k; p.z -= p.oz * k; p.yaw -= p.oy * k; } }
+          else if (d > 0.34 || Math.abs(p.oy) > 0.9) { const k = Math.min(1, dt * 14); p.x -= p.ox * k; p.z -= p.oz * k; p.yaw -= p.oy * k; } }
         else { p.on = false; const k = Math.exp(-dt * 11); p.ox *= k; p.oz *= k; p.oy *= k; } }
-      if (Math.abs(p.ox) + Math.abs(p.oz) + Math.abs(p.oy) + lift > 0.001) { moved = true; f.x += p.ox * cs - p.oz * sn; f.z += p.ox * sn + p.oz * cs; f.y += lift; rot[s] = p.oy; } }
+      if (Math.abs(p.ox) + Math.abs(p.oz) + Math.abs(p.oy) + lift > 0.001) { moved = true; const vx = b.x - f.x, vz = b.z - f.z, co = Math.cos(p.oy), so = Math.sin(p.oy); f.x += p.ox * cs - p.oz * sn + vx - (vx * co + vz * so); f.z += p.ox * sn + p.oz * cs + vz - (vz * co - vx * so); f.y += lift; rot[s] = p.oy; } }
     st.calm = still && st.plant.L.step < 0 && st.plant.R.step < 0 ? (st.calm || 0) + dt : 0;
     for (const s of ['L', 'R']) { const f = FT[s]; let h = 0; if (w > 0 && city?.heightAt) { const p = f.clone().applyAxisAngle(Y, c.heading).add(object.position); h = clamp(groundAt(p.x, p.z, object.position.y) - object.position.y, -0.32, 0.32) * w; } st.footH[s] += (h - st.footH[s]) * Math.min(1, dt * 16); f.y += st.footH[s]; low = Math.min(low, st.footH[s]); }
     const d = st.drop - low; if (!moved && Math.abs(d) < 0.002 && Math.abs(st.footH.L) + Math.abs(st.footH.R) < 0.002) return;
@@ -147,17 +172,33 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const p = rig.restT[k].clone(); if (region === 'head') p.y += 0.09 + Math.random() * 0.05; else if (region === 'torso') p.y += Math.random() * 0.22 - 0.04; else { const nx = rig.restT[I[bone.replace('foreArm', 'hand').replace('calf', 'foot')]]; p.lerp(nx, Math.random() * 0.6 - 0.15); }
     const d = dirWorld.clone().applyAxisAngle(Y, -c.heading).negate().applyQuaternion(rig.D[k].clone().multiply(rig.align[k]).invert()); d.y *= 0.3; if (d.lengthSq() < 1e-4) d.set(0, 0, 1); d.normalize(); p.addScaledVector(d, r);
     skin.mark(rig.bindInvPos(p), size * (region === 'head' ? 0.55 : 1)); };
-  c.hurt = (amount, region = 'torso', dir = V(0, 0, -1), blood = true) => {
-    if (!c.alive || amount <= 0) return; c.health = Math.max(0, c.health - amount); c.injury[region] = clamp(c.injury[region] + amount / 38); st.regen = -8;
-    if (ready && blood && amount > 5) wound(region, dir, clamp(0.05 + amount * 0.0028, 0.06, 0.2)); c.onHurt?.({ amount, region }); if (c.health <= 0) die(); };
-  function die() { c.alive = false; if (c.mode === 'seat' && c.car?.bike) { const k = c.car, v = st.vel.copy(views.get(k)?.vel ?? V()).clone(); k.rider = false; thrown(k, v); } else if (c.mode !== 'ragdoll' && c.mode !== 'seat' && c.mode !== 'ride') fall(() => st.vel.clone()); c.onDeath?.(); }
-  function fall(vel) { if (!ready) return; object.updateMatrixWorld(true); rig.fk(); const M = lean.matrixWorld, P = rig.P.map((p) => p.clone().applyMatrix4(M)), h = V(0, 0.11, 0.02).applyQuaternion(rig.D[I.head]).add(rig.P[I.head]).applyMatrix4(M); rag.city = city; rag.start(P, h, vel); setMode('ragdoll'); st.felt = {}; st.fell = { at: rag.center(V()), v: 0, sum: 0, was: null }; c.grounded = true; }
+  // struck but standing: the part that was hit gives way, seen from where the blow came
+  function flinchAt(region, dir) { const l = dir.clone().setY(0); if (l.lengthSq() < 0.01) return; l.normalize().applyAxisAngle(Y, -c.heading); const arm = region === 'armL' ? 1 : region === 'armR' ? -1 : 0, leg = region.startsWith('leg'); st.flinchV.x += l.z * (leg ? -1 : 2.2) + (l.z < 0 && region === 'torso' ? 1.4 : 0); st.flinchV.z -= l.x * 2; st.flinchV.y += arm * l.z * -3 + (arm ? 0 : rnd(-1, 1)); if (leg) st.dropV += 1.5; if (l.z < -0.3 && !leg) { st.hitT = 0; st.hitClip = region === 'head' ? 'hitHead' : 'hitChest'; } }
+  const onBlood = (e) => blood.onHurt?.(e);
+  c.hurt = (amount, region = 'torso', dir = V(0, 0, -1), bleeds = true) => {
+    if (!c.alive || amount <= 0 || child) return; c.health = Math.max(0, c.health - amount); c.injury[region] = clamp(c.injury[region] + amount / 38); st.regen = -8; st.last = { region, amount, dir: dir.clone(), t: st.idleT }; if (amount > 5 && c.mode === 'move' && ready) flinchAt(region, dir);
+    if (ready && bleeds && amount > 5) wound(region, dir, clamp(0.05 + amount * 0.0028, 0.06, 0.2)); if (bleeds) onBlood({ character: c, amount, region, direction: dir }); c.onHurt?.({ amount, region }); if (c.health <= 0) die(); };
+  // How somebody falls depends on what hit them. A shot in the head: everything lets go at once. In the body: a few steps with a hand on the wound,
+  // then the knees give way one after the other. In a leg: that side goes first. No blow at all (burns, blood loss): slowly onto the knees.
+  const rnd = (a, b) => a + Math.random() * (b - a), other = (s) => (s === 'L' ? 'R' : 'L');
+  function collapse(region = st.last?.region || 'torso') {
+    const a = rnd(0.3, 0.5), b = a + rnd(0.12, 0.4), lr = Math.random() < 0.5 ? [a, b] : [b, a], hand = region === 'armR' ? 'L' : region === 'armL' ? 'R' : Math.random() < 0.6 ? 'R' : 'L';
+    if (region === 'head') return { legs: lr.map((x) => x * 0.45), core: 0.14 }; if (region === 'legL') return { legs: [0.12, rnd(0.4, 0.6)], core: 0.6, clutch: null }; if (region === 'legR') return { legs: [rnd(0.4, 0.6), 0.12], core: 0.6 };
+    return { legs: lr, core: rnd(0.7, 1.2), clutch: 'torso', hand }; }
+  // still on the feet for a moment, already lost
+  function drop(dt) { const d = st.dying; d.t += dt; if (d.t > d.len || c.mode !== 'move') { st.dying = null; if (c.mode === 'move') { const v = st.vel.clone(), tip = d.dir.clone().multiplyScalar(d.tip); fall((j, p) => v.clone().addScaledVector(tip, clamp((p.y - object.position.y) / 1.5, 0, 1.1)), collapse(d.region)); } return; }
+    const u = d.t / d.len; st.hold = Math.min(1, st.hold + dt * 7); st.dropV += dt * 15 * u; st.flinchV.x += dt * (d.front > 0 ? 26 * (0.35 + u) : lerp(14, -16, u)); st.push = 0.2; st.vel.addScaledVector(d.dir, dt * d.pull); const s = Math.hypot(st.vel.x, st.vel.z); if (s > 1.7) st.vel.multiplyScalar(1.7 / s); }
+  function die() { c.alive = false; const L = st.last; if (c.mode === 'toCar') { c.car = null; setMode('move'); } if (c.mode === 'move' && c.grounded && L && st.t >= 0 && L.region !== 'head' && c.speed < 4 && L.amount < 75) { // a few steps first
+      const l = L.dir.clone().setY(0); if (l.lengthSq() < 0.01) l.set(Math.sin(c.heading), 0, Math.cos(c.heading)).multiplyScalar(Math.random() < 0.6 ? 1 : -1); l.normalize(); const own = c.speed; const fr = l.x * Math.sin(c.heading) + l.z * Math.cos(c.heading); st.vel.lerp(l.clone().multiplyScalar(0.8), 0.6); c.speed = own * 0.5; if (L.region.startsWith('leg')) l.addScaledVector(V(Math.cos(c.heading), 0, -Math.sin(c.heading)), L.region === 'legL' ? 0.7 : -0.7).normalize(); /* towards the leg that gives way */ st.dying = { t: 0, len: L.region.startsWith('leg') ? rnd(0.1, 0.25) : rnd(0.3, 0.85), dir: l, front: fr > 0 ? 0.6 : -0.2, pull: rnd(1.2, 2.6), tip: rnd(0.9, 1.6) + (fr < 0 ? 0.7 : 0) + (L.region.startsWith('leg') ? 0.7 : 0), region: L.region }; c.onDeath?.(); return; }
+    if (c.mode === 'seat' && c.car?.bike) { const k = c.car, v = st.vel.copy(views.get(k)?.vel ?? V()).clone(); k.rider = false; thrown(k, v); } else if (c.mode !== 'ragdoll' && c.mode !== 'seat' && c.mode !== 'ride') { const d = (L?.dir || V()).clone().setY(0); if (d.lengthSq() < 0.01) d.set(rnd(-1, 1), 0, rnd(-1, 1)); fall((j, p) => st.vel.clone().addScaledVector(d, clamp((p.y - object.position.y - 0.6) * 0.9, 0, 0.9)), collapse()); } else if (c.mode === 'ragdoll' && rag.m) rag.m.brace = 0; c.onDeath?.(); }
+  function fall(vel, muscle = null) { if (!ready || child) return; st.dying = null; object.updateMatrixWorld(true); rig.fk(); const M = lean.matrixWorld, P = rig.P.map((p) => p.clone().applyMatrix4(M)), h = V(0, 0.11, 0.02).applyQuaternion(rig.D[I.head]).add(rig.P[I.head]).applyMatrix4(M); rag.city = city; rag.start(P, h, vel, muscle || { legs: [rnd(0.1, 0.3), rnd(0.1, 0.3)], core: c.alive ? 0.8 : 0.3, brace: c.alive ? 1 : 0 }); setMode('ragdoll'); st.felt = {}; st.fell = { at: rag.center(V()), v: 0, sum: 0, was: null }; c.grounded = true; }
   // a blow: impulse in N·s (world), point in world. Small ones rock the body, bigger ones knock it over.
-  c.hit = ({ impulse, point = null, damage = null }) => { if (!ready || c.car) return; const dv = impulse.clone().divideScalar(78), v = dv.length(), y = point ? point.y - object.position.y : 1.1; const l = dv.clone().applyAxisAngle(Y, -c.heading);
+  c.hit = ({ impulse, point = null, damage = null }) => { if (!ready || c.car || child) return; const dv = impulse.clone().divideScalar(78), v = dv.length(), y = point ? point.y - object.position.y : 1.1; const l = dv.clone().applyAxisAngle(Y, -c.heading);
     const region = y > 1.5 ? 'head' : y > 0.85 ? 'torso' : (l.x > 0 ? 'legR' : 'legL'); st.flinchV.x += l.z * 2.4; st.flinchV.z -= l.x * 2.4; st.flinchV.y += l.x; c.hurt(damage ?? Math.max(0, (v - 0.8) * 9), region, dv.clone().normalize());
-    if (c.mode === 'move' || c.mode === 'getup') { if (v > 2.2 || !c.alive) fall((j, p) => st.vel.clone().addScaledVector(dv, 0.5 + 0.9 * Math.exp(-((p.y - object.position.y - y) ** 2) * 6))); else { st.vel.add(dv); st.push = 0.45; } } };
-  c.knockDown = (v = V(0, 0, 0)) => fall((j, p) => st.vel.clone().add(v.clone().multiplyScalar(0.5 + (p.y - object.position.y) * 0.5)));
-  c.revive = (x = c.position.x, z = c.position.z, heading = c.heading) => { const k = c.car; if (k) { unhook(k); k.setDoor?.(0); if (k.bike) k.rider = false; } sitting?.end(); sitting = null; Object.assign(c, { health: 100, stamina: 100, exhausted: false, alive: true, heading, speed: 0, vy: 0, car: null }); for (const k in c.injury) c.injury[k] = 0; object.position.set(x, groundAt(x, z, 0), z); st.vel.set(0, 0, 0); st.flinch.set(0, 0, 0); st.flinchV.set(0, 0, 0); st.drop = st.dropV = st.hands = 0; object.rotation.set(0, heading, 0); skin?.clear(); setMode('move'); };
+    if (st.dying && v <= 2.6) { st.vel.addScaledVector(dv, 0.8); st.dying.dir.lerp(dv.clone().setY(0).normalize(), 0.7); st.dying.tip = clamp(st.dying.tip + v * 0.5, 0.9, 2.8); return; }
+    if (c.mode === 'move' || c.mode === 'getup') { if (v > 2.2 || !c.alive) fall((j, p) => st.vel.clone().addScaledVector(dv, 0.5 + 0.9 * Math.exp(-((p.y - object.position.y - y) ** 2) * 6)), c.alive ? { legs: [rnd(0.25, 0.5), rnd(0.25, 0.5)], core: 0.9, brace: 1 } : collapse(region)); else { st.vel.add(dv); st.push = 0.45; } } };
+  c.knockDown = (v = V(0, 0, 0)) => fall((j, p) => st.vel.clone().add(v.clone().multiplyScalar(0.5 + (p.y - object.position.y) * 0.5)), c.alive ? { legs: [rnd(0.2, 0.5), rnd(0.2, 0.5)], core: 0.9, brace: 1 } : collapse());
+  c.revive = (x = c.position.x, z = c.position.z, heading = c.heading) => { const k = c.car; if (k) { unhook(k); k.setDoor?.(0); if (k.bike) k.rider = false; } sitting?.end(); sitting = null; Object.assign(c, { health: 100, stamina: 100, exhausted: false, alive: true, heading, speed: 0, vy: 0, car: null }); for (const k in c.injury) c.injury[k] = 0; object.position.set(x, groundAt(x, z, 0), z); st.vel.set(0, 0, 0); st.flinch.set(0, 0, 0); st.flinchV.set(0, 0, 0); st.drop = st.dropV = st.hands = 0; object.rotation.set(0, heading, 0); skin?.clear(); st.dying = null; st.hitT = 9; st.a = 0; st.rest = true; setMode('move'); };
   c.heal = (amount) => { c.health = Math.min(100, c.health + amount); for (const k in c.injury) c.injury[k] = Math.max(0, c.injury[k] - amount / 60); };
 
   // ---------- at the low table (xontaxta): cross-legged on the ko'rpacha, green tea from a piyola, osh from the lagan
@@ -179,14 +220,14 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const ox = hw - Math.abs(p.x), oz = hl - Math.abs(p.z), rel = v.vel.clone().sub(st.vel), rl = rel.clone().applyAxisAngle(Y, -v.heading); let n; const frontal = Math.abs(rl.z) > 1.5 && oz < Math.abs(rl.z) * 0.12 + 0.3;
     n = frontal || oz < ox ? V(0, 0, Math.sign(p.z)) : V(Math.sign(p.x), 0, 0); const vn = rl.dot(n); if (n.z) p.z = n.z * hl; else p.x = n.x * hw; const w = fromCar(p, v); object.position.x = w.x; object.position.z = w.z; const nw = n.clone().applyAxisAngle(Y, v.heading);
     // only the car's own speed can hurt: running into a parked car is a bump, a slow car shoves, a faster one knocks over
-    const by = v.vel.dot(nw), own = Math.max(0, -st.vel.dot(nw)); if (by > 3.2) return struck(v, nw, by + Math.min(own, by) * 0.5);
+    const by = v.vel.dot(nw), own = Math.max(0, -st.vel.dot(nw)); if (child) { if (by > 0.2) { st.vel.addScaledVector(nw, Math.max(0, by - st.vel.dot(nw))); st.push = 0.4; } return; } if (by > 3.2) return struck(v, nw, by + Math.min(own, by) * 0.5);
     const l = nw.clone().applyAxisAngle(Y, -c.heading); if (own > 0.3) { if (own > 2 && !(st.bump > 0)) { sound?.thud(own * 0.6); st.flinchV.x += l.z * own * 0.7; st.flinchV.z -= l.x * own * 0.7; } st.bump = 0.6; c.speed = Math.max(0, c.speed - own * 0.35); st.vel.addScaledVector(nw, own); }
     if (by > 0.5 && vn > 0.5) { st.vel.addScaledVector(nw, Math.max(0, by - st.vel.dot(nw))); st.push = 0.4; st.flinchV.x += l.z * vn; st.flinchV.z -= l.x * vn; }
   }
   // struck by a car: the bumper takes the legs, the body folds over the bonnet
   function struck(v, n, vn) {
     const kmh = vn * 3.6, l = n.clone().applyAxisAngle(Y, -c.heading), side = l.x > 0 ? 'legR' : 'legL', D = Math.max(0, vn - 1.5) ** 2 * 0.42; const y0 = object.position.y, lead = 0.95;
-    fall((j, p) => { const h = p.y - y0, k = h < lead ? 0.92 : lerp(0.72, 0.18, clamp((h - lead) / 0.75)); return st.vel.clone().multiplyScalar(0.5).addScaledVector(n, vn * k).add(V(0, h < lead ? vn * 0.1 : 0, 0)); });
+    fall((j, p) => { const h = p.y - y0, k = h < lead ? 0.92 : lerp(0.72, 0.18, clamp((h - lead) / 0.75)); return st.vel.clone().multiplyScalar(0.5).addScaledVector(n, vn * k).add(V(0, h < lead ? vn * 0.1 : 0, 0)); }, { core: 0.25, brace: vn < 9 ? 1 : 0.35 }); // the legs are swept away, slower hits leave time to put the hands out
     c.hurt(D * 0.45, side, n); if (c.alive) c.hurt(D * 0.2, 'torso', n); sound?.thud(vn * 1.2); v.car.applyImpulse?.(n.clone().multiplyScalar(-78 * vn * 0.8), object.position.clone().add(V(0, 0.6, 0))); c.onStruck?.({ kmh, car: v.car }); }
 
   // c.riding = { car, seat, side }: a passenger. side 1 left, -1 right; everything is worked out on the left and mirrored at the end
@@ -256,7 +297,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
 
   // ---------- one frame
   c.step = (dt, input = {}) => {
-    if (!ready || dt <= 0) return; dt = Math.min(dt, 0.1); st.t += dt; const cars = c.cars.map((k) => view(k, dt)); vitals(dt, input);
+    if (!ready || dt <= 0) return; if (next && c.mode === 'move' && c.alive) { const n = next; next = null; n.go(); n.done(true); } dt = Math.min(dt, 0.1); st.t += dt; const cars = c.cars.map((k) => view(k, dt)); vitals(dt, input);
     if (c.mode === 'move' || c.mode === 'toCar') walk(dt, input, cars);
     else if (c.mode === 'ragdoll') tumble(dt, cars, input);
     else if (c.mode === 'getup') rise(dt, cars);
@@ -285,15 +326,15 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const mag = Math.min(1, Math.hypot(ix, iz)), top = Math.min(c.maxSpeed(), { walk: 1.4, run: 3.05, sprint: 6 }[gait]); let want = mag * top; if (!c.alive) want = 0;
     // turn towards the wanted direction; quick turns are slower at speed, and a runner brakes before reversing
     const aim = c.mode === 'move' && input.face != null && Number.isFinite(input.face) ? input.face : null, go = mag > 0.05 ? Math.atan2(ix, iz) : null;
-    const goal = face ?? aim ?? go ?? c.heading, diff = wrap(goal - c.heading), maxTurn = lerp(aim === null ? 6.2 : 9, 3.1, ss(1, 5.5, c.speed));
+    const goal = face ?? aim ?? go ?? c.heading, diff = wrap(goal - c.heading), maxTurn = lerp(aim !== null ? 9 : clone ? 3.8 : 5.4, 2.9, ss(1, 5.5, c.speed)); st.goalTurn = diff;
     if (aim !== null) { if (go !== null) { if (c.speed < 0.25) st.dir = go; else { const t = wrap(go - st.dir); if (Math.abs(t) > 2) want = 0; st.dir = wrap(st.dir + clamp(t * 9 * dt, -7 * dt, 7 * dt)); } } want = Math.min(want, 2.7 - 0.9 * ss(0.9, 2.6, Math.abs(wrap(st.dir - c.heading)))); }
     else { if (Math.abs(diff) > 1.9 && c.speed > 2) want = 0; else want *= lerp(1, c.speed < 0.6 ? 0.25 : 0.55, ss(0.5, 1.6, Math.abs(diff))); st.dir = wrap(st.dir + wrap(c.heading - st.dir) * Math.min(1, dt * 9)); }
     const tw = clamp(diff * 7, -maxTurn, maxTurn); st.turnV += (tw - st.turnV) * Math.min(1, dt * 11); c.heading = wrap(c.heading + st.turnV * dt);
-    const up = lerp(4.2, 2.3, ss(1, 5, c.speed)), rate = want > c.speed ? up : lerp(4.5, 6.5, ss(1, 5, c.speed)), prev = c.speed; if (c.grounded) c.speed += clamp(want - c.speed, -rate * dt, rate * dt); st.acc += ((c.speed - prev) / dt - st.acc) * Math.min(1, dt * 7);
+    const up = lerp(4.2, 2.3, ss(1, 5, c.speed)), rate = want > c.speed ? up : lerp(4.5, 6.5, ss(1, 5, c.speed)), prev = c.speed; if (c.grounded) { st.a += (clamp((want - c.speed) * 7, -rate, rate) - st.a) * Math.min(1, dt * 14); c.speed = Math.max(0, c.speed + st.a * dt); if (Math.abs(want - c.speed) < 0.02 && Math.abs(st.a) < 0.4) { c.speed = want; st.a = 0; } } st.acc += ((c.speed - prev) / dt - st.acc) * Math.min(1, dt * 7);
     if (aim === null && c.speed < 0.05) st.dir = c.heading; { const a = wrap(st.dir - c.heading), A = Math.abs(a); st.back = st.back ? A > 1.65 : A > 1.95; const b = c.speed > 0.1 ? (st.back ? wrap(a + Math.PI) : a) : 0; st.legYaw += clamp((b - st.legYaw) * Math.min(1, dt * 10), -dt * 9, dt * 9); }
     const fwd = V(Math.sin(st.dir), 0, Math.cos(st.dir)); st.push = Math.max(0, (st.push || 0) - dt); st.bump = Math.max(0, (st.bump || 0) - dt); const own = fwd.clone().multiplyScalar(c.speed); if (st.push > 0) st.vel.lerp(own, Math.min(1, dt * 7)); else if (c.grounded) st.vel.copy(own);
     const pos = object.position; pos.x += st.vel.x * dt; pos.z += st.vel.z * dt;
-    const w = city?.collide?.(pos.x, pos.z, 0.27, pos.y + 0.9); if (w) { const into = -(st.vel.x * w.nx + st.vel.z * w.nz); pos.x = w.x; pos.z = w.z; if (into > 4.3) { c.hurt((into - 3.5) * 5, 'head', V(-w.nx, 0, -w.nz)); sound?.thud(into); c.knockDown(V(w.nx * 1.5, 0, w.nz * 1.5)); return tumble(dt, cars, input); } if (into > 0.3) c.speed = Math.max(0, c.speed - into * dt * 8); }
+    const w = city?.collide?.(pos.x, pos.z, 0.27, pos.y + 0.9); if (w) { const into = -(st.vel.x * w.nx + st.vel.z * w.nz); pos.x = w.x; pos.z = w.z; if (into > 4.3) { c.hurt((into - 3.5) * 5, 'head', V(-w.nx, 0, -w.nz)); sound?.thud(into); c.knockDown(V(w.nx * 1.5, 0, w.nz * 1.5)); if (c.mode === 'ragdoll') return tumble(dt, cars, input); } if (into > 0.3) c.speed = Math.max(0, c.speed - into * dt * 8); }
     // vertical: steps, falls, jumps
     const g = groundAt(pos.x, pos.z, pos.y); if (input.jump && c.grounded && st.jumpT < 0 && c.mode === 'move' && c.stamina > 8 && weightSeverity() < 0.5 && !c.exhausted) { st.jumpT = 0; }
     if (st.jumpT >= 0) { st.jumpT += dt; st.dropV += dt * 26; if (st.jumpT > (c.speed > 2 ? 0.07 : 0.15)) { st.jumpT = -1; st.jumped = true; c.vy = 3.1; c.grounded = false; st.dropV = -1.5; c.stamina = Math.max(0, c.stamina - 5); sound?.whoosh(); } }
@@ -303,12 +344,14 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (c.mode === 'move' || c.mode === 'toCar') for (const v of cars) { carTouch(v); if (c.mode === 'ragdoll') return tumble(dt, cars, input); }
     // lean into turns and into speeding up
     const lx = clamp(st.acc / 9.81 * 0.55, -0.16, 0.2), lz = -Math.tanh(c.speed * st.turnV / 9.81) * lerp(0.022, 0.085, ss(1.2, 5.5, c.speed)); st.leanX += (lx - st.leanX) * Math.min(1, dt * 7); st.leanZ += (lz - st.leanZ) * Math.min(1, dt * 5); lean.rotation.set(st.leanX, 0, st.leanZ); object.rotation.set(0, c.heading, 0);
-    let ly = clamp(st.turnV * 0.16, -0.6, 0.6), lp = 0; if (c.lookAt && c.speed < 3.5) { const d = c.lookAt.clone().sub(pos); const a = wrap(Math.atan2(d.x, d.z) - c.heading); if (Math.abs(a) < 1.9) { ly = clamp(a, -1.1, 1.1); lp = clamp(Math.atan2(d.y - 1.6, Math.hypot(d.x, d.z)), -0.5, 0.4); } } st.look += (ly - st.look) * Math.min(1, dt * 5); st.lookP += (lp - st.lookP) * Math.min(1, dt * 5);
-    acting(dt); locomotion(rig.pose, dt); air(dt); finish(dt);
+    let ly = clamp(diff * 0.5 + st.turnV * 0.05, -0.85, 0.85), lp = 0; if (c.lookAt && c.speed < 3.5) { const d = c.lookAt.clone().sub(pos); const a = wrap(Math.atan2(d.x, d.z) - c.heading); if (Math.abs(a) < 1.9) { ly = clamp(a, -1.1, 1.1); lp = clamp(Math.atan2(d.y - 1.6, Math.hypot(d.x, d.z)), -0.5, 0.4); } } st.look += (ly - st.look) * Math.min(1, dt * 7); st.lookP += (lp - st.lookP) * Math.min(1, dt * 5);
+    if (st.dying) { drop(dt); if (c.mode === 'ragdoll') return tumble(dt, cars, input); } acting(dt); locomotion(rig.pose, dt); air(dt); recoil(dt); finish(dt);
     if (st.mix > 0) { st.mix -= dt; rig.pose.blend(snap, ss(0, 1, st.mix / st.mixT)); rig.fk(); }
     for (const f of c.layers) f(dt, c);
     holdPhone();
   }
+  // a recorded reaction over the upper body, quick in and slower out
+  function recoil(dt) { st.hitT = (st.hitT ?? 9) + dt; const cl = mot.clips[st.hitClip]; if (!cl || st.hitT > 0.55) return; const w = 0.6 * ss(0, 0.05, st.hitT) * (1 - ss(0.2, 0.55, st.hitT)); mot.sample(st.hitClip, Math.min(st.hitT, cl.dur - 0.02), tmp3, { loop: false }); for (let k = 1; k < rig.N; k++) if (!/thigh|calf|foot|toe/.test(mot.names[k])) rig.pose.n[k].slerp(tmp3.n[k], w); }
   let phone = null;
   function holdPhone() { const on = st.actW > 0.5 && /phone|text/i.test(st.actName) && c.mode === 'move'; if (!on) { if (phone) phone.visible = false; return; }
     if (!phone) { phone = new T.Mesh(new T.BoxGeometry(0.072, 0.146, 0.009), new T.MeshStandardMaterial({ color: '#15171b', roughness: 0.25, metalness: 0.3 })); const h = mot.rest[I.handR], f = mot.rest[I.middle1R].clone().sub(h).normalize(), n = V().crossVectors(f, mot.rest[I.index1R].clone().sub(mot.rest[I.pinky1R])).normalize(); if (n.x < 0) n.negate(); const side = V().crossVectors(n, f).normalize(), up = side.clone().multiplyScalar(0.8).addScaledVector(f, 0.6).normalize(); phone.userData = { p: f.multiplyScalar(0.085).addScaledVector(n, 0.032), q: Q().setFromRotationMatrix(new T.Matrix4().makeBasis(V().crossVectors(up, n), up, n)) }; lean.add(phone); }
@@ -361,7 +404,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   }
   // the car's own crash event hurts whoever sits in it
   const hooks = new Map(); function hookCrash(car) { const prev = car.onCrash; hooks.set(car, prev); car.onCrash = (dv, dir) => { prev?.(dv, dir); c.crash(dv, dir); }; } function unhook(car) { if (hooks.has(car)) { if (car.bike) car.onThrow = hooks.get(car); else car.onCrash = hooks.get(car); hooks.delete(car); } }
-  c.crash = (dv, dir) => { if (c.mode !== 'seat' && c.mode !== 'ride') return; st.flinchV.x += clamp(dv * 1.1, 0, 9); const d = Math.max(0, dv - 5) ** 2 * 0.08; if (d > 0) { /* belted: 6 at 50 km/h, deadly near 140 */ c.hurt(d * 0.45, 'torso', V(0, 0, -1)); if (c.alive) c.hurt(d * 0.4, 'head', V(0, 0, -1).applyAxisAngle(Y, c.heading)); if (c.alive) c.hurt(d * 0.15, Math.random() < 0.5 ? 'legL' : 'legR', V(0, 0, -1)); } };
+  c.crash = (dv, dir) => { if (c.mode !== 'seat' && c.mode !== 'ride') return; st.flinchV.x += clamp(dv * 1.1, 0, 9); const d = Math.max(0, dv - 5) ** 2 * 0.08 / Math.sqrt(c.car?.tough || 1); /* a stronger cabin protects the people in it too */ if (d > 0) { /* belted: 6 at 50 km/h, deadly near 140 */ c.hurt(d * 0.45, 'torso', V(0, 0, -1)); if (c.alive) c.hurt(d * 0.4, 'head', V(0, 0, -1).applyAxisAngle(Y, c.heading)); if (c.alive) c.hurt(d * 0.15, Math.random() < 0.5 ? 'legL' : 'legR', V(0, 0, -1)); } };
   c.dispose = () => { gone = true; left?.clear(); scene.remove(object); if (clone) { rig?.meshes.concat(lod.flatMap((l) => l.m), worn).forEach((m) => { m.skeleton.dispose(); m.material.dispose(); }); return; } object.traverse((o) => { o.geometry?.dispose(); [].concat(o.material || []).forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }); }); };
   return c;
 }

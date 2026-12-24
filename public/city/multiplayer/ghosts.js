@@ -4,10 +4,10 @@ export const MODES = ['move', 'toCar', 'enter', 'seat', 'exit', 'ragdoll', 'getu
 const DELAY = 140, GONE = 3500; // ms behind the newest message; ms without a message before somebody disappears
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** mine(): my own id, for others who sit in my car */
-export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mine = () => null }) {
+/** mine(): my own id, for others who sit in my car; look(id): who somebody chose to be, 'm7', or 'm7-' without the doppi */
+export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mine = () => null, look = () => null }) {
   const { scene, city } = game, root = new URL('../', new URL(base, document.baseURI)).href;
-  const [{ CARS }, { CarAudio }, { createEffects }, { createCharacter }] = await Promise.all(['car/car.js', 'car/audio.js', 'car/effects.js', 'character/character.js'].map((f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + f)));
+  const [{ CARS }, { CarAudio }, { createEffects }, { createCharacter }, { HEIGHT, farLods, gaitOf, known, wearOf }] = await Promise.all(['car/car.js', 'car/audio.js', 'car/effects.js', 'character/character.js', 'character/roster.js'].map((f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + f)));
   const people = []; // the characters alone, for other plugins
   const list = new Map(), files = new Map(), loader = new GLTFLoader(), eye = new T.Vector3(), tmp = new T.Vector3();
   let fx = null;
@@ -73,11 +73,13 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
 
   // ---------- one player
   function add(id, name) {
-    const g = { id, name, buf: [], offset: Infinity, heard: 0, person: null, car: null, sign: tag(name), x: 0, z: 0, ok: false, stuck: 0 };
-    const c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base: root + 'character/', wear: ['doppi'], lods: [{ url: 'person.lod1.glb', distance: 0 }, { url: 'person.lod2.glb', distance: 40 }] });
+    const g = { id, name, look: look(id) || 'person', buf: [], offset: Infinity, heard: 0, person: null, car: null, sign: tag(name), x: 0, z: 0, ok: false, stuck: 0 };
+    const who = known(g.look.replace('-', '')) ? g.look.replace('-', '') : 'person';
+    const c = createCharacter({ THREE: T, GLTFLoader, clone, scene, city, base: root + 'character/', look: who, wear: wearOf(who, !g.look.endsWith('-')), gait: gaitOf(who), height: HEIGHT, lods: farLods(who, 40) });
     c.object.visible = false; c.remote = true; c.playerId = id; g.person = c; people.push(c); c.ready.then(() => { g.ok = true; }, (e) => console.warn('multiplayer person', e)); list.set(id, g); return g;
   }
   function remove(id) { const g = list.get(id); if (!g) return; list.delete(id); people.splice(people.indexOf(g.person), 1); g.gone = true; g.person.ready.catch(() => {}).then(() => g.person.dispose()); g.car?.dispose(); scene.remove(g.sign); g.sign.material.map.dispose(); g.sign.material.dispose(); }
+  function dress() { for (const g of [...list.values()]) if (g.look !== (look(g.id) || 'person')) remove(g.id); } // chose another person: comes back as them
   const rename = (id) => remove(id); // comes back with the next message, under the new name
 
   function receive([id, k, p, c, b, r], name, now) {
@@ -132,7 +134,8 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     const vx = Math.sin(h) * sp + ex * 1.5, vz = Math.cos(h) * sp + ez * 1.5, v = Math.hypot(vx, vz), go = walk && v > 0.25 ? Math.min(1, v / (aims ? 1.4 : 6)) / v : 0;
     if (g.hand) game.combat?.applyState?.(c, g.hand);
     c.step(dt, { x: vx * go, z: vz * go, gait: aims ? 'walk' : 'sprint', jump: walk && !!(b[7] & 2) && c.grounded });
-    if (c.mode === 'move') { const k = Math.min(1, dt * 7); c.position.x += (x - c.position.x) * k; c.position.z += (z - c.position.z) * k; if (c.grounded && Math.abs(y - c.position.y) > 0.6) c.position.y = y; if (!go && !aims) c.heading += wrap(h - c.heading) * k; }
+    if (c.mode === 'move') { if (y > (city.heightAt?.(x, z, y) ?? 0) + 3) { c.position.y = y; c.vy = 0; } // under a parachute, not simply falling
+      const k = Math.min(1, dt * 7); c.position.x += (x - c.position.x) * k; c.position.z += (z - c.position.z) * k; if (c.grounded && Math.abs(y - c.position.y) > 0.6) c.position.y = y; if (!go && !aims) c.heading += wrap(h - c.heading) * k; }
     c.updateDetail(game.camera);
   }
 
@@ -144,10 +147,10 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     for (const g of [...list.values()]) {
       if (now - g.heard > GONE) { remove(g.id); continue; } g.now = sample(g, now); stepCar(g, g.now, dt); }
     for (const g of list.values()) { stepPerson(g, g.now, dt); // after all cars: some sit in another player's
-      const p = g.person, at = g.car && p.car === g.car ? g.car.position : p.position, up = p.riding ? (p.car?.size?.height || 1.5) + 0.75 + p.riding.n * 0.35 : 2.05, d = eye.distanceTo(at), S = g.sign; S.visible = g.ok && d < 130; if (S.visible) { const size = clamp(d * 0.028, 0.16, 2.2); S.position.set(at.x, at.y + (at === p.position ? up : g.car.size.height + 0.45) + size / 2, at.z); S.scale.set(size * S.userData.ratio, size, 1); S.material.opacity = clamp((130 - d) / 30, 0, 1); }
+      const p = g.person, at = g.car && p.car === g.car ? g.car.position : p.position, up = p.riding ? (p.car?.size?.height || 1.5) + 0.75 + p.riding.n * 0.35 : 2.05, d = eye.distanceTo(at), S = g.sign; S.visible = g.ok && d < 130 && game.modes?.shows?.(g.id) !== false; if (S.visible) { const size = clamp(d * 0.028, 0.16, 2.2); S.position.set(at.x, at.y + (at === p.position ? up : g.car.size.height + 0.45) + size / 2, at.z); S.scale.set(size * S.userData.ratio, size, 1); S.material.opacity = clamp((130 - d) / 30, 0, 1); }
     }
     const cars = [...list.values()].map((g) => g.car).filter(Boolean).sort((a, b) => a.distance - b.distance); cars.forEach((c, i) => c.listen(i < 2 && c.distance < 80 && (c.engine || c.burning)));
     fx?.update(dt);
   }
-  return { list, people, step, receive, remove, rename, dispose() { for (const id of [...list.keys()]) remove(id); fx?.dispose(); } };
+  return { list, people, step, receive, remove, rename, dress, dispose() { for (const id of [...list.keys()]) remove(id); fx?.dispose(); } };
 }

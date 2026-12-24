@@ -1,6 +1,6 @@
 // Riding in a friend's car: G at a passenger door, F (or the button) to get out. The friend drives; my browser only sits me into their car.
 export function createRide({ THREE, game, ghosts, online, names }) {
-  const focus = new THREE.Vector3(), at = new THREE.Vector3(), was = new THREE.Vector3(); let yaw = null, idle = 9, told = false, look = 0, spot = null, hitT = 0, sample = 0, inside = false, lost = 0;
+  const focus = new THREE.Vector3(), at = new THREE.Vector3(), was = new THREE.Vector3(); let yaw = null, idle = 9, look = 0, spot = null, hitT = 0, sample = 0, inside = false, lost = 0;
   const hero = () => game.hero, riding = () => hero()?.riding?.car?.playerId ? hero().riding : null;
   const taken = (id) => [...ghosts.list.values()].filter((g) => g.ride?.[0] === id).map((g) => g.ride[1] - 1);
   /** The nearest free seat in another player's car, or null. */
@@ -14,6 +14,9 @@ export function createRide({ THREE, game, ghosts, online, names }) {
   const getOut = () => { const h = hero(); if (h.mode === 'ride' && !h.leave()) h.leave({ jump: true }); return true; };
   const keyed = (e) => { if (e.code !== 'KeyG' || e.repeat || !game.started || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || game.menu?.open || !hero()?.alive || game.plugins.some((p) => p.locked)) return; if (riding()) getOut(); else if (!getIn()) game.say('Yaqinda boʻsh joyli mashina yoʻq'); };
   addEventListener('keydown', keyed);
+  // shown only while my own car is near as well: then F is for mine and G for the friend's
+  const sign = document.createElement('button'), key = document.createElement('b'), words = document.createElement('span'); sign.type = 'button'; sign.className = 'mp-ride'; sign.hidden = true; key.textContent = 'G'; key.hidden = !!game.touch; sign.append(key, words); game.hud.append(sign); sign.addEventListener('click', () => { if (!riding()) getIn(); });
+  const css = document.createElement('style'); css.textContent = '.tg .mp-ride{position:fixed;left:26px;top:72px;min-height:42px;padding:0 16px 0 10px;border:0;border-radius:2px;background:rgba(0,0,0,.72);color:#fff;font:400 17px "Oswald","Golos Text",sans-serif;pointer-events:auto}.tg .mp-ride[hidden]{display:none}.tg .mp-ride b{display:inline-block;margin-right:9px;padding:1px 7px;border-radius:3px;background:#fff;color:#11151d;font-weight:500;font-size:14px}.tg.tg-coarse .mp-ride{left:50%;top:auto;bottom:34%;transform:translateX(-50%);padding:0 18px;min-height:48px}'; document.head.append(css);
 
   return {
     /** For the state message: [player, seat + 1] */
@@ -21,7 +24,7 @@ export function createRide({ THREE, game, ghosts, online, names }) {
     onUse() { const h = hero(); if (riding()) return getOut(); return h?.mode === 'move' && !own() && getIn(); },
     useHint() { const r = riding(); if (r) return hero().mode !== 'ride' ? '' : Math.abs(r.car.speed) < 1 ? 'Mashinadan tushish' : 'Mashinadan sakrash'; return spot && !own() ? 'Doʻst mashinasiga oʻtirish' : null; },
     step(dt) {
-      const h = hero(); if (!h) return; if ((look -= dt) < 0) { look = 0.3; spot = seat(); if (spot && own() && !told) { told = true; game.say(`G: ${names.get(spot.id) || 'doʻst'} mashinasiga oʻtirish`, 4); } }
+      const h = hero(); if (!h) return; if ((look -= dt) < 0) { look = 0.3; spot = seat(); const show = !!spot && own() && !game.plugins.some((p) => p.locked); sign.hidden = !show; if (show) words.textContent = `${names.get(spot.id) || 'Doʻst'} mashinasiga oʻtirish`; }
       const r = riding(); if (!r) { inside = false; yaw = null; sample = 0; return; } const c = r.car;
       if (!game.cars.includes(c)) { // the driver's line broke for a moment, or they left, or took another car
         const next = ghosts.list.get(c.playerId)?.car; if (next && next.position.distanceTo(c.position) < 60 && h.seatsOf(next)[r.n] && h.mode === 'ride' && h.ride(next, r.n, { now: true })) { lost = 0; return; }

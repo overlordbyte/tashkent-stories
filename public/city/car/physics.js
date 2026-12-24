@@ -296,7 +296,7 @@ export class CarPhysics {
     const want = clamp(ctl.steer || 0, -1, 1);
     this.steer = approach(this.steer, want, h * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 4.6 : 3.1) / (1 + av * .012));
     const lateral = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = this.w[0] * R[1] + this.w[1] * R[4] + this.w[2] * R[7];
-    const calm = (s.calm || 1) * (this.tow ? .55 : 1), reachable = Math.min(s.steerLock, Math.atan(s.wheelbase * 8.2 * calm / Math.max(v * v, 1)) + 0.085 * calm); // calm below 1: a tall vehicle that must not be thrown about
+    const calm = (s.calm || 1) * (this.tow ? .55 : 1), hold = s.vector ? .86 * s.tyre.mu * (G + (s.downforce || 0) * v * v / s.mass) : 8.2, reachable = Math.min(s.steerLock, Math.atan(s.wheelbase * hold * calm / Math.max(v * v, 1)) + (s.vector ? .055 : .085) * calm); // calm below 1: a tall vehicle that must not be thrown about
     // caster turns the wheels toward the direction of travel, as when the driver lets the wheel slide in a skid
     const drift = v > 4 ? clamp(Math.atan2(lateral + yaw * W[0].z, v), -.5, .5) * Math.min(1, (v - 4) / 6) : 0;
     const d = clamp(this.steer * reachable + drift * .6, -s.steerLock, s.steerLock);
@@ -319,6 +319,8 @@ export class CarPhysics {
     const sp = Math.hypot(...this.v), drag = .5 * 1.2 * s.dragArea * sp;
     fx -= drag * this.v[0]; fy -= drag * this.v[1]; fz -= drag * this.v[2];
     if (s.downforce) { const N = s.downforce * v * v; for (const [w, k] of [[W[0], s.downFront ?? .45], [W[2], 1 - (s.downFront ?? .45)]]) { const f = -N * k; add(R[1] * f, R[4] * f, R[7] * f, R[2] * w.z, R[5] * w.z, R[8] * w.z); } }
+    // the springs are set for the air pushing down, so the body does not sink at speed
+    const press = (s.downforce || 0) * v * v / 2, aero = [press * (s.downFront ?? .45), press * (1 - (s.downFront ?? .45))];
     const ux = R[1], uy = R[4], uz = R[7], lk = s.mass / 1180; let grounded = 0;
     for (let i = 0; i < 4; i++) {
       const w = W[i], a = w.front ? 0 : 1, o = W[i ^ 1];
@@ -337,7 +339,7 @@ export class CarPhysics {
       load = Math.min(load, 26000 * lk);
       // suspension
       const x = w.y, c = w.vy > 0 ? s.bump[a] : s.rebound[a], fast = Math.abs(w.vy) > .35 ? (.35 + (Math.abs(w.vy) - .35) * .45) * Math.sign(w.vy) : w.vy;
-      let f = w.preload + s.spring[a] * x + c * fast + s.antiRoll[a] * (x - o.y);
+      let f = w.preload + aero[a] + s.spring[a] * x + c * fast + s.antiRoll[a] * (x - o.y);
       if (x > s.travel[1]) { const b = x - s.travel[1]; f += lk * (60000 * b + 2.6e6 * b * b + (w.vy > 0 ? 2500 * w.vy : 0)); }
       if (x <= s.travel[0] && f < 0) f = 0; f = Math.max(f, x < s.travel[0] + .02 ? 0 : -1500 * lk);
       w.vy += ((load * up - f) / s.wheel.mass - G * uy) * h; w.y += w.vy * h;
@@ -398,6 +400,8 @@ export class CarPhysics {
     }
 
     this.tow?.pull(this, add, fx, fz);
+    // torque vectoring (vector 0..1): the driven wheels turn the car to the yaw rate the steering asks for and damp any swing
+    if (s.vector && grounded > 2 && av > 4) { const most = s.tyre.mu * s.mass * G * s.halfTrack * .55 * s.vector, rate = clamp(this.steer * Math.min(av * Math.tan(s.steerLock) / s.wheelbase, hold * .92 / av) * Math.sign(v), -2.2, 2.2), M = clamp((rate - yaw) * s.inertia[1] * 7 * s.vector, -most, most); tx += R[1] * M; ty += R[4] * M; tz += R[7] * M; }
     // ---- integrate
     const m = s.mass, I = s.inertia, V = this.v;
     this.G[0] += ((R[0] * fx + R[3] * fy + R[6] * fz) / m - this.G[0]) * h * 12; this.G[2] += ((R[2] * fx + R[5] * fy + R[8] * fz) / m - this.G[2]) * h * 12;
@@ -438,6 +442,7 @@ export class CarPhysics {
     this.acc = Math.min(this.acc + dt, .1);
     while (this.acc >= H) {
       if (this.tick % SAMPLE === 0) { this.walls(); this.sample(); this.tow?.follow(this, H * SAMPLE); }
+      else if (this.tick % 2 === 0 && Math.abs(this.speed) > 55) this.walls(); // above 200 km/h a lamp post passes in a few milliseconds
       this.substep(ctl); this.tick++; this.acc -= H; this.time += H;
     }
   }
