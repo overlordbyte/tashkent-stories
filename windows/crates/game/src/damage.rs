@@ -244,7 +244,7 @@ fn show(time: Res<Time>, eye: Res<Eye>, mut fx: ResMut<Fx>, cars: Query<(&Ride, 
             else if matches!(q.surface, Surface::Dirt | Surface::Grass) {
                 if speed > 4.0 { for _ in 0..some((1.1 * speed + 3.0 * q.slip_speed.abs() as f32).min(26.0), dt, &mut fx.dice) { fx.dirt(at(m), v, (speed / 20.0).min(1.0)); } }
             } else {
-                let k = (((q.slip - 0.92) * 1.5).clamp(0.0, 1.0) * ((q.slip_speed - 0.7) / 3.2).clamp(0.0, 1.0) * (q.load / 2200.0).clamp(0.0, 1.2)) as f32;
+                let k = crate::tracks::skid(q.slip, q.slip_speed, q.load);
                 if k > 0.25 { for _ in 0..some(k * 34.0, dt, &mut fx.dice) { fx.rubber(at(m), v, k); } }
             }
         }

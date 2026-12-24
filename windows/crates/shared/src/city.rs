@@ -141,6 +141,17 @@ impl World for City {
         a / b
     }
 
+    /// The kerbs that `tiles.js` draws beside every proper street on the ground: 13 cm high, open where another street joins
+    fn kerb_at(&self, x: f64, z: f64, y: f64) -> f64 {
+        if y > 1.6 { return 0.0; }
+        let (mut edge, mut rank) = (f64::MAX, 0);
+        self.near(x, z, |r, d, h| {
+            let e = d - r.width as f64 / 2.0;
+            if r.rank > 0 && h < 0.1 && (e < edge - 1e-6 || (e < edge + 1e-6 && r.rank > rank)) { (edge, rank) = (e, r.rank); }
+        });
+        if rank < 2 { 0.0 } else { 0.13 * ((0.36 - (edge - 0.13).abs()) / 0.2).clamp(0.0, 1.0) }
+    }
+
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
         let (mut px, mut pz) = (x, z);
         let mut hit = None;
@@ -190,6 +201,16 @@ mod tests {
         assert!((h.z - 19.0).abs() < 1e-6 && h.nz < 0.0);
         assert!(city().collide(0.0, 10.0, 1.0, 0.0).is_none());
         assert!(city().collide(499.9, 100.0, 1.0, 0.0).unwrap().x <= 499.0);
+    }
+
+    #[test]
+    fn kerbs_stand_beside_the_street() {
+        let mut c = City::new([-500.0; 2], [500.0; 2]);
+        c.add(&[], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 80.0, 0.0, 6.0, 3.0, 0.0, 0.0]);
+        assert_eq!(c.kerb_at(50.0, 3.0, 0.3), 0.0);
+        assert_eq!(c.kerb_at(50.0, 6.13, 0.3), 0.13);
+        assert_eq!(c.kerb_at(50.0, 8.0, 0.3), 0.0);
+        assert_eq!(c.kerb_at(0.5, 6.13, 0.3), 0.0, "open where a street joins");
     }
 
     #[test]

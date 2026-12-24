@@ -262,7 +262,7 @@ impl Plugin for SoundPlugin {
     }
 }
 
-fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, eye: Res<Eye>, mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
+fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, eye: Res<Eye>, mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>, tracks: Res<crate::tracks::Tracks>) {
     let mut o = sound.0.lock().unwrap_or_else(|e| e.into_inner());
     o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
     let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); noises.0.clear(); o.cars.clear(); return };
@@ -286,6 +286,8 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
         let flat = wear.flat.iter().copied().fold(0.0, f32::max) as f64;
         p.wheel_hz = speed as f64 / (std::f64::consts::TAU * r.spec().wheel_radius);
         if wear.rim.contains(&true) { p.rim = (speed as f64 / 14.0).min(0.8); } else { p.flat = flat * flat * (speed as f64 / 8.0).min(1.0); }
+        let slid = tracks.slide(e) as f64;
+        if slid > 0.05 { (p.skid_r, p.slide_r) = (slid, slid * 7.0); } // another player's drift
         if let Some(mut m) = mine {
             m.crash.clear(); // `damage.rs` says what is heard of it
             let car = &m.car;
@@ -294,7 +296,7 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
                 let a = !w.front as usize;
                 if !w.contact { continue; }
                 if matches!(w.surface, Surface::Dirt | Surface::Grass) { loose += 0.25; }
-                let s = ((w.slip - 0.92) * 1.5).clamp(0.0, 1.0) * ((w.slip_speed - 0.7) / 3.2).clamp(0.0, 1.0) * (w.load / 2200.0).clamp(0.0, 1.2);
+                let s = crate::tracks::skid(w.slip, w.slip_speed, w.load) as f64;
                 skid[a] = skid[a].max(s.min(1.0));
                 slide[a] = slide[a].max(w.slip_speed);
             }

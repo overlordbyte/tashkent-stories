@@ -43,7 +43,7 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
       engineInertia: e?.inertia ?? 0, idle: e?.idle ?? 0, redline: e?.redline ?? 0, cut: e?.cut ?? 0, curve: e?.curve ?? [], electric: s.electric ? [s.electric.power, s.electric.topRpm] : null, cvt: s.cvt ?? null,
       gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
       front: s.drive === 'all' ? s.driveFront ?? .5 : s.drive === 'rear' ? 0 : 1, lsd: s.lsd || 2.2, tc: s.tc || 0, vector: s.vector ?? .3, calm: s.calm || 1, rearGrip: s.rearGrip || 1,
-      downforce: s.downforce || 0, downFront: s.downFront ?? .45, sideGrip: s.sideGrip ?? (heavy ? 1.35 : 1.45), brakeGrip: s.brakeGrip ?? 1.45, implicit: !!s.implicit,
+      downforce: s.downforce || 0, downFront: s.downFront ?? .45, sideGrip: s.sideGrip ?? (heavy ? 1.05 : 1.45), brakeGrip: s.brakeGrip ?? (heavy ? .9 : 1.45), implicit: !!s.implicit,
     },
   };
 });

@@ -56,6 +56,9 @@ enum Layer { Wet, Dry, Smoke, Air, Glow }
 /// Things that all of it is made of
 #[derive(Resource)]
 struct Kit { shell: Handle<Mesh>, brass: Vec<(u32, Handle<Solid>)>, marks: [Handle<Mesh>; 2], mark: [Handle<Solid>; 2] }
+/// What marks on the ground are made of, for tyre tracks
+#[derive(Resource)]
+pub struct Ground(pub Handle<Solid>);
 #[derive(Component)]
 struct Light;
 
@@ -65,7 +68,7 @@ fn hex(c: u32) -> Vec3 { Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8
 /// Smaller than a pixel far away, so it is drawn only by day: a lamp of `k` times 15 candela
 const CANDELA: f32 = 15.0 * 4.0 * PI;
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>) {
     let sheet = images.add(paint::sheet());
     let base = StandardMaterial { base_color_texture: Some(sheet.clone()), alpha_mode: AlphaMode::Blend, reflectance: 0.35, ..default() };
     for layer in [Layer::Wet, Layer::Dry, Layer::Smoke, Layer::Air, Layer::Glow] {
@@ -76,7 +79,9 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
             Layer::Air => StandardMaterial { unlit: true, cull_mode: None, ..base.clone() },
             Layer::Glow => StandardMaterial { unlit: true, cull_mode: None, alpha_mode: AlphaMode::Add, fog_enabled: false, depth_bias: 0.4, ..base.clone() },
         };
-        let mut e = commands.spawn((layer, Mesh3d(meshes.add(Quads::default().mesh())), MeshMaterial3d(store.add(solid(m))), Transform::default(), Visibility::Visible, NotShadowCaster, NoFrustumCulling, Aabb::default()));
+        let m = store.add(solid(m));
+        if layer == Layer::Dry { commands.insert_resource(Ground(m.clone())); }
+        let mut e = commands.spawn((layer, Mesh3d(meshes.add(Quads::default().mesh())), MeshMaterial3d(m), Transform::default(), Visibility::Visible, NotShadowCaster, NoFrustumCulling, Aabb::default()));
         if matches!(layer, Layer::Air | Layer::Glow | Layer::Smoke) { e.insert(NotShadowReceiver); }
     }
     commands.spawn((Light, PointLight { color: Color::srgb_u8(255, 178, 90), intensity: 0.0, range: 14.0, shadow_maps_enabled: false, ..default() }, Transform::default(), Visibility::Hidden));
@@ -89,7 +94,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
 
 /// Four corners at a time
 #[derive(Default)]
-struct Quads { p: Vec<[f32; 3]>, n: Vec<[f32; 3]>, uv: Vec<[f32; 2]>, c: Vec<[f32; 4]>, i: Vec<u32> }
+pub struct Quads { p: Vec<[f32; 3]>, n: Vec<[f32; 3]>, uv: Vec<[f32; 2]>, c: Vec<[f32; 4]>, i: Vec<u32> }
 impl Quads {
     fn corners(&mut self, at: [Vec3; 4], n: Vec3, [l, t, r, b]: [f32; 4], c: [Vec4; 4]) {
         let s = self.p.len() as u32;
@@ -101,7 +106,8 @@ impl Quads {
     }
     /// `x` and `y`: half of its width and height
     fn flat(&mut self, at: Vec3, x: Vec3, y: Vec3, n: Vec3, uv: [f32; 4], c: Vec4) { self.corners([at - x - y, at + x - y, at + x + y, at - x + y], n, uv, [c; 4]); }
-    fn mesh(mut self) -> Mesh {
+    pub fn plain(&mut self, at: [Vec3; 4], c: [Vec4; 4]) { self.corners(at, Vec3::Y, cell(PLAIN), c); }
+    pub fn mesh(mut self) -> Mesh {
         if self.p.is_empty() { self.flat(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::Y, [0.0; 4], Vec4::ZERO); }
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.p).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.n)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.c).with_inserted_indices(Indices::U32(self.i))
