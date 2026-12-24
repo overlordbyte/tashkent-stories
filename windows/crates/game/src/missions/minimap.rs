@@ -75,7 +75,7 @@ impl Plugin for MapPlugin {
 fn put(mut commands: Commands, mut streets: ResMut<Streets>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<MapMaterial>>) {
     let Some(p) = streets.picture.take() else { return };
     let n = Numbers { view: Vec4::ONE, town: streets.town, me: Vec4::ZERO, route: [Vec4::ZERO; ROUTE], blips: [Vec4::ZERO; BLIPS], paint: [Vec4::ZERO; BLIPS] };
-    commands.spawn((Here, Visibility::Hidden, GlobalZIndex(5), MaterialNode(materials.add(MapMaterial { n, streets: images.add(p) })), Node { position_type: PositionType::Absolute, left: px(36), bottom: px(BOTTOM), width: px(SIDE), height: px(SIDE), ..default() }));
+    commands.spawn((Here, crate::ui::Edge::Left(36.0), Visibility::Hidden, GlobalZIndex(5), MaterialNode(materials.add(MapMaterial { n, streets: images.add(p) })), Node { position_type: PositionType::Absolute, left: px(36), bottom: px(BOTTOM), width: px(SIDE), height: px(SIDE), ..default() }));
 }
 
 fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, (cover, visit): (Res<crate::ui::Cover>, Res<crate::tuning::Visit>), show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<&Person, With<Guest>>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {

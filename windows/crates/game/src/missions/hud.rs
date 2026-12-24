@@ -3,7 +3,7 @@
 use super::marks::{AMBER, colour};
 use super::save::som;
 use crate::car::Paused;
-use crate::ui::{ACCENT, DIM, Face, Mode, PANEL, font};
+use crate::ui::{ACCENT, DIM, Edge, Face, LastInput, Mode, PANEL, PILL, Top, font, keyed, pill};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
 use bevy::prelude::*;
@@ -29,7 +29,7 @@ pub struct Show {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-enum Piece { Root, Money, Plus, Goal, Name, Text, Row, Clock, Count, BarBox, BarName, BarFill, Guide, Arrow, Far, Turn, SubBox, SubName, Sub, Tip, ActBox, Act, Number, Big, BigTitle, BigText, BigPay, BigKeys, Talk, Who, Words, Fade, Flash }
+enum Piece { Root, Purse, TipBox, Key, TalkKeys, Money, Plus, Goal, Name, Text, Row, Clock, Count, BarBox, BarName, BarFill, Guide, Arrow, Far, Turn, SubBox, SubName, Sub, Tip, ActBox, Act, Number, Big, BigTitle, BigText, BigPay, BigKeys, Talk, Who, Words, Fade, Flash }
 
 #[derive(Resource)]
 struct Arrows([Handle<Image>; 5]);
@@ -55,43 +55,41 @@ fn arrow(kind: usize) -> Image {
     Image::new(Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
 }
 
-fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Image>>) {
+fn setup(mut commands: Commands, top: Res<Top>, face: Res<Face>, mut images: ResMut<Assets<Image>>) {
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.7) };
     let arrows = Arrows(std::array::from_fn(|i| images.add(arrow(i))));
     let hidden = || Node { display: Display::None, ..default() };
     let middle = |bottom: f32| Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(bottom), justify_content: JustifyContent::Center, display: Display::None, ..default() };
     let text = |p: Piece, size: f32| (p, Text::new(""), font(&face, size));
     let ember = colour(AMBER);
+    commands.spawn((Piece::Goal, ChildOf(top.goal), BackgroundColor(PANEL), Node { max_width: px(620), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(px(22), px(12)), row_gap: px(4), margin: UiRect::bottom(px(10)), border_radius: BorderRadius::all(px(8)), ..hidden() })).with_children(|p| {
+        p.spawn((text(Piece::Name, 15.0), TextColor(DIM)));
+        p.spawn((text(Piece::Text, 21.0), TextLayout::justify(Justify::Center)));
+        p.spawn((Piece::Row, Node { align_items: AlignItems::Center, column_gap: px(18), ..hidden() })).with_children(|p| {
+            p.spawn(text(Piece::Clock, 25.0));
+            p.spawn((text(Piece::Count, 17.0), TextColor(DIM)));
+            p.spawn((Piece::BarBox, Node { align_items: AlignItems::Center, column_gap: px(10), ..hidden() })).with_children(|p| {
+                p.spawn((text(Piece::BarName, 17.0), TextColor(DIM)));
+                p.spawn((Node { width: px(150), height: px(7), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.16)))).with_children(|p| { p.spawn((Piece::BarFill, BackgroundColor(ember), Node { width: percent(100), height: percent(100), ..default() })); });
+            });
+        });
+    });
+    commands.spawn((Piece::TipBox, ChildOf(top.tip), BackgroundColor(PILL), Node { max_width: px(760), ..Node { display: Display::None, ..pill() } })).with_children(|p| { p.spawn((text(Piece::Tip, 19.0), shadow, TextLayout::justify(Justify::Center))); });
     commands.spawn((Piece::Root, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
-        p.spawn(Node { position_type: PositionType::Absolute, right: px(36), top: px(24), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..default() }).with_children(|p| {
+        p.spawn((Piece::Purse, Edge::Right(24.0), BackgroundColor(PILL), Node { position_type: PositionType::Absolute, top: px(22), flex_direction: FlexDirection::Column, align_items: AlignItems::End, ..pill() })).with_children(|p| {
             p.spawn((text(Piece::Money, 28.0), shadow));
             p.spawn((text(Piece::Plus, 22.0), TextColor(Color::srgb(0.55, 0.9, 0.5)), shadow));
         });
-        p.spawn(Node { position_type: PositionType::Absolute, width: percent(100), top: px(22), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
-            p.spawn((Piece::Goal, BackgroundColor(PANEL), Node { max_width: px(620), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(px(22), px(12)), row_gap: px(4), border_radius: BorderRadius::all(px(8)), ..hidden() })).with_children(|p| {
-                p.spawn((text(Piece::Name, 15.0), TextColor(DIM)));
-                p.spawn((text(Piece::Text, 21.0), TextLayout::justify(Justify::Center)));
-                p.spawn((Piece::Row, Node { align_items: AlignItems::Center, column_gap: px(18), ..hidden() })).with_children(|p| {
-                    p.spawn(text(Piece::Clock, 25.0));
-                    p.spawn((text(Piece::Count, 17.0), TextColor(DIM)));
-                    p.spawn((Piece::BarBox, Node { align_items: AlignItems::Center, column_gap: px(10), ..hidden() })).with_children(|p| {
-                        p.spawn((text(Piece::BarName, 17.0), TextColor(DIM)));
-                        p.spawn((Node { width: px(150), height: px(7), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.16)))).with_children(|p| { p.spawn((Piece::BarFill, BackgroundColor(ember), Node { width: percent(100), height: percent(100), ..default() })); });
-                    });
-                });
-            });
-        });
-        p.spawn((Piece::Guide, Node { position_type: PositionType::Absolute, left: px(36), bottom: px(super::minimap::TOP + 14.0), align_items: AlignItems::Center, column_gap: px(12), ..hidden() })).with_children(|p| {
+        p.spawn((Piece::Guide, Edge::Left(36.0), BackgroundColor(PILL), Node { position_type: PositionType::Absolute, bottom: px(super::minimap::TOP + 10.0), align_items: AlignItems::Center, column_gap: px(12), max_width: px(420), display: Display::None, ..pill() })).with_children(|p| {
             p.spawn((Piece::Arrow, ImageNode::new(arrows.0[3].clone()).with_color(ember), Node { width: px(40), height: px(40), ..default() }));
-            p.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|p| { p.spawn((text(Piece::Far, 23.0), shadow)); p.spawn((text(Piece::Turn, 16.0), shadow)); });
+            p.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|p| { p.spawn((text(Piece::Far, 23.0), shadow)); p.spawn((text(Piece::Turn, 19.0), shadow)); });
         });
         p.spawn(middle(176.0)).insert(Piece::SubBox).with_children(|p| {
             p.spawn((BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Node { max_width: px(760), column_gap: px(8), padding: UiRect::axes(px(16), px(9)), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| { p.spawn((text(Piece::SubName, 19.0), TextColor(ACCENT))); p.spawn(text(Piece::Sub, 19.0)); });
         });
-        p.spawn((text(Piece::Tip, 19.0), shadow, TextLayout::justify(Justify::Center), Node { position_type: PositionType::Absolute, width: percent(100), top: px(178), ..default() }));
         p.spawn(middle(124.0)).insert(Piece::ActBox).with_children(|p| {
             p.spawn((BackgroundColor(PANEL), Node { align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(14), px(8)), border_radius: BorderRadius::all(px(8)), ..default() })).with_children(|p| {
-                p.spawn((BackgroundColor(ACCENT), Node { width: px(28), height: px(28), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(px(5)), ..default() })).with_children(|p| { p.spawn((Text::new("E"), font(&face, 18.0), TextColor(Color::BLACK))); });
+                p.spawn((BackgroundColor(ACCENT), Node { min_width: px(28), height: px(28), padding: UiRect::horizontal(px(6)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(px(5)), ..default() })).with_children(|p| { p.spawn((text(Piece::Key, 18.0), TextColor(Color::BLACK))); });
                 p.spawn(text(Piece::Act, 19.0));
             });
         });
@@ -110,7 +108,7 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
             p.spawn((BackgroundColor(Color::srgb(0.01, 0.012, 0.016)), Node { width: percent(100), height: percent(22), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::axes(percent(12), px(20)), row_gap: px(6), ..default() })).with_children(|p| {
                 p.spawn((text(Piece::Who, 18.0), TextColor(ACCENT)));
                 p.spawn((text(Piece::Words, 25.0), TextLayout::justify(Justify::Center)));
-                p.spawn((Text::new("E: davom etish      X: o‘tkazib yuborish"), font(&face, 15.0), TextColor(DIM), Node { margin: UiRect::top(auto()), ..default() }));
+                p.spawn((Piece::TalkKeys, Text::new(""), font(&face, 15.0), TextColor(DIM), Node { margin: UiRect::top(auto()), ..default() }));
             });
         });
         for (k, c) in [(Piece::Fade, Color::BLACK), (Piece::Flash, Color::WHITE)] { p.spawn((k, BackgroundColor(c.with_alpha(0.0)), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..hidden() })); }
@@ -118,19 +116,20 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
     commands.insert_resource(arrows);
 }
 
-fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, face: Res<Face>, bench: Res<crate::view::Bench>, cover: Res<crate::ui::Cover>, arrows: Res<Arrows>, mut show: ResMut<Show>,
+fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, face: Res<Face>, bench: Res<crate::view::Bench>, (cover, device): (Res<crate::ui::Cover>, Res<LastInput>), arrows: Res<Arrows>, mut show: ResMut<Show>,
     mut all: Query<(Entity, &Piece, &mut Node, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut ImageNode>, &mut Visibility)>, mut was: Local<(String, f32)>) {
     let dt = time.delta_secs().min(0.1);
     if !paused.0 { if let Some((_, t)) = &mut show.plus { *t -= dt; if *t <= 0.0 { show.plus = None; } } show.flash = (show.flash - dt * 2.2).max(0.0); }
     let (last, dark) = &mut *was;
     *dark = (*dark + if show.fade { dt / 0.3 } else { -dt / 0.5 }).clamp(0.0, 1.0);
     let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && !cover.0;
-    let talk = show.talk.is_some();
+    let (talk, pad) = (show.talk.is_some(), *device == LastInput::Pad);
     let row = show.clock.is_some() || !show.count.is_empty() || show.bar.is_some();
     for (e, piece, mut node, text, ink, back, image, mut seen) in &mut all {
         let shown = match piece {
             Piece::Root => { let v = if on { Visibility::Inherited } else { Visibility::Hidden }; if *seen != v { *seen = v; } continue }
-            Piece::Goal => show.goal.as_ref().is_some_and(|g| g.2 || !show.below) && !talk && show.big.is_none(), Piece::Row => row, Piece::BarBox => show.bar.is_some(), Piece::Guide => show.guide.is_some() && !show.below && !talk, Piece::SubBox => show.sub.is_some() && !talk, Piece::ActBox => !show.act.is_empty() && !talk && show.big.is_none(),
+            Piece::Purse => !talk, Piece::TipBox => on && !show.tip.is_empty() && !talk,
+            Piece::Goal => on && show.goal.as_ref().is_some_and(|g| g.2 || !show.below) && !talk && show.big.is_none(), Piece::Row => row, Piece::BarBox => show.bar.is_some(), Piece::Guide => show.guide.is_some() && !show.below && !talk, Piece::SubBox => show.sub.is_some() && !talk, Piece::ActBox => !show.act.is_empty() && !talk && show.big.is_none(),
             Piece::Big => show.big.is_some(), Piece::Talk => talk, Piece::Fade => *dark > 0.0, Piece::Flash => show.flash > 0.0,
             Piece::Clock => show.clock.is_some(), Piece::Count => !show.count.is_empty(), Piece::BigPay => show.big.as_ref().is_some_and(|b| !b.pay.is_empty()), Piece::BigKeys => show.big.as_ref().is_some_and(|b| !b.keys.is_empty()), _ => true,
         };
@@ -138,11 +137,12 @@ fn step(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, p
         if node.display != d { node.display = d; }
         if !shown { continue; }
         let words: Option<String> = match piece {
-            Piece::Money => Some(if talk { String::new() } else { som(show.money) }), Piece::Plus => Some(show.plus.map_or(String::new(), |p| format!("+{}", som(p.0)))),
+            Piece::Money => Some(som(show.money)), Piece::Plus => Some(show.plus.map_or(String::new(), |p| format!("+{}", som(p.0)))),
             Piece::Name => show.goal.as_ref().map(|g| g.0.clone()), Piece::Clock => show.clock.as_ref().map(|c| c.0.clone()), Piece::Count => Some(show.count.clone()), Piece::BarName => show.bar.as_ref().map(|b| b.label.clone()),
             Piece::Far => show.guide.as_ref().map(|g| g.far.clone()), Piece::Turn => show.guide.as_ref().map(|g| g.text.clone()), Piece::SubName => show.sub.as_ref().map(|s| format!("{}:", s.0)), Piece::Sub => show.sub.as_ref().map(|s| s.1.clone()),
-            Piece::Tip => Some(show.tip.clone()), Piece::Act => Some(show.act.clone()), Piece::Number => Some(show.number.clone()), Piece::Who => show.talk.as_ref().map(|t| t.0.clone()), Piece::Words => show.talk.as_ref().map(|t| t.1.clone()),
-            Piece::BigTitle => show.big.as_ref().map(|b| b.title.clone()), Piece::BigText => show.big.as_ref().map(|b| b.text.clone()), Piece::BigPay => show.big.as_ref().map(|b| b.pay.clone()), Piece::BigKeys => show.big.as_ref().map(|b| b.keys.clone()),
+            Piece::Tip => Some(keyed(&show.tip, *device)), Piece::Act => Some(show.act.clone()), Piece::Number => Some(show.number.clone()), Piece::Who => show.talk.as_ref().map(|t| t.0.clone()), Piece::Words => show.talk.as_ref().map(|t| t.1.clone()),
+            Piece::BigTitle => show.big.as_ref().map(|b| b.title.clone()), Piece::BigText => show.big.as_ref().map(|b| b.text.clone()), Piece::BigPay => show.big.as_ref().map(|b| b.pay.clone()), Piece::BigKeys => show.big.as_ref().map(|b| if pad { b.keys.replace("E:", "A:").replace("X:", "B:") } else { b.keys.clone() }),
+            Piece::Key => Some(if pad { "D-pad o‘ng" } else { "E" }.into()), Piece::TalkKeys => Some(if pad { "A: davom etish      B: o‘tkazib yuborish" } else { "E: davom etish      X: o‘tkazib yuborish" }.into()),
             _ => None,
         };
         if let (Some(w), Some(mut t)) = (words, text) { if t.0 != w { t.0 = w; } }

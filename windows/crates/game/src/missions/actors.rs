@@ -19,7 +19,7 @@ pub struct Stage<'w, 's> {
     pub commands: Commands<'w, 's>, pub time: Res<'w, Time>, pub keys: ResMut<'w, ButtonInput<KeyCode>>, pub mouse: Res<'w, ButtonInput<MouseButton>>, pub pads: Query<'w, 's, &'static Gamepad>,
     pub town: Res<'w, Town>, pub me: Option<ResMut<'w, Me>>, pub paused: Res<'w, Paused>, auto: ResMut<'w, Auto>, looks: ResMut<'w, Looks>, moves: Res<'w, Moves>, numbers: ResMut<'w, Numbers>,
     pub chase: ResMut<'w, Chase>, pub people: Query<'w, 's, &'static mut Person, Without<Passer>>, pub crowd: Query<'w, 's, (&'static Person, &'static mut Visibility), With<Passer>>,
-    pub rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, robots: Query<'w, 's, &'static mut Robot>, pub camera: Query<'w, 's, &'static Transform, With<Camera3d>>, pub chimes: ResMut<'w, Chimes>, pub cover: Res<'w, crate::ui::Cover>,
+    pub rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, robots: Query<'w, 's, &'static mut Robot>, pub camera: Query<'w, 's, &'static Transform, With<Camera3d>>, pub chimes: ResMut<'w, Chimes>, pub cover: Res<'w, crate::ui::Cover>, pub holding: ResMut<'w, crate::ui::Holding>,
 }
 
 /// Which way somebody at `a` sees `b`

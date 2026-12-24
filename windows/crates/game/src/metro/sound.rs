@@ -146,7 +146,7 @@ fn listen(noises: Res<Noises>, town: Res<Town>, here: Res<Here>, eye: Res<Eye>, 
     }).max_by(|a, b| a.0.total_cmp(&b.0)));
     {
         let mut o = noises.0.lock().unwrap_or_else(|e| e.into_inner());
-        o.volume = settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 };
+        o.volume = settings.volume as f32 * settings.effects as f32 / 1e4 * if paused.0 { 0.25 } else { 1.0 };
         o.under = below.is_some();
         o.inside = own.is_some();
         (o.near, o.v, o.acc) = best.as_ref().map_or((0.0, 0.0, 0.0), |(n, t)| (*n, t.run.v as f32, t.run.acc as f32));

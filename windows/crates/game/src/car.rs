@@ -291,7 +291,7 @@ fn seats(people: Query<(Entity, &Person, Option<&crate::lan::Guest>, Has<theft::
 }
 
 /// Keys, wheel and pedals go to the vehicle that the player drives; all others stand with the handbrake on
-fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
+fn controls(time: Res<Time>, mut holding: ResMut<crate::ui::Holding>, mut held: Local<f32>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
     let any = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
     let mut c = Controls {
         throttle: any(KeyCode::KeyW, KeyCode::ArrowUp) as u8 as f64,
@@ -299,7 +299,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         steer: any(KeyCode::KeyA, KeyCode::ArrowLeft) as i8 as f64 - any(KeyCode::KeyD, KeyCode::ArrowRight) as i8 as f64,
         handbrake: keys.pressed(KeyCode::Space) as u8 as f64,
     };
-    let mut fix = keys.just_pressed(KeyCode::KeyR);
+    let mut fix = keys.pressed(KeyCode::KeyR);
     let mut horn = keys.pressed(KeyCode::KeyH);
     for p in &pads {
         let pull = |b: GamepadButton| p.get(b).unwrap_or(0.0) as f64;
@@ -308,9 +308,15 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         let s = p.left_stick().x as f64;
         if s.abs() > 0.08 { c.steer = -s * s.abs(); }
         c.handbrake = c.handbrake.max(p.pressed(GamepadButton::South) as u8 as f64);
-        fix |= p.just_pressed(GamepadButton::DPadDown);
+        fix |= p.pressed(GamepadButton::DPadDown);
         horn |= p.pressed(GamepadButton::LeftThumb);
     }
+    // back to the road only when held, so that a slip costs nothing; with a gun out R loads it
+    fix &= me.drives.is_some() && !me.armed && !me.hold && !paused.0;
+    let before = *held;
+    *held = if fix { *held + time.delta_secs() } else { 0.0 };
+    if fix && before < 0.8 { holding.show("R ni bosib turing: yo‘lga qaytish", *held / 0.8); }
+    let fix = before < 0.8 && *held >= 0.8;
     if let Auto(Some(plan), t) = &mut *auto { // the last line that has begun counts
         *t += time.delta_secs();
         if let Some((_, k)) = plan.iter().rev().find(|(at, _)| at <= t) { c = *k; }
@@ -323,7 +329,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
             else if paused.0 || me.leaving || me.hold { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else { c };
         // a car on its roof is set right after a moment
         m.stuck = if m.car.upside_down() { m.stuck + time.delta_secs() } else { 0.0 };
-        if driven && fix && !paused.0 || m.stuck > 3.0 {
+        if driven && fix || m.stuck > 3.0 {
             let (p, h) = (m.car.p, m.car.heading());
             let to = town.city.place_on_road(p[0], p[2]).unwrap_or([p[0], p[2], h]);
             m.car.reset(&town.city, to[0], to[1], to[2], 1e3);

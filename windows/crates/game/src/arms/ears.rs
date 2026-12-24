@@ -279,7 +279,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, listen);
 }
 fn listen(mut ears: ResMut<Ears>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, eye: Res<Eye>, camera: Query<&Transform, With<Camera3d>>) {
-    let volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
+    let volume = if *mode.get() == Mode::Playing { settings.volume as f32 * settings.effects as f32 / 1e4 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
     { let mut o = ears.orders.lock().unwrap_or_else(|e| e.into_inner()); o.volume = volume; if volume == 0.0 { o.list.clear(); } }
     ears.eye = eye.0;
     if let Ok(t) = camera.single() { ears.right = *t.right(); }
