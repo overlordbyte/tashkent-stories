@@ -4,6 +4,7 @@ import { SURF } from './look.js';
 import { corners } from './signs.js';
 import { createPlanting } from './trees.js';
 import { createWalls } from './walls.js';
+import { furnish } from './street.js';
 
 const WALLS = {
   0: ['#e9dfca', '#d9c7a4', '#efe9da', '#cdb892', '#d6c6ae', '#c9b8a0', '#b98a6c', '#a9b7a6', '#b7c3cc'],
@@ -269,6 +270,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     }
     road.pack(out, 'road'); yield; mark.pack(out, 'mark', { size: 250, far: q.fine }); yield; kerb.pack(out, 'kerb', { size: 250, far: q.fine * 0.8 }); yield;
     scatter(out, 'post', posts.map(([x, z, a]) => [x, z, -a]), 0, q.poles);
+    for (let i = 1; i < masts.length; i++) { const a = masts[i - 1], b = masts[i], l = Math.hypot(a[0] - b[0], a[1] - b[1]); if (l > 30 && l < 75) for (const y of [7.9, 8.6]) for (let k = 0; k < 6; k++) { const at = (u) => [a[0] + (b[0] - a[0]) * u, y - Math.sin(u * Math.PI) * 0.6, a[1] + (b[1] - a[1]) * u]; wires.push(...at(k / 6), ...at((k + 1) / 6)); } } // wires along the median
     if (wires.length) out.push({ kind: 'wire', p: new Float32Array(wires) });
     yield;
 
@@ -294,6 +296,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     }
     yield; const clear = (x, z) => { let ok = true; near(t, x + t.X, z + t.Z, (o, dd) => { if (o[7] && dd < o[6] / 2 + 0.5) ok = false; }); const X = x + t.X, Z = z + t.Z; for (const w of t.walls.get(X, Z)) { const dx = w[2] - w[0], dz = w[3] - w[1], u = Math.min(1, Math.max(0, ((X - w[0]) * dx + (Z - w[1]) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(X - w[0] - dx * u, Z - w[1] - dz * u) < 0.95) ok = false; } return ok; };
     const signs = corners(R, names, clear); yield;
+    const things = new Buf(); furnish({ buf: things, rgb, roads: R, zebras: d.z, trees: d.t, near: free, clear, wall: (a, b, c, e, h) => edge(t, a, b, c, e, h), cut: cutLine, len, X, Z }); things.pack(out, 'street', { size: 250, far: q.poles * 0.8 }); yield;
     return { out, walls: t.walls.data(), roads: t.roads.data(), near: boxed(t.rec), trees: t.trees, lamps, signs, green };
   }
   /** balconies, pipes and signs of one square of walls (tile.near): [what, shop signs], each as in `out` or undefined */

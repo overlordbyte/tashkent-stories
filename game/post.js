@@ -1,6 +1,6 @@
 // Final picture: contact shadows (ambient occlusion), glow, haze towards the sun, film tone curve. level 0 draws straight to the screen.
 export function createPost({ THREE, renderer, level, uni }) {
-  if (!level) return { target: null, render: (s, c) => renderer.render(s, c), lite() {}, size() {}, rush() {}, warm() {}, dispose() {} };
+  if (!level) return { target: null, render: (s, c) => renderer.render(s, c), lite() {}, smooth() {}, size() {}, rush() {}, warm() {}, dispose() {} };
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)).setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2))); tri.frustumCulled = false;
   const HDR = { type: THREE.HalfFloatType, depthBuffer: false }, main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false }); main.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type); main.depthTexture.format = THREE.DepthStencilFormat;
   const ao = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...HDR, type: THREE.UnsignedByteType })), mips = Array.from({ length: level > 1 ? 5 : 4 }, () => new THREE.WebGLRenderTarget(1, 1, HDR));
@@ -51,6 +51,8 @@ export function createPost({ THREE, renderer, level, uni }) {
     /** 0..1: how much speed blurs the edges */
     rush(v) { mEnd.uniforms.rush.value = v; },
     lite(on) { lite = on; white = false; }, // without contact shadows
+    /** how many samples smooth the edges: four of them are the largest thing the game keeps in the card's memory */
+    smooth(n) { if (main.samples !== n) { main.samples = n; main.dispose(); } },
     size(w, h, r) { white = false; const W = Math.max(2, Math.floor(w * r)), H = Math.max(2, Math.floor(h * r)); main.setSize(W, H); for (const t of ao) t.setSize(W >> 1, H >> 1); mips.forEach((t, i) => t.setSize(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)))); mAO.uniforms.px.value.set(1 / W, 1 / H); mEnd.uniforms.px.value.set(1 / W, 1 / H); },
     render(scene, c) {
       const au = renderer.shadowMap.autoUpdate; renderer.setRenderTarget(main); renderer.render(scene, c); P.inv.value.copy(c.projectionMatrixInverse); P.proj.value.copy(c.projectionMatrix); P.camW.value.copy(c.matrixWorld);

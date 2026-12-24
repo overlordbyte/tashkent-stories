@@ -58,7 +58,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, 0.25, 9000);
   const city = createCity({ THREE, scene, base, quality, renderer, GLTFLoader }), post = createPost({ THREE, renderer, level: level.post, uni: city.uni });
   const dpr = devicePixelRatio || 1, most = (px) => Math.sqrt(px / Math.max(1, (root.clientWidth || 1280) * (root.clientHeight || 720))); // a very wide screen: the picture has a limit in pixels too, or the card's memory runs out
-  const cap = Math.min(Math.max(dpr, quality === 'high' ? 1.25 : 1), level.ratio, most(quality === 'high' ? 6e6 : 3.2e6)), pace = createPace({ gl: renderer.getContext(), low: Math.min(0.62, cap, most(1e6)), high: cap, start: Math.min(1, cap, most(quality === 'high' ? 4e6 : 2.1e6)), apply: ({ stage }) => { size(); post.lite(stage > 0); city.ease(stage > 1); } });
+  const cap = Math.min(Math.max(dpr, quality === 'high' ? 1.25 : 1), level.ratio, most(quality === 'high' ? 6e6 : 3.2e6)), pace = createPace({ gl: renderer.getContext(), low: Math.min(0.62, cap, most(1e6)), high: cap, start: Math.min(1, cap, most(quality === 'high' ? 4e6 : 2.1e6)), apply: ({ stage }) => { size(); post.smooth(stage > 0 ? 2 : 4); post.lite(stage > 1); city.ease(stage > 2); } });
   const ready = createReady({ renderer, scene, camera: cam, target: () => post.target });
   let wide = 58, zoom_ = 0;
   const size = () => { const w = root.clientWidth || 1, h = root.clientHeight || 1; renderer.setPixelRatio(pace.ratio); renderer.setSize(w, h, false); post.size(w, h, pace.ratio); cam.aspect = w / h; wide = w < h ? 72 : 58; cam.fov = wide + zoom_; cam.updateProjectionMatrix(); };

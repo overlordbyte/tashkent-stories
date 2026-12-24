@@ -6,6 +6,7 @@ import { createDetail } from './detail.js';
 import { createMilliy, SORI } from './milliy.js';
 import { createSigns } from './signs.js';
 import { createLandmarks } from './landmarks.js';
+import { streetMaterial } from './street.js';
 import { Buf, Grid, G1, G2, edge, createTiles } from './tiles.js';
 
 export { HOURS, QUALITY };
@@ -38,6 +39,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mDeck = flat(4, { depthWrite: true, side: THREE.DoubleSide });
   const mDeckLine = flat(5, { depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), mKerb = flat(6, { depthWrite: true });
   const mLamp = new THREE.MeshStandardMaterial({ color: '#b4b8b9', roughness: 0.6, metalness: 0.2 }), mPole = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.95 }), mWire = new THREE.LineBasicMaterial({ color: '#1d1d1f' });
+  const mStreet = streetMaterial({ THREE, look, q });
   const mBulb = new THREE.MeshBasicMaterial({ color: '#fff' });
   const mGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.2, 0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
     map: new THREE.CanvasTexture(canvas(64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#999'); r.addColorStop(0.4, '#444'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); })) });
@@ -76,13 +78,13 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; return t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] === 1; };
 
   // ---------- a finished tile becomes meshes, a little in every frame
-  const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], mast: [mastGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
+  const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat, street: mStreet }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], mast: [mastGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
   const HEAD = (() => { bulbGeo.computeBoundingBox(); const c = bulbGeo.boundingBox.getCenter(new THREE.Vector3()); return [c.x, c.y - 0.3, c.z]; })();
   function* attach(t, r) {
     const g = t.group, cell = (m, b, far) => { m.visible = false; t.cells.push({ m, x: b[0] + t.X, z: b[2] + t.Z, far: far + b[3] }); };
     root.add(g);
     for (const o of r.out) {
-      if (o.kind === 'mesh') { let i = 0; for (const m of meshes(o, MAT[o.mat], g, false)) { const b = o.parts[i++]; if (o.far) cell(m, b.ball, o.far); if (o.mat === 'deck' || o.mat === 'walls') m.castShadow = shadows; } yield o.position.length / 3 * 31; }
+      if (o.kind === 'mesh') { let i = 0; for (const m of meshes(o, MAT[o.mat], g, o.mat === 'street')) { const b = o.parts[i++]; if (o.far) cell(m, b.ball, o.far); if (o.mat === 'deck' || o.mat === 'walls') m.castShadow = shadows; } yield o.position.length / 3 * 31; }
       else if (o.kind === 'many') { const [geo, mat, cast] = MANY[o.what], m = new THREE.InstancedMesh(geo, mat, 0); m.count = o.matrix.length / 16; m.instanceMatrix = new THREE.InstancedBufferAttribute(o.matrix, 16); m.boundingSphere = ball(o.ball); m.matrixAutoUpdate = false; m.castShadow = !!cast && shadows; g.add(m); m.matrixWorld.copy(g.matrixWorld);
         if (o.far) cell(m, o.ball, o.far); else { m.renderOrder = -5; m.visible = uni.night.value > 0.2; t.glow = m; } }
       else if (o.kind === 'trees') { trees.block(o, g); yield o.matrix.byteLength; }
@@ -263,6 +265,6 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
     addModel(m) { models.push(m); },
-    dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
+    dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); mStreet.map.dispose(); mStreet.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }

@@ -7,10 +7,10 @@ export function gpuInfo(gl) {
   return { name, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), weak: /intel(?!.*\barc\b)|mali|adreno|powervr|videocore|radeon(\(tm\))? (vega \d+ )?graphics/i.test(name) };
 }
 
-/** apply({ ratio, stage }): ratio = pixels per screen point, stage 0 full picture, 1 without contact shadows, 2 also without shadows of far things */
+/** apply({ ratio, stage }): ratio = pixels per screen point, stage 0 full picture, 1 edges smoothed from 2 samples instead of 4 (a card short of memory gains most), 2 also without contact shadows, 3 also without shadows of far things */
 export function createPace({ gl, start, low, high, apply, target = 1000 / 60 }) {
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), queries = [], me = { ratio: start, stage: 0, gpu: 0, frame: 0, begin, end, tick, log: [] };
-  let n = 0, open = null, times = [], gpus = [], rest = 30, ceiling = high, ceilT = 0, span = 0, easy = 0, hard = 0;
+  let n = 0, open = null, times = [], gpus = [], rest = 30, ceiling = high, fine = low + (high - low) * 0.4, ceilT = 0, span = 0, easy = 0, hard = 0;
   function begin() { if (!ext || open || queries.length > 3 || n % 4) return; open = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, open); }
   function end() { if (!open) return; gl.endQuery(ext.TIME_ELAPSED_EXT); queries.push(open); open = null; }
   function collect() {
@@ -25,8 +25,8 @@ export function createPace({ gl, start, low, high, apply, target = 1000 / 60 }) 
     const f = (me.frame = mid(times)), g = (me.gpu = gpus.length > 3 ? mid(gpus) : 0); times = []; gpus = []; if (ceilT > 0 && --ceilT === 0) ceiling = high;
     const slow = f > target * 1.25, load = g || f; // with a timer we know whose fault a slow frame is; without one the frame time has to do
     if (g ? g > target * 0.84 : slow) { easy = 0; if (++hard < 2 && load < target * 1.6) return;
-      if (me.ratio > low + 0.02) { ceiling = Math.max(low, me.ratio * 0.96); ceilT = g ? 40 : 200; set(me.ratio * Math.max(0.72, Math.min(0.94, Math.sqrt((target * 0.68) / load)))); } else if (me.stage < 2) set(me.ratio, me.stage + 1);
-    } else { hard = 0; const room = g ? g < target * 0.55 : f < target * 1.08; if (!room || slow) { easy = 0; return; } if (++easy < (g ? 4 : 10)) return; easy = 0; if (me.stage && g) set(me.ratio, me.stage - 1); else set(me.ratio * (g ? 1.12 : 1.06)); }
+      if (me.ratio > low + 0.02) { ceiling = Math.max(low, me.ratio * 0.96); ceilT = g ? 40 : 200; const r = me.ratio * Math.max(0.72, Math.min(0.94, Math.sqrt((target * 0.68) / load))); set(r, r < fine ? Math.max(1, me.stage) : me.stage); } else if (me.stage < 3) set(me.ratio, me.stage + 1);
+    } else { hard = 0; const room = g ? g < target * 0.55 : f < target * 1.08; if (!room || slow) { easy = 0; return; } if (++easy < (g ? 4 : 10)) return; easy = 0; if (g && (me.stage > 1 || (me.stage && me.ratio > ceiling - 0.03))) set(me.ratio, me.stage - 1); else set(me.ratio * (g ? 1.12 : 1.06)); }
   }
   return me;
 }
