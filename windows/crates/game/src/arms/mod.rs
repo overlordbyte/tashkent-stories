@@ -51,7 +51,7 @@ impl Plugin for ArmsPlugin {
     }
 }
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
-struct Control;
+pub struct Control;
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 struct Fight;
 

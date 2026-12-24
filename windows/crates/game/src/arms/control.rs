@@ -18,7 +18,8 @@ use bevy::prelude::*;
 #[derive(Resource)]
 pub struct Hand {
     /// something is drawn, be it the bare fists
-    pub armed: bool, /// how far the camera is at the shoulder, 0 to 1
+    pub armed: bool, /// somebody was talking in the last step
+    held: bool, /// how far the camera is at the shoulder, 0 to 1
     pub zoom: f32, /// looking through a scope of this magnification
     pub lens: Option<f32>, /// the crosshair is on somebody alive
     pub foe: bool, /// blinded, 0 to 1
@@ -28,7 +29,7 @@ pub struct Hand {
     pub eye: Vec3, pub ahead: Vec3, /// seconds that the list of weapons is still shown
     pub list: f32, pub kick: f32, last: u8, in_slot: [Option<u8>; 7], first: [u8; 7], pressed: bool, fill: f32,
 }
-impl Default for Hand { fn default() -> Self { Hand { armed: false, zoom: 0.0, lens: None, foe: false, dazzle: 0.0, haze: 0.0, connect: 0, mark: (0.0, false), eye: Vec3::ZERO, ahead: Vec3::Z, list: 0.0, kick: 0.0, last: PISTOL, in_slot: [None; 7], first: [0; 7], pressed: false, fill: 0.0 } } }
+impl Default for Hand { fn default() -> Self { Hand { armed: false, held: false, zoom: 0.0, lens: None, foe: false, dazzle: 0.0, haze: 0.0, connect: 0, mark: (0.0, false), eye: Vec3::ZERO, ahead: Vec3::Z, list: 0.0, kick: 0.0, last: PISTOL, in_slot: [None; 7], first: [0; 7], pressed: false, fill: 0.0 } } }
 
 fn in_slot(f: &Fighter, n: u8) -> Vec<u8> { (0..ARMS.len() as u8).filter(|k| arm(*k).slot == n && f.bag[*k as usize].is_some()).collect() }
 
@@ -112,7 +113,8 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
     (hand.eye, hand.ahead) = (camera.translation, *camera.forward());
     let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, ..default() }; return };
     let f = &mut *f;
-    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on;
+    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !hand.held; // the click that ends a talk is no shot
+    hand.held = me.hold;
     hand.list -= dt;
 
     // what the keys, the mouse and the stick say
