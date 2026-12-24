@@ -2,7 +2,7 @@
 //! One source mixes everything: the player's car, the closest three others, crashes, and the falls of people. Steps, doors and all that is small: `foley.rs`.
 
 use crate::car::{KINDS, Mine, Paused, Ride};
-use crate::people::{Happened, People, body::Event, hero::Me};
+use crate::people::{Happened, body::Event, hero::Me};
 use crate::city::Eye;
 use crate::damage::{Bang, Damage, Noises};
 use shared::damage::STEAM;

@@ -75,6 +75,16 @@ Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil is
 - R mashinani toʻliq tuzatadi. Zirh garajda sotiladi.
 - Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12).
 
+## Mayda ovozlar
+
+`foley.rs`: tutqich, eshik, kamar, kalit, qoʻl tormozi, uzatma, burilish chirogʻi, kiyim, qadam (asfalt, plitka, oʻt), yiqilib turish, garaj pardasi, qushlar, shamol. Motor, gʻildirak va toʻqnashuv `sound.rs` da qoladi.
+
+- Yozuvlar bitta faylda: `assets/foley.ogg` va `foley.json` (0,37 MB, hammasi CC0, roʻyxati `assets/foley-CREDITS.txt`). Ularni `python3 tools/sounds.py MANBALAR assets` yasaydi.
+- Yangi ovoz: `sounds.py` ga `put(...)`, `foley.rs` dagi `Small` va `NAMES` ga bir xil tartibda nom, keyin istalgan tizimdan `ResMut<Little>`: `say` (joyi bor), `later` (kechikib yoki boshqa balandlikda), `close` (kabina ichida).
+- Eshik ovozi koʻrinib turgan eshikdan chiqadi (`Shown.opened`), kim ochgani farqsiz. Eshik harakati `people/doors.rs` da: qulf boʻshaydi, eshik ogʻirligi bilan ochiladi, yopilishda tezlashib uriladi. Qoʻldan chiqqan eshik oʻzi yopiladi.
+- Motor `Engines` orqali haydovchi oʻtirgach yarim soniyada oʻt oladi, tushganda oʻchadi, tortib olingan mashinada ishlab turaveradi.
+- Noutbuk dinamiki 300 Hz dan pastini deyarli chiqarmaydi: test har bir ovozning shundan yuqori qismini oʻlchaydi. `FOLEY=/tmp/foley.raw cargo test everything_can` hammasini faylga yozadi.
+
 ## Missiyalar
 
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.

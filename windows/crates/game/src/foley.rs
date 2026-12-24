@@ -3,10 +3,10 @@
 //!
 //! A door sounds when the door that is *seen* leaves its lock and falls into it, whoever moves it. A source of its own beside `sound.rs`, which has engines, tyres and crashes.
 
-use crate::car::{KINDS, Mine, Paused, Ride};
+use crate::car::{Mine, Paused, Ride};
 use crate::city::{Eye, Town};
 use crate::garage::Shown;
-use crate::people::{Dice, Happened, People, Person, body::{Event, Mode as Does}, hero::Me};
+use crate::people::{Dice, Happened, Person, body::{Event, Mode as Does}, hero::Me};
 use crate::ui::{Mode, Settings};
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
@@ -142,6 +142,7 @@ impl Little {
     /// In the cabin or on the screen: always close
     pub fn close(&mut self, what: Small, gain: f32, wait: f32) { self.order(Order { what, wait, gain, pan: 0.0, fast: 1.0, dull: 18000.0 }); }
     fn order(&mut self, o: Order) {
+        debug!("{:?} {:.2} in {:.2} s", o.what, o.gain, o.wait);
         let fast = o.fast * self.dice.between(0.96, 1.04);
         let mut l = self.orders.lock().unwrap_or_else(|e| e.into_inner());
         if l.volume > 0.0 && l.list.len() < 48 { l.list.push(Order { fast, ..o }); }
@@ -273,17 +274,15 @@ fn sits(ears: &mut Little, at: Vec3) { ears.later(Small::Clothes, at, 0.85, 0.95
 /// What the hands of the player do at the wheel
 #[derive(Default)]
 struct Hands { car: Option<Entity>, brake: bool, gear: i32, flash: bool }
-fn cabin(time: Res<Time>, me: Res<Me>, paused: Res<Paused>, mut ears: ResMut<Little>, engines: Res<Engines>, rides: Query<(&Ride, &Mine)>, mut h: Local<Hands>, mut runs: Local<bool>) {
+fn cabin(time: Res<Time>, me: Res<Me>, paused: Res<Paused>, mut ears: ResMut<Little>, engines: Res<Engines>, rides: Query<(&Ride, &Mine)>, mut h: Local<Hands>) {
     let Some((e, (r, m))) = me.drives.and_then(|e| Some((e, rides.get(e).ok()?))) else { h.car = None; return };
     if paused.0 { return; }
-    let on = engines.0.get(&e).is_some_and(|x| x.runs || x.starts > 0.0);
-    if h.car != Some(e) { *h = Hands { car: Some(e), brake: true, gear: m.car.gear, flash: false }; if !on || !*runs { ears.close(Small::Key, 0.8, 0.0); } }
-    *runs = on;
+    let runs = engines.0.get(&e).is_none_or(|x| x.runs);
+    if h.car != Some(e) { *h = Hands { car: Some(e), brake: true, gear: m.car.gear, flash: false }; if !runs { ears.close(Small::Key, 0.8, 0.0); } }
     let brake = m.controls.handbrake > 0.5;
     if brake != h.brake {
         h.brake = brake;
-        let first = engines.0.get(&e).is_some_and(|x| !x.runs);
-        if heavy(r) { ears.close(Small::Air, if brake { 0.8 } else { 0.6 }, if first { 0.7 } else { 0.0 }); } else { ears.close(if brake { Small::Brake } else { Small::Unbrake }, 0.75, if first { 0.7 } else { 0.0 }); }
+        if heavy(r) { ears.close(Small::Air, if brake { 0.8 } else { 0.6 }, if !runs { 0.7 } else { 0.0 }); } else { ears.close(if brake { Small::Brake } else { Small::Unbrake }, 0.75, if !runs { 0.7 } else { 0.0 }); }
     }
     if m.car.gear != h.gear && r.voice().cylinders > 0 { ears.close(Small::Gear, if h.gear.signum() != m.car.gear.signum() { 0.95 } else if heavy(r) { 0.8 } else { 0.5 }, 0.0); }
     h.gear = m.car.gear;
@@ -356,7 +355,7 @@ mod tests {
     #[test]
     fn engines_start_and_stop() {
         let mut e = Engine::default();
-        let mut run = |e: &mut Engine, d, on, s: f32| for _ in 0..(s * 60.0) as i32 { e.step(1.0 / 60.0, d, on, false); };
+        let run = |e: &mut Engine, d, on, s: f32| for _ in 0..(s * 60.0) as i32 { e.step(1.0 / 60.0, d, on, false); };
         run(&mut e, Some(Does::Enter), true, 1.4);
         assert!(!e.runs && e.starts == 0.0, "nobody is at the key yet");
         run(&mut e, Some(Does::Seat), true, 0.3);
