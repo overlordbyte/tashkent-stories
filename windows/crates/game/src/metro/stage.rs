@@ -461,7 +461,7 @@ fn smooth(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0.0
 /// Below the ground the sky fades, then the reflections of a hall take its place; the city is not drawn at all from there
 fn light(mut commands: Commands, here: Res<Here>, sky: Res<SkyLight>, shared: Res<Shared>, quality: Res<Quality>, mut camera: Query<(Entity, &GlobalTransform, &Transform, &mut EnvironmentMapLight, &mut DistanceFog), With<Camera3d>>, mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<Camera3d>)>, mut was: Local<Option<(bool, bool, bool, f32)>>) {
     let (Ok((e, _, t, mut env, mut fog)), Ok((mut sun, mut sun_at))) = (camera.single_mut(), sun.single_mut()) else { return };
-    let y = t.translation.y;
+    let y = if t.translation.y < super::GARAGE as f32 { 0.0 } else { t.translation.y }; // the garage has its own light
     let riding = matches!(here.place, Some(Place::Car(..)));
     let k = if here.place.is_some() || y < -1.5 { smooth(-0.7, -4.2, y) } else { 0.0 };
     let now = Some((k > 0.5, k > 0.0 && y < -3.4 || riding, y < -6.6, k));

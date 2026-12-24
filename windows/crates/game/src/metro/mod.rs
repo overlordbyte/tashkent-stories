@@ -201,9 +201,13 @@ fn grip(town: Res<Town>, mut aboard: ResMut<Aboard>, mut people: Query<(Entity, 
     }
 }
 
+/// The hall of the garage is far below this height, and no part of the metro
+const GARAGE: f64 = -200.0;
+
 fn here(town: Res<Town>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, mut here: ResMut<Here>) {
     let p = me.and_then(|m| people.get(m.hero).ok()).map(|p| (p.body.place, p.body.in_car()));
     here.at = p.map(|p| chase.post.first().map_or(p.0, |e| DVec3::new(e[0] as f64, e[1] as f64 - 1.5, e[2] as f64)));
+    if let Some(p) = &mut here.at && p.y < GARAGE { p.y = 0.0; }
     here.place = p.filter(|p| !p.1).and_then(|(p, _)| town.metro.place(p.x, p.y, p.z));
 }
 
