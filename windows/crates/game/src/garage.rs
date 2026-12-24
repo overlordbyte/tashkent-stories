@@ -94,7 +94,7 @@ pub struct Garage {
     models: Vec<Option<Arc<Model>>>, tasks: HashMap<usize, Task<Raw>>, aparts: HashMap<usize, Arc<Apart>>, taking: HashMap<usize, Task<Apart>>, /// what a burnt-out wreck is covered with
     pub burnt: Handle<Solid>,
     figures: [Handle<Mesh>; 2], plain: Handle<Solid>, /// off, on, braking, indicator
-    tail: [Handle<Solid>; 4], head: [Handle<Solid>; 2], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>, bar: Bar,
+    tail: [Handle<Solid>; 5], head: [Handle<Solid>; 3], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>, bar: Bar,
     /// for tuned vehicles: paints by group, colour and finish, metals of the rims, dark glass, drawn rims by vehicle, axle, style and detail
     coats: HashMap<(usize, [u8; 3], u8), Paint>, metals: HashMap<u8, Handle<Solid>>, tints: HashMap<(usize, u8), Handle<Solid>>, rims: HashMap<(u8, usize, u8, usize), Handle<Mesh>>, wings: HashMap<(u8, u8), [Option<Handle<Mesh>>; 2]>,
 }
@@ -431,8 +431,8 @@ impl Garage {
         let two = StandardMaterial { double_sided: true, cull_mode: None, ..default() };
         let mut lamp = |c: [f32; 3], glow: [f32; 3]| store.add(solid(StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), perceptual_roughness: 0.22, emissive: LinearRgba::rgb(glow[0], glow[1], glow[2]), ..two.clone() }));
         let (red, white, orange) = ([0.5, 0.015, 0.009], [0.92, 0.93, 0.92], [3.2, 0.9, 0.02]);
-        let tail = [lamp(red, [0.0; 3]), lamp(red, [0.6, 0.01, 0.005]), lamp(red, [3.2, 0.05, 0.02]), lamp(red, orange)];
-        let head = [lamp(white, [0.10, 0.095, 0.08]), lamp(white, orange)];
+        let tail = [lamp(red, [0.0; 3]), lamp(red, [0.6, 0.01, 0.005]), lamp(red, [3.2, 0.05, 0.02]), lamp(red, orange), lamp(red, [0.0; 3])];
+        let head = [lamp(white, [0.10, 0.095, 0.08]), lamp(white, orange), lamp(white, [0.10, 0.095, 0.08])];
         let burnt = store.add(solid(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.038, 0.033), perceptual_roughness: 0.95, reflectance: 0.2, ..two.clone() }));
         let plain = store.add(solid(StandardMaterial { perceptual_roughness: 1.0, metallic: 1.0, metallic_roughness_texture: Some(images.add(table)), ..two }));
         let bar = Bar::new(store, images, meshes);
@@ -467,6 +467,10 @@ impl Garage {
 struct Worn { paint: Paint, glass: Option<Handle<Solid>>, metal: Handle<Solid>, rims: [[Option<Handle<Mesh>>; 2]; 2], /// the painted and the black part of the spoiler
     wing: [Option<Handle<Mesh>>; 2] }
 impl Garage {
+    /// Tail lamps and headlights glow while the street lamps are on
+    pub fn shine(&self, lamps: f32, store: &mut Assets<Solid>) {
+        for (h, by) in [(&self.head[2], [0.10 + 2.6 * lamps, 0.095 + 2.4 * lamps, 0.08 + 2.0 * lamps]), (&self.tail[4], [0.5 * lamps, 0.008 * lamps, 0.004 * lamps])] { if let Some(mut m) = store.get_mut(h) { m.base.emissive = LinearRgba::rgb(by[0], by[1], by[2]); } }
+    }
     fn worn(&mut self, kind: u8, model: &Model, s: &Style, store: &mut Assets<Solid>, coats: &mut Assets<Coat>, meshes: &mut Assets<Mesh>) -> Worn {
         let group = if model.paint.base_color_texture.is_some() { kind as usize } else { 1000 }; // the finish says how rough and metallic it is
         if self.coats.len() > 64 { self.coats.clear(); } // somebody tries out many colours; those in use stay with their vehicles
@@ -608,16 +612,16 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
 }
 
 /// What the lamps show: braking, indicator left and right just now
-pub fn lamps(s: &mut Shown, garage: &Garage, braking: bool, left: bool, right: bool, parts: &mut Query<&mut MeshMaterial3d<Solid>>) {
-    let now = braking as u8 | (left as u8) << 1 | (right as u8) << 2;
+pub fn lamps(s: &mut Shown, garage: &Garage, on: bool, braking: bool, left: bool, right: bool, parts: &mut Query<&mut MeshMaterial3d<Solid>>) {
+    let now = braking as u8 | (left as u8) << 1 | (right as u8) << 2 | (on as u8) << 3;
     if !s.dressed || s.lit == now { return; }
     s.lit = now;
     for (e, k) in &s.lamps {
         let turn = |l: bool| if l { left } else { right };
         let to = match *k {
-            Skin::Tail(l) => &garage.tail[if turn(l) { 3 } else if braking { 2 } else { 0 }],
-            Skin::Brake => &garage.tail[if braking { 2 } else { 0 }],
-            Skin::Head(l) => &garage.head[turn(l) as usize],
+            Skin::Tail(l) => &garage.tail[if turn(l) { 3 } else if braking { 2 } else if on { 4 } else { 0 }],
+            Skin::Brake => &garage.tail[if braking { 2 } else if on { 4 } else { 0 }],
+            Skin::Head(l) => &garage.head[if turn(l) { 1 } else if on { 2 } else { 0 }],
             _ => continue,
         };
         if let Ok(mut m) = parts.get_mut(*e) && m.0 != *to { m.0 = to.clone(); }

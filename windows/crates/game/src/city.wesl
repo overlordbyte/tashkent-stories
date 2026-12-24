@@ -2,7 +2,7 @@
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
-import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::mesh_functions::get_tag;
 import bevy_pbr::render::pbr_bindings::{base_color_texture as leaf_t, base_color_sampler as leaf_s};
 
@@ -11,10 +11,10 @@ import bevy_pbr::render::pbr_functions::visibility_range_dither;
 
 struct Look {
     mean: array<vec4<f32>, 8>, // average colour of each surface
-    sun: vec4<f32>,            // colour times strength
-    sun_dir: vec4<f32>,
+    sun: vec4<f32>,            // colour times strength; w: night
+    sun_dir: vec4<f32>,        // w: rain
     far: vec4<f32>,            // metres: relief of walls, relief of the ground, rooms behind windows
-    top: vec4<f32>,            // the sky overhead and at the horizon
+    top: vec4<f32>,            // the sky overhead and at the horizon; w: how wet the street is
     low: vec4<f32>,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> look: Look;
@@ -24,6 +24,14 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var wall_n: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var noise_t: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var lamps_t: texture_2d<f32>;
+
+// What a white thing gives back of the light of the street lamps, see lamps.rs
+fn lamplight(w: vec3<f32>, n: vec3<f32>, dist: f32) -> vec3<f32> {
+    if look.sun.w < 0.15 { return vec3(0.0); }
+    let e = textureSampleLevel(lamps_t, smp, w.xz / 2048.0, 0.0).r;
+    return vec3(1.0, 0.597, 0.296) * e * e * 0.95 * (0.35 + 0.65 * max(n.y, 0.0)) * (1.0 - smoothstep(700.0, 880.0, dist)) * (1.0 - smoothstep(7.0, 10.5, w.y)) * smoothstep(-2.0, -0.3, w.y);
+}
 
 fn metres(l: i32) -> f32 { var m = array<f32, 8>(5.0, 2.2, 2.4, 4.4, 3.0, 2.0, 2.0, 3.0); return m[l]; }
 fn h21(q: vec2<f32>) -> f32 { var p = fract(q * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -81,6 +89,12 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         wall = mix(wall, wall * vec3(0.62, 0.55, 0.46), smoothstep(1.3 + strk * 1.4, 0.0, w.y) * 0.75);
     } else { wall *= 0.72 + mac * 0.56; }
     o.colour = mix(wall, vec3(0.018, 0.022, 0.026), glass);
+    let night = smoothstep(0.2, 0.8, look.sun.w);
+    if glass > 0.3 && night > 0.0 && dist >= look.far.z * 0.8 { // lit windows further away
+        let r1 = h21(floor(uv * 4.0) + f32(lay) * 7.0);
+        let on = step(select(select(0.6, 0.35, lay == 8), 0.84, lay == 4), fract(r1 * 13.7));
+        o.glow = mix(vec3(1.0, 0.66, 0.34), vec3(0.85, 0.92, 1.0), step(0.75, fract(r1 * 31.0))) * on * (0.22 + 0.3 * fract(r1 * 57.3)) * night * glass * smoothstep(look.far.z * 0.8, max(look.far.z, 1.0), dist);
+    }
     if glass > 0.3 && dist < look.far.z { // rooms behind the glass
         let cell = uv * 4.0; let id = floor(cell); let f = fract(cell);
         let rd = normalize(w - view.world_position); let r = vec3(dot(rd, t), rd.y, max(0.05, -dot(rd, n)));
@@ -95,11 +109,13 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         if lay != 4 && lay != 8 && rr > 0.42 && abs(f.x - 0.5) * (1.0 + r2) > mix(0.12, 0.5, r2) {
             room = select(vec3(0.72, 0.69, 0.62), vec3(0.55, 0.42, 0.34), r2 > 0.8) * (0.75 + 0.25 * sin(f.x * 90.0)) * 0.5;
         }
-        o.glow = room * 0.075 * look.sun.rgb * glass;
+        let on = step(select(select(0.6, 0.35, lay == 8), 0.84, lay == 4), fract(rr * 13.7));
+        let bulb = mix(vec3(1.0, 0.66, 0.34), vec3(0.85, 0.92, 1.0), step(0.75, fract(rr * 31.0)));
+        o.glow += (room * 0.075 * look.sun.rgb * (1.0 - look.sun.w) + room * bulb * on * night * 1.7 * (1.0 - smoothstep(look.far.z * 0.8, look.far.z, dist))) * glass;
     }
     if glass > 0.01 { // the open sky in the panes, brighter at a slant
         let rv = normalize(w - view.world_position); let fr = pow(1.0 - abs(dot(rv, n)), 3.0);
-        o.glow = o.glow * (1.0 - fr * 0.6) + glass * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.6, 0.0, 1.0)) * smoothstep(-0.12, 0.1, rv.y) * select(0.13, 0.34, lay == 4) * (1.0 + fr * 1.6);
+        o.glow = o.glow * (1.0 - fr * 0.6) + glass * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.6, 0.0, 1.0)) * smoothstep(-0.12, 0.1, rv.y) * select(0.13, 0.34, lay == 4) * (1.0 + fr * 1.6) * (1.0 - look.sun.w * 0.8);
     }
     var wn = n; var rough = 0.88;
     if near > 0.0 {
@@ -179,6 +195,19 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
         if n.y > 0.5 { o.normal = normalize(n + vec3(b.x, 0.0, -b.y)); }
         o.rough = mix(o.rough, o.rough * s.z / 0.88, 0.8 * near);
     }
+    let wet = look.top.w;
+    if wet > 0.01 && n.y > 0.5 { // rain: dark stone, puddles in the hollows, a film of water on the road
+        let hard = select(select(0.12, 0.8, l == 1 || l == 4), 1.0, l == 0);
+        let pud = smoothstep(0.42, 0.74, textureSampleLevel(noise_t, smp, p * 0.043, clamp(log2(dist * 0.03), 0.0, 6.0)).r * 0.75 + n1 * 0.25) * hard;
+        o.colour *= 1.0 - wet * (0.3 + 0.25 * hard);
+        o.rough = mix(o.rough, mix(0.5, 0.08, pud), wet * max(hard, 0.25));
+        o.normal = normalize(mix(o.normal, n, wet * (0.35 * hard + 0.6 * pud)));
+        if look.sun_dir.w > 0.05 && pud > 0.2 && dist < 26.0 { // rings where drops fall
+            let g = p * 2.3; let id = floor(g); let r0 = h21(id); let t = fract(globals.time * 1.3 + r0 * 7.0); let f = fract(g) - 0.5 + (vec2(r0, fract(r0 * 37.0)) - 0.5) * 0.4;
+            let d2 = length(f); let ring = smoothstep(0.05, 0.0, abs(d2 - t * 0.42)) * (1.0 - t) * step(r0, look.sun_dir.w);
+            o.normal = normalize(o.normal + vec3(f.x, 0.0, f.y) / max(d2, 0.01) * ring * 0.35 * smoothstep(26.0, 12.0, dist));
+        }
+    }
     return o;
 }
 
@@ -206,7 +235,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if tag != 0u { pbr.material.base_color = vec4(pbr.material.base_color.rgb * unpack4x8unorm(tag).rgb * 1.3, 1.0); }
     pbr.N = n; pbr.world_normal = n;
     let eye = normalize(view.world_position - w);
-    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.04 + 0.012), 1.0);
+    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.04 + 0.012) + pbr.material.base_color.rgb * lamplight(w, vec3(0.0, 0.4, 0.0), dist), 1.0);
 }
 @if(!LEAF) {
     if !is_front { n = -n; }
@@ -219,7 +248,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     o = ground(vec2(0.0), 3, pbr.material.base_color.rgb, w, n, dist, true);
     pbr.material.base_color = vec4(o.colour, 1.0);
     pbr.material.perceptual_roughness = clamp(o.rough, 0.05, 1.0);
-    pbr.material.emissive = vec4(o.glow, 1.0);
+    // the light of the sky is stronger than the sky that is seen, by night most of all: a mirror must not be brighter than what it shows
+    pbr.material.reflectance *= (1.0 - 0.5 * look.sun.w) * (1.0 - 0.3 * look.top.w);
+    pbr.material.emissive = vec4(o.glow + o.colour * lamplight(w, o.normal, dist), 1.0);
     pbr.N = o.normal; pbr.world_normal = n;
 }
     var out: FragmentOutput;

@@ -176,7 +176,7 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
         { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
-        garage::lamps(&mut s, &garage, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
+        garage::lamps(&mut s, &garage, r.rpm > 0.0, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
     }
 }
 
