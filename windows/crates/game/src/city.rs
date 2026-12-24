@@ -1,6 +1,7 @@
 //! Puts the tiles of the city on the stage: opened on other threads, handed to the graphics card a few at a time.
 
 use crate::look::{CityMaterial, Look, Quality};
+use crate::metro::holes::Holes;
 use crate::pak::{self, Parts};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::VisibilityRange;
@@ -71,10 +72,11 @@ fn squares(list: &[f32], n: usize, size: f32) -> Vec<Vec<&[f32]>> {
     by.into_values().collect()
 }
 
-fn open(name: &str) -> Opened {
+/// `holes`: where stairs lead down to the metro
+fn open(name: &str, holes: &Holes) -> Opened {
     let p = Parts::<Tile>::open(&format!("tile/{name}"));
     let t = &p.head;
-    let parts = t.meshes.iter().map(|m| { let (mesh, b) = p.mesh(m.at); (m.mat.clone(), m.far, mesh, b) }).collect();
+    let parts = t.meshes.iter().map(|m| { let mut s = p.shape(m.at); if !["walls", "deck", "street", "tea"].contains(&m.mat.as_str()) { holes.cut(&mut s, [t.x, t.z]); } let (mesh, b) = s.mesh(); (m.mat.clone(), m.far, mesh, b) }).collect();
 
     let [lamp, mast, post, card] = ["model/lamp", "model/mast", "model/post", "model/tree_far"].map(Model::open);
     let mut street = Vec::new();
@@ -108,7 +110,11 @@ fn open(name: &str) -> Opened {
 
 /// The ground, streets and walls as the cars feel them, and the names of the streets
 #[derive(Resource)]
-pub struct Town { pub city: shared::city::City, pub names: Vec<String> }
+pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro }
+impl Town {
+    /// Streets, stairs, halls and trains, as somebody on foot feels them
+    pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
+}
 
 #[derive(Resource)]
 pub struct Loading { tasks: Vec<Task<Opened>>, all: usize, open: usize, queue: VecDeque<Waiting> }
@@ -158,11 +164,16 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
         let (a, b) = t.split_once('_').expect("name of a tile");
         for (k, v) in [a, b].into_iter().enumerate() { let v: f64 = v.parse().expect("name of a tile"); low[k] = low[k].min(v * meta.ts); high[k] = high[k].max((v + 1.0) * meta.ts); }
     }
-    commands.insert_resource(Lawns { size: meta.ts as f32, tiles: default() });
+    let (low, high) = ([low[0] + 40.0, low[1] + 40.0], [high[0] - 40.0, high[1] - 40.0]);
+    let metro = crate::metro::open(low, high);
+    let holes = std::sync::Arc::new(Holes::of(&metro));
+    let mut city = shared::city::City::new(low, high);
+    for s in metro.stations.iter().filter(|s| s.open) { city.add(&s.walls(), &[]); }
+    commands.insert_resource(Lawns { size: meta.ts as f32, tiles: default(), holes: holes.clone() });
     let pool = AsyncComputeTaskPool::get();
-    let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| pool.spawn(async move { open(&t) })).collect();
+    let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| { let holes = holes.clone(); pool.spawn(async move { open(&t, &holes) }) }).collect();
     commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
-    commands.insert_resource(Town { city: shared::city::City::new([low[0] + 40.0, low[1] + 40.0], [high[0] - 40.0, high[1] - 40.0]), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    commands.insert_resource(Town { city, metro, names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
         commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
@@ -175,7 +186,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
 fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, mut lawns: ResMut<Lawns>, look: Res<Look>, mut meshes: ResMut<Assets<Mesh>>, mut bare: Local<bool>) {
     if !*bare { // open ground under everything
         *bare = true;
-        commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(12000.0, 12000.0).subdivisions(24))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
+        commands.spawn((Mesh3d(meshes.add(lawns.holes.ground(12000.0, 25))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
     }
     let Loading { tasks, open, queue, .. } = &mut *loading;
     tasks.retain_mut(|t| {
@@ -278,14 +289,14 @@ fn dress(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, look: Res
 
 /// Where grass grows: a bit for each of 600 x 600 squares of a tile
 #[derive(Resource)]
-struct Lawns { size: f32, tiles: HashMap<(i32, i32), Vec<u8>> }
+struct Lawns { size: f32, tiles: HashMap<(i32, i32), Vec<u8>>, holes: std::sync::Arc<Holes> }
 impl Lawns {
     fn green(&self, x: f32, z: f32) -> bool {
         let (i, j) = ((x / self.size).floor(), (z / self.size).floor());
         let Some(t) = self.tiles.get(&(i as i32, j as i32)) else { return false };
         let at = |v: f32, k: f32| (((v - k * self.size) * 600.0 / self.size) as usize).min(599);
         let n = at(z, j) * 600 + at(x, i);
-        t[n >> 3] >> (n & 7) & 1 == 1
+        t[n >> 3] >> (n & 7) & 1 == 1 && !self.holes.near(x, z, 0.5)
     }
 }
 

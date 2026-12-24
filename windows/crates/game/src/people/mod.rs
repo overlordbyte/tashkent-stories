@@ -102,7 +102,7 @@ fn step(time: Res<Time>, town: Res<Town>, eye: Res<Eye>, camera: Query<&Transfor
     *frame = frame.wrapping_add(1);
     let cars: Vec<Vehicle> = rides.iter().map(|r| r.1.vehicle).collect();
     let ahead = camera.single().map_or(Vec3::Z, |t| *t.forward());
-    let (city, eye, frame) = (&town.city, eye.0, *frame);
+    let (city, eye, frame) = (&town.ground(), eye.0, *frame);
     people.par_iter_mut().for_each(|(e, mut p)| {
         let p = &mut *p;
         p.late += dt;

@@ -88,16 +88,16 @@ struct LoadingRoot;
 #[derive(Resource, Clone)]
 pub struct Face(Handle<Font>);
 
-const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
-const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
+pub const ACCENT: Color = Color::srgb(0.96, 0.74, 0.18);
+pub const PANEL: Color = Color::srgba(0.03, 0.045, 0.07, 0.86);
 const ROW: Color = Color::srgba(1.0, 1.0, 1.0, 0.075);
-const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
-const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shrift: Golos Text (OFL).";
+pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
+const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
 
 const GROUPS: [(&str, &[&str]); 4] = [("Yengil mashinalar", &["sedan", "hetchbek", "universal"]), ("Superkar, sport va kabriolet", &["superkar", "sport", "kabriolet"]), ("Krossover, jip va pikap", &["krossover", "jip", "pikap"]), ("Furgon, avtobus va yuk", &["miniven", "furgon", "avtobus", "yuk", "fura"])];
 fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }
-fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
+pub fn font(face: &Face, size: f32) -> TextFont { TextFont { font: FontSource::Handle(face.0.clone()), font_size: FontSize::Px(size), ..default() } }
 
 pub struct UiPlugin;
 impl Plugin for UiPlugin {
@@ -110,7 +110,7 @@ impl Plugin for UiPlugin {
     }
 }
 
-fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+pub fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let face = Face(fonts.add(Font::from_bytes(include_bytes!("../../../assets/GolosText.ttf").to_vec())));
     commands.spawn((LoadingRoot, GlobalZIndex(50), BackgroundColor(Color::srgb(0.02, 0.03, 0.05)),
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(px(64)), row_gap: px(14), ..default() }))
@@ -458,9 +458,9 @@ fn window(settings: Res<Settings>, bench: Res<Bench>, mut w: Query<&mut Window, 
     if (scale.0 - s).abs() > 0.01 { scale.0 = s; }
 }
 
-fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, w: Query<&Window, With<PrimaryWindow>>, mut c: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<crate::metro::Chart>, w: Query<&Window, With<PrimaryWindow>>, mut c: Query<&mut CursorOptions, With<PrimaryWindow>>) {
     let Ok(mut c) = c.single_mut() else { return };
-    let hold = *mode.get() == Mode::Playing && !paused.0 && w.single().is_ok_and(|w| w.focused);
+    let hold = *mode.get() == Mode::Playing && !paused.0 && !chart.open && w.single().is_ok_and(|w| w.focused);
     if c.visible == hold { c.visible = !hold; c.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None }; }
 }
 
@@ -516,7 +516,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, me: O
     let car = me.as_ref().and_then(|m| m.rides).and_then(|e| cars.get(e).ok());
     let mine = car.and_then(|c| c.1).map(|m| &m.car);
     let show = |on: bool, seen: &mut Mut<Visibility>| { let v = if on { Visibility::Inherited } else { Visibility::Hidden }; if **seen != v { **seen = v; } };
-    let at_street = (std::mem::take(street) > 0.3).then(|| hero.and_then(|b| town.city.road_at(b.place.x, b.place.z, b.place.y))).map(|r| r.filter(|r| r.1 < r.0.width as f64 / 2.0 + 9.0));
+    let at_street = (std::mem::take(street) > 0.3).then(|| hero.and_then(|b| town.city.road_at(b.place.x, b.place.z, b.place.y))).map(|r| r.filter(|r| r.1 < r.0.width as f64 / 2.0 + 9.0 && hero.is_some_and(|b| b.place.y > -1.0)));
     if at_street.is_none() { *street += dt; }
     for (h, text, node, mut seen) in &mut all {
         match (h, text, node) {

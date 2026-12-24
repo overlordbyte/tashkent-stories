@@ -2,12 +2,12 @@
 
 Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
-**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, lokal tarmoqda 16 kishigacha. Missiyalar, politsiya, qurol va metro hali yoʻq.
+**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, metro, lokal tarmoqda 16 kishigacha. Missiyalar, politsiya va qurol hali yoʻq.
 
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M sxemani istalgan joyda koʻrish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -17,7 +17,7 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/rele
 | `crates/game` | Oʻyinning oʻzi: grafika, ovoz, menyu, boshqaruv, yangilanish. Oʻyin ochgan odamning serveri ham shu faylning ichida |
 | `crates/shared` | Haydash fizikasi, shahar (yer, devorlar, koʻchalar) va tarmoq; oynasiz sinaladi |
 | `assets` | Faqat Windows versiyasiga kerak fayllar va yigʻilgan shahar |
-| `tools` | `pack.mjs` shahar, odamlar va mashinalarni uchta faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
+| `tools` | `pack.mjs` shahar, odamlar, mashinalar va metroni toʻrtta faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni, `pack-metro.mjs` faqat metroni), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
 
 ## Yigʻish
 [Rust](https://rustup.rs) va Node.js kerak. Repo papkasida:
@@ -28,9 +28,9 @@ node windows/tools/pack.mjs
 cd windows
 cargo build --release
 ```
-`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (77 MB) `assets/people.pak` (29 MB) hamda `assets/cars.pak` (29 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
+`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (77 MB), `assets/people.pak` (29 MB), `assets/cars.pak` (29 MB) hamda `assets/metro.pak` (12 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
 
-Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`. `--eye X,Y,Z,X,Y,Z` kamerani bir joyga qoʻyadi (qayerda turadi, qayerga qaraydi), `;` bilan bir nechta joy yozilsa, har birida 6 soniya turadi. `--walk` qahramonni oʻzi yurgizadi, `--car burgut` mashinani tanlaydi, `--fleet X,Z` hamma mashinani qatorga qoʻyadi. `RUST_LOG=toshkent=debug` jurnalga koʻcha harakatini ham yozadi. Dvigatel ovozi `public/city/car/engine-worklet.js` bilan bir xil boʻlishi kerak: `node windows/tools/synth-check.mjs`.
+Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`. `--eye X,Y,Z,X,Y,Z` kamerani bir joyga qoʻyadi (qayerda turadi, qayerga qaraydi), `;` bilan bir nechta joy yozilsa, har birida 6 soniya turadi. `--walk` qahramonni oʻzi yurgizadi, `--tour 5,-1,1` metroda oʻzi sayr qiladi (bekat raqami, necha bekat, oʻtirsinmi), `--tour 5,0,20` faqat peronda turadi, `--car burgut` mashinani tanlaydi, `--fleet X,Z` hamma mashinani qatorga qoʻyadi. `RUST_LOG=toshkent=debug` jurnalga koʻcha harakatini ham yozadi. Dvigatel ovozi `public/city/car/engine-worklet.js` bilan bir xil boʻlishi kerak: `node windows/tools/synth-check.mjs`.
 
 ## Yangi versiya chiqarish
 1. `Cargo.toml` da `version` ni oshiring, `YANGI.md` ga nima yangiligini yozing. Tarmoq xabarlari oʻzgargan boʻlsa, `crates/shared/src/net.rs` dagi `MAGIC` ning oxirgi raqamini ham oshiring.
@@ -43,6 +43,14 @@ Shu ishni oʻz kompyuteringizdan ham qilsa boʻladi: `windows/tools/release.sh t
 - Rust va [Bevy](https://bevy.org) 0.20.1 (DirectX 12 yoki Vulkan).
 - Har bir oʻyin oʻz mashinasini oʻzi hisoblaydi, shuning uchun boshqaruv tarmoqni kutmaydi. Holat UDP orqali soniyasiga 128 martagacha yuboriladi, oʻyin ochgan kompyuter uni darhol qolganlarga uzatadi; boshqalarning mashinasi oxirgi xabardan hozirgi paytga davom ettiriladi.
 - Shahar tayyor boʻlaklardan orqa fonda yuklanadi, uzoqdagi daraxtlar yassi, soya va mayda bezaklar masofasi sifat darajasiga bogʻliq. Kadr sekinlashsa tasvir oʻlchami oʻzi kichrayadi.
+
+## Metro
+Saytdagi metroning oʻzi: bekat va poyezdlar `public/city/metro/` dagi kod bilan chiziladi va `metro.pak` ga yigʻiladi. Saytdagi metro oʻzgarsa, `pack.mjs` ni qayta ishga tushiring.
+- `shared/metro.rs`: jadval, poyezdlar joyi, pol, devor va eshiklar; oynasiz hisoblanadi. Jadval umumiy soatdan chiqadi va test uni sayt bilan solishtiradi, shuning uchun poyezdlar tarmoqda yuborilmaydi: svetoforlar kabi oʻyin ochgan odamning soatiga qarab yuradi (`Net::clock`).
+- `game/metro/`: `stage.rs` koʻrinish va yorugʻlik, `riders.rs` yoʻlovchilar (har kompyuterda oʻziniki), `screen.rs` yozuv va sxema, `sound.rs` ovozlar, `holes.rs` koʻchadagi zinalar uchun oʻyiq, `tour.rs` sinash uchun sayr.
+- Vagondagi odamning joyi vagonga nisbatan saqlanadi (`Aboard`) va tarmoqda ham shunday yuboriladi (`RIDE`), aks holda doʻstlar tez poyezdda surilib koʻrinadi.
+- Pastda kamera faqat metroni chizadi (`RenderLayers` 1), shahar chizilmaydi. Pastda ham koʻrinishi kerak narsaga ikkala qatlam beriladi.
+- Bekat eʼloni hozircha yozuv bilan, ovoz keyin qoʻshiladi.
 
 ## Umumiy asos: odam, mashina, tarmoq
 Koʻcha harakati, politsiya, qurol va missiyalar shu qismlar ustiga quriladi.
