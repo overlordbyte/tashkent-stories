@@ -1,5 +1,6 @@
 //! What is worked out once from the recordings, for everybody: when each foot carries weight, and how to run faster than anybody ran in them.
 
+use super::matching::Book;
 use super::motion::{ClipId, Motion, N, Pose, bone::{side as of, *}, lerp, ss, turn_of};
 use super::rig::{Rig, Shape};
 use bevy::prelude::*;
@@ -17,12 +18,15 @@ pub struct Facts { pub stance: [[f32; 2]; 2], middle: [Quat; N], lift: [f32; 40]
 pub struct Flight { pub clip: ClipId, pub a: f32, pub b: f32, pub lead: f32, pub land: f32 }
 
 pub struct Library {
-    pub motion: Motion, facts: HashMap<ClipId, Facts>, pub gaits: [[Gait; 5]; 2], pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub flights: [Flight; 2], pub phones: Vec<ClipId>,
-    /// Ways of walking of men and women in the street: which gait it stands for, and the recording
-    pub walks: [Vec<(usize, Gait)>; 2],
+    pub motion: Motion, pub ways: Gaits, /// starts, stops, turns and all steady walking, to be searched
+    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub flights: [Flight; 2], pub phones: Vec<ClipId>,
     /// What men and women do while they stand: talking, listening, alone, with a telephone
     pub acts: [Acts; 2],
 }
+/// Walking and running straight on
+pub struct Gaits { facts: HashMap<ClipId, Facts>, pub gaits: [[Gait; 5]; 2],
+    /// Ways of walking of men and women in the street: which gait it stands for, and the recording
+    pub walks: [Vec<(usize, Gait)>; 2] }
 pub struct Acts { pub talk: [ClipId; 2], pub listen: ClipId, pub alone: Vec<(ClipId, bool)>, pub phone: [ClipId; 2] }
 
 const REF: f32 = 0.16;
@@ -46,7 +50,7 @@ fn legs(p: &mut Pose, mid: impl Fn(usize) -> Quat, k: f32) {
 
 impl Library {
     /// `rig`: anybody of the usual build
-    pub fn new(motion: Motion, rig: &Rig) -> Library {
+    pub fn new(mut motion: Motion, rig: &Rig) -> Library {
         let g = |v: [(&str, f32); 5]| v.map(|(n, speed)| Gait { clip: motion.id(n), speed });
         let gaits = [g([("walkSlow", 0.82), ("walk", 1.4), ("jog", 2.41), ("run", 3.07), ("sprint", 5.84)]), g([("fWalkSlow", 0.89), ("fWalk", 1.29), ("fJog", 2.27), ("fRun", 3.16), ("fSprint", 5.38)])];
         let w = |v: &[(usize, &str, f32)]| v.iter().map(|(i, n, speed)| (*i, Gait { clip: motion.id(n), speed: *speed })).collect::<Vec<_>>();
@@ -59,7 +63,25 @@ impl Library {
         let facts = motion.walks().map(|c| (c, facts(&motion, rig, c))).collect();
         let flights = ["jumpRun", "jumpStand"].map(|n| flight(&motion, rig, motion.id(n)));
         let phones = acts.iter().flat_map(|a| a.phone).collect();
-        Library { facts, gaits, walks, idle: [id("idle"), id("fIdle")], breaks: [id("look"), id("idle2")], sit: id("sit"), ups: ["upBack", "upSide", "upProne", "upProne2"].map(id), flights, phones, acts, motion }
+        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2")], id("sit"), ["upBack", "upSide", "upProne", "upProne2"].map(id));
+        let ways = Gaits { facts, gaits, walks };
+        let book = Book::new(&mut motion, rig, &ways);
+        Library { ways, book, idle, breaks, sit, ups, flights, phones, acts, motion }
+    }
+}
+
+impl Gaits {
+    /// The pose of a stride at a speed, `phase` in strides. Gives between which gaits it is, and the length of the stride
+    pub fn gait(&self, m: &Motion, g: &[Gait; 5], s: f32, phase: f32, scale: f32, out: &mut Pose) -> ((ClipId, ClipId, f32), f32) {
+        let mut i = 0;
+        while i < 3 && s > g[i + 1].speed { i += 1; }
+        let u = ((s - g[i].speed) / (g[i + 1].speed - g[i].speed)).clamp(0.0, 1.0);
+        let (a, b) = (g[i].clip, g[i + 1].clip);
+        let ph = phase.rem_euclid(1.0);
+        m.stride(a, ph, scale, out);
+        if u > 0.0 { let mut p = Pose::default(); m.stride(b, ph, scale, &mut p); out.blend(&p, u); }
+        if s > 3.15 { self.stronger(out, (a, b, u), s, ph, scale); }
+        ((a, b, u), lerp(m.stride_length(a, scale), m.stride_length(b, scale), u) * More::reach(s))
     }
 
     pub fn facts(&self, c: ClipId) -> &Facts { &self.facts[&c] }

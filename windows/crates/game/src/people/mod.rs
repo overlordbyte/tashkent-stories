@@ -9,6 +9,7 @@ mod fall;
 pub mod hero;
 pub mod looks;
 pub mod motion;
+pub mod matching;
 mod moves;
 pub mod rig;
 pub mod theft;
@@ -87,7 +88,7 @@ impl Plugin for PeoplePlugin {
 pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8, size: f32, paces: Paces, seed: u32, place: DVec3, heading: f32) -> Entity {
     let woman = WHO[look as usize % WHO.len()].woman();
     let rig = Rig::new(&moves.0.motion, &model.joints, size);
-    let walks = &moves.0.walks[woman as usize];
+    let walks = &moves.0.ways.walks[woman as usize];
     let walk = (paces.0[1] < 4.0).then(|| walks[Dice::new(seed).below(walks.len())]);
     let mut body = Body::new(&moves.0, rig, woman, walk, paces, seed);
     body.stand(place, heading);
@@ -136,7 +137,7 @@ fn show(mut people: Query<(&Person, &mut Transform)>, mut joints: Query<&mut Glo
 /// The driver's door follows the hand of whoever opens it
 fn doors(people: Query<&Person>, mut cars: Query<(Entity, &mut Shown)>) {
     for (e, mut s) in &mut cars {
-        let to = people.iter().filter(|p| p.body.seat.is_some_and(|s| s.car == e && s.n == 0)).map(|p| p.body.door).fold(0.0, f32::max);
+        let to = people.iter().filter(|p| p.body.seat.is_some_and(|s| s.car == e) && p.body.by == 0).map(|p| p.body.door).fold(0.0, f32::max);
         if s.door != to { s.door = to; }
     }
 }
@@ -163,7 +164,7 @@ pub fn pavement(town: &Town, x: f64, z: f64, side: f64) -> Option<DVec3> {
         let e = edge(town, x, z)?;
         if (e - side).abs() < 0.5 {
             let y = town.city.height_at(x, z, 0.0);
-            return (y.abs() < 0.4 && town.city.collide(x, z, 0.5, y + 0.9).is_none()).then_some(DVec3::new(x, y, z));
+            return (y.abs() < 0.4 && town.city.collide(x, z, 0.5, y + 0.9).is_none() && !town.city.inside(x, z)).then_some(DVec3::new(x, y, z));
         }
         let g = slope(town, x, z)?;
         x += g[0] * (side - e);
@@ -206,6 +207,123 @@ pub mod tests {
         b
     }
     fn whole(b: &Body) { for (p, d) in b.shape.p.iter().zip(&b.shape.d) { assert!(p.is_finite() && p.length() < 6.0 && (d.length() - 1.0).abs() < 1e-3, "{p} {d} in {:?}", b.mode); } }
+
+    /// Every joint sixty times a second, for looking at the movement: cargo test dump -- --ignored
+    #[test] #[ignore]
+    fn deaths() {
+        for (what, pace, go) in [("standing", Pace::Walk, 0.0), ("walking", Pace::Walk, 1.0), ("running", Pace::Run, 1.0), ("sprinting", Pace::Sprint, 1.0)] {
+            let mut high = 0; let mut list = String::new();
+            for n in 0..16 {
+                let mut b = somebody();
+                for _ in 0..(90 + n * 7) { b.step(DT, &Want { go: Vec2::Y * go, pace, ..default() }, &Flat, &[], None); }
+                let a = n as f32 * 0.3927;
+                b.hurt(1000.0, Vec3::new(a.sin(), 0.0, a.cos()));
+                for _ in 0..60 * 6 { b.step(DT, &default(), &Flat, &[], None); }
+                let h = b.joint(0).y; let c = b.joint(3).y;
+                if h > 0.3 || c > 0.4 { high += 1; }
+                list += &format!(" {:.2}/{:.2}", h, c);
+            }
+            println!("RES {what}: {high} of 16 rest with hips over 0.30 m or chest over 0.40 m | hips/chest:{list}");
+        }
+        let k = &KINDS[0];
+        for n in 0..12 {
+            let mut b = somebody();
+            let a = n as f64 * 0.5236;
+            let vehicle = Vehicle { place: DVec3::ZERO, heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+            let ride = Ride::test(vehicle, 0);
+            b.stand(DVec3::new(a.sin() * 3.6, 0.0, a.cos() * 3.6), 0.0);
+            if !b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride) { println!("RES enter from {n}: refused"); continue; }
+            let (mut was, mut vel, mut pop, mut at, mut t) = (b.joint(5), DVec3::ZERO, 0.0f64, 0.0, 0.0f32);
+            while b.mode != Mode::Seat && t < 6.0 { let m = b.mode; b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); let v = b.joint(5) - was; let j = (v - vel).length(); if j > pop && t > 0.0 { pop = j; at = t; if j > 0.05 { println!("RES   head jumps {:.0} cm at {t:.2} s, {m:?} to {:?}", j * 100.0, b.mode); } } was = b.joint(5); vel = v; t += DT; }
+            println!("RES enter from {:.0} deg: in after {t:.2} s, biggest head jump {:.0} cm at {at:.2}", a.to_degrees(), pop * 100.0);
+        }
+    }
+
+    #[test] #[ignore]
+    fn dump() {
+        use std::io::Write;
+        let mut f = std::fs::File::create(std::env::var("TG_MOTION").unwrap_or("motion.txt".into())).unwrap();
+        writeln!(f, "parent {}", motion::load().parent.iter().map(|p| if *p == motion::NO_PARENT { -1 } else { *p as i64 }.to_string()).collect::<Vec<_>>().join(" ")).unwrap();
+        let k = &KINDS[0];
+        let w = |x: f32, y: f32, pace| Want { go: Vec2::new(x, y), pace, ..default() };
+        let mut rec = |name: &str, b: &mut Body, secs: f32, want: Want, cars: &[Vehicle], ride: Option<&Ride>| {
+            for i in 0..(secs / DT) as usize {
+                let mut q = want; q.jump = want.jump && i == 0;
+                b.step(DT, &q, &Flat, cars, ride);
+                b.events.clear();
+                write!(f, "{name} {:?} {:.4} {:.4} {:.4} {:.4} {:.4}", b.mode, b.place.x, b.place.y, b.place.z, b.heading, b.speed).unwrap();
+                for j in 0..motion::N { let p = b.joint(j); write!(f, " {:.4} {:.4} {:.4}", p.x, p.y, p.z).unwrap(); }
+                writeln!(f).unwrap();
+            }
+        };
+        let mut b = somebody();
+        rec("idle", &mut b, 4.0, default(), &[], None);
+        rec("walk", &mut b, 3.0, w(0.0, 1.0, Pace::Walk), &[], None);
+        rec("run", &mut b, 3.0, w(0.0, 1.0, Pace::Run), &[], None);
+        rec("sprint", &mut b, 3.0, w(0.0, 1.0, Pace::Sprint), &[], None);
+        rec("stop", &mut b, 2.0, default(), &[], None);
+        rec("walk2", &mut b, 2.0, w(0.0, 1.0, Pace::Walk), &[], None);
+        rec("turn180walk", &mut b, 2.0, w(0.0, -1.0, Pace::Walk), &[], None);
+        rec("run2", &mut b, 2.0, w(0.0, -1.0, Pace::Run), &[], None);
+        rec("turn180run", &mut b, 2.0, w(0.0, 1.0, Pace::Run), &[], None);
+        rec("turn90run", &mut b, 2.0, w(1.0, 0.0, Pace::Run), &[], None);
+        rec("sprint2", &mut b, 2.0, w(1.0, 0.0, Pace::Sprint), &[], None);
+        rec("turn180sprint", &mut b, 2.0, w(-1.0, 0.0, Pace::Sprint), &[], None);
+        rec("jumprun", &mut b, 1.5, Want { jump: true, ..w(-1.0, 0.0, Pace::Run) }, &[], None);
+        rec("stop2", &mut b, 1.5, default(), &[], None);
+        rec("jumpstand", &mut b, 1.5, Want { jump: true, ..default() }, &[], None);
+        b.stand(DVec3::ZERO, 0.0);
+        rec("idle3", &mut b, 0.5, default(), &[], None);
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let ride = Ride::test(vehicle, 0);
+        b.stand(ride.vehicle.outside(k.cabin.door(0) * 1.4), 0.0);
+        b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride);
+        rec("enter", &mut b, 2.2, default(), &[vehicle], Some(&ride));
+        b.leave(&ride);
+        rec("leave", &mut b, 2.0, default(), &[vehicle], Some(&ride));
+        b.stand(DVec3::ZERO, 0.0);
+        rec("idle4", &mut b, 0.5, default(), &[], None);
+        b.knock(Vec3::new(3.0, 1.0, 2.0));
+        rec("knock", &mut b, 7.0, default(), &[], None);
+        b.hurt(1000.0, Vec3::X);
+        rec("die", &mut b, 3.0, default(), &[], None);
+    }
+
+    /// A wall along the driver's side of a car, and one on the other side as well if wanted
+    struct Alley(f64, f64);
+    impl Ground for Alley {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn collide(&self, x: f64, z: f64, r: f64, _: f64) -> Option<Hit> {
+            for w in [self.0, self.1] { let d = x - w; if d.abs() < r { let n = if d < 0.0 { -1.0 } else { 1.0 }; return Some(Hit { x: w + r * n, z, nx: n, nz: 0.0 }); } }
+            None
+        }
+        fn crosses(&self, a: [f64; 2], b: [f64; 2], _: f64) -> bool { [self.0, self.1].iter().any(|w| (a[0] < *w) != (b[0] < *w)) }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+    #[test]
+    fn never_out_into_a_wall() {
+        let k = &KINDS[0];
+        let w = k.cabin.size.x as f64 / 2.0;
+        let vehicle = Vehicle { place: DVec3::ZERO, heading: 0.0, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let ride = Ride::test(vehicle, 0);
+        let seat = Seat { car: Entity::PLACEHOLDER, n: 0 };
+        for (city, side) in [(Alley(w + 0.15, 99.0), -1.0), (Alley(99.0, -w - 0.15), 1.0), (Alley(w + 0.15, -w - 0.15), 0.0)] {
+            let mut b = somebody();
+            b.sit(seat);
+            b.step(DT, &default(), &city, &[vehicle], Some(&ride));
+            assert!(b.leave(&ride));
+            let mut jump = 0.0f64;
+            let mut was = b.joint(5);
+            for _ in 0..180 { b.step(DT, &default(), &city, &[vehicle], Some(&ride)); whole(&b); jump = jump.max(b.joint(5).distance(was)); was = b.joint(5); }
+            if side == 0.0 { assert_eq!(b.mode, Mode::Seat); continue; }
+            assert!(b.mode == Mode::Walk && b.place.x * side > w && b.place.x < city.0 && b.place.x > city.1.min(-w - 9.0), "{side} {}", b.place);
+            assert!(jump < 0.1, "{jump}");
+            // and in again
+            assert!(b.enter(seat, &ride));
+            for _ in 0..240 { b.step(DT, &default(), &city, &[vehicle], Some(&ride)); whole(&b); }
+            assert!(b.mode == Mode::Seat && b.joint(0).x > 0.0, "{:?} {}", b.mode, b.joint(0));
+        }
+    }
 
     #[test]
     fn walks_runs_and_jumps() {

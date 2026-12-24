@@ -39,6 +39,8 @@ pub struct Fall {
     origin: DVec3, left: f32, pub time: f32, pub still: f32, pub energy: f32, pub knocks: Vec<Knock>,
     /// These joints still are inside the car that the person was dragged out of: they slide out of its door side instead of being thrown out
     pub inside: [bool; J],
+    /// Where each joint was last found on the right side of the walls
+    seen: [[f64; 2]; J],
 }
 
 impl Fall {
@@ -74,7 +76,7 @@ impl Fall {
         let x: [Vec3; J] = std::array::from_fn(|j| (place(j) - origin).as_vec3());
         let was = std::array::from_fn(|j| x[j] - speed(place(j)) * H);
         let stance = [0, 1].map(|s| x[HIP + s].distance(x[ANKLE + s]));
-        Fall { x, was, ground: [0.0; J], side_len: l(HIP, SHOULDER), rest, ties, sides, arms, legs, arm_len, leg_len, stance, muscle, pull: [(Vec3::ZERO, 0.0); 2], neck: (Vec3::ZERO, 0.0), origin, left: 0.0, time: 0.0, still: 0.0, energy: 0.0, knocks: Vec::new(), inside: [false; J] }
+        Fall { x, was, ground: [0.0; J], side_len: l(HIP, SHOULDER), rest, ties, sides, arms, legs, arm_len, leg_len, stance, muscle, pull: [(Vec3::ZERO, 0.0); 2], neck: (Vec3::ZERO, 0.0), origin, left: 0.0, time: 0.0, still: 0.0, energy: 0.0, knocks: Vec::new(), inside: [false; J], seen: [[at[0].x, at[0].z]; J] }
     }
 
     /// A blow on the body: the nearest joints take it
@@ -95,6 +97,7 @@ impl Fall {
     /// The ground under the body moved: `along` says where a place of the world is now
     pub fn carried(&mut self, along: impl Fn(DVec3) -> DVec3, turn: Quat) {
         for (x, was) in self.x.iter_mut().zip(&mut self.was) { let v = turn * (*x - *was); *x = (along(x.as_dvec3() + self.origin) - self.origin).as_vec3(); *was = *x - v; }
+        for s in &mut self.seen { let p = along(DVec3::new(s[0], 0.0, s[1])); *s = [p.x, p.z]; }
     }
 
     pub fn step(&mut self, dt: f32, city: &dyn City, cars: &[Vehicle]) {
@@ -227,7 +230,14 @@ impl Fall {
             self.was[j].y = self.x[j].y - if vn > 1.5 { vn * H * 0.12 } else { 0.0 };
         }
         if first {
-            let p = self.x[j].as_dvec3() + self.origin;
+            let mut p = self.x[j].as_dvec3() + self.origin;
+            if city.crosses(self.seen[j], [p.x, p.z], p.y) { // too fast for the wall
+                (p.x, p.z) = (self.seen[j][0], self.seen[j][1]);
+                let at = (p - self.origin).as_vec3();
+                (self.x[j].x, self.x[j].z) = (at.x, at.z);
+                (self.was[j].x, self.was[j].z) = (at.x, at.z);
+            }
+            self.seen[j] = [p.x, p.z];
             if let Some(c) = city.collide(p.x, p.z, r as f64, p.y) {
                 let (nx, nz) = (c.nx as f32, c.nz as f32);
                 let v = (self.x[j] - self.was[j]) / H;

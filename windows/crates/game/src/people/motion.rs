@@ -47,10 +47,12 @@ impl Pose {
     pub fn add(&mut self, b: usize, q: Quat) { self.turn[b] = q * self.turn[b]; }
 }
 
-pub struct Clip { frames: usize, pub length: f32, fps: f32, pub speed: f32, strides: f32, phase: f32, hips: Vec<Vec3>, turns: Vec<[i16; 4]> }
+pub struct Clip { pub frames: usize, pub length: f32, pub fps: f32, pub speed: f32, pub strides: f32, pub phase: f32, pub hips: Vec<Vec3>, pub turns: Vec<[i16; 4]>,
+    /// Only those of `moves.json`, which keep the way through the room: what they show, man or woman (none: either), and which feet carry (bit 0 left, 1 right)
+    pub tags: Vec<String>, pub cyclic: bool, pub sex: Option<usize>, pub down: Vec<u8> }
 
 #[derive(Deserialize)]
-struct ClipHead { o: usize, n: usize, dur: f32, fps: Option<f32>, speed: Option<f32>, strides: Option<f32>, phase: Option<f32> }
+struct ClipHead { o: usize, n: usize, dur: f32, fps: Option<f32>, speed: Option<f32>, strides: Option<f32>, phase: Option<f32>, #[serde(default)] tags: Vec<String>, #[serde(default)] cyclic: bool, sex: Option<String>, #[serde(default)] contacts: String }
 #[derive(Deserialize)]
 struct Head { #[serde(default)] names: Vec<String>, #[serde(default)] parent: Vec<i32>, #[serde(default)] rest: Vec<[f32; 3]>, fps: Option<f32>, clips: HashMap<String, ClipHead> }
 
@@ -80,11 +82,12 @@ impl Motion {
                 let turns = (0..c.n * N).map(|k| std::array::from_fn(|a| i(q + (k * 4 + a) * 2))).collect();
                 if c.strides.is_some() { hips = smooth(&hips); }
                 m.names.insert(name, m.clips.len());
-                m.clips.push(Clip { frames: c.n, length: c.dur, fps: c.fps.or(h.fps).unwrap_or(30.0), speed: c.speed.unwrap_or(0.0), strides: c.strides.unwrap_or(0.0), phase: c.phase.unwrap_or(0.0), hips, turns });
+                m.clips.push(Clip { frames: c.n, length: c.dur, fps: c.fps.or(h.fps).unwrap_or(30.0), speed: c.speed.unwrap_or(0.0), strides: c.strides.unwrap_or(0.0), phase: c.phase.unwrap_or(0.0), hips, turns, tags: c.tags, cyclic: c.cyclic, sex: match c.sex.as_deref() { Some("m") => Some(0), Some("f") => Some(1), _ => None }, down: letters(&c.contacts) });
             }
         }
         m
     }
+    pub fn add(&mut self, c: Clip) -> ClipId { self.clips.push(c); self.clips.len() - 1 }
     pub fn id(&self, name: &str) -> ClipId { *self.names.get(name).unwrap_or_else(|| panic!("there is no movement {name}")) }
     /// All recordings of walking and running
     pub fn walks(&self) -> impl Iterator<Item = ClipId> + '_ { (0..self.clips.len()).filter(|c| self.clips[*c].strides > 0.0) }
@@ -92,8 +95,12 @@ impl Motion {
     /// `t` in seconds; `scale`: how tall the hips of this person are, compared to the recording
     pub fn sample(&self, id: ClipId, t: f32, scale: f32, out: &mut Pose, looped: bool, mirror: bool) {
         let c = &self.clips[id];
+        self.at(c, t * c.fps, scale, out, looped, mirror);
+    }
+    /// The same by the number of the picture
+    pub fn frame(&self, id: ClipId, f: f32, scale: f32, out: &mut Pose, mirror: bool) { self.at(&self.clips[id], f, scale, out, false, mirror); }
+    fn at(&self, c: &Clip, f: f32, scale: f32, out: &mut Pose, looped: bool, mirror: bool) {
         let last = (c.frames - 1) as f32;
-        let f = t * c.fps;
         let f = if looped { f.rem_euclid(last) } else { f.clamp(0.0, last - 1e-3) };
         let i = (f as usize).min(c.frames - 2);
         let u = f - i as f32;
@@ -123,6 +130,12 @@ impl Motion {
     pub fn stride_length(&self, id: ClipId, scale: f32) -> f32 { let c = &self.clips[id]; c.speed * c.length / c.strides * scale }
 }
 
+/// Base64
+fn letters(s: &str) -> Vec<u8> {
+    let v: Vec<u32> = s.bytes().filter_map(|b| Some(match b { b'A'..=b'Z' => b - b'A', b'a'..=b'z' => b - b'a' + 26, b'0'..=b'9' => b - b'0' + 52, b'+' => 62, b'/' => 63, _ => return None } as u32)).collect();
+    v.chunks(4).flat_map(|c| { let n = c.iter().fold(0, |n, d| n << 6 | d) << (6 * (4 - c.len())); (0..c.len() - 1).map(move |k| (n >> (16 - 8 * k)) as u8) }).collect()
+}
+
 /// The same bone on the other side of the body
 pub const fn swap(k: usize) -> usize { match k { 6..=28 => k + 23, 29..=51 => k - 23, _ => k } }
 
@@ -136,7 +149,7 @@ fn smooth(h: &[Vec3]) -> Vec<Vec3> {
 }
 
 /// The movements that ship with the game
-pub fn load() -> Motion { Motion::new(&[(crate::pak::read("person/motion.json"), crate::pak::read("person/motion.bin")), (crate::pak::read("person/people.json"), crate::pak::read("person/people.bin"))]) }
+pub fn load() -> Motion { Motion::new(&[(crate::pak::read("person/motion.json"), crate::pak::read("person/motion.bin")), (crate::pak::read("person/people.json"), crate::pak::read("person/people.bin")), (crate::pak::read("person/moves.json"), crate::pak::read("person/moves.bin"))]) }
 
 pub fn ss(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
