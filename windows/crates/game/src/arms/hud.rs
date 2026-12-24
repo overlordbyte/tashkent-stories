@@ -112,8 +112,8 @@ fn draw(hand: Res<Hand>, screen: Res<State<Screen>>, (paused, cover): (Res<Pause
             Bit::Scope => show(hand.lens.is_some()),
             Bit::White => { show(hand.dazzle > 0.0); paint(Color::srgba(1.0, 1.0, 1.0, (hand.dazzle * 1.7).min(1.0)), back); }
             Bit::Haze => { show(hand.haze > 0.0); paint(Color::srgb_u8(169, 173, 175).with_alpha(hand.haze * 0.93), back); }
-            // in a car the speed stands in this corner
-            Bit::Corner => if let Some(mut n) = node { let to = px(if p.body.mode == Mode::Seat { 142 } else { 30 }); if n.bottom != to { n.bottom = to; } },
+            // in a car its name and the speed stand in this corner
+            Bit::Corner => if let Some(mut n) = node { let to = px(if p.body.mode == Mode::Seat { 176 } else { 30 }); if n.bottom != to { n.bottom = to; } },
         }
     }
 }

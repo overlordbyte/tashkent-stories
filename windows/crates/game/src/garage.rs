@@ -383,6 +383,23 @@ pub struct Shown {
     style: Option<Style>, all: Vec<Entity>,
 }
 
+/// A window. It keeps its usual look here while somebody looks out through it
+#[derive(Component, Default)]
+pub struct Pane(Option<Handle<Solid>>);
+
+/// From the seat the windows are clear; from outside they are dark, as before
+pub fn see_through(chase: Res<crate::view::Chase>, me: Option<Res<crate::people::hero::Me>>, up: Query<&ChildOf>, mut panes: Query<(Entity, &mut Pane, &mut MeshMaterial3d<Solid>)>, mut store: ResMut<Assets<Solid>>, mut clear: Local<Option<Handle<Solid>>>, mut was: Local<Option<Entity>>) {
+    let mine = me.filter(|_| chase.inside()).and_then(|m| m.rides);
+    if mine.is_none() && was.is_none() { return; }
+    *was = mine;
+    let clear = clear.get_or_insert_with(|| store.add(solid(StandardMaterial { base_color: Color::srgba(0.03, 0.045, 0.05, 0.08), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.08, reflectance: 0.2, ..default() })));
+    for (e, mut pane, mut worn) in &mut panes {
+        let here = mine.is_some_and(|m| up.iter_ancestors(e).any(|a| a == m));
+        if here && worn.0 != *clear { pane.0 = Some(std::mem::replace(&mut worn.0, clear.clone())); }
+        else if !here && let Some(old) = pane.0.take() { worn.0 = old; }
+    }
+}
+
 /// Gives vehicles their body as soon as it has been read; the closest first and few in one picture
 pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResMut<Assets<Solid>>, mut coats: ResMut<Assets<Coat>>, mut meshes: ResMut<Assets<Mesh>>, eye: Res<crate::city::Eye>, mut cars: Query<(Entity, &Ride, &mut Shown)>) {
     for (e, ride, mut s) in &mut cars { // tuned anew: it is dressed again at once
@@ -422,6 +439,7 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
             let mut put = |k: Skin, mesh: &Handle<Mesh>, to: Entity, turn: f32| {
                 let mut c = commands.spawn((Mesh3d(mesh.clone()), Transform::from_rotation(Quat::from_rotation_y(turn)), range.clone(), ChildOf(to)));
                 if k == Skin::Paint { paint.put(&mut c); } else { c.insert(MeshMaterial3d(material(k))); }
+                if matches!(k, Skin::Own(i) if model.glass == Some(i)) { c.insert(Pane::default()); }
                 if to == e { all.push(c.id()); }
                 if !matches!(k, Skin::Paint | Skin::Plain | Skin::Metal) { c.insert(NotShadowCaster); }
                 if matches!(k, Skin::Tail(_) | Skin::Brake | Skin::Head(_)) { lamps.push((c.id(), k)); }

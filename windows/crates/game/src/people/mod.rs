@@ -46,7 +46,7 @@ pub struct Person {
     pub body: Body, pub want: Want, pub look: u8,
     /// Moved by another player's game: nothing here knocks them over
     pub remote: bool,
-    joints: Vec<Entity>, /// kept so that the look is not forgotten while somebody has it
+    pub joints: Vec<Entity>, /// kept so that the look is not forgotten while somebody has it
     _model: Arc<Model>, late: f32,
 }
 /// The bones are not under the person in the scene, because they are placed directly; they go when the person goes
