@@ -60,7 +60,7 @@ struct Talk { lines: Vec<Said>, i: usize, t: f32, post: String }
 
 /// What a step of a mission remembers
 #[derive(Default)]
-struct Memo { kerb: Kerb, length: f64, speed: Vec3, push: f32, warned: f32, got: u8, t: f32, actor: Option<usize>, told: bool, tip: bool, boarding: bool, gates: Vec<[f64; 2]>, gone: Vec<f64>, gate: usize, phase: u8, n: i32, start: [f64; 3], press: f64, away: f32, held: f32, see: f32, hit: bool, total: f64 }
+struct Memo { kerb: Kerb, length: f64, speed: Vec3, push: f32, warned: f32, got: u8, t: f32, actor: Option<usize>, told: bool, small: bool, tip: bool, boarding: bool, gates: Vec<[f64; 2]>, gone: Vec<f64>, gate: usize, phase: u8, n: i32, start: [f64; 3], press: f64, away: f32, held: f32, see: f32, hit: bool, total: f64 }
 
 struct Run {
     m: Arc<Mission>, kerb: Kerb, i: usize, fresh: bool, t: f32, left: Option<f32>, frozen: bool, cargo: f32, blow: Blow, marks: Vec<Entity>, people: Vec<Actor>, drones: Vec<Drone>, rider: Option<Actor>, said: usize,
@@ -580,6 +580,14 @@ impl Missions {
                 let Some(a) = &mut r.rider else { return Out::Lose("Yo‘lovchi yo‘qolib qoldi.") };
                 if a.riding() { return if now.seated { Out::Next } else { Out::Stay }; }
                 let d = flat(a.at, c.at);
+                if s.rides.get(c.e).is_ok_and(|(_, ride, _)| ride.cabin.seats.len() < 2) { // a bus of the game has only the driver's seat
+                    if let Some(g) = &mut show.goal { g.1 = "Bu mashinada yo‘lovchi joyi yo‘q, **boshqa mashina** toping".into(); }
+                    a.stop();
+                    r.st.told = false;
+                    r.st.small = true;
+                    return Out::Stay;
+                }
+                if r.st.small { r.st.small = false; if let Some(g) = &mut show.goal { g.1 = step.text.clone(); } }
                 if now.seated && c.speed.abs() < 1.5 && d < 14.0 {
                     if !a.busy() && let Ok((_, ride, _)) = s.rides.get(c.e) && let Some(n) = (1..ride.cabin.seats.len().min(4)).find(|n| ride.people[*n].is_none()) { a.board(Seat { car: c.e, n: n as u8 }); }
                 } else {
@@ -670,8 +678,11 @@ impl Missions {
     }
 
     fn go(&mut self, s: &mut Stage, now: Now, show: &mut Show, r: &mut Run, step: &story::Step, (meet, thanks, drop, cargo, giver): (&Option<String>, &Option<Said>, bool, &Option<String>, bool)) -> Out {
+        // the passenger waits in the car they got into, whatever the player drives now
+        let away = r.rider.as_ref().and_then(|a| a.ride).is_some_and(|e| now.car.is_none_or(|c| c.e != e));
+        let now = Now { seated: now.seated && !away, ..now };
         let on = Self::need_car(now, show, r, &step.text);
-        let Some(c) = now.car else { return Out::Stay };
+        let Some(c) = now.car.filter(|_| !away) else { return Out::Stay };
         let (k, dt) = (r.st.kerb, now.dt);
         let d = flat(c.at, k.at());
         if let Some(a) = self.along { let part = 1.0 - a.left / r.st.length; self.chatter(s, show, r, &step.lines, part); }
