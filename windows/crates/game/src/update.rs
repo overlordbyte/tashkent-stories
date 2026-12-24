@@ -1,0 +1,212 @@
+//! New versions: asks GitHub whether there is one, and when the player agrees fetches it, checks it and puts it in place of this file.
+//! Without the internet nothing is said and the game goes on as usual.
+
+use bevy::prelude::*;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+const LIST: &str = "https://api.github.com/repos/overlordbyte/toshkent-game/releases?per_page=20";
+/// Files are taken from nowhere else
+const FROM: &str = "https://github.com/overlordbyte/toshkent-game/releases/download/";
+const MOST: u64 = 1 << 30;
+
+/// Read by tools/release.sh, so that a file never goes out under another number
+#[used]
+static MARK: &str = concat!("toshkent-release-", env!("CARGO_PKG_VERSION"));
+
+pub type Version = [u32; 3];
+pub fn mine() -> Version { version(env!("CARGO_PKG_VERSION")).unwrap_or_default() }
+fn version(tag: &str) -> Option<Version> {
+    let mut n = tag.strip_prefix('v').unwrap_or(tag).split('.').map(|p| p.parse().ok());
+    let v = [n.next()??, n.next()??, n.next()??];
+    n.next().is_none().then_some(v)
+}
+pub fn written(v: Version) -> String { format!("{}.{}.{}", v[0], v[1], v[2]) }
+
+#[derive(Deserialize)]
+struct Release { tag_name: String, #[serde(default)] draft: bool, #[serde(default)] prerelease: bool, body: Option<String>, #[serde(default)] assets: Vec<Asset> }
+#[derive(Deserialize)]
+struct Asset { name: String, size: u64, browser_download_url: String, digest: Option<String> }
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct New { pub version: Version, pub notes: String, pub size: u64, url: String, sha256: String }
+
+/// The newest release that is newer than `than` and holds a program we can check
+fn newest(list: &[u8], than: Version) -> Option<New> {
+    let list: Vec<Release> = serde_json::from_slice(list).ok()?;
+    list.into_iter().filter(|r| !r.draft && !r.prerelease).filter_map(|r| {
+        let version = version(&r.tag_name).filter(|v| *v > than)?;
+        let a = r.assets.into_iter().find(|a| a.name.ends_with(".exe") && a.size < MOST && a.browser_download_url.starts_with(FROM))?;
+        let sha256 = a.digest?.strip_prefix("sha256:").filter(|h| h.len() == 64)?.to_ascii_lowercase();
+        let notes = r.body.unwrap_or_default().lines().map(|l| l.trim_start_matches(['#', ' '])).filter(|l| !l.is_empty()).take(8).map(|l| l.chars().take(160).collect::<String>()).collect::<Vec<_>>().join("\n");
+        Some(New { version, notes, size: a.size, url: a.browser_download_url, sha256 })
+    }).max_by_key(|n| n.version)
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum State { #[default] Nothing, Found, Fetching(u64), /// the new file is in place: start it and quit
+    Ready, Failed(String) }
+
+#[derive(Resource, Clone, Default)]
+pub struct Update { inner: Arc<Mutex<(State, Option<New>)>>, stop: Arc<AtomicBool> }
+
+impl Update {
+    /// Looks in the background
+    pub fn start() -> Self {
+        let u = Update::default();
+        let to = u.clone();
+        std::thread::spawn(move || {
+            sweep();
+            match look() {
+                Ok(Some(n)) => { info!("version {} is out", written(n.version)); *to.lock() = (State::Found, Some(n)); }
+                Ok(None) => info!("this is the newest version"),
+                Err(e) => info!("could not ask for new versions: {e}"),
+            }
+        });
+        u
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, (State, Option<New>)> { self.inner.lock().unwrap_or_else(PoisonError::into_inner) }
+    pub fn state(&self) -> State { self.lock().0.clone() }
+    pub fn new(&self) -> Option<New> { self.lock().1.clone() }
+    pub fn cancel(&self) { self.stop.store(true, Ordering::Relaxed); }
+
+    pub fn fetch(&mut self) {
+        let Some(new) = self.new() else { return };
+        if matches!(self.state(), State::Fetching(_) | State::Ready) { return; }
+        self.stop = Arc::default(); // an earlier, stopped one keeps its own
+        self.lock().0 = State::Fetching(0);
+        let to = self.clone();
+        std::thread::spawn(move || {
+            let end = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| {
+                let file = beside(&exe, "new");
+                let r = download(&new, &file, &to).and_then(|()| swap(&exe, &file));
+                if r.is_err() { let _ = fs::remove_file(&file); }
+                r
+            });
+            to.lock().0 = match end {
+                Ok(()) => State::Ready,
+                Err(_) if to.stop.load(Ordering::Relaxed) => State::Found,
+                Err(e) => { warn!("update: {e}"); State::Failed(e) }
+            };
+        });
+    }
+}
+
+/// Starts the file that now stands in the place of this one
+pub fn restart() -> std::io::Result<()> { std::process::Command::new(std::env::current_exe()?.with_file_name(name())).spawn().map(drop) }
+/// The name this file had when it was started: Linux follows a renamed file
+fn name() -> std::ffi::OsString {
+    static NAME: std::sync::OnceLock<std::ffi::OsString> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| std::env::current_exe().ok().and_then(|e| e.file_name().map(Into::into)).unwrap_or_default()).clone()
+}
+
+fn agent() -> ureq::Agent {
+    // the system's own certificates: some networks and antivirus programs sign the traffic again with one that only Windows knows
+    let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    ureq::Agent::config_builder().tls_config(tls).https_only(true).user_agent("toshkent-game").timeout_resolve(Some(Duration::from_secs(8))).timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_recv_response(Some(Duration::from_secs(20))).timeout_recv_body(Some(Duration::from_secs(3600))).build().new_agent()
+}
+
+fn look() -> Result<Option<New>, String> {
+    let mut r = agent().get(LIST).header("Accept", "application/vnd.github+json").call().map_err(|e| e.to_string())?;
+    let list = r.body_mut().with_config().limit(4 << 20).read_to_vec().map_err(|e| e.to_string())?;
+    Ok(newest(&list, mine()))
+}
+
+fn download(new: &New, to: &Path, u: &Update) -> Result<(), String> {
+    let r = agent().get(&new.url).call().map_err(|e| format!("GitHubga ulanib bo‘lmadi ({e})"))?;
+    let mut file = fs::File::create(to).map_err(|e| format!("O‘yin turgan papkaga yozib bo‘lmadi ({e})"))?;
+    let mut from = r.into_body().into_with_config().limit(MOST).reader();
+    let sum = copy(&mut from, &mut file, new.size, |n| { u.lock().0 = State::Fetching(n); !u.stop.load(Ordering::Relaxed) })?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    if sum != new.sha256 { return Err("Yuklangan fayl buzilgan, qayta urinib ko‘ring".into()); }
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; fs::set_permissions(to, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?; }
+    Ok(())
+}
+
+fn copy(from: &mut impl Read, to: &mut impl Write, size: u64, mut told: impl FnMut(u64) -> bool) -> Result<String, String> {
+    let (mut sum, mut n, mut part) = (Sha256::new(), 0u64, vec![0u8; 1 << 16]);
+    loop {
+        let k = from.read(&mut part).map_err(|e| format!("Yuklash uzilib qoldi ({e})"))?;
+        if k == 0 { break; }
+        n += k as u64;
+        if n > size { return Err("Yuklangan fayl kutilganidan katta".into()); }
+        sum.update(&part[..k]);
+        to.write_all(&part[..k]).map_err(|e| format!("Diskka yozib bo‘lmadi ({e})"))?;
+        if !told(n) { return Err("To‘xtatildi".into()); }
+    }
+    if n != size { return Err("Yuklash oxirigacha bormadi".into()); }
+    Ok(sum.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn beside(exe: &Path, end: &str) -> PathBuf {
+    let mut n = exe.file_name().unwrap_or_default().to_os_string();
+    n.push("."); n.push(end);
+    exe.with_file_name(n)
+}
+
+/// Windows lets a running program be renamed but not overwritten
+fn swap(exe: &Path, new: &Path) -> Result<(), String> {
+    let old = beside(exe, "old");
+    let _ = fs::remove_file(&old);
+    name();
+    fs::rename(exe, &old).map_err(|e| format!("Eski faylni almashtirib bo‘lmadi ({e})"))?;
+    fs::rename(new, exe).map_err(|e| { let _ = fs::rename(&old, exe); format!("Yangi faylni o‘rniga qo‘yib bo‘lmadi ({e})") })
+}
+
+/// Takes away the version that was replaced; it may still be closing
+fn sweep() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    name();
+    let _ = fs::remove_file(beside(&exe, "new"));
+    let old = beside(&exe, "old");
+    for _ in 0..20 {
+        if !old.exists() || fs::remove_file(&old).is_ok() { return; }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn release(tag: &str, more: &str, digest: &str, url: &str) -> String {
+        format!(r#"{{"tag_name":"{tag}"{more},"body":"Yangi","assets":[{{"name":"GTA-in-Tashkent.exe","size":10,"browser_download_url":"{url}x.exe","digest":{digest}}}]}}"#)
+    }
+    #[test]
+    fn picks_the_newest_that_can_be_checked() {
+        let good = format!("\"sha256:{}\"", "a".repeat(64));
+        let list = format!("[{}]", [
+            release("v0.2.0", "", &good, FROM), release("v0.10.0", "", &good, FROM), release("v0.9.0", "", &good, FROM),
+            release("v3.0.0", r#","draft":true"#, &good, FROM), release("v4.0.0", r#","prerelease":true"#, &good, FROM),
+            release("v5.0.0", "", "null", FROM), release("v6.0.0", "", &good, "https://example.com/"), release("sayt-7", "", &good, FROM),
+        ].join(","));
+        assert_eq!(newest(list.as_bytes(), [0, 1, 0]).unwrap().version, [0, 10, 0]);
+        assert_eq!(newest(list.as_bytes(), [0, 10, 0]), None);
+        assert_eq!(newest(b"{\"message\":\"rate limit\"}", [0, 1, 0]), None);
+    }
+    #[test]
+    fn notices_short_long_and_stopped_files() {
+        let run = |size, go| copy(&mut &b"hello"[..], &mut Vec::new(), size, |_| go);
+        assert_eq!(run(5, true).unwrap(), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+        assert!(run(6, true).is_err() && run(4, true).is_err() && run(5, false).is_err());
+    }
+    #[test]
+    fn swaps_files_and_puts_the_old_one_back() {
+        let dir = std::env::temp_dir().join(format!("tsh-swap-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (exe, new) = (dir.join("a.exe"), dir.join("a.exe.new"));
+        fs::write(&exe, "1").unwrap(); fs::write(&new, "2").unwrap();
+        swap(&exe, &new).unwrap();
+        assert_eq!((fs::read_to_string(&exe).unwrap(), fs::read_to_string(dir.join("a.exe.old")).unwrap()), ("2".into(), "1".into()));
+        assert!(swap(&exe, &new).is_err()); // nothing new there
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "2");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

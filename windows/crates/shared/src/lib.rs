@@ -1,1 +1,5 @@
-//! What the game and the server must agree on: network messages, driving physics, game rules. Not started yet.
+//! What does not need a window: driving physics, the ground and walls of the city, and play over a local network.
+
+pub mod city;
+pub mod net;
+pub mod physics;

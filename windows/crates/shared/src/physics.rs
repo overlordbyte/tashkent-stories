@@ -1,0 +1,846 @@
+//! Driving, carried over from the browser game's `physics.js` so that the Cobalt behaves the same in both games.
+//! Axes: x = left, y = up, z = forward in the car; the world is y-up and right-handed. SI units.
+//! The body is a rigid body with six degrees of freedom. Each wheel has its own vertical motion, spin, and a tyre that
+//! deflects before it slides. 480 steps a second; ground and walls are looked up 120 times a second.
+
+pub const G: f64 = 9.81;
+pub const H: f64 = 1.0 / 480.0;
+const SAMPLE: u64 = 4;
+/// Sideways grip as a share of the grip ahead; the extra part acts at the centre of mass and adds no roll.
+const SIDE: f64 = 1.45;
+const VECTOR: f64 = 0.3;
+
+type V3 = [f64; 3];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Surface {
+    #[default]
+    Asphalt,
+    Paving,
+    Dirt,
+    Grass,
+}
+
+impl Surface {
+    /// grip, rolling resistance, roughness (m), length of the bumps (m)
+    fn values(self) -> (f64, f64, f64, f64) {
+        match self {
+            Surface::Asphalt => (1.0, 1.0, 0.0022, 0.9),
+            Surface::Paving => (0.93, 1.3, 0.005, 0.35),
+            Surface::Dirt => (0.66, 3.2, 0.014, 1.1),
+            Surface::Grass => (0.56, 5.0, 0.019, 1.5),
+        }
+    }
+}
+
+/// Where a circle was pushed to by a wall, and which way the wall faces.
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub x: f64,
+    pub z: f64,
+    pub nx: f64,
+    pub nz: f64,
+}
+
+pub trait World {
+    /// Height of the ground below a point at height `y`.
+    fn height_at(&self, x: f64, z: f64, y: f64) -> f64;
+    fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
+    fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
+}
+
+/// The Chevrolet Cobalt, 1.5 automatic, with its driver.
+pub struct Spec {
+    pub mass: f64,
+    pub cg_height: f64,
+    pub front_weight: f64,
+    pub peak_torque: f64,
+    pub converter: f64,
+    /// pitch, yaw, roll
+    pub inertia: V3,
+    pub wheelbase: f64,
+    pub half_track: f64,
+    pub length: f64,
+    pub width: f64,
+    pub height: f64,
+    pub wheel_radius: f64,
+    pub wheel_mass: f64,
+    pub wheel_inertia: f64,
+    pub tyre_stiffness: f64,
+    pub tyre_damping: f64,
+    /// front, rear
+    pub spring: [f64; 2],
+    pub bump: [f64; 2],
+    pub rebound: [f64; 2],
+    pub anti_roll: [f64; 2],
+    pub travel: [f64; 2],
+    pub mu: f64,
+    pub load_sens: f64,
+    pub peak_slip: f64,
+    pub peak_angle: f64,
+    pub relax_x: f64,
+    pub relax_y: f64,
+    pub steer_lock: f64,
+    pub brake_torque: f64,
+    pub brake_front: f64,
+    pub handbrake_torque: f64,
+    pub drag_area: f64,
+    pub rolling: f64,
+    pub engine_inertia: f64,
+    pub idle: f64,
+    pub redline: f64,
+    pub cut: f64,
+    /// rpm, Nm
+    pub curve: &'static [(f64, f64)],
+    pub gears: &'static [f64],
+    pub reverse: f64,
+    pub final_drive: f64,
+    pub efficiency: f64,
+}
+
+pub static COBALT: Spec = Spec {
+    mass: 1180.0,
+    cg_height: 0.53,
+    front_weight: 0.61,
+    peak_torque: 134.0,
+    converter: 0.0021,
+    inertia: [1720.0, 1880.0, 430.0],
+    wheelbase: 2.712,
+    half_track: 0.715,
+    length: 4.43,
+    width: 1.69,
+    height: 1.52,
+    wheel_radius: 0.318,
+    wheel_mass: 34.0,
+    wheel_inertia: 1.05,
+    tyre_stiffness: 205000.0,
+    tyre_damping: 700.0,
+    spring: [22500.0, 20500.0],
+    bump: [1350.0, 1050.0],
+    rebound: [2500.0, 1900.0],
+    anti_roll: [12500.0, 4200.0],
+    travel: [-0.1, 0.065],
+    mu: 0.98,
+    load_sens: 0.07,
+    peak_slip: 0.105,
+    peak_angle: 0.125,
+    relax_x: 0.28,
+    relax_y: 0.42,
+    steer_lock: 0.62,
+    brake_torque: 4300.0,
+    brake_front: 0.68,
+    handbrake_torque: 1900.0,
+    drag_area: 0.80,
+    rolling: 0.012,
+    engine_inertia: 0.16,
+    idle: 760.0,
+    redline: 6300.0,
+    cut: 6500.0,
+    curve: &[
+        (0.0, 60.0), (800.0, 88.0), (1500.0, 111.0), (2000.0, 121.0), (2800.0, 129.0), (3800.0, 134.0),
+        (4200.0, 134.0), (5000.0, 131.0), (5800.0, 127.0), (6300.0, 113.0), (6600.0, 92.0),
+    ],
+    gears: &[4.449, 2.908, 1.893, 1.446, 1.0, 0.742],
+    reverse: 2.871,
+    final_drive: 3.87,
+    efficiency: 0.97,
+};
+
+fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+fn approach(v: f64, to: f64, d: f64) -> f64 { if v < to { to.min(v + d) } else { to.max(v - d) } }
+/// Like Math.sign: nothing for zero.
+fn sign(v: f64) -> f64 { if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 } }
+fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+fn dot(a: V3, b: V3) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn length(a: V3) -> f64 { dot(a, a).sqrt() }
+
+fn table(c: &[(f64, f64)], x: f64) -> f64 {
+    if x <= c[0].0 { return c[0].1; }
+    for w in c.windows(2) {
+        if x < w[1].0 { return lerp(w[0].1, w[1].1, (x - w[0].0) / (w[1].0 - w[0].0)); }
+    }
+    c[c.len() - 1].1
+}
+
+fn hash(x: i32, z: i32) -> f64 {
+    let mut h = x.wrapping_mul(374761393) ^ z.wrapping_mul(668265263);
+    h = (h ^ ((h as u32) >> 13) as i32).wrapping_mul(1274126177);
+    (h ^ ((h as u32) >> 16) as i32) as u32 as f64 / 4294967296.0
+}
+
+fn noise(x: f64, z: f64) -> f64 {
+    let (i, j) = (x.floor(), z.floor());
+    let (mut u, mut v) = (x - i, z - j);
+    u *= u * (3.0 - 2.0 * u);
+    v *= v * (3.0 - 2.0 * v);
+    let (i, j) = (i as i32, j as i32);
+    lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v) * 2.0 - 1.0
+}
+
+/// Tyre curve: 1 at s = 1, falling to about 0.75 when sliding fast
+fn grip(s: f64) -> f64 { (1.48 * (1.786 * s).atan()).sin() }
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wheel {
+    pub front: bool,
+    pub side: f64,
+    pub x: f64,
+    pub z: f64,
+    pub rest: f64,
+    preload: f64,
+    /// Suspension travel and its speed
+    pub y: f64,
+    vy: f64,
+    pub omega: f64,
+    pub angle: f64,
+    ux: f64,
+    uy: f64,
+    pub load: f64,
+    pub steer: f64,
+    pub slip: f64,
+    pub slip_speed: f64,
+    pub contact: bool,
+    pub surface: Surface,
+    h: f64,
+    gx: f64,
+    gz: f64,
+    sx: f64,
+    sz: f64,
+    abs: f64,
+    ride: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Corner { x: f64, y: f64, z: f64, h: f64, was: bool }
+
+/// What the player asks for. `throttle` drives forward; `brake` brakes and then reverses. Steer: positive = left.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Controls {
+    pub throttle: f64,
+    pub brake: f64,
+    pub steer: f64,
+    pub handbrake: f64,
+}
+
+/// A blow against the car: change of speed in m/s and where, in the car's own axes.
+#[derive(Clone, Copy, Debug)]
+pub struct Impact { pub dv: f64, pub speed: f64, pub point: V3 }
+
+pub struct Car {
+    pub spec: &'static Spec,
+    cg: V3,
+    pub p: V3,
+    pub q: [f64; 4],
+    pub v: V3,
+    pub w: V3,
+    r: [f64; 9],
+    pub wheels: [Wheel; 4],
+    points: [Corner; 16],
+    pub impacts: Vec<Impact>,
+    pub rpm: f64,
+    we: f64,
+    /// -1 is reverse
+    pub gear: i32,
+    ratio: f64,
+    from: f64,
+    shift: f64,
+    since_shift: f64,
+    pub throttle: f64,
+    pub brake: f64,
+    pub handbrake: f64,
+    steer: f64,
+    pub steer_angle: f64,
+    air: f64,
+    lock: f64,
+    hold: bool,
+    is_cut: bool,
+    /// Share of the engine's best torque, for the sound
+    pub engine_load: f64,
+    pub scrape: f64,
+    acc: f64,
+    tick: u64,
+    asked: f64,
+    tilted: bool,
+    brake_released: bool,
+    stopped: f64,
+    pub grounded: u32,
+}
+
+impl Car {
+    pub fn new(world: &dyn World, spec: &'static Spec, x: f64, z: f64, heading: f64) -> Self {
+        let l = spec.wheelbase;
+        let cz = l / 2.0 - l * (1.0 - spec.front_weight);
+        let wheels = std::array::from_fn(|i| {
+            let front = i < 2;
+            let share = (if front { spec.front_weight } else { 1.0 - spec.front_weight }) / 2.0;
+            let side = if i % 2 == 1 { -1.0 } else { 1.0 };
+            Wheel {
+                front, side, x: side * spec.half_track, z: (if front { l / 2.0 } else { -l / 2.0 }) - cz,
+                rest: spec.wheel_radius - spec.cg_height, preload: spec.mass * share * G - spec.wheel_mass * G,
+                load: spec.mass * share * G, contact: true, abs: 1.0, ride: spec.wheel_radius, ..Default::default()
+            }
+        });
+        const P: [V3; 8] = [
+            [0.745, 0.24, 2.12], [0.745, 0.25, -2.12], [0.845, 0.24, 0.0], [0.725, 0.8, 2.0],
+            [0.695, 0.98, -2.05], [0.865, 0.85, 0.0], [0.56, 1.44, 0.45], [0.58, 1.49, -0.7],
+        ];
+        let points = std::array::from_fn(|i| {
+            let [x, y, z] = P[i / 2];
+            Corner { x: if i % 2 == 1 { -x } else { x }, y: y - spec.cg_height, z: z - cz, ..Default::default() }
+        });
+        let mut car = Car {
+            spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
+            impacts: Vec::new(), rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
+            handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
+            tick: 0, asked: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+        };
+        car.reset(world, x, z, heading, 1e3);
+        car
+    }
+
+    pub fn reset(&mut self, world: &dyn World, x: f64, z: f64, heading: f64, y: f64) {
+        let s = self.spec;
+        let h = world.height_at(x, z, y);
+        self.q = [0.0, (heading / 2.0).sin(), 0.0, (heading / 2.0).cos()];
+        self.p = [x + heading.sin() * self.cg[2], h + s.cg_height, z + heading.cos() * self.cg[2]];
+        self.v = [0.0; 3];
+        self.w = [0.0; 3];
+        for w in &mut self.wheels {
+            (w.y, w.vy, w.omega, w.ux, w.uy, w.steer, w.abs) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        }
+        self.rpm = s.idle;
+        self.we = s.idle * std::f64::consts::PI / 30.0;
+        self.gear = 1;
+        self.ratio = s.gears[0];
+        (self.shift, self.since_shift, self.throttle, self.brake, self.handbrake) = (0.0, 9.0, 0.0, 0.0, 0.0);
+        (self.steer, self.steer_angle, self.air, self.lock, self.hold) = (0.0, 0.0, 0.0, 0.0, true);
+        (self.engine_load, self.scrape, self.acc, self.tick) = (0.0, 0.0, 0.0, 0);
+        self.impacts.clear();
+        self.to_matrix();
+        self.sample(world);
+        self.settle(world);
+    }
+
+    /// Lays the car on the slope it was placed on.
+    fn settle(&mut self, world: &dyn World) {
+        let w = &self.wheels;
+        let (l, t) = (self.spec.wheelbase, self.spec.half_track * 2.0);
+        let pitch = (-(w[0].h + w[1].h - w[2].h - w[3].h) / (2.0 * l)).clamp(-0.5, 0.5);
+        let roll = ((w[0].h + w[2].h - w[1].h - w[3].h) / (2.0 * t)).clamp(-0.5, 0.5);
+        let mid = (w[0].h + w[1].h + w[2].h + w[3].h) / 4.0;
+        let (y, qw0) = (self.q[1], self.q[3]);
+        let ((qx, qw), (sz, cz)) = ((pitch.atan() / 2.0).sin_cos(), (roll.atan() / 2.0).sin_cos());
+        let (a, b, c, d) = (qw0 * qx, y * qw, -y * qx, qw0 * qw); // yaw * pitch * roll
+        self.q = [a * cz + b * sz, b * cz - a * sz, c * cz + d * sz, d * cz - c * sz];
+        self.to_matrix();
+        let up = self.dir([0.0, self.cg[1], self.cg[2]]);
+        self.p[1] = mid + up[1] + 0.01;
+        self.sample(world);
+    }
+
+    fn to_matrix(&mut self) {
+        let [x, y, z, w] = self.q;
+        self.r = [
+            1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w),
+            2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w),
+            2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y),
+        ];
+    }
+    /// From the car's axes to the world's
+    pub fn dir(&self, a: V3) -> V3 {
+        let r = &self.r;
+        [r[0] * a[0] + r[1] * a[1] + r[2] * a[2], r[3] * a[0] + r[4] * a[1] + r[5] * a[2], r[6] * a[0] + r[7] * a[1] + r[8] * a[2]]
+    }
+    pub fn local(&self, a: V3) -> V3 {
+        let r = &self.r;
+        [r[0] * a[0] + r[3] * a[1] + r[6] * a[2], r[1] * a[0] + r[4] * a[1] + r[7] * a[2], r[2] * a[0] + r[5] * a[1] + r[8] * a[2]]
+    }
+    /// Forward speed, m/s
+    pub fn speed(&self) -> f64 { self.r[2] * self.v[0] + self.r[5] * self.v[1] + self.r[8] * self.v[2] }
+    pub fn heading(&self) -> f64 { self.r[2].atan2(self.r[8]) }
+    pub fn upside_down(&self) -> bool { self.r[4] < 0.35 }
+
+    fn sample(&mut self, world: &dyn World) {
+        const E: f64 = 0.13;
+        for i in 0..4 {
+            let w = self.wheels[i];
+            let a = self.dir([w.x, w.rest + w.y, w.z]);
+            let (x, y, z) = (self.p[0] + a[0], self.p[1] + a[1], self.p[2] + a[2]);
+            let h = world.height_at(x, z, y);
+            let (fx, fz) = (self.r[2] * E, self.r[8] * E);
+            let l = fx.hypot(fz).max(1e-6);
+            let f = world.height_at(x + fx, z + fz, y);
+            let b = world.height_at(x - fx, z - fz, y);
+            let s = world.height_at(x + fz, z - fx, y);
+            let g = ((f - b) / (2.0 * l)).clamp(-0.7, 0.7); // slope along and across the car
+            let c = ((s - h) / l).clamp(-0.7, 0.7);
+            let surface = ((self.tick / SAMPLE + if w.front { 0 } else { 6 }) % 12 < 1).then(|| world.surface_at(x, z, y));
+            let w = &mut self.wheels[i];
+            w.gx = (g * fx + c * fz) / l;
+            w.gz = (g * fz - c * fx) / l;
+            // a tyre rides on the highest part of a sharp kerb, not only the point under its centre
+            w.h = h.max((f + b) / 4.0 + h * 0.5);
+            (w.sx, w.sz) = (x, z);
+            if let Some(s) = surface { w.surface = s; }
+        }
+        self.tilted = self.r[4] < 0.8;
+        for i in 0..self.points.len() {
+            let k = self.points[i];
+            let a = self.dir([k.x, k.y, k.z]);
+            self.points[i].h = if self.tilted {
+                world.height_at(self.p[0] + a[0], self.p[2] + a[2], self.p[1] + a[1] + 0.3)
+            } else {
+                let w = &self.wheels[if k.z > 0.0 { 0 } else { 2 } + if k.x > 0.0 { 0 } else { 1 }];
+                w.h + w.gx * (self.p[0] + a[0] - w.sx) + w.gz * (self.p[2] + a[2] - w.sz)
+            };
+        }
+    }
+
+    /// Impulse (N s) at an arm from the centre of mass, world axes
+    pub fn kick(&mut self, j: V3, r: V3) {
+        let t = self.local(cross(r, j));
+        let i = self.spec.inertia;
+        let d = self.dir([t[0] / i[0], t[1] / i[1], t[2] / i[2]]);
+        for k in 0..3 {
+            self.v[k] += j[k] / self.spec.mass;
+            self.w[k] += d[k];
+        }
+    }
+    pub fn point_velocity(&self, r: V3) -> V3 {
+        let t = cross(self.w, r);
+        [self.v[0] + t[0], self.v[1] + t[1], self.v[2] + t[2]]
+    }
+    fn effective_mass(&self, n: V3, r: V3) -> f64 {
+        let (i, c) = (self.spec.inertia, self.local(cross(r, n)));
+        1.0 / (1.0 / self.spec.mass + c[0] * c[0] / i[0] + c[1] * c[1] / i[1] + c[2] * c[2] / i[2])
+    }
+    /// Hard contact against something with normal `n` that has its own mass and speed. Returns the closing speed.
+    pub fn bounce(&mut self, n: V3, r: V3, mu: f64, other_mass: f64, other_v: V3) -> f64 {
+        let u = self.point_velocity(r);
+        let u = [u[0] - other_v[0], u[1] - other_v[1], u[2] - other_v[2]];
+        let vn = dot(u, n);
+        if vn >= 0.0 { return 0.0; }
+        let m = 1.0 / (1.0 / self.effective_mass(n, r) + 1.0 / other_mass);
+        let e = if vn < -6.0 { 0.06 } else { 0.06 + 0.16 * (1.0 + vn / 6.0) };
+        let jn = -(1.0 + e) * vn * m;
+        let t = [u[0] - vn * n[0], u[1] - vn * n[1], u[2] - vn * n[2]];
+        let tl = length(t);
+        let mut j = [n[0] * jn, n[1] * jn, n[2] * jn];
+        if tl > 1e-3 {
+            let d = [t[0] / tl, t[1] / tl, t[2] / tl];
+            let jt = (mu * jn).min(tl / (1.0 / self.effective_mass(d, r) + 1.0 / other_mass));
+            for k in 0..3 { j[k] -= d[k] * jt; }
+        }
+        self.kick(j, r);
+        if -vn > 0.7 && self.impacts.len() < 16 {
+            let l = self.local(r);
+            self.impacts.push(Impact { dv: jn / self.spec.mass, speed: -vn, point: [l[0] + self.cg[0], l[1] + self.cg[1], l[2] + self.cg[2]] });
+        }
+        self.scrape = self.scrape.max((tl / 12.0).min(1.0) * (0.25 + jn / 900.0).min(1.0));
+        -vn
+    }
+
+    /// Circles along the car, used against walls and other cars: radius and places along the car's length
+    pub fn circles(&self) -> (f64, [f64; 3]) {
+        let r = self.spec.width / 2.0 - 0.02;
+        let reach = self.spec.length / 2.0 - r;
+        (r, [reach, -reach, 0.0])
+    }
+
+    fn walls(&mut self, world: &dyn World) {
+        let (r, along) = self.circles();
+        for z in along {
+            let a = self.dir([0.0, -0.05, z - self.cg[2]]);
+            let (x, zz) = (self.p[0] + a[0], self.p[2] + a[2]);
+            let Some(c) = world.collide(x, zz, r, self.p[1] - self.cg[1]) else { continue };
+            let depth = (c.x - x).hypot(c.z - zz);
+            let l = c.nx.hypot(c.nz).max(1e-9);
+            let (nx, nz) = (c.nx / l, c.nz / l);
+            let arm = [a[0] - nx * (r - depth), a[1], a[2] - nz * (r - depth)];
+            self.p[0] += c.x - x;
+            self.p[2] += c.z - zz;
+            self.bounce([nx, 0.0, nz], arm, 0.38, f64::INFINITY, [0.0; 3]);
+        }
+    }
+
+    /// Automatic gearbox: picks the gear from road speed and pedal, like the real 6-speed
+    fn gearbox(&mut self, turbine_base: f64, dt: f64) {
+        let s = self.spec;
+        let th = self.throttle;
+        let n = s.gears.len() as i32;
+        self.since_shift += dt;
+        let target = if self.gear < 0 { -s.reverse } else { s.gears[self.gear as usize - 1] };
+        if self.shift > 0.0 {
+            self.shift -= dt;
+            self.ratio = lerp(target, self.from, (self.shift / 0.28).clamp(0.0, 1.0).powf(1.6));
+            if self.shift <= 0.0 { self.ratio = target; self.shift = 0.0; }
+            return;
+        }
+        self.ratio = target;
+        if self.gear < 0 || self.since_shift < if th > 0.8 { 0.55 } else { 0.9 } { return; }
+        let rpm = |g: i32| turbine_base * s.gears[g as usize - 1] * 30.0 / std::f64::consts::PI;
+        let k = s.redline / 6300.0;
+        let up = (1750.0 + 4400.0 * th.powf(1.5)) * k;
+        let down = (1080.0 + 3300.0 * (th - 0.3).max(0.0).powf(1.25)) * k;
+        let mut g = self.gear;
+        if g < n && rpm(g) > up && rpm(g + 1) > down * 1.08 {
+            g += 1;
+        } else if g > 1 && rpm(g) < down && rpm(g - 1) < 5900.0 * k {
+            g -= 1;
+            while th > 0.85 && g > 1 && rpm(g - 1) < 5000.0 * k { g -= 1; }
+        }
+        if g != self.gear {
+            self.from = self.ratio;
+            self.gear = g;
+            self.shift = 0.28;
+            self.since_shift = 0.0;
+        }
+    }
+
+    /// Torque at the driven axle for its present speed: engine, converter and gears
+    fn engine_torque(&mut self, wd: f64, h: f64) -> f64 {
+        let s = self.spec;
+        let base = wd * s.final_drive * if self.gear < 0 { -1.0 } else { 1.0 };
+        if self.tick % SAMPLE == 0 { self.gearbox(base.max(0.0), h * SAMPLE as f64); }
+        let wt = (base * self.ratio.abs()).max(0.0);
+        let rpm = self.we * 30.0 / std::f64::consts::PI;
+        self.air += (self.throttle - self.air) * h * 14.0; // manifold filling
+        if rpm > s.cut { self.is_cut = true } else if rpm < s.cut - 180.0 { self.is_cut = false }
+        let idle = ((s.idle - rpm) * 0.006 + 0.10).clamp(0.0, 0.4);
+        let open = self.air.max(idle);
+        let part = 1.0 - (1.0 - open).max(0.0).powf(1.0 + 1600.0 / rpm.max(700.0) * 1.4);
+        let mut te = if self.is_cut { 0.0 } else { table(s.curve, rpm) * part * if self.shift > 0.0 { 0.55 } else { 1.0 } };
+        self.engine_load = te / s.peak_torque;
+        te -= (9.0 + rpm * 0.0021 + (1.0 - self.air) * rpm * 0.0026) * s.peak_torque / 134.0 * (rpm / 200.0).min(1.0);
+        let sr = wt / self.we.max(20.0);
+        let cap = s.converter * (0.35 + 0.65 * (self.we / 200.0).min(1.0));
+        let (mut pump, mut turb);
+        if sr <= 1.0 {
+            pump = cap * self.we * self.we * ((1.0 - sr) / 0.2).min(1.0);
+            turb = pump * (1.95 - 1.1 * sr).max(1.0);
+        } else {
+            pump = -cap * wt * wt * ((sr - 1.0) / 0.3).min(1.0) * 0.55;
+            turb = pump;
+        }
+        let lockable = self.gear >= 2 && self.shift <= 0.0 && wt > 125.0 && self.throttle < 0.92 && sr > 0.8;
+        self.lock = approach(self.lock, if lockable { 1.0 } else { 0.0 }, h * if lockable { 2.2 } else { 10.0 });
+        if self.lock > 0.0 {
+            let c = ((self.we - wt) * 9.0).clamp(-1.3 * s.peak_torque, 1.3 * s.peak_torque) * self.lock;
+            pump = pump * (1.0 - self.lock) + c;
+            turb = turb * (1.0 - self.lock) + c;
+        }
+        self.we = (self.we + (te - pump) / s.engine_inertia * h).max(0.0);
+        self.rpm = self.we * 30.0 / std::f64::consts::PI;
+        turb * self.ratio * s.final_drive * if turb > 0.0 { s.efficiency } else { 1.0 }
+    }
+
+    /// What the driver's hands do with the wheel. Steer asks for a rate of turn: at walking pace that is an angle of the wheels,
+    /// at speed it is what the tyres can hold. The hands ease off before the front pushes wide and catch the tail when it steps out.
+    fn hands(&mut self, v: f64, lateral: f64, yaw: f64) -> f64 {
+        let s = self.spec;
+        let w = &self.wheels;
+        let (l, a, b) = (s.wheelbase, w[0].z, -w[2].z);
+        let road = w[0].surface.values().0;
+        let (left, right) = (w[0].load + w[2].load, w[1].load + w[3].load);
+        let tip = 1.0 - 0.6 * (((left - right).abs() / (left + right).max(1.0) - 0.74) / 0.26).clamp(0.0, 1.0);
+        let most = if v < 0.0 { 0.35 } else { 1.0 } * tip * 0.93 * s.mu * SIDE * road * G;
+        let (push, way) = (self.steer.abs(), sign(self.steer));
+        let part = push * (2.0 - push);
+        let slow = way * (s.steer_lock * push).min((l * most * part / (v * v).max(1.0)).atan() + 0.03 * push);
+        let k = ((v - 3.0) / 4.0).clamp(0.0, 1.0);
+        let mut rate = way * (v.abs() * (s.steer_lock * push).tan() / l).min(most * part / v.abs().max(1.0));
+        self.asked = rate;
+        if k == 0.0 { return slow; }
+        let tail = (lateral - yaw * b).atan2(v);
+        let room = s.peak_angle * (1.05 + 4.5 * self.handbrake);
+        if tail.abs() > room { rate += 6.0 * (tail - sign(tail) * room); }
+        let grips = s.mu * SIDE * road * (w[0].load + w[1].load);
+        let need = (s.mass * b / l * v * rate + s.inertia[1] * 7.0 * (rate - yaw) / a) / grips.max(s.mass);
+        let r = need.clamp(-0.985, 0.985);
+        let slip = sign(r) * (r.abs().asin() / 1.48).tan() / 1.786 * s.peak_angle;
+        let d = ((lateral + yaw * a).atan2(v) + slip).clamp(-s.steer_lock, s.steer_lock);
+        slow + (d - slow) * k
+    }
+
+    fn substep(&mut self, ctl: &Controls) {
+        let s = self.spec;
+        let h = H;
+        // ---- driver: feet and hands take time
+        let v = self.speed();
+        let av = v.abs();
+        let pedal = |now: f64, want: f64, on: f64, off: f64| approach(now, want.clamp(0.0, 1.0), h * if want > now { on } else { off });
+        self.throttle = pedal(self.throttle, ctl.throttle, 5.0, 8.0);
+        self.brake = pedal(self.brake, ctl.brake, 5.5, 9.0);
+        self.handbrake = pedal(self.handbrake, ctl.handbrake, 9.0, 9.0);
+        let want = ctl.steer.clamp(-1.0, 1.0);
+        self.steer = approach(self.steer, want, h * if want.abs() < self.steer.abs() || want * self.steer < 0.0 { 8.0 } else { 5.0 });
+        let r = self.r;
+        let lateral = self.v[0] * r[0] + self.v[1] * r[3] + self.v[2] * r[6];
+        let yaw = self.w[0] * r[1] + self.w[1] * r[4] + self.w[2] * r[7];
+        let hands = self.hands(v, lateral, yaw);
+        self.steer_angle = approach(self.steer_angle, hands, h * 7.0);
+        let d = self.steer_angle;
+
+        // ---- engine and gearbox (front-wheel drive)
+        let axle = self.engine_torque((self.wheels[0].omega + self.wheels[1].omega) / 2.0, h);
+
+        // ---- forces on the body, gathered as force + torque
+        let (mut f, mut t) = ([0.0, -s.mass * G, 0.0], [0.0; 3]);
+        let mut add = |a: V3, at: V3| {
+            let c = cross(at, a);
+            for k in 0..3 { f[k] += a[k]; t[k] += c[k]; }
+        };
+        let drag = 0.5 * 1.2 * s.drag_area * length(self.v);
+        add([-drag * self.v[0], -drag * self.v[1], -drag * self.v[2]], [0.0; 3]);
+        let u = [r[1], r[4], r[7]];
+        let p = self.p;
+        self.grounded = 0;
+        for i in 0..4 {
+            let o = self.wheels[i ^ 1];
+            let mut w = self.wheels[i];
+            let a = if w.front { 0 } else { 1 };
+            let at = self.dir([w.x, w.rest + w.y, w.z]);
+            let (cx, cy, cz) = (p[0] + at[0], p[1] + at[1], p[2] + at[2]);
+            let (sf_mu, sf_roll, rough, wave) = w.surface.values();
+            let nl = 1.0 / (1.0 + w.gx * w.gx + w.gz * w.gz).sqrt();
+            let n = [-w.gx * nl, nl, -w.gz * nl];
+            let ground = w.h + w.gx * (cx - w.sx) + w.gz * (cz - w.sz)
+                + rough * (noise(cx / wave, cz / wave) + 0.45 * noise(cx * 3.1 / wave, cz * 3.1 / wave));
+            let rad = s.wheel_radius;
+            let pen = rad + 0.012 - (cy - ground) * n[1];
+            let foot = [at[0] - n[0] * rad, at[1] - n[1] * rad, at[2] - n[2] * rad];
+            let pv = self.point_velocity(foot);
+            let up = dot(n, u);
+            let mut load: f64 = 0.0;
+            if pen > 0.0 && up > 0.15 { load = (s.tyre_stiffness * pen - s.tyre_damping * (dot(pv, n) + w.vy * up)).max(0.0); }
+            load = load.min(26000.0);
+            // suspension
+            let x = w.y;
+            let c = if w.vy > 0.0 { s.bump[a] } else { s.rebound[a] };
+            let fast = if w.vy.abs() > 0.35 { (0.35 + (w.vy.abs() - 0.35) * 0.45) * sign(w.vy) } else { w.vy };
+            let mut fs = w.preload + s.spring[a] * x + c * fast + s.anti_roll[a] * (x - o.y);
+            if x > s.travel[1] {
+                let b = x - s.travel[1];
+                fs += 60000.0 * b + 2.6e6 * b * b + if w.vy > 0.0 { 2500.0 * w.vy } else { 0.0 };
+            }
+            if x <= s.travel[0] && fs < 0.0 { fs = 0.0; }
+            fs = fs.max(if x < s.travel[0] + 0.02 { 0.0 } else { -1500.0 });
+            w.vy += ((load * up - fs) / s.wheel_mass - G * u[1]) * h;
+            w.y += w.vy * h;
+            if w.y < s.travel[0] { w.y = s.travel[0]; w.vy = w.vy.max(0.0); } else if w.y > 0.13 { w.y = 0.13; w.vy = w.vy.min(0.0); }
+            w.load += (load - w.load) * 0.35;
+            let sup = fs + s.wheel_mass * G * u[1];
+            add([u[0] * sup, u[1] * sup, u[2] * sup], at);
+            // tyre
+            w.steer = if w.front { d * (1.0 + 0.11 * w.side * sign(d) * (d.abs() * 2.0).min(1.0)) } else { 0.0 };
+            let (ss, cc) = w.steer.sin_cos();
+            let mut hd = [r[0] * ss + r[2] * cc, r[3] * ss + r[5] * cc, r[6] * ss + r[8] * cc];
+            let dn = dot(hd, n);
+            for k in 0..3 { hd[k] -= dn * n[k]; }
+            let hl = 1.0 / length(hd).max(1e-9);
+            for k in 0..3 { hd[k] *= hl; }
+            let ld = cross(n, hd);
+            let (vx, vy) = (dot(pv, hd), dot(pv, ld));
+            let avx = vx.abs();
+            let (sx, sy) = (w.omega * rad - vx, -vy);
+            let mut fx = 0.0;
+            w.contact = load > 0.0;
+            if load > 0.0 {
+                self.grounded += 1;
+                let roll = avx.max(0.3 * (w.omega * rad).abs());
+                w.ux = (w.ux + sx * h) / (1.0 + roll * h / s.relax_x);
+                w.uy = (w.uy + sy * h) / (1.0 + avx * h / s.relax_y);
+                let mut a1 = w.ux / s.relax_x / s.peak_slip;
+                let mut a2 = w.uy / s.relax_y / s.peak_angle;
+                let mut sl = a1.hypot(a2);
+                let most = 1.0 + 9.0 * (length([avx, w.omega * rad, vy]) / 2.5).min(1.0);
+                if sl > most { let q = most / sl; w.ux *= q; w.uy *= q; a1 *= q; a2 *= q; sl = most; }
+                let mu = s.mu * sf_mu * (1.0 - s.load_sens * (load / 2900.0 - 1.0)).max(0.6);
+                let q = if sl > 1e-6 { mu * load * grip(sl) / sl } else { 0.0 };
+                fx = a1 * q;
+                let mut fy = a2 * q * SIDE;
+                let still = (1.0 - avx / 2.5).max(0.0); // tyre rubber damping, needed near standstill
+                if still > 0.0 {
+                    fx += sx * 900.0 * still;
+                    fy += sy * 1500.0 * still;
+                    let (t, m) = (fx.hypot(fy), mu * load);
+                    if t > m * SIDE { fx *= m / t; fy *= m / t; }
+                }
+                w.slip = sl;
+                w.slip_speed = sx.hypot(vy);
+                let fo = fy / SIDE;
+                let fe = fy - fo;
+                add([hd[0] * fx + ld[0] * fo, hd[1] * fx + ld[1] * fo, hd[2] * fx + ld[2] * fo], foot);
+                let k = dot(foot, u);
+                add([ld[0] * fe, ld[1] * fe, ld[2] * fe], [foot[0] - u[0] * k, foot[1] - u[1] * k, foot[2] - u[2] * k]);
+                // the normal force tilts with the ground: add its part across the strut
+                add([(n[0] - up * u[0]) * load, (n[1] - up * u[1]) * load, (n[2] - up * u[2]) * load], foot);
+            } else {
+                w.ux *= 0.98; w.uy *= 0.98; w.slip = 0.0; w.slip_speed = 0.0;
+            }
+            w.ride = (rad - 0.07).max(rad - pen.max(0.0));
+            // wheel spin
+            let i_w = s.wheel_inertia + if w.front { 0.25 } else { 0.0 };
+            let drive = if w.front { axle / 2.0 - (w.omega - o.omega) * 2.2 } else { 0.0 };
+            w.omega += (drive - fx * rad) / i_w * h;
+            let slip_r = (w.omega * rad - vx) / avx.max(1.0);
+            w.abs = if self.brake > 0.05 && avx > 1.8 {
+                if slip_r < -0.13 { (w.abs - h * 14.0).max(0.12) } else { (w.abs + h * 5.0).min(1.0) }
+            } else { 1.0 };
+            let mut tb = self.brake * s.brake_torque * if w.front { s.brake_front } else { 1.0 - s.brake_front } / 2.0 * w.abs
+                + if w.front { 0.0 } else { self.handbrake * s.handbrake_torque };
+            if self.hold { tb += 700.0; }
+            tb += s.rolling * sf_roll * load * rad;
+            let stop = tb / i_w * h;
+            w.omega = if w.omega.abs() <= stop { 0.0 } else { w.omega - sign(w.omega) * stop };
+            w.angle = (w.angle + w.omega * h) % std::f64::consts::TAU;
+            self.wheels[i] = w;
+        }
+
+        // ---- bodywork touching the ground
+        for i in 0..self.points.len() {
+            let k = self.points[i];
+            let at = self.dir([k.x, k.y, k.z]);
+            let pen = k.h - (p[1] + at[1]);
+            if pen <= 0.0 { self.points[i].was = false; continue; }
+            let u = self.point_velocity(at);
+            if !k.was && u[1] < -1.6 && self.impacts.len() < 16 {
+                self.impacts.push(Impact { dv: -u[1] * 0.4, speed: -u[1], point: [k.x, k.y + self.cg[1], k.z + self.cg[2]] });
+            }
+            self.points[i].was = true;
+            let load = (110000.0 * pen - if u[1] < 0.0 { 9000.0 } else { 2500.0 } * u[1]).clamp(0.0, 60000.0);
+            let t = u[0].hypot(u[2]);
+            let m = (0.42 * load).min(t * 4000.0) / t.max(0.01);
+            add([-u[0] * m, load, -u[2] * m], at);
+            self.scrape = self.scrape.max((t / 10.0).min(1.0) * (load / 5000.0).min(1.0));
+        }
+
+        // the driven wheels help the car to the rate of turn the steering asks for and damp any swing
+        if self.grounded > 2 && av > 4.0 && self.handbrake == 0.0 {
+            let most = s.mu * s.mass * G * s.half_track * 0.55 * VECTOR;
+            let rate = (self.asked * sign(v)).clamp(-2.2, 2.2);
+            let m = ((rate - yaw) * s.inertia[1] * 7.0 * VECTOR).clamp(-most, most);
+            for k in 0..3 { t[k] += u[k] * m; }
+        }
+
+        // ---- integrate
+        let i = s.inertia;
+        for k in 0..3 { self.v[k] += f[k] / s.mass * h; }
+        let (mut lw, lt) = (self.local(self.w), self.local(t));
+        lw[0] += (lt[0] - (i[2] - i[1]) * lw[1] * lw[2]) / i[0] * h;
+        lw[1] += (lt[1] - (i[0] - i[2]) * lw[2] * lw[0]) / i[1] * h;
+        lw[2] += (lt[2] - (i[1] - i[0]) * lw[0] * lw[1]) / i[2] * h;
+        self.w = self.dir(lw);
+        for k in 0..3 { self.p[k] += self.v[k] * h; }
+        let ([x, y, z, q], o, e) = (self.q, self.w, h / 2.0);
+        let mut n = [
+            x + e * (o[0] * q + o[1] * z - o[2] * y), y + e * (o[1] * q + o[2] * x - o[0] * z),
+            z + e * (o[2] * q + o[0] * y - o[1] * x), q - e * (o[0] * x + o[1] * y + o[2] * z),
+        ];
+        let l = 1.0 / n.iter().map(|a| a * a).sum::<f64>().sqrt();
+        for a in &mut n { *a *= l; }
+        self.q = n;
+        self.to_matrix();
+    }
+
+    /// `throttle` and `brake` as on a keyboard: chooses D or R the way a player expects.
+    fn pedals(&mut self, input: &Controls, dt: f64) -> Controls {
+        let (go, back) = (input.throttle.clamp(0.0, 1.0), input.brake.clamp(0.0, 1.0));
+        let v = self.speed();
+        if self.gear > 0 && back > 0.1 && go == 0.0 && v < 0.6 && self.brake_released {
+            self.gear = -1; self.shift = 0.0; self.ratio = -self.spec.reverse;
+        } else if self.gear < 0 && go > 0.1 && v > -0.6 {
+            self.gear = 1; self.shift = 0.0; self.ratio = self.spec.gears[0];
+        }
+        // braking to a stop holds the car; reverse needs a new press or a short wait
+        if v.abs() > 1.0 { self.brake_released = false; self.stopped = 0.0; } else {
+            self.stopped += dt;
+            if back < 0.1 || self.stopped > 0.45 { self.brake_released = true; }
+        }
+        let (throttle, brake) = if self.gear < 0 { (back, if v > 0.6 { go.max(back) } else { go }) } else { (go, back) };
+        if throttle > 0.03 || v.abs() > 0.6 { self.hold = false; } else if v.abs() < 0.25 && length(self.v) < 0.5 { self.hold = true; }
+        Controls { throttle, brake, steer: input.steer, handbrake: input.handbrake }
+    }
+
+    pub fn step(&mut self, world: &dyn World, dt: f64, input: &Controls) {
+        let ctl = self.pedals(input, dt);
+        self.scrape *= (-dt * 14.0).exp();
+        self.acc = (self.acc + dt).min(0.1);
+        while self.acc >= H {
+            if self.tick % SAMPLE == 0 {
+                self.walls(world);
+                self.sample(world);
+            }
+            self.substep(&ctl);
+            self.tick += 1;
+            self.acc -= H;
+        }
+    }
+
+    /// Car origin (on the ground between the axles), moved forward by the part of a step still to come, so motion stays smooth.
+    pub fn origin(&self) -> V3 {
+        let a = self.dir([-self.cg[0], -self.cg[1], -self.cg[2]]);
+        std::array::from_fn(|i| self.p[i] + a[i] + self.v[i] * self.acc)
+    }
+    /// Wheel centre in the car's own space, measured from its origin
+    pub fn wheel_centre(&self, i: usize) -> V3 {
+        let w = &self.wheels[i];
+        [w.x, w.rest + w.y + self.cg[1], w.z + self.cg[2]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Flat { wall: Option<f64> }
+    impl World for Flat {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+        fn collide(&self, x: f64, z: f64, r: f64, _: f64) -> Option<Hit> {
+            let w = self.wall?;
+            (z + r > w).then_some(Hit { x, z: w - r, nx: 0.0, nz: -1.0 })
+        }
+    }
+    const FREE: Flat = Flat { wall: None };
+    const GO: Controls = Controls { throttle: 1.0, brake: 0.0, steer: 0.0, handbrake: 0.0 };
+    fn run(car: &mut Car, world: &Flat, seconds: f64, c: Controls) { for _ in 0..(seconds * 60.0) as usize { car.step(world, 1.0 / 60.0, &c); } }
+
+    #[test]
+    fn stands_still() {
+        let mut c = Car::new(&FREE, &COBALT, 5.0, 7.0, 0.4);
+        run(&mut c, &FREE, 5.0, Controls::default());
+        let o = c.origin();
+        assert!((o[0] - 5.0).abs() < 0.03 && (o[2] - 7.0).abs() < 0.03 && o[1].abs() < 0.05, "{o:?}");
+    }
+
+    /// The browser game's Cobalt: 0-100 km/h in 11.9 s, top speed 170 km/h
+    #[test]
+    fn drives_like_the_browser_game() {
+        let mut c = Car::new(&FREE, &COBALT, 0.0, 0.0, 0.0);
+        let mut t = 0.0f64;
+        while c.speed() < 100.0 / 3.6 && t < 30.0 { run(&mut c, &FREE, 1.0 / 60.0, GO); t += 1.0 / 60.0; }
+        assert!((t - 11.9).abs() < 0.4, "0-100 in {t:.1} s");
+        run(&mut c, &FREE, 90.0, GO);
+        let top = c.speed() * 3.6;
+        assert!((top - 170.0).abs() < 4.0, "top speed {top:.0} km/h");
+        run(&mut c, &FREE, 8.0, Controls { brake: 1.0, ..Default::default() });
+        assert!(c.speed() < 1.0 || c.gear < 0);
+    }
+
+    #[test]
+    fn turns_left_and_stays_upright() {
+        let mut c = Car::new(&FREE, &COBALT, 0.0, 0.0, 0.0);
+        run(&mut c, &FREE, 9.0, GO);
+        run(&mut c, &FREE, 2.0, Controls { throttle: 0.5, steer: 1.0, ..Default::default() });
+        assert!(c.heading() > 0.5 && !c.upside_down(), "heading {}", c.heading());
+    }
+
+    #[test]
+    fn wall_stops_the_car() {
+        let world = Flat { wall: Some(60.0) };
+        let mut c = Car::new(&world, &COBALT, 0.0, 0.0, 0.0);
+        run(&mut c, &world, 8.0, GO);
+        assert!(c.origin()[2] + COBALT.length / 2.0 < 60.2 && c.impacts.iter().any(|i| i.dv > 5.0));
+    }
+}

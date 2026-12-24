@@ -1,0 +1,399 @@
+//! How the city looks: pictures, materials, sky, sunlight, and the quality levels. After `look.js` of the browser game.
+
+use crate::pak;
+use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
+use bevy::prelude::*;
+use bevy::render::render_resource::*;
+use bevy::shader::ShaderRef;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
+use serde::{Deserialize, Serialize};
+
+// ---------- quality
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Level { Low, #[default] Medium, High, Ultra }
+
+impl Level {
+    pub const ALL: [Level; 4] = [Level::Low, Level::Medium, Level::High, Level::Ultra];
+    pub fn name(self) -> &'static str { ["Past", "O‘rta", "Yuqori", "Eng yuqori"][self as usize] }
+    pub fn values(self) -> &'static Values { &VALUES[self as usize] }
+}
+
+pub struct Values {
+    /// How far one sees, and up to where trees are full models, metres
+    pub view: f32,
+    pub trees: f32,
+    /// Balconies and pipes
+    pub dress: f32,
+    /// Share of the distances written in the tiles for small things (kerbs, road marks)
+    pub fine: f32,
+    /// Side of a facade picture
+    pub facade: u32,
+    pub shadow_map: usize,
+    pub cascades: usize,
+    pub shadow: f32,
+    /// Relief of walls, relief of the ground, rooms behind windows: up to how many metres
+    pub relief: [f32; 3],
+}
+
+static VALUES: [Values; 4] = [
+    Values { view: 1000.0, trees: 90.0, dress: 80.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 1, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
+    Values { view: 1500.0, trees: 170.0, dress: 130.0, fine: 0.7, facade: 512, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
+    Values { view: 2200.0, trees: 260.0, dress: 190.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
+    Values { view: 3200.0, trees: 400.0, dress: 260.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
+];
+
+// ---------- light. One hour for now: a clear early afternoon.
+
+const SUN: f32 = 4.85;
+const ENV: f32 = 1.3; // light from the sky, with the web game's separate fill light added
+fn srgb(hex: u32) -> Vec3 { Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear().to_vec3() }
+fn top() -> Vec3 { srgb(0x2564b6) }
+fn low() -> Vec3 { srgb(0xc4d4e0) }
+fn sun_colour() -> Vec3 { srgb(0xffe7c4) }
+pub fn sun_dir() -> Vec3 {
+    let u = std::f32::consts::PI * (14.4 - 5.6) / (19.0 - 5.6);
+    Vec3::new(u.cos(), u.sin() * 1.05, 0.2 + 0.34 * u.sin()).normalize()
+}
+/// The browser's tone curve is the same one with the picture made 1/0.6 times brighter first
+pub const EXPOSURE: f32 = 1.0 / 0.6;
+pub fn exposure() -> bevy::camera::Exposure { bevy::camera::Exposure { ev100: -(EXPOSURE * 1.2).log2() } }
+
+pub fn fog(view: f32) -> DistanceFog {
+    let c = low() * EXPOSURE;
+    DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: FogFalloff::Linear { start: view * 0.3, end: view * 0.99 }, ..default() }
+}
+
+/// The sky without its sharp parts, for the light it throws on everything
+fn sky(v: Vec3) -> Vec3 {
+    let y = v.y.max(0.0);
+    let m = v.dot(sun_dir()).max(0.0);
+    let c = low().lerp(top(), 1.0 - (-y * 4.2).exp());
+    let c = c.lerp(low() * 1.12, (-y * 16.0).exp() * 0.6) + sun_colour() * SUN * (m.powi(6) * 0.035 + m.powi(60) * 0.09);
+    let cloud = (y * 5.0).min(1.0) * 0.32;
+    let c = c.lerp(low() * 0.6 + sun_colour() * SUN * 0.18, cloud);
+    // near and below the horizon there are houses and asphalt, not sky
+    let street = (Vec3::new(0.16, 0.145, 0.12) * (sun_colour() * SUN * 0.16 + low() * 0.5)).lerp(low() * 0.4, 0.25);
+    street.lerp(c, ((v.y - 0.06) / 0.08).clamp(0.0, 1.0))
+}
+
+/// Blurred pictures of the sky for every roughness, worked out once at the start instead of every picture on the graphics card
+fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight {
+    use std::f32::consts::{PI, TAU};
+    let cube = |size: u32, mips: u32, f: &dyn Fn(Vec3, u32) -> Vec3| {
+        let mut data = Vec::new();
+        for face in 0..6 {
+            for mip in 0..mips {
+                let n = size >> mip;
+                for i in 0..n * n {
+                    let (a, b) = ((((i % n) as f32 + 0.5) / n as f32) * 2.0 - 1.0, (((i / n) as f32 + 0.5) / n as f32) * 2.0 - 1.0);
+                    let v = [Vec3::new(1.0, -b, -a), Vec3::new(-1.0, -b, a), Vec3::new(a, 1.0, b), Vec3::new(a, -1.0, -b), Vec3::new(a, -b, 1.0), Vec3::new(-a, -b, -1.0)][face];
+                    let c = f(Vec3::new(v.x, v.y, -v.z).normalize(), mip); // cube maps are left-handed
+                    for x in [c.x, c.y, c.z, 1.0] { data.extend(half::f16::from_f32(x).to_le_bytes()); }
+                }
+            }
+        }
+        let mut im = Image::new_uninit(Extent3d { width: size, height: size, depth_or_array_layers: 6 }, TextureDimension::D2, TextureFormat::Rgba16Float, RenderAssetUsages::RENDER_WORLD);
+        im.data = Some(data);
+        im.texture_descriptor.mip_level_count = mips;
+        im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
+        im.sampler = ImageSampler::linear();
+        im
+    };
+    let spiral = |i: usize, n: usize| ((i as f32 + 0.5) / n as f32, i as f32 * 2.399_963);
+    let around = |n: Vec3, cos: f32, turn: f32| { let (a, b) = n.any_orthonormal_pair(); let s = (1.0 - cos * cos).max(0.0).sqrt(); a * (s * turn.cos()) + b * (s * turn.sin()) + n * cos };
+    let diffuse = cube(8, 1, &|n, _| (0..512).map(|i| { let (u, t) = spiral(i, 512); sky(around(n, (1.0 - u).sqrt(), t % TAU)) }).sum::<Vec3>() / 512.0);
+    let specular = cube(64, 7, &|n, mip| {
+        if mip == 0 { return sky(n); }
+        let rough = (mip as f32 / 6.0).powi(2);
+        let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+        for i in 0..64 {
+            let (u, t) = spiral(i, 64);
+            let h = around(n, ((1.0 - u) / (1.0 + (rough * rough - 1.0) * u)).sqrt(), t % (2.0 * PI));
+            let l = 2.0 * n.dot(h) * h - n;
+            let w = n.dot(l);
+            if w > 0.0 { sum += sky(l) * w; all += w; }
+        }
+        sum / all.max(1e-6)
+    });
+    EnvironmentMapLight { diffuse_map: images.add(diffuse), specular_map: images.add(specular), intensity: ENV, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
+}
+
+// ---------- materials
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u8)]
+pub enum Kind { Walls, Ground, Bare, Leaf }
+
+#[derive(Clone, Debug, ShaderType)]
+pub struct Numbers { mean: [Vec4; 8], sun: Vec4, sun_dir: Vec4, far: Vec4 }
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+#[bind_group_data(Kind)]
+pub struct CityExt {
+    #[uniform(100)]
+    look: Numbers,
+    #[texture(101, dimension = "2d_array")]
+    surf_c: Handle<Image>,
+    #[texture(102, dimension = "2d_array")]
+    surf_n: Handle<Image>,
+    #[texture(103, dimension = "2d_array")]
+    wall_c: Handle<Image>,
+    #[texture(104, dimension = "2d_array")]
+    wall_n: Handle<Image>,
+    #[texture(105)]
+    #[sampler(106)]
+    noise: Handle<Image>,
+    kind: Kind,
+}
+impl From<&CityExt> for Kind { fn from(m: &CityExt) -> Kind { m.kind } }
+
+impl MaterialExtension for CityExt {
+    fn fragment_shader() -> ShaderRef { "embedded://toshkent/city.wesl".into() }
+    fn specialize(_: &MaterialExtensionPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        let name = match key.bind_group_data { Kind::Walls => "WALLS", Kind::Ground => "GROUND", Kind::Bare => "BARE", Kind::Leaf => "LEAF" };
+        if let Some(f) = &mut d.fragment { f.shader_defs.push(name.into()); }
+        Ok(())
+    }
+}
+pub type CityMaterial = ExtendedMaterial<StandardMaterial, CityExt>;
+
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct SkyMaterial {
+    #[uniform(0)]
+    sky: SkyNumbers,
+    #[texture(1)]
+    #[sampler(2)]
+    noise: Handle<Image>,
+}
+#[derive(Clone, ShaderType)]
+struct SkyNumbers { top: Vec4, low: Vec4, sun: Vec4, dir: Vec4 }
+
+impl Material for SkyMaterial {
+    fn fragment_shader() -> ShaderRef { "embedded://toshkent/sky.wesl".into() }
+    fn enable_prepass() -> bool { false }
+    fn enable_shadows() -> bool { false }
+    fn specialize(_: &bevy::pbr::MaterialPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: bevy::pbr::MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        d.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+#[derive(Resource, Clone)]
+pub struct Look {
+    pub walls: Handle<CityMaterial>,
+    pub ground: Handle<CityMaterial>,
+    pub deck: Handle<CityMaterial>,
+    pub bare: Handle<CityMaterial>,
+    pub leaf: Handle<CityMaterial>,
+    pub leaf_far: Handle<CityMaterial>,
+    pub metal: Handle<StandardMaterial>,
+    pub wire: Handle<StandardMaterial>,
+}
+impl Look { fn all(&self) -> [&Handle<CityMaterial>; 6] { [&self.walls, &self.ground, &self.deck, &self.bare, &self.leaf, &self.leaf_far] } }
+
+/// The part of the sky that moves along with the camera
+#[derive(Component)]
+pub struct SkyDome;
+
+// ---------- pictures
+
+#[derive(Deserialize)]
+struct Sheet { w: u32, h: u32, layers: u32 }
+
+/// All smaller copies of a layer after the layer itself. `gamma`: the colours are sRGB and must be averaged as light.
+pub fn with_mips(layer: &[u8], w: u32, h: u32, gamma: bool, out: &mut Vec<u8>) -> u32 {
+    let light: Vec<u32> = (0..256).map(|i| (Color::srgb_u8(i as u8, 0, 0).to_linear().red * 65535.0 + 0.5) as u32).collect();
+    let back: Vec<u8> = (0..4096).map(|i| (Color::linear_rgb((i as f32 + 0.5) / 4096.0, 0.0, 0.0).to_srgba().red * 255.0 + 0.5) as u8).collect();
+    out.extend_from_slice(layer);
+    let (mut was, mut w, mut h, mut mips) = (layer.to_vec(), w as usize, h as usize, 1);
+    while w > 1 && h > 1 {
+        let (nw, nh) = (w / 2, h / 2);
+        let mut now = vec![0; nw * nh * 4];
+        for y in 0..nh {
+            for x in 0..nw {
+                let at = [(y * 2 * w + x * 2) * 4, (y * 2 * w + x * 2 + 1) * 4, ((y * 2 + 1) * w + x * 2) * 4, ((y * 2 + 1) * w + x * 2 + 1) * 4];
+                for c in 0..4 {
+                    now[(y * nw + x) * 4 + c] = if gamma && c < 3 {
+                        back[(at.iter().map(|a| light[was[a + c] as usize]).sum::<u32>() / 4 / 16).min(4095) as usize]
+                    } else { ((at.iter().map(|a| was[a + c] as u32).sum::<u32>() + 2) / 4) as u8 };
+                }
+            }
+        }
+        out.extend_from_slice(&now);
+        (was, w, h, mips) = (now, nw, nh, mips + 1);
+    }
+    mips
+}
+
+/// Layers of equal size as one picture. `shrink`: leave out this many of the largest sizes.
+fn stack(layers: Vec<Vec<u8>>, w: u32, h: u32, gamma: bool, shrink: u32, array: bool) -> Image {
+    let n = layers.len() as u32;
+    let done: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = layers.iter().map(|l| s.spawn(move || { let mut o = Vec::new(); let m = with_mips(l, w, h, gamma, &mut o); (o, m) })).collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let skip: usize = (0..shrink).map(|i| ((w >> i) * (h >> i) * 4) as usize).sum();
+    let mips = done[0].1 - shrink;
+    let size = Extent3d { width: w >> shrink, height: h >> shrink, depth_or_array_layers: n };
+    let format = if gamma { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
+    let mut im = Image::new_uninit(size, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
+    im.data = Some(done.into_iter().flat_map(|(d, _)| d.into_iter().skip(skip)).collect());
+    im.texture_descriptor.mip_level_count = mips;
+    if array { im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() }); }
+    im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default()
+    });
+    im
+}
+
+fn sheet(name: &str, gamma: bool, most: u32, array: bool) -> Image {
+    let p = pak::Parts::<Sheet>::open(name);
+    let Sheet { w, h, layers } = p.head;
+    let one = (w * h * 4) as usize;
+    let list = p.bytes(0).chunks_exact(one).map(<[u8]>::to_vec).collect::<Vec<_>>();
+    assert_eq!(list.len() as u32, layers);
+    stack(list, w, h, gamma, (w / most).max(1).ilog2(), array)
+}
+
+const SURFACES: [&str; 8] = ["asphalt", "paving", "grass", "soil", "concrete", "plaster", "roof", "bitumen"];
+
+fn photo(name: &str) -> image::RgbaImage {
+    image::load_from_memory_with_format(&pak::read(name), image::ImageFormat::Jpeg).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8()
+}
+
+struct Pictures { surf_c: Image, surf_n: Image, wall_c: Image, wall_n: Image, noise: Image, leaf: Image, leaf_far: Image, mean: [Vec4; 8] }
+
+fn pictures(facade: u32) -> Pictures {
+    std::thread::scope(|s| {
+        let surfaces = |end: &'static str, gamma: bool| move || {
+            let list: Vec<_> = std::thread::scope(|s| SURFACES.map(|n| s.spawn(move || photo(&format!("tex/{n}_{end}.jpg")))).map(|j| j.join().unwrap()).into());
+            let size = list.iter().map(|p| p.width()).max().unwrap();
+            let list = list.into_iter().map(|p| if p.width() == size { p } else { image::imageops::resize(&p, size, size, image::imageops::FilterType::Triangle) }.into_raw()).collect::<Vec<_>>();
+            let mean = std::array::from_fn(|i| {
+                let mut a = [0.0f64; 3];
+                for p in list[i].chunks_exact(4) { for c in 0..3 { a[c] += (p[c] as f64 / 255.0).powf(2.2); } }
+                let n = (list[i].len() / 4) as f64;
+                Vec4::new((a[0] / n) as f32, (a[1] / n) as f32, (a[2] / n) as f32, 1.0).max(Vec4::splat(0.004))
+            });
+            (stack(list, size, size, gamma, 0, true), mean)
+        };
+        let (c, n) = (s.spawn(surfaces("c", true)), s.spawn(surfaces("n", false)));
+        let (wc, wn) = (s.spawn(move || sheet("tex/wall_c", true, facade, true)), s.spawn(move || sheet("tex/wall_n", false, facade, true)));
+        let (l, f) = (s.spawn(|| sheet("tex/leaf", true, 1024, false)), s.spawn(|| sheet("tex/leaf_far", true, 1024, false)));
+        let noise = photo("tex/noise.jpg");
+        let (w, h) = noise.dimensions();
+        let (surf_c, mean) = c.join().unwrap();
+        Pictures { surf_c, mean, surf_n: n.join().unwrap().0, wall_c: wc.join().unwrap(), wall_n: wn.join().unwrap(), leaf: l.join().unwrap(), leaf_far: f.join().unwrap(), noise: stack(vec![noise.into_raw()], w, h, false, 0, false) }
+    })
+}
+
+#[derive(Resource)]
+struct Painting(Task<Pictures>);
+/// True once the pictures are on their way to the graphics card
+#[derive(Resource, Default)]
+pub struct Painted(pub bool);
+
+/// The quality in use. Changing it takes effect at once.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Quality(pub Level);
+
+#[derive(Component)]
+pub struct Sun;
+
+pub struct LookPlugin;
+impl Plugin for LookPlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "city.wesl");
+        embedded_asset!(app, "sky.wesl");
+        app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<SkyMaterial>::default()))
+            .init_resource::<Painted>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, (finish.run_if(resource_exists::<Painting>), change.run_if(resource_changed::<Quality>)))
+            .add_systems(PostUpdate, sky_follows.before(TransformSystems::Propagate));
+    }
+}
+
+fn numbers(level: Level, mean: [Vec4; 8]) -> Numbers {
+    let r = level.values().relief;
+    Numbers { mean, sun: (sun_colour() * SUN).extend(1.0), sun_dir: sun_dir().extend(0.0), far: Vec4::new(r[0], r[1], r[2], 1024.0) }
+}
+
+fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<StandardMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
+    let grey = images.add(Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![128; 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD));
+    let greys = {
+        let mut im = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 2 }, TextureDimension::D2, vec![128; 8], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+        im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
+        images.add(im)
+    };
+    let noise = grey.clone();
+    let mut make = |kind, base: StandardMaterial| city.add(CityMaterial { base, extension: CityExt {
+        look: numbers(quality.0, [Vec4::splat(0.5); 8]), surf_c: greys.clone(), surf_n: greys.clone(), wall_c: greys.clone(), wall_n: greys.clone(), noise: grey.clone(), kind,
+    } });
+    let plain = || StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.5, ..default() };
+    let leaf = || StandardMaterial { alpha_mode: AlphaMode::Mask(0.45), cull_mode: None, double_sided: true, perceptual_roughness: 0.85, ..default() };
+    commands.insert_resource(Look {
+        walls: make(Kind::Walls, plain()),
+        ground: make(Kind::Ground, plain()),
+        deck: make(Kind::Ground, StandardMaterial { cull_mode: None, double_sided: true, ..plain() }),
+        bare: make(Kind::Bare, StandardMaterial { base_color: Color::srgb_u8(0x96, 0x87, 0x6a), ..plain() }),
+        leaf: make(Kind::Leaf, leaf()),
+        leaf_far: make(Kind::Leaf, StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), perceptual_roughness: 0.9, ..leaf() }),
+        metal: std_.add(StandardMaterial { perceptual_roughness: 0.6, metallic: 0.3, ..default() }),
+        wire: std_.add(StandardMaterial { base_color: Color::srgb_u8(0x1d, 0x1d, 0x1f), unlit: true, ..default() }),
+    });
+    let facade = quality.0.values().facade;
+    commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn(async move { pictures(facade) })));
+
+    commands.spawn((Sun, DirectionalLight { color: LinearRgba::from_vec3(sun_colour()).into(), illuminance: SUN, shadow_maps_enabled: true, ..default() },
+        Transform::default().looking_to(-sun_dir(), Vec3::Y)));
+    commands.spawn((SkyDome, Mesh3d(meshes.add(Sphere::new(1.0).mesh().ico(4).unwrap())), NotShadowCaster, NotShadowReceiver, bevy::camera::visibility::NoFrustumCulling,
+        MeshMaterial3d(skies.add(SkyMaterial { noise, sky: SkyNumbers { top: top().extend(1.0), low: low().extend(1.0), sun: (sun_colour() * SUN).extend(1.0), dir: sun_dir().extend(0.55) } })),
+        Transform::from_scale(Vec3::splat(6000.0))));
+    let light = sky_light(&mut images);
+    commands.insert_resource(SkyLight(light));
+}
+
+/// Given to the camera
+#[derive(Resource)]
+pub struct SkyLight(pub EnvironmentMapLight);
+
+fn finish(mut commands: Commands, mut task: ResMut<Painting>, look: Res<Look>, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>, mut painted: ResMut<Painted>) {
+    let Some(p) = block_on(poll_once(&mut task.0)) else { return };
+    commands.remove_resource::<Painting>();
+    painted.0 = true;
+    let [surf_c, surf_n, wall_c, wall_n, noise, leaf, leaf_far] = [p.surf_c, p.surf_n, p.wall_c, p.wall_n, p.noise, p.leaf, p.leaf_far].map(|i| images.add(i));
+    for h in look.all() {
+        let Some(mut m) = city.get_mut(h) else { continue };
+        m.extension.look = numbers(quality.0, p.mean);
+        let e = &mut m.extension;
+        (e.surf_c, e.surf_n, e.wall_c, e.wall_n, e.noise) = (surf_c.clone(), surf_n.clone(), wall_c.clone(), wall_n.clone(), noise.clone());
+        if h == &look.leaf { m.base.base_color_texture = Some(leaf.clone()); }
+        if h == &look.leaf_far { m.base.base_color_texture = Some(leaf_far.clone()); m.extension.look.far.w = 512.0; }
+    }
+    for (_, m) in skies.iter_mut() { m.noise = noise.clone(); }
+}
+
+fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>, mut city: ResMut<Assets<CityMaterial>>, sun: Query<Entity, With<Sun>>, cameras: Query<Entity, With<Camera3d>>, mut facade: Local<u32>) {
+    let v = quality.0.values();
+    let Some(look) = look else { return };
+    let size = std::mem::replace(&mut *facade, v.facade);
+    if size != 0 && size != v.facade { commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn({ let f = v.facade; async move { pictures(f) } }))); }
+    for h in look.all() { if let Some(mut m) = city.get_mut(h) { let w = m.extension.look.far.w; m.extension.look.far = Vec4::new(v.relief[0], v.relief[1], v.relief[2], w); } }
+    commands.insert_resource(DirectionalLightShadowMap { size: v.shadow_map });
+    for e in &sun {
+        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: v.cascades, minimum_distance: 0.3, maximum_distance: v.shadow, first_cascade_far_bound: if v.cascades == 1 { v.shadow } else { 22.0 }, overlap_proportion: 0.12 }.build());
+    }
+    for e in &cameras { commands.entity(e).insert(fog(v.view)); }
+}
+
+fn sky_follows(camera: Query<&Transform, (With<Camera3d>, Without<SkyDome>)>, mut dome: Query<&mut Transform, With<SkyDome>>) {
+    if let (Ok(c), Ok(mut d)) = (camera.single(), dome.single_mut()) { d.translation = c.translation; }
+}

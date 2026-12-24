@@ -1,0 +1,246 @@
+//! The camera, the picture it draws into, and the choice of a size that the graphics card can keep up with.
+//! The city is drawn into a picture of its own size and shown on the window; the text above it always has full sharpness.
+
+use crate::car::{Driving, Me, Paused};
+use crate::city::{Eye, Loading, Town};
+use crate::look::{self, Level, Quality, SkyLight};
+use crate::ui::{Mode, Settings};
+use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
+use bevy::asset::embedded_asset;
+use bevy::camera::RenderTarget;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::prelude::*;
+use bevy::render::render_resource::*;
+use bevy::render::renderer::RenderAdapterInfo;
+use bevy::shader::ShaderRef;
+use bevy::window::PrimaryWindow;
+use shared::physics::World as _;
+use std::f32::consts::{PI, TAU};
+
+#[derive(Asset, AsBindGroup, TypePath, Clone)]
+pub struct ScreenMaterial {
+    #[uniform(0)]
+    sharp: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    picture: Handle<Image>,
+}
+impl UiMaterial for ScreenMaterial {
+    fn fragment_shader() -> ShaderRef { "embedded://toshkent/screen.wesl".into() }
+}
+
+/// How large the picture is drawn, as a share of the window
+#[derive(Resource)]
+pub struct Pace { pub scale: f32, sum: f32, n: u32, calm: f32, hold: f32, before: Option<f32>, pub size: UVec2 }
+impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0, calm: 0.0, hold: 0.0, before: None, size: UVec2::ONE } } }
+
+#[derive(Resource)]
+pub struct Screen { material: Handle<ScreenMaterial> }
+
+#[derive(Resource)]
+pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, /// looks from this side only, for trying the game out
+    pub fixed: Option<[f32; 2]> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, fixed: None } } }
+impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, ..default() }; } }
+
+/// Measures the speed of this computer: every quality level, at the size of the window and at 4K
+#[derive(Resource, Default)]
+pub struct Bench { pub on: bool, pub quit: bool, step: usize, t: f32, times: Vec<f32>, rows: Vec<(Level, UVec2, f32, f32)>, pub report: Option<String> }
+const SPOTS: [[f32; 3]; 3] = [[0.0, 90.0, 0.4], [-900.0, -500.0, 2.0], [700.0, 900.0, -1.2]];
+const WARM: f32 = 1.2;
+const MEASURE: f32 = 1.8;
+
+pub struct ViewPlugin;
+impl Plugin for ViewPlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "screen.wesl");
+        app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
+            .add_systems(PostStartup, setup)
+            .add_systems(Update, (pace, resize, (chase, stroll, bench).after(Driving)).chain());
+    }
+}
+
+fn picture(size: UVec2) -> Image { Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)) }
+
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>) {
+    let image = images.add(picture(UVec2::new(1280, 720)));
+    let material = materials.add(ScreenMaterial { sharp: Vec4::ZERO, picture: image.clone() });
+    commands.spawn((
+        Camera3d::default(), bevy::camera::ShadowLodOrigin, Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(image.into()),
+        Projection::Perspective(PerspectiveProjection { fov: 58f32.to_radians(), near: 0.12, far: 9000.0, ..default() }),
+        Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(), light.0.clone(), look::fog(quality.0.values().view), Msaa::Off,
+        Transform::from_xyz(0.0, 40.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera));
+    commands.spawn((Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, MaterialNode(material.clone()), GlobalZIndex(-10)));
+    commands.insert_resource(Screen { material });
+}
+
+/// Draws smaller when pictures take too long, larger again when there is time to spare
+fn pace(time: Res<Time<Real>>, settings: Res<Settings>, bench: Res<Bench>, loading: Res<Loading>, window: Query<&Window, With<PrimaryWindow>>, mut p: ResMut<Pace>) {
+    if settings.scale > 0 { p.scale = settings.scale as f32 / 100.0; return; }
+    if bench.on || !loading.done() || window.single().is_ok_and(|w| !w.focused) { (p.sum, p.n) = (0.0, 0); return; }
+    let dt = time.delta_secs();
+    if dt > 0.25 { return; } // the window was moved or the computer slept
+    p.sum += dt; p.n += 1; p.hold -= dt;
+    if p.sum < 0.7 { return; }
+    let mean = p.sum / p.n as f32;
+    (p.sum, p.n) = (0.0, 0);
+    if let Some(was) = p.before.take() && mean > was * 0.96 { p.scale = (p.scale + 0.1).min(1.0); p.hold = 25.0; return; } // a smaller picture did not help: something else is slow
+    const GOAL: f32 = 1.0 / 72.0;
+    if mean > GOAL * 1.12 && p.scale > 0.5 && p.hold <= 0.0 {
+        p.before = Some(mean);
+        p.scale = ((p.scale * (GOAL / mean).sqrt().max(0.75)) * 20.0).floor().max(10.0) / 20.0;
+        p.calm = 0.0;
+    } else if mean < GOAL * 0.8 && p.scale < 1.0 {
+        p.calm += 0.7;
+        if p.calm > 2.5 { p.scale = (p.scale + 0.05).min(1.0); p.calm = 0.0; }
+    } else { p.calm = 0.0; }
+}
+
+fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, mut p: ResMut<Pace>, bench: Res<Bench>, quality: Res<Quality>, screen: Res<Screen>, mut materials: ResMut<Assets<ScreenMaterial>>,
+    mut images: ResMut<Assets<Image>>, mut camera: Query<(Entity, &mut RenderTarget), With<Camera3d>>, mut smooth: Local<Option<Level>>) {
+    let (Ok(w), Ok((e, mut target))) = (window.single(), camera.single_mut()) else { return };
+    let full = UVec2::new(w.physical_width(), w.physical_height());
+    if full.x < 8 || full.y < 8 { return; }
+    if *smooth != Some(quality.0) {
+        *smooth = Some(quality.0);
+        commands.entity(e).insert(Smaa { preset: [SmaaPreset::Low, SmaaPreset::Medium, SmaaPreset::High, SmaaPreset::High][quality.0 as usize] });
+    }
+    let want = bench.size(full).unwrap_or_else(|| ((full.as_vec2() * p.scale / 2.0).round() * 2.0).as_uvec2().max(UVec2::splat(16)));
+    if want == p.size { return; }
+    p.size = want;
+    let image = images.add(picture(want));
+    if let Some(mut m) = materials.get_mut(&screen.material) { m.picture = image.clone(); m.sharp.x = if want.x < full.x { 0.35 } else { 0.12 }; }
+    *target = RenderTarget::Image(image.into());
+}
+
+fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
+
+/// Behind the car, as in the browser game: swings round slowly, gives way to walls, widens with speed
+fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>,
+    mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
+    let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
+    let dt = time.delta_secs().min(0.1);
+    let car = &me.car;
+    let p = Vec3::from_array(car.origin().map(|v| v as f32));
+    let (heading, speed) = (car.heading() as f32, car.speed() as f32);
+    if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
+    let mut look = if paused.0 { Vec2::ZERO } else { mouse.delta * 0.0025 };
+    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4; } }
+    if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
+    c.yaw -= look.x;
+    c.pitch = (c.pitch + look.y).clamp(-0.15, 1.2);
+    let ease = |k: f32| 1.0 - (-dt * k).exp();
+    if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (heading + yaw, pitch); } else if c.still > 1.3 {
+        let mut to = heading;
+        if speed > 6.0 { to += turn_to(heading, (car.v[0] as f32).atan2(car.v[2] as f32)) * 0.45; }
+        let k = if c.kind == 2 { 9.0 } else { 1.7 + speed.abs().min(30.0) * 0.15 };
+        let yaw = c.yaw;
+        c.yaw += turn_to(yaw, to) * ease(k);
+        c.pitch += (if c.kind == 2 { 0.03 } else { 0.15 } - c.pitch) * ease(2.0);
+    }
+    let push = if dt > 0.0 { ((speed - c.was) / dt).clamp(-9.0, 9.0) } else { 0.0 };
+    c.was = speed;
+    c.surge += (push * 0.045 - c.surge) * ease(3.0); // falls back when the car pulls away
+    for v in &me.crash { c.bump = c.bump.max((v / 12.0).min(0.5)); }
+    c.bump *= (-dt * 7.0).exp();
+    let shake = Vec3::new((time.elapsed_secs() * 71.0).sin(), (time.elapsed_secs() * 93.0).sin(), 0.0) * c.bump * 0.25;
+    let (s, k) = c.pitch.sin_cos();
+    let forward = Vec3::new(c.yaw.sin() * k, -s, c.yaw.cos() * k);
+    let wide = (speed.abs() - 6.0).max(0.0) * 0.42;
+    c.wide += (wide.min(15.0) * if c.kind == 2 { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
+    if let Projection::Perspective(l) = &mut *lens { l.fov = (58.0 + c.wide).to_radians(); }
+    if c.kind == 2 { // on the bonnet
+        let turn = Quat::from_array(car.q.map(|v| v as f32));
+        let at = p + turn * Vec3::new(0.0, 1.32, 0.95);
+        *t = Transform::from_translation(at).looking_to(forward, Vec3::Y);
+        c.height = None;
+        eye.0 = at;
+        return;
+    }
+    let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
+    c.height = Some(y);
+    let focus = Vec3::new(p.x, y + 1.18, p.z);
+    let forward = if c.kind == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
+    let want = (if c.kind == 1 { 10.9 } else { 6.05 }) + c.surge + speed.abs() * 0.012;
+    let mut free = want;
+    let mut d = 1.4;
+    while d < want {
+        let q = focus - forward * d;
+        if q.y - p.y < 2.5 && town.city.collide(q.x as f64, q.z as f64, 0.4, p.y.max(0.0) as f64).is_some() { free = d; break; }
+        d += 0.4;
+    }
+    c.reach = if free < c.reach { free } else { c.reach + (free - c.reach) * ease(4.0) };
+    let mut at = focus - forward * c.reach;
+    at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
+    *t = Transform::from_translation(at + shake).looking_at(focus + shake, Vec3::Y);
+    eye.0 = at;
+}
+
+/// Slow walk around the square behind the menu
+fn stroll(time: Res<Time>, mode: Res<State<Mode>>, bench: Res<Bench>, mut camera: Query<&mut Transform, With<Camera3d>>, mut eye: ResMut<Eye>) {
+    if *mode.get() == Mode::Playing || bench.on { return; }
+    let Ok(mut t) = camera.single_mut() else { return };
+    let a = time.elapsed_secs() * 0.03 + 0.6;
+    let at = Vec3::new(a.sin() * 210.0, 46.0, a.cos() * 210.0);
+    *t = Transform::from_translation(at).looking_at(Vec3::new(0.0, 12.0, 0.0), Vec3::Y);
+    eye.0 = at;
+}
+
+impl Bench {
+    /// Every quality level at the window's size, then at 4K, at each of the places
+    fn plan(&self) -> Option<(Level, bool, usize)> {
+        let i = self.step;
+        let n = SPOTS.len();
+        (i < 8 * n).then(|| (Level::ALL[i / (2 * n)], (i / n) % 2 == 1, i % n))
+    }
+    fn size(&self, full: UVec2) -> Option<UVec2> { if !self.on { return None; } self.plan().map(|(_, uhd, _)| if uhd { UVec2::new(3840, 2160) } else { full }) }
+    pub fn progress(&self) -> f32 { self.step as f32 / (8 * SPOTS.len()) as f32 }
+    pub fn begin(&mut self) { *self = Bench { on: true, quit: self.quit, ..default() }; }
+}
+
+fn bench(time: Res<Time<Real>>, mut b: ResMut<Bench>, mut quality: ResMut<Quality>, mut settings: ResMut<Settings>, pace: Res<Pace>, loading: Res<Loading>, info: Option<Res<RenderAdapterInfo>>,
+    mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>, mut exit: MessageWriter<AppExit>) {
+    if !b.on || !loading.done() { return; }
+    let Some((level, _, spot)) = b.plan() else {
+        // the best level that stays smooth at the size of this window
+        let best = b.rows.chunks(2).filter(|r| r[0].2 >= 60.0).map(|r| r[0].0).last();
+        let mut text = String::from("sifat        o‘lcham       o‘rtacha  eng past 1%\n");
+        for (l, s, mean, low) in &b.rows { text += &format!("{:<11}  {:>4} x {:<4}  {:>5.0} fps  {:>5.0} fps\n", l.name(), s.x, s.y, mean, low); }
+        if let Some(i) = info { text = format!("{} ({:?})\n{text}", i.name, i.backend); }
+        text += &match best { Some(l) => format!("Tanlandi: {}", l.name()), None => "60 fps ga hech biri yetmadi: \"Past\" va avtomatik o‘lcham tanlandi".into() };
+        let pick = best.unwrap_or(Level::Low);
+        (quality.0, settings.quality) = (pick, pick);
+        settings.save();
+        println!("{text}");
+        if let Some(dir) = crate::ui::folder() { let _ = std::fs::write(dir.join("tezlik.txt"), &text); }
+        b.on = false;
+        b.report = Some(text);
+        if b.quit { exit.write(AppExit::Success); }
+        return;
+    };
+    if quality.0 != level { quality.0 = level; }
+    let dt = time.delta_secs();
+    b.t += dt;
+    if b.t > WARM { b.times.push(dt); }
+    let Ok((mut t, mut lens)) = camera.single_mut() else { return };
+    if let Projection::Perspective(l) = &mut *lens { l.fov = 62f32.to_radians(); }
+    let [x, z, turn] = SPOTS[spot];
+    let a = turn + b.t * 0.5;
+    let at = Vec3::new(x + b.t * 12.0 * turn.sin(), 2.2, z + b.t * 12.0 * turn.cos());
+    *t = Transform::from_translation(at).looking_to(Vec3::new(a.sin(), 0.0, a.cos()), Vec3::Y);
+    eye.0 = at;
+    // the first places of a level also wait for its pictures and shaders
+    if b.t < if spot == 0 { WARM + MEASURE + 0.8 } else { WARM + MEASURE } { return; }
+    b.t = 0.0;
+    b.step += 1;
+    if spot + 1 < SPOTS.len() { return; }
+    let mut times = std::mem::take(&mut b.times);
+    times.sort_by(f32::total_cmp);
+    let n = times.len().max(1);
+    let mean = n as f32 / times.iter().sum::<f32>().max(1e-6);
+    let low = 1.0 / times.get(n * 99 / 100).copied().unwrap_or(1.0).max(1e-6);
+    b.rows.push((level, pace.size, mean, low));
+}

@@ -1,0 +1,495 @@
+//! Play over a local network. One player hosts, from inside the same program; the others find the game by a broadcast or type its address.
+//!
+//! Every game works out its own car, so the wheel answers at once. It sends the car's state up to 128 times a second to the host,
+//! which passes it on the moment it arrives, on a thread of its own that never waits for a picture to be drawn.
+//! The host's own game is an ordinary player that talks to it through the same door.
+
+use std::collections::HashMap;
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub const PORT: u16 = 27115;
+pub const MAX_PLAYERS: usize = 16;
+/// States a second that a game sends at most
+pub const RATE: f64 = 128.0;
+const MAGIC: [u8; 4] = *b"TSH\x01"; // the last byte is the version: games of different versions do not meet
+const SILENT: Duration = Duration::from_secs(5);
+const NAME: usize = 20;
+
+const FIND: u8 = 1;
+const HERE: u8 = 2;
+const JOIN: u8 = 3;
+const WELCOME: u8 = 4;
+const REFUSED: u8 = 5;
+const STATE: u8 = 6;
+const CAR: u8 = 7;
+const ROSTER: u8 = 8;
+const BUMP: u8 = 9;
+const LEAVE: u8 = 10;
+const PING: u8 = 11;
+const PONG: u8 = 12;
+const UNKNOWN: u8 = 13;
+
+// ---------- writing and reading packets
+
+struct Out(Vec<u8>);
+impl Out {
+    fn new(kind: u8) -> Self { let mut v = MAGIC.to_vec(); v.push(kind); Out(v) }
+    fn u8(mut self, v: u8) -> Self { self.0.push(v); self }
+    fn u32(mut self, v: u32) -> Self { self.0.extend(v.to_le_bytes()); self }
+    fn f32s(mut self, v: &[f32]) -> Self { for a in v { self.0.extend(a.to_le_bytes()); } self }
+    fn i16s(mut self, v: &[f32], scale: f32) -> Self { for a in v { self.0.extend(((a * scale).clamp(-32767.0, 32767.0) as i16).to_le_bytes()); } self }
+    fn text(mut self, s: &str) -> Self { let s = clean_name(s); self.0.push(s.len() as u8); self.0.extend(s.as_bytes()); self }
+}
+
+struct In<'a>(&'a [u8]);
+impl<'a> In<'a> {
+    fn open(b: &'a [u8]) -> Option<(u8, In<'a>)> { (b.len() >= 5 && b[..4] == MAGIC).then(|| (b[4], In(&b[5..]))) }
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> { if self.0.len() < n { return None; } let (a, b) = self.0.split_at(n); self.0 = b; Some(a) }
+    fn u8(&mut self) -> Option<u8> { Some(self.take(1)?[0]) }
+    fn u32(&mut self) -> Option<u32> { Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?)) }
+    fn f32s<const N: usize>(&mut self) -> Option<[f32; N]> {
+        let mut o = [0.0; N];
+        for a in &mut o { *a = f32::from_le_bytes(self.take(4)?.try_into().ok()?); if !a.is_finite() { return None; } }
+        Some(o)
+    }
+    fn i16s<const N: usize>(&mut self, scale: f32) -> Option<[f32; N]> {
+        let mut o = [0.0; N];
+        for a in &mut o { *a = i16::from_le_bytes(self.take(2)?.try_into().ok()?) as f32 / scale; }
+        Some(o)
+    }
+    fn text(&mut self) -> Option<String> { let n = self.u8()? as usize; Some(clean_name(std::str::from_utf8(self.take(n)?).ok()?)) }
+}
+
+/// A name that is safe to show: no control characters, not too long, never empty
+pub fn clean_name(s: &str) -> String {
+    let s: String = s.chars().filter(|c| !c.is_control()).take(NAME).collect();
+    let s = s.trim();
+    if s.is_empty() { "O‘yinchi".into() } else { s.into() }
+}
+
+/// A car as the others see it
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CarState {
+    /// Origin of the car, metres
+    pub place: [f32; 3],
+    pub turn: [f32; 4],
+    pub speed: [f32; 3],
+    /// Rate of turn, radians a second, world axes
+    pub spin: [f32; 3],
+    pub steer: f32,
+    pub rpm: f32,
+    pub load: f32,
+    pub braking: bool,
+}
+
+impl CarState {
+    fn write(&self, o: Out) -> Out {
+        o.f32s(&self.place).i16s(&self.turn, 32767.0).i16s(&self.speed, 200.0).i16s(&self.spin, 1000.0).i16s(&[self.steer, self.load], 16000.0).i16s(&[self.rpm], 1.0).u8(self.braking as u8)
+    }
+    fn read(i: &mut In) -> Option<Self> {
+        let place = i.f32s()?;
+        let turn: [f32; 4] = i.i16s(32767.0)?;
+        let l = turn.iter().map(|a| a * a).sum::<f32>().sqrt();
+        if l < 0.5 || place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
+        let (speed, spin, [steer, load], [rpm]) = (i.i16s(200.0)?, i.i16s(1000.0)?, i.i16s(16000.0)?, i.i16s(1.0)?);
+        Some(CarState { place, turn: turn.map(|a| a / l), speed, spin, steer, load, rpm, braking: i.u8()? != 0 })
+    }
+}
+
+/// A blow that one car gave another: the push (N s) and the place it hit, world axes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bump { pub from: u8, pub push: [f32; 3], pub at: [f32; 3] }
+
+/// A lock that another thread broke by failing is still good to use: the data are plain numbers.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+fn random() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
+}
+
+/// Windows reports an earlier packet that nobody received as an error of the next read; that and a time-out are no reason to stop.
+fn read<'a>(s: &UdpSocket, buf: &'a mut [u8]) -> Option<(&'a [u8], SocketAddr)> { s.recv_from(buf).ok().map(|(n, a)| (&buf[..n], a)) }
+
+// ---------- the host
+
+struct Guest { addr: SocketAddr, nonce: u32, key: u32, name: String, colour: u8, heard: Instant, seq: u32 }
+
+/// A running game that others can join. It ends when this is dropped.
+pub struct Host { stop: Arc<AtomicBool>, thread: Option<JoinHandle<()>>, pub port: u16 }
+
+impl Host {
+    /// `port`: normally `PORT`; 0 takes any free one
+    pub fn start(name: &str, port: u16) -> io::Result<Host> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?;
+        socket.set_read_timeout(Some(Duration::from_millis(100)))?;
+        let port = socket.local_addr()?.port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (end, name) = (stop.clone(), clean_name(name));
+        let thread = std::thread::Builder::new().name("host".into()).spawn(move || serve(socket, name, end))?;
+        Ok(Host { stop, thread: Some(thread), port })
+    }
+}
+impl Drop for Host {
+    fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); if let Some(t) = self.thread.take() { let _ = t.join(); } }
+}
+
+fn serve(socket: UdpSocket, name: String, stop: Arc<AtomicBool>) {
+    let mut guests: HashMap<u8, Guest> = HashMap::new();
+    let mut buf = [0; 1500];
+    let mut told = Instant::now();
+    let send = |o: &Out, to: SocketAddr| { let _ = socket.send_to(&o.0, to); };
+    while !stop.load(Ordering::Relaxed) {
+        let mut changed = false;
+        if let Some((b, from)) = read(&socket, &mut buf) { changed = handle(b, from, &mut guests, &name, &send).unwrap_or(false); }
+        let before = guests.len();
+        guests.retain(|_, g| g.heard.elapsed() < SILENT);
+        if changed || guests.len() != before || told.elapsed() > Duration::from_secs(1) {
+            told = Instant::now();
+            let mut o = Out::new(ROSTER).u8(guests.len() as u8);
+            for (id, g) in &guests { o = o.u8(*id).u8(g.colour).text(&g.name); }
+            for g in guests.values() { send(&o, g.addr); }
+        }
+    }
+    for g in guests.values() { send(&Out::new(LEAVE), g.addr); }
+}
+
+/// Answers one packet. True: the list of players changed. None: the packet made no sense and is ignored.
+fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &str, send: &impl Fn(&Out, SocketAddr)) -> Option<bool> {
+    let (kind, mut i) = In::open(b)?;
+    match kind {
+        FIND => { send(&Out::new(HERE).u32(i.u32()?).u8(guests.len() as u8).u8(MAX_PLAYERS as u8).text(name), from); return Some(false); }
+        JOIN => {
+            let (nonce, colour, name) = (i.u32()?, i.u8()?, i.text()?);
+            if let Some((id, g)) = guests.iter().find(|(_, g)| g.addr == from && g.nonce == nonce) { // the answer got lost: say it again
+                send(&Out::new(WELCOME).u32(nonce).u8(*id).u32(g.key), from);
+                return Some(false);
+            }
+            guests.retain(|_, g| g.addr != from);
+            let Some(id) = (0..MAX_PLAYERS as u8).find(|id| !guests.contains_key(id)) else { send(&Out::new(REFUSED).u32(nonce), from); return Some(false); };
+            let key = random();
+            guests.insert(id, Guest { addr: from, nonce, key, name, colour, heard: Instant::now(), seq: 0 });
+            send(&Out::new(WELCOME).u32(nonce).u8(id).u32(key), from);
+            return Some(true);
+        }
+        _ => {}
+    }
+    // everything else must come from somebody who joined
+    let (id, key) = (i.u8()?, i.u32()?);
+    let Some(g) = guests.get_mut(&id).filter(|g| g.key == key && g.addr == from) else { send(&Out::new(UNKNOWN).u32(key), from); return Some(false); };
+    g.heard = Instant::now();
+    match kind {
+        STATE => {
+            let (seq, state) = (i.u32()?, CarState::read(&mut i)?);
+            if seq <= g.seq { return Some(false); } // overtaken by a newer one
+            g.seq = seq;
+            let o = state.write(Out::new(CAR).u8(id).u32(seq));
+            for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
+        }
+        BUMP => {
+            let (to, n, push, at) = (i.u8()?, i.u32()?, i.f32s::<3>()?, i.f32s::<3>()?);
+            if let Some(g) = guests.get(&to) { send(&Out::new(BUMP).u8(id).u32(n).f32s(&push).f32s(&at), g.addr); }
+        }
+        PING => send(&Out::new(PONG).u32(i.u32()?), from),
+        LEAVE => { guests.remove(&id); return Some(true); }
+        _ => {}
+    }
+    Some(false)
+}
+
+// ---------- a player
+
+/// Another player: the last news of their car, and how it is shown between two pieces of news
+#[derive(Clone, Debug)]
+pub struct Other { pub name: String, pub colour: u8, pub state: Option<CarState>, pub at: Instant, seq: u32 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link { Joining, Playing, Full, Lost, Closed }
+
+struct Shared {
+    link: Link,
+    id: u8,
+    key: u32,
+    others: HashMap<u8, Other>,
+    bumps: Vec<Bump>,
+    seen: Vec<(u8, u32)>,
+    heard: Instant,
+    /// There and back, milliseconds
+    ping: f32,
+}
+
+pub struct Client {
+    socket: UdpSocket,
+    shared: Arc<Mutex<Shared>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    seq: u32,
+    bumps: u32,
+    start: Instant,
+}
+
+impl Client {
+    pub fn join(host: SocketAddr, name: &str, colour: u8) -> io::Result<Client> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        socket.connect(host)?; // only the host's packets come through
+        socket.set_read_timeout(Some(Duration::from_millis(50)))?;
+        let start = Instant::now();
+        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), heard: start, ping: 0.0 }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
+        let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, start })
+    }
+
+    pub fn link(&self) -> Link { lock(&self.shared).link }
+    pub fn ping(&self) -> f32 { lock(&self.shared).ping }
+    /// The number the host gave this player
+    pub fn id(&self) -> u8 { lock(&self.shared).id }
+    pub fn others(&self) -> Vec<(u8, Other)> { lock(&self.shared).others.iter().map(|(k, v)| (*k, v.clone())).collect() }
+    /// Blows from other cars since the last call
+    pub fn bumps(&self) -> Vec<Bump> { std::mem::take(&mut lock(&self.shared).bumps) }
+
+    fn who(&self) -> Option<(u8, u32)> { let s = lock(&self.shared); (s.link == Link::Playing).then_some((s.id, s.key)) }
+
+    pub fn send(&mut self, state: &CarState) {
+        let Some((id, key)) = self.who() else { return };
+        // starts above anything sent before, also after joining again
+        self.seq = (self.seq + 1).max(self.start.elapsed().as_millis() as u32 / 100);
+        let _ = self.socket.send(&state.write(Out::new(STATE).u8(id).u32(key).u32(self.seq)).0);
+    }
+
+    /// Tells another car that ours hit it. Sent three times, because a packet may get lost; the other side counts it once.
+    pub fn bump(&mut self, to: u8, push: [f32; 3], at: [f32; 3]) {
+        let Some((id, key)) = self.who() else { return };
+        self.bumps += 1;
+        let o = Out::new(BUMP).u8(id).u32(key).u8(to).u32(self.bumps).f32s(&push).f32s(&at);
+        for _ in 0..3 { let _ = self.socket.send(&o.0); }
+    }
+}
+impl Drop for Client {
+    fn drop(&mut self) {
+        if let Some((id, key)) = self.who() { let _ = self.socket.send(&Out::new(LEAVE).u8(id).u32(key).0); }
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() { let _ = t.join(); }
+    }
+}
+
+fn listen(socket: UdpSocket, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, name: String, colour: u8, start: Instant) {
+    let mut buf = [0; 1500];
+    let mut nonce = random();
+    let (mut asked, mut pinged) = (start - Duration::from_secs(9), start);
+    while !stop.load(Ordering::Relaxed) {
+        let got = read(&socket, &mut buf);
+        let mut s = lock(&shared);
+        if let Some((b, _)) = got {
+            s.heard = Instant::now();
+            if s.link == Link::Lost { s.link = Link::Joining; }
+            if take(b, &mut s, nonce, start) == Some(true) { nonce = random(); s.link = Link::Joining; asked = start; }
+        } else if s.link == Link::Playing && s.heard.elapsed() > Duration::from_secs(3) || s.link == Link::Joining && s.heard.elapsed() > SILENT {
+            s.link = Link::Lost;
+            s.others.clear();
+        }
+        if matches!(s.link, Link::Joining | Link::Lost) && asked.elapsed() > Duration::from_millis(250) {
+            asked = Instant::now();
+            let _ = socket.send(&Out::new(JOIN).u32(nonce).u8(colour).text(&name).0);
+        }
+        if s.link == Link::Playing && pinged.elapsed() > Duration::from_millis(500) {
+            pinged = Instant::now();
+            let _ = socket.send(&Out::new(PING).u8(s.id).u32(s.key).u32(start.elapsed().as_micros() as u32).0);
+        }
+    }
+}
+
+/// Takes in one packet from the host. True: the host does not know us (any more), so join again.
+fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
+    let (kind, mut i) = In::open(b)?;
+    match kind {
+        WELCOME if i.u32()? == nonce => { s.id = i.u8()?; s.key = i.u32()?; s.link = Link::Playing; }
+        REFUSED if i.u32()? == nonce => s.link = Link::Full,
+        UNKNOWN => return Some(s.link == Link::Playing && i.u32()? == s.key),
+        LEAVE => { s.link = Link::Closed; s.others.clear(); }
+        CAR => {
+            let (id, seq, state) = (i.u8()?, i.u32()?, CarState::read(&mut i)?);
+            let o = s.others.get_mut(&id)?;
+            if seq > o.seq { (o.seq, o.state, o.at) = (seq, Some(state), Instant::now()); }
+        }
+        ROSTER => {
+            let mut now = HashMap::new();
+            for _ in 0..i.u8()? {
+                let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
+                if id == s.id && s.link == Link::Playing { continue; }
+                let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
+                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0 }));
+            }
+            s.others = now;
+        }
+        BUMP => {
+            let (from, n, push, at) = (i.u8()?, i.u32()?, i.f32s()?, i.f32s()?);
+            if !s.seen.contains(&(from, n)) {
+                if s.seen.len() > 60 { s.seen.drain(..30); }
+                s.seen.push((from, n));
+                if s.bumps.len() < 32 { s.bumps.push(Bump { from, push, at }); }
+            }
+        }
+        PONG => { let ms = (start.elapsed().as_micros() as u32).wrapping_sub(i.u32()?) as f32 / 1000.0; if ms < 5000.0 { s.ping = if s.ping == 0.0 { ms } else { s.ping * 0.7 + ms * 0.3 }; } }
+        _ => {}
+    }
+    Some(false)
+}
+
+// ---------- finding games
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found { pub addr: SocketAddr, pub name: String, pub players: u8, pub most: u8 }
+
+/// Asks every local network of this computer again and again who is hosting.
+pub struct Finder { list: Arc<Mutex<Vec<(Found, Instant)>>>, stop: Arc<AtomicBool>, thread: Option<JoinHandle<()>> }
+
+impl Finder {
+    pub fn start(port: u16) -> io::Result<Finder> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        socket.set_broadcast(true)?;
+        socket.set_read_timeout(Some(Duration::from_millis(100)))?;
+        let list: Arc<Mutex<Vec<(Found, Instant)>>> = Arc::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (l, end) = (list.clone(), stop.clone());
+        let thread = std::thread::Builder::new().name("finder".into()).spawn(move || {
+            let (nonce, mut asked, mut buf) = (random(), None::<Instant>, [0; 1500]);
+            while !end.load(Ordering::Relaxed) {
+                if asked.is_none_or(|a| a.elapsed() > Duration::from_secs(1)) {
+                    asked = Some(Instant::now());
+                    for to in broadcasts() { let _ = socket.send_to(&Out::new(FIND).u32(nonce).0, (to, port)); }
+                }
+                let got = read(&socket, &mut buf).and_then(|(b, addr)| {
+                    let (kind, mut i) = In::open(b)?;
+                    if kind != HERE || i.u32()? != nonce { return None; }
+                    Some(Found { addr, players: i.u8()?, most: i.u8()?, name: i.text()? })
+                });
+                let mut l = lock(&l);
+                l.retain(|(_, t)| t.elapsed() < Duration::from_secs(4));
+                if let Some(f) = got {
+                    match l.iter().position(|(o, _)| o.addr == f.addr) { Some(k) => l[k] = (f, Instant::now()), None if l.len() < 50 => l.push((f, Instant::now())), None => {} }
+                    l.sort_by_key(|(f, _)| f.addr);
+                }
+            }
+        })?;
+        Ok(Finder { list, stop, thread: Some(thread) })
+    }
+    pub fn list(&self) -> Vec<Found> { lock(&self.list).iter().map(|(f, _)| f.clone()).collect() }
+}
+impl Drop for Finder {
+    fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); if let Some(t) = self.thread.take() { let _ = t.join(); } }
+}
+
+/// Windows sends a general broadcast through one network card only, often a virtual one, so each network is asked by its own address.
+fn broadcasts() -> Vec<Ipv4Addr> {
+    let mut to: Vec<_> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().filter_map(|i| match i.addr { if_addrs::IfAddr::V4(a) if !a.ip.is_loopback() => a.broadcast, _ => None }).collect();
+    to.push(Ipv4Addr::BROADCAST);
+    to.push(Ipv4Addr::LOCALHOST);
+    to
+}
+
+/// Addresses of this computer to tell friends
+pub fn my_addresses() -> Vec<IpAddr> {
+    if_addrs::get_if_addrs().unwrap_or_default().into_iter().map(|i| i.ip()).filter(|a| a.is_ipv4() && !a.is_loopback() && !matches!(a, IpAddr::V4(v) if v.is_link_local())).collect()
+}
+
+/// "192.168.1.5" or "192.168.1.5:27115"
+pub fn parse_address(s: &str) -> Option<SocketAddr> {
+    let s = s.trim();
+    s.parse().ok().or_else(|| s.parse::<IpAddr>().ok().map(|ip| SocketAddr::new(ip, PORT)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait(what: &str, mut f: impl FnMut() -> bool) {
+        let t = Instant::now();
+        while !f() { assert!(t.elapsed() < Duration::from_secs(8), "waited too long: {what}"); std::thread::sleep(Duration::from_millis(2)); }
+    }
+    fn local(h: &Host) -> SocketAddr { SocketAddr::from(([127, 0, 0, 1], h.port)) }
+    fn state(x: f32) -> CarState { CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true } }
+
+    #[test]
+    fn two_players_see_each_other() {
+        let host = Host::start("Sinov", 0).unwrap();
+        let mut a = Client::join(local(&host), "Ali", 1).unwrap();
+        let mut b = Client::join(local(&host), "Vali", 2).unwrap();
+        wait("both in", || a.others().len() == 1 && b.others().len() == 1);
+        let mut x = 0.0;
+        wait("state", || { x += 1.0; a.send(&state(x)); b.others()[0].1.state.is_some() });
+        let got = b.others()[0].1.clone();
+        let (s, want) = (got.state.unwrap(), state(0.0));
+        assert_eq!(got.name, "Ali");
+        assert!((s.turn[1] - want.turn[1]).abs() < 1e-3 && (s.speed[0] - 10.0).abs() < 0.01 && s.braking && (s.steer + 0.25).abs() < 1e-3);
+        let (from, to) = (b.others()[0].0, a.others()[0].0);
+        b.bump(from, [1.0, 0.0, 2.0], [3.0, 0.0, 4.0]);
+        wait("bump", || a.bumps() == [Bump { from: to, push: [1.0, 0.0, 2.0], at: [3.0, 0.0, 4.0] }]);
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(a.bumps().is_empty(), "a bump counts once");
+        drop(b);
+        wait("left", || a.others().is_empty());
+        drop(host);
+        wait("closed", || a.link() == Link::Closed);
+    }
+
+    /// News of a car must reach the others in well under a picture's time
+    #[test]
+    fn passes_on_at_once() {
+        let host = Host::start("Sinov", 0).unwrap();
+        let mut a = Client::join(local(&host), "Ali", 1).unwrap();
+        let b = Client::join(local(&host), "Vali", 2).unwrap();
+        wait("both in", || a.others().len() == 1 && b.others().len() == 1);
+        let mut times = Vec::new();
+        for n in 1..200 {
+            let t = Instant::now();
+            a.send(&state(n as f32));
+            while b.others().first().and_then(|o| o.1.state).is_none_or(|s| s.place[0] != n as f32) { assert!(t.elapsed() < Duration::from_secs(2)); std::thread::yield_now(); }
+            times.push(t.elapsed());
+        }
+        times.sort();
+        println!("through the host: middle {:?}, worst {:?}", times[100], times[198]);
+        assert!(times[100] < Duration::from_millis(3));
+    }
+
+    #[test]
+    fn finds_the_game_and_survives_rubbish() {
+        let host = Host::start("Ali o‘yini", 0).unwrap();
+        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+        for n in 0..300u32 { let len = (n * 7 % 60) as usize; let mut b: Vec<u8> = (0..len).map(|k| (n as usize * 31 + k * 17) as u8).collect(); if n % 2 == 0 && len > 5 { b[..4].copy_from_slice(&MAGIC); b[4] = (n % 15) as u8; } let _ = s.send_to(&b, local(&host)); }
+        let f = Finder::start(host.port).unwrap();
+        wait("found", || f.list().iter().any(|g| g.name == "Ali o‘yini" && g.most == 16));
+    }
+
+    #[test]
+    fn full_game_refuses_and_names_are_clean() {
+        let host = Host::start("x", 0).unwrap();
+        let all: Vec<_> = (0..MAX_PLAYERS).map(|i| Client::join(local(&host), &format!("p{i}"), 0).unwrap()).collect();
+        wait("all in", || all.iter().all(|c| c.link() == Link::Playing));
+        let late = Client::join(local(&host), "late", 0).unwrap();
+        wait("refused", || late.link() == Link::Full);
+        assert_eq!(clean_name("  a\u{7}b\n "), "ab");
+        assert_eq!(clean_name("\n"), "O‘yinchi");
+        assert_eq!(parse_address("192.168.1.5"), Some("192.168.1.5:27115".parse().unwrap()));
+        assert_eq!(parse_address("abc"), None);
+    }
+
+    #[test]
+    fn joins_again_after_the_host_came_back() {
+        let host = Host::start("x", 0).unwrap();
+        let port = host.port;
+        let mut a = Client::join(local(&host), "Ali", 1).unwrap();
+        wait("in", || a.link() == Link::Playing);
+        // the host forgets everybody, as after a crash
+        let s = Arc::clone(&a.shared);
+        lock(&s).key ^= 1;
+        wait("known again", || { a.send(&state(1.0)); lock(&s).key != 0 && a.link() == Link::Playing && lock(&s).heard.elapsed() < Duration::from_millis(200) });
+        assert_eq!(host.port, port);
+    }
+}

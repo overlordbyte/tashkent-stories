@@ -1,0 +1,257 @@
+//! Puts the tiles of the city on the stage: opened on other threads, handed to the graphics card a few at a time.
+
+use crate::look::{CityMaterial, Look, Quality};
+use crate::pak::{self, Parts};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{MeshTag, PrimitiveTopology};
+use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
+use serde::Deserialize;
+use std::collections::{HashMap, VecDeque};
+
+#[derive(Deserialize)]
+struct Meta { ts: f64, tiles: Vec<String>, names: Vec<String> }
+
+#[derive(Deserialize)]
+struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, wires: usize, trees: usize, walls: usize, roads: usize }
+#[derive(Deserialize)]
+struct Part { mat: String, far: f32, at: usize }
+
+/// The model of a tree, a lamp or a pole as plain numbers
+struct Model { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u16> }
+impl Model {
+    fn open(name: &str) -> Self {
+        let p = Parts::<()>::open_plain(name);
+        Model { places: p.floats(0).as_chunks().0.to_vec(), normals: p.bytes(1).to_vec(), colours: p.bytes(2).to_vec(), uv: p.floats(3), index: bytemuck::pod_collect_to_vec(p.bytes(4)) }
+    }
+}
+
+/// Many copies of models as one mesh
+#[derive(Default)]
+struct Pile { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u32> }
+impl Pile {
+    fn put(&mut self, m: &Model, at: [f32; 2], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
+        let start = self.places.len() as u32;
+        let (s, c) = turn.sin_cos();
+        for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, p[1] * scale.y, at[1] - x * s + z * c]); }
+        for n in m.normals.as_chunks::<4>().0 {
+            let (x, z) = (n[0] as i8 as f32, n[2] as i8 as f32);
+            self.normals.extend([(x * c + z * s).clamp(-127.0, 127.0) as i8 as u8, n[1], (z * c - x * s).clamp(-127.0, 127.0) as i8 as u8, 0]);
+        }
+        for q in m.colours.as_chunks::<4>().0 { self.colours.extend([0, 1, 2].map(|k| (q[k] as u32 * colour[k] as u32 / 255) as u8)); self.colours.push(255); }
+        for q in m.uv.as_chunks::<2>().0 { self.uv.extend(uv(*q)); }
+        self.index.extend(m.index.iter().map(|i| start + *i as u32));
+    }
+    fn mesh(self) -> (Mesh, Aabb) { pak::build(self.places, &self.normals, &self.colours, self.uv, self.index) }
+}
+
+struct Tree { at: [f32; 2], turn: f32, scale: Vec3, kind: usize, tint: u32 }
+/// Trees of one square: all as full models when close, otherwise all as pictures in one mesh
+struct Grove { far: (Mesh, Aabb), trees: Vec<Tree> }
+
+struct Opened {
+    at: Vec3,
+    parts: Vec<(String, f32, Mesh, Aabb)>,
+    street: Vec<(Mesh, Aabb)>,
+    wires: Option<(Mesh, Aabb)>,
+    groves: Vec<Grove>,
+    dress: Vec<(String, Vec3, f32)>,
+    walls: Vec<f32>,
+    roads: Vec<f32>,
+}
+
+const GROVE: f32 = 125.0;
+
+fn squares(list: &[f32], n: usize, size: f32) -> Vec<Vec<&[f32]>> {
+    let mut by: HashMap<(i32, i32), Vec<&[f32]>> = HashMap::new();
+    for t in list.chunks_exact(n) { by.entry(((t[0] / size).floor() as i32, (t[1] / size).floor() as i32)).or_default().push(t); }
+    by.into_values().collect()
+}
+
+fn open(name: &str) -> Opened {
+    let p = Parts::<Tile>::open(&format!("tile/{name}"));
+    let t = &p.head;
+    let parts = t.meshes.iter().map(|m| { let (mesh, b) = p.mesh(m.at); (m.mat.clone(), m.far, mesh, b) }).collect();
+
+    let [lamp, post, card] = ["model/lamp", "model/post", "model/tree_far"].map(Model::open);
+    let mut street = Vec::new();
+    for (list, model, colour) in [(p.floats(t.lamps), &lamp, [52u8, 56, 58]), (p.floats(t.posts), &post, [70, 65, 55])] {
+        for cell in squares(&list, 3, 300.0) {
+            let mut o = Pile::default();
+            for l in cell { o.put(model, [l[0], l[1]], l[2], Vec3::ONE, colour, |uv| uv); }
+            street.push(o.mesh());
+        }
+    }
+    let w: Vec<[f32; 3]> = p.floats(t.wires).as_chunks().0.to_vec();
+    let wires = (!w.is_empty()).then(|| {
+        let b = pak::bounds(&w);
+        (Mesh::new(PrimitiveTopology::LineList, bevy::asset::RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, w), b)
+    });
+    let groves = squares(&p.floats(t.trees), 11, GROVE).into_iter().map(|cell| {
+        let mut far = Pile::default();
+        let trees = cell.into_iter().map(|t| {
+            let tint = [t[6], t[7], t[8]].map(|v| (v / 1.3 * 255.0).clamp(1.0, 255.0) as u8);
+            let k = t[5];
+            far.put(&card, [t[0], t[1]], t[2], Vec3::new(t[3] * t[9], t[4] * t[10], t[3] * t[9]), tint, |uv| [(uv[0] + k) * 0.25, uv[1]]);
+            Tree { at: [t[0], t[1]], turn: t[2], scale: Vec3::new(t[3], t[4], t[3]), kind: k as usize, tint: u32::from_le_bytes([tint[0], tint[1], tint[2], 255]) }
+        }).collect();
+        Grove { far: far.mesh(), trees }
+    }).collect();
+    let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(t.x + d[0], 0.0, t.z + d[1]), d[2])).collect();
+    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads) }
+}
+
+// ---------- on the stage
+
+/// The ground, streets and walls as the cars feel them, and the names of the streets
+#[derive(Resource)]
+pub struct Town { pub city: shared::city::City, pub names: Vec<String> }
+
+#[derive(Resource)]
+pub struct Loading { tasks: Vec<Task<Opened>>, all: usize, open: usize, queue: VecDeque<Waiting> }
+impl Loading {
+    /// 0 to 1
+    pub fn share(&self) -> f32 { self.open as f32 / self.all as f32 }
+    pub fn done(&self) -> bool { self.open == self.all && self.queue.is_empty() }
+}
+
+/// Meshes that wait for their turn to be sent to the graphics card
+struct Waiting { mesh: Mesh, aabb: Aabb, at: Vec3, what: What }
+enum What { Part(String, f32), Street, Wires, Far(Vec<Tree>), }
+
+/// How far a thing can be seen at the "high" level; 0: up to the edge of view
+#[derive(Component)]
+struct Far(f32);
+
+#[derive(Component)]
+struct GroveHere { centre: Vec3, trees: Vec<Tree>, near: Vec<Entity> }
+
+#[derive(Resource, Default)]
+struct Dress { list: Vec<DressCell>, tasks: Vec<(usize, Task<(Mesh, Aabb)>)> }
+struct DressCell { name: String, centre: Vec3, r: f32, tile: Vec3, here: Option<Entity>, asked: bool }
+
+#[derive(Resource)]
+struct TreeModels([[Handle<Mesh>; 4]; 2], [[Aabb; 4]; 2]);
+
+/// Where the player looks from; set by the camera
+#[derive(Resource, Default)]
+pub struct Eye(pub Vec3);
+
+pub struct CityPlugin;
+impl Plugin for CityPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Eye>().init_resource::<Dress>()
+            .add_systems(Startup, start)
+            .add_systems(Update, (receive, place, ranges.run_if(resource_changed::<Quality>), groves, dress).chain());
+    }
+}
+
+fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Option<Res<Look>>, mut wait: Local<u8>) {
+    let _ = (&look, &mut *wait);
+    let meta: Meta = serde_json::from_slice(&pak::read("meta")).expect("meta");
+    let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for t in &meta.tiles {
+        let (a, b) = t.split_once('_').expect("name of a tile");
+        for (k, v) in [a, b].into_iter().enumerate() { let v: f64 = v.parse().expect("name of a tile"); low[k] = low[k].min(v * meta.ts); high[k] = high[k].max((v + 1.0) * meta.ts); }
+    }
+    let pool = AsyncComputeTaskPool::get();
+    let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| pool.spawn(async move { open(&t) })).collect();
+    commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
+    commands.insert_resource(Town { city: shared::city::City::new([low[0] + 40.0, low[1] + 40.0], [high[0] - 40.0, high[1] - 40.0]), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    let trees = [0, 1].map(|l| [0, 1, 2, 3].map(|k| Parts::<()>::open_plain(&format!("model/tree_{l}_{k}")).model()));
+    let boxes = [0, 1].map(|l| [0, 1, 2, 3].map(|k| trees[l][k].1));
+    commands.insert_resource(TreeModels(trees.map(|l| l.map(|(m, _)| meshes.add(m))), boxes));
+}
+
+fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, look: Res<Look>, mut meshes: ResMut<Assets<Mesh>>, mut bare: Local<bool>) {
+    if !*bare { // open ground under everything
+        *bare = true;
+        commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(12000.0, 12000.0).subdivisions(24))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
+    }
+    let Loading { tasks, open, queue, .. } = &mut *loading;
+    tasks.retain_mut(|t| {
+        let Some(o) = block_on(poll_once(t)) else { return true };
+        *open += 1;
+        town.city.add(&o.walls, &o.roads);
+        let at = o.at;
+        for (mat, far, mesh, aabb) in o.parts { queue.push_back(Waiting { mesh, aabb, at, what: What::Part(mat, far) }); }
+        for (mesh, aabb) in o.street { queue.push_back(Waiting { mesh, aabb, at, what: What::Street }); }
+        if let Some((mesh, aabb)) = o.wires { queue.push_back(Waiting { mesh, aabb, at, what: What::Wires }); }
+        for g in o.groves { queue.push_back(Waiting { mesh: g.far.0, aabb: g.far.1, at, what: What::Far(g.trees) }); }
+        dress.list.extend(o.dress.into_iter().map(|(name, centre, r)| DressCell { name, centre, r, tile: at, here: None, asked: false }));
+        false
+    });
+}
+
+fn range(far: f32, aabb: &Aabb, quality: Quality) -> VisibilityRange {
+    let v = quality.0.values();
+    let r = Vec3::from(aabb.half_extents).xz().length();
+    let end = if far > 0.0 { (far * v.fine).min(v.view) } else { v.view } + r;
+    VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, (end / 50.0).ceil() * 50.0) }
+}
+
+fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
+    let n = loading.queue.len().min(400);
+    for w in loading.queue.drain(..n) {
+        let far = match &w.what { What::Part(_, f) => *f, What::Street => 520.0, What::Wires => 260.0, What::Far(_) => 0.0 };
+        let mut e = commands.spawn((Mesh3d(meshes.add(w.mesh)), w.aabb, Transform::from_translation(w.at), range(far, &w.aabb, *quality), Far(far)));
+        match w.what {
+            What::Part(mat, _) => match mat.as_str() {
+                "walls" => { e.insert(MeshMaterial3d::<CityMaterial>(look.walls.clone())); }
+                "deck" => { e.insert(MeshMaterial3d(look.deck.clone())); }
+                _ => { e.insert((MeshMaterial3d(look.ground.clone()), NotShadowCaster)); }
+            },
+            What::Street => { e.insert(MeshMaterial3d(look.metal.clone())); }
+            What::Wires => { e.insert((MeshMaterial3d(look.wire.clone()), NotShadowCaster)); }
+            What::Far(trees) => { e.insert((MeshMaterial3d(look.leaf_far.clone()), NotShadowCaster, MeshTag::new(u32::MAX), GroveHere { centre: w.at + Vec3::from(w.aabb.center), trees, near: Vec::new() })); }
+        }
+    }
+}
+
+fn ranges(quality: Res<Quality>, mut all: Query<(&Far, &Aabb, &mut VisibilityRange)>) {
+    for (far, aabb, mut r) in &mut all { *r = range(far.0, aabb, *quality); }
+}
+
+/// Full models of trees around the player, pictures of trees further off
+fn groves(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, models: Res<TreeModels>, look: Res<Look>, mut all: Query<(&mut GroveHere, &Transform, &mut Visibility)>) {
+    if !eye.is_changed() && !quality.is_changed() { return; }
+    let v = quality.0.values();
+    let fine = v.trees * 0.35;
+    for (mut g, at, mut seen) in &mut all {
+        let d = g.centre.xz().distance(eye.0.xz()) - GROVE * 0.7;
+        if g.near.is_empty() && d < v.trees {
+            let near = g.trees.iter().flat_map(|t| [0, 1].map(|lod| {
+                commands.spawn((Mesh3d(models.0[lod][t.kind].clone()), models.1[lod][t.kind], MeshMaterial3d(look.leaf.clone()), MeshTag::new(t.tint),
+                    if lod == 0 { VisibilityRange::abrupt(0.0, fine) } else { VisibilityRange::abrupt(fine, 5000.0) },
+                    Transform { translation: at.translation + Vec3::new(t.at[0], 0.0, t.at[1]), rotation: Quat::from_rotation_y(t.turn), scale: t.scale })).id()
+            })).collect();
+            g.near = near;
+            *seen = Visibility::Hidden;
+        } else if !g.near.is_empty() && d > v.trees + 25.0 {
+            for e in g.near.drain(..) { commands.entity(e).despawn(); }
+            *seen = Visibility::Inherited;
+        }
+    }
+}
+
+/// Balconies, pipes and air conditioners: opened only near the player
+fn dress(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, look: Res<Look>, mut dress: ResMut<Dress>, mut meshes: ResMut<Assets<Mesh>>) {
+    let far = quality.0.values().dress;
+    let Dress { list, tasks } = &mut *dress;
+    for (i, c) in list.iter_mut().enumerate() {
+        let d = c.centre.xz().distance(eye.0.xz()) - c.r;
+        if !c.asked && d < far && tasks.len() < 6 {
+            c.asked = true;
+            let name = c.name.clone();
+            tasks.push((i, AsyncComputeTaskPool::get().spawn(async move { Parts::<()>::open_plain(&name).mesh(0) })));
+        } else if d > far + 60.0 && let Some(e) = c.here.take() { commands.entity(e).despawn(); c.asked = false; }
+    }
+    tasks.retain_mut(|(i, t)| {
+        let Some((mesh, aabb)) = block_on(poll_once(t)) else { return true };
+        let c = &mut list[*i];
+        c.here = Some(commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.walls.clone()), Transform::from_translation(c.tile), NotShadowCaster)).id());
+        false
+    });
+}

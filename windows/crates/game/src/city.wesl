@@ -1,0 +1,182 @@
+// Walls, ground and trees of the city, after look.js and trees.js of the browser game.
+import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
+import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
+import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_functions::get_tag;
+
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
+
+struct Look {
+    mean: array<vec4<f32>, 8>, // average colour of each surface
+    sun: vec4<f32>,            // colour times strength
+    sun_dir: vec4<f32>,
+    far: vec4<f32>,            // metres: relief of walls, relief of the ground, rooms behind windows
+};
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> look: Look;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var surf_c: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var surf_n: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var wall_c: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var wall_n: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var noise_t: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var smp: sampler;
+
+fn metres(l: i32) -> f32 { var m = array<f32, 8>(5.0, 2.2, 2.4, 4.4, 3.0, 2.0, 2.0, 3.0); return m[l]; }
+fn h21(q: vec2<f32>) -> f32 { var p = fract(q * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+fn noi(p: vec2<f32>, d: vec4<f32>, k: vec2<f32>) -> f32 { return textureSampleGrad(noise_t, smp, p * k, d.xy * k, d.zw * k).r; }
+
+// Colour relative to the average; a second, turned copy hides the repeats. d: how p changes from pixel to pixel
+fn surf_colour(l: i32, p: vec2<f32>, d: vec4<f32>, far: f32) -> vec3<f32> {
+    let m = 1.0 / metres(l);
+    var c = textureSampleGrad(surf_c, smp, p * m, l, d.xy * m, d.zw * m).rgb;
+    if far < 1.0 && l != 1 && l != 6 && l != 7 {
+        let k = smoothstep(0.42, 0.58, noi(p, d, vec2(0.031))) * 0.8;
+        let r = mat2x2<f32>(0.8, 0.6, -0.6, 0.8) * (0.43 * m);
+        c = mix(c, textureSampleGrad(surf_c, smp, r * p + 0.37, l, r * d.xy, r * d.zw).rgb, k);
+    }
+    return c / look.mean[l].rgb;
+}
+fn surf_relief(l: i32, p: vec2<f32>, d: vec4<f32>) -> vec3<f32> { let m = 1.0 / metres(l); return textureSampleGrad(surf_n, smp, p * m, l, d.xy * m, d.zw * m).xyz; }
+
+struct Skin { colour: vec3<f32>, glow: vec3<f32>, normal: vec3<f32>, rough: f32 };
+
+// uv: bays / 4, floors / 4. lay: facade layer; 20 and more are plain surfaces (20 + surface)
+@if(WALLS)
+fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32) -> Skin {
+    let dx = dpdx(w); let dy = dpdy(w); let ux = dpdx(uv); let uy = dpdy(uv);
+    let flat_ = abs(n.y) > 0.35;
+    let t = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
+    var fx = vec4(1.0, 1.0, 1.0, 0.0); var fnr = vec4(0.5, 0.5, 0.88, 0.5);
+    var sl = 5; var sp: vec2<f32>; var d: vec4<f32>;
+    let down = normalize(n.xz + vec2(1e-4));
+    if flat_ {
+        sl = select(7, lay - 20, lay > 19);
+        if abs(n.y) > 0.97 { sp = w.xz; d = vec4(dx.xz, dy.xz); }
+        else { let a = vec2(down.y, -down.x); sp = vec2(dot(w.xz, a), dot(w.xz, down)); d = vec4(dot(dx.xz, a), dot(dx.xz, down), dot(dy.xz, a), dot(dy.xz, down)); }
+    } else {
+        sp = vec2(dot(w, t), -w.y); d = vec4(dot(dx, t), -dx.y, dot(dy, t), -dy.y);
+        if lay > 19 { sl = lay - 20; } else {
+            fx = textureSampleGrad(wall_c, smp, uv, lay, ux, uy);
+            fnr = textureSampleGrad(wall_n, smp, uv, lay, ux, uy);
+            if lay == 2 || lay == 5 || lay == 11 { sl = 4; }
+        }
+    }
+    sl = clamp(sl, 0, 7);
+    let glass = fx.a;
+    let near = 1.0 - smoothstep(look.far.x * 0.3, look.far.x, dist);
+    var o: Skin;
+    let sf = surf_colour(sl, sp + floor(uv.x * 0.25) * 1.7, d, 1.0 - near);
+    let mac = noi(sp, d, vec2(0.021, 0.013)); let strk = noi(sp, d, vec2(0.33, 0.021));
+    var wall = tint * fx.rgb * mix(vec3(1.0), sf, select(1.0, 0.5, lay == 7 || lay == 9));
+    if !flat_ {
+        wall *= (0.80 + mac * 0.4) * mix(1.0, 0.82 + strk * 0.36, 0.7);
+        wall = mix(wall, wall * vec3(0.62, 0.55, 0.46), smoothstep(1.3 + strk * 1.4, 0.0, w.y) * 0.75);
+    } else { wall *= 0.72 + mac * 0.56; }
+    o.colour = mix(wall, vec3(0.018, 0.022, 0.026), glass);
+    if glass > 0.3 && dist < look.far.z { // rooms behind the glass
+        let cell = uv * 4.0; let id = floor(cell); let f = fract(cell);
+        let rd = normalize(w - view.world_position); let r = vec3(dot(rd, t), rd.y, max(0.05, -dot(rd, n)));
+        let rr = h21(id + f32(lay) * 7.0); let r2 = fract(rr * 57.3);
+        let inv = 1.0 / (r + vec3(1e-4));
+        let tx = (select(0.0, 1.0, r.x > 0.0) - f.x) * 3.2 * inv.x; let ty = (select(0.0, 1.0, r.y > 0.0) - f.y) * 3.1 * inv.y; let tz = 3.6 * inv.z;
+        let tt = min(min(tx, ty), tz); let hit = vec3(f * vec2(3.2, 3.1), 0.0) + r * tt;
+        var room = mix(vec3(0.55, 0.5, 0.42), vec3(0.42, 0.5, 0.5), r2) * select(1.0, 0.8, tt == tz);
+        if tt == ty { room = select(vec3(0.3, 0.22, 0.15), vec3(0.62), r.y > 0.0); }
+        room *= exp(-hit.z * 0.55) * 0.55 + 0.06;
+        if h21(floor(hit.xy * 1.6) + id) > 0.55 && hit.y < 1.3 && hit.z > 1.6 { room = mix(room, vec3(0.05), 0.8); }
+        if lay != 4 && lay != 8 && rr > 0.42 && abs(f.x - 0.5) * (1.0 + r2) > mix(0.12, 0.5, r2) {
+            room = select(vec3(0.72, 0.69, 0.62), vec3(0.55, 0.42, 0.34), r2 > 0.8) * (0.75 + 0.25 * sin(f.x * 90.0)) * 0.5;
+        }
+        o.glow = room * 0.075 * look.sun.rgb * glass;
+    }
+    var wn = n; var rough = 0.88;
+    if near > 0.0 {
+        let s = surf_relief(sl, sp, d); rough = mix(rough, s.z, near);
+        let b = (s.xy * 2.0 - 1.0) * near * (1.0 - glass);
+        if flat_ {
+            let q = select(down, vec2(0.0, 1.0), abs(n.y) > 0.97);
+            wn = normalize(n + vec3(q.y, 0.0, -q.x) * b.x - vec3(q.x, 0.0, q.y) * b.y);
+        } else {
+            var a = (fnr.xy * 2.0 - 1.0) * near * (1.0 - glass * 0.6);
+            if glass > 0.5 { let pane = floor(uv * vec2(8.0, 4.0)); a += (vec2(h21(pane), h21(pane + 9.0)) - 0.5) * 0.035; }
+            wn = normalize(n + t * (a.x + b.x * 0.6) + vec3(0.0, a.y + b.y * 0.6, 0.0));
+        }
+    }
+    o.normal = wn; o.rough = mix(rough, 0.06, glass);
+    return o;
+}
+
+// uv: place across the road 0..1, number of lanes. l: surface
+@if(GROUND || BARE)
+fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32, bare: bool) -> Skin {
+    let dx = dpdx(w); let dy = dpdy(w); var l = clamp(layer, 0, 7);
+    var p = w.xz; var d = vec4(dx.xz, dy.xz);
+    if abs(n.y) < 0.5 { p = vec2(w.x + w.z, w.y); d = vec4(dx.x + dx.z, dx.y, dy.x + dy.z, dy.y); }
+    let far = smoothstep(150.0, 500.0, dist);
+    var o: Skin; o.colour = tint;
+    var c = surf_colour(l, p, d, far);
+    let n1 = noi(p, d, vec2(0.037)); let n2 = noi(p, d, vec2(0.0061));
+    if bare { // open ground between the drawn areas: soil with grass in patches
+        let gm = smoothstep(0.47, 0.60, noi(p, d, vec2(0.021)) * 0.7 + noi(p, d, vec2(0.11)) * 0.3);
+        if gm > 0.01 { c = mix(c, surf_colour(2, p, d, far), gm); o.colour = mix(o.colour, vec3(0.135, 0.155, 0.058), gm * 0.85); if gm > 0.5 { l = 2; } }
+    }
+    c = mix(c, vec3(1.0), far * 0.7);
+    o.colour *= c * (0.62 + n1 * 0.38 + n2 * 0.38);
+    o.rough = 0.92;
+    if l == 0 && uv.y > 0.5 { // wheel tracks, oil between them, dust at the edges
+        let x = fract(uv.x * uv.y); let tr = exp(-pow((abs(x - 0.5) - 0.26) * 11.0, 2.0));
+        let oil = exp(-pow((x - 0.5) * 9.0, 2.0)) * smoothstep(0.45, 0.7, noi(p, d, vec2(0.09)));
+        let ed = min(uv.x, 1.0 - uv.x) * uv.y;
+        o.colour *= 1.0 - tr * 0.13 - oil * 0.28;
+        o.colour = mix(o.colour, vec3(0.24, 0.2, 0.15), smoothstep(0.22, 0.0, ed) * 0.7 * n1);
+        o.rough -= tr * 0.12 + oil * 0.2;
+    }
+    if l == 2 { o.colour = mix(o.colour, o.colour * vec3(1.45, 1.12, 0.75), smoothstep(0.5, 0.72, noi(p, d, vec2(0.017))) * 0.7); }
+    o.normal = n;
+    let near = 1.0 - smoothstep(look.far.y * 0.3, look.far.y, dist);
+    if near > 0.0 {
+        let s = surf_relief(l, p, d); let b = (s.xy * 2.0 - 1.0) * near;
+        if n.y > 0.5 { o.normal = normalize(n + vec3(b.x, 0.0, -b.y)); }
+        o.rough = mix(o.rough, o.rough * s.z / 0.88, 0.8 * near);
+    }
+    return o;
+}
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+@if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(in.position, in.visibility_range_dither);
+    var pbr = pbr_input_from_standard_material(in, is_front);
+    let w = in.world_position.xyz; let dist = distance(w, view.world_position);
+    var n = normalize(in.world_normal);
+@if(LEAF) {
+    // small pictures of leaves lose their edges: the further away, the more of them counts
+    let tx = in.uv * look.far.w; let dx = dpdx(tx); let dy = dpdy(tx);
+    let lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+    pbr.material.base_color.a *= 1.0 + max(0.0, lod) * 0.22;
+    pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
+    let tag = get_tag(in.instance_index);
+    if tag != 0u { pbr.material.base_color = vec4(pbr.material.base_color.rgb * unpack4x8unorm(tag).rgb * 1.3, 1.0); }
+    pbr.N = n; pbr.world_normal = n;
+    let eye = normalize(view.world_position - w);
+    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.05, 1.1, 0.55) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.11 + 0.02), 1.0);
+}
+@if(!LEAF) {
+    if !is_front { n = -n; }
+    var o: Skin;
+@if(WALLS)
+    o = walls(in.uv, i32(in.color.a * 255.0 + 0.5), in.color.rgb, w, n, dist);
+@if(GROUND)
+    o = ground(in.uv, i32(in.color.a * 255.0 + 0.5), in.color.rgb, w, n, dist, false);
+@if(BARE)
+    o = ground(vec2(0.0), 3, pbr.material.base_color.rgb, w, n, dist, true);
+    pbr.material.base_color = vec4(o.colour, 1.0);
+    pbr.material.perceptual_roughness = clamp(o.rough, 0.05, 1.0);
+    pbr.material.emissive = vec4(o.glow, 1.0);
+    pbr.N = o.normal; pbr.world_normal = n;
+}
+    var out: FragmentOutput;
+    out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
+    return out;
+}

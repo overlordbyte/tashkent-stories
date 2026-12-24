@@ -1,5 +1,10 @@
-# Modellar va xarita
+# Windows versiyasining oʻz fayllari
 
-Bu yerga nusxa qoʻyilmaydi: mashinalar, odamlar va shahar maʼlumoti repoda bor (`public/city/`), Windows versiyasi oʻshalardan foydalanadi. Bu papkaga faqat Windows versiyasining oʻziga kerak fayllar tushadi (ikonka, shriftlar, shaderlar).
+| Fayl | Nima |
+|---|---|
+| `city.pak` | Shahar, mashina va teksturalar, bitta faylda. Repoda yoʻq: `node windows/tools/pack.mjs` yaratadi |
+| `GolosText.ttf` | Shrift, SIL OFL 1.1, matni `GolosText-OFL.txt` |
+| `plates.jpg` | Raqam belgisi va harflari, brauzerdagi `traffic/plates.js` chizgan |
+| `icon.ico` | Dastur belgisi |
 
-Repo ochiq: har bir yangi modelning litsenziyasi `CREDITS.md` ga yozilishi kerak.
+Mashinalar va xaritaning asli `public/city/` da. Repo ochiq: har bir yangi modelning litsenziyasi `CREDITS.md` ga yozilishi kerak.

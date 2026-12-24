@@ -1,33 +1,43 @@
 # GTA in Taşkent: Windows versiyasi
 
-**Holati: papkalar tayyor, birinchi sinov (bitta tuman, bitta mashina, lokal tarmoq) yozilyapti.** Brauzerdagi oʻyin bu papkadan foydalanmaydi.
+Brauzersiz oʻyin: bitta `GTA-in-Tashkent.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
-Maqsad: brauzersiz, kompyuterga oʻrnatiladigan oʻyin. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi.
+**Holati: birinchi sinov.** Shahar markazi (6 × 6 km), bitta mashina (Cobalt), haydash, lokal tarmoqda 16 kishigacha. Piyodalar, koʻcha harakati, missiyalar, politsiya, qurol va metro hali yoʻq.
+
+## Oʻynash
+Oxirgi versiya: [Releases](https://github.com/overlordbyte/toshkent-game/releases). Faylni ochish kifoya.
+- **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
+- **Tugmalar:** W A S D yoki strelkalar, boʻsh joy qoʻl tormozi, C kamera, R yoʻlga qaytish, H signal, F3 tezlik koʻrsatkichi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
+- Sozlamalar `%APPDATA%\GTA in Tashkent` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da.
 
 ## Papkalar
 | Papka | Nima uchun |
 |---|---|
-| `crates/client` | Oʻyinning oʻzi, `toshkent.exe`: grafika, ovoz, boshqaruv |
-| `crates/host` | Oynasiz server, `toshkent-host.exe`: alohida kompyuterda oʻyin ochib qoʻyish uchun |
-| `crates/shared` | Ikkalasiga umumiy: tarmoq xabarlari, haydash fizikasi, qoidalar |
-| `assets` | Faqat Windows versiyasiga kerak fayllar; modellar va xarita `public/city/` dan olinadi |
-| `installer` | `.exe` oʻrnatuvchi |
-
-## Lokal tarmoqda oʻynash (reja)
-1. Bir oʻyinchi "Oʻyin ochish" ni bosadi. Server uning oʻyini ichida ishlaydi, oʻzi ham oʻynaydi.
-2. Doʻstlarda oʻyin roʻyxatda oʻzi chiqadi (kompyuter lokal tarmoqqa UDP orqali eʼlon beradi). Chiqmasa, IP manzil yoziladi.
-3. Internet, akkaunt va baza kerak emas. Pul va missiyalar oʻyin ochgan kompyuterda saqlanadi.
-4. Oʻyin holatini server hal qiladi: oʻyinchilar tugmalarni yuboradi, server natijani qaytaradi.
-
-## Dvijok (taklif)
-Rust va [Bevy](https://bevy.org) 0.20. Oʻyinni yozish boshlanganda qoʻshiladi. Bevy yangi versiyalarida kod oʻzgarishi mumkin, shuning uchun versiya qatʼiy belgilanadi.
-
-## Bosqichlar
-1. Sinov: bitta tuman, bitta mashina, haydash. Tezligi va koʻrinishi brauzerdagi oʻyin bilan solishtiriladi, davom etish shunda hal qilinadi.
-2. Lokal tarmoq: ikki kompyuter bir shaharda.
-3. Butun shahar, piyodalar, koʻcha harakati.
-4. Missiyalar, politsiya, qurol, metro.
-5. Oʻrnatuvchi.
+| `crates/game` | Oʻyinning oʻzi: grafika, ovoz, menyu, boshqaruv, yangilanish. Oʻyin ochgan odamning serveri ham shu faylning ichida |
+| `crates/shared` | Haydash fizikasi, shahar (yer, devorlar, koʻchalar) va tarmoq; oynasiz sinaladi |
+| `assets` | Faqat Windows versiyasiga kerak fayllar va yigʻilgan shahar |
+| `tools` | `pack.mjs` shaharni bitta faylga yigʻadi, `release.sh` yangi versiyani chiqaradi |
 
 ## Yigʻish
-[Rust](https://rustup.rs) oʻrnatilgan boʻlsa, shu papkada `cargo build --release`. Hozircha chiqadigan dasturlar faqat "hali yozilmagan" deb yozadi.
+[Rust](https://rustup.rs) va Node.js kerak. Repo papkasida:
+```
+npm install
+npm install -g playwright && npx playwright install chromium
+node windows/tools/pack.mjs
+cd windows
+cargo build --release
+```
+`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` ga yozadi (48 MB, repoga qoʻyilmaydi). Xarita yoki `game/tiles.js` oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
+
+Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`.
+
+## Yangi versiya chiqarish
+1. `Cargo.toml` da `version` ni oshiring. Tarmoq xabarlari oʻzgargan boʻlsa, `crates/shared/src/net.rs` dagi `MAGIC` ning oxirgi raqamini ham.
+2. `.exe` ni yigʻing, ishga tushirib koʻring, kodni push qiling.
+3. `windows/tools/release.sh toshkent.exe "Nima yangi"`. Fayl GitHubga toʻliq yetib borgandan keyingina versiya koʻrinadi va ochiq oʻyinlar uni taklif qila boshlaydi.
+
+## Ishlashi
+- Rust va [Bevy](https://bevy.org) 0.20.1 (DirectX 12 yoki Vulkan).
+- Har bir oʻyin oʻz mashinasini oʻzi hisoblaydi, shuning uchun boshqaruv tarmoqni kutmaydi. Holat UDP orqali soniyasiga 128 martagacha yuboriladi, oʻyin ochgan kompyuter uni darhol qolganlarga uzatadi; boshqalarning mashinasi oxirgi xabardan hozirgi paytga davom ettiriladi.
+- Shahar tayyor boʻlaklardan orqa fonda yuklanadi, uzoqdagi daraxtlar yassi, soya va mayda bezaklar masofasi sifat darajasiga bogʻliq. Kadr sekinlashsa tasvir oʻlchami oʻzi kichrayadi.
