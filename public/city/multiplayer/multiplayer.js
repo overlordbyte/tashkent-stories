@@ -4,6 +4,10 @@ import { connect, findServer } from './net.js';
 import { createGhosts, MODES } from './ghosts.js';
 import { takeBlow, touch } from './contact.js';
 import { createPanel } from './panel.js';
+import { createOnline } from './online.js';
+import { createPeers } from './peers.js';
+import { createVoice } from './voice.js';
+import { createRide } from './ride.js';
 
 const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4, within = (v, a, b) => Math.min(b, Math.max(a, v || 0));
 
@@ -11,28 +15,39 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const url = clone && (await findServer()); if (!url) return {};
   const names = new Map(), where = new Map(); // id -> name; id -> { x, z, wanted }, for everybody in the city
   let me = null, line = null, placed = false, last = '', lastT = 0;
-  const ghosts = await createGhosts({ THREE, GLTFLoader, clone, game, base });
-  game.others = ghosts.people;
-  const panel = createPanel({ game, base, onSay: (m) => line.send({ t: 'c', m }), onVisit: visit, people: () => [...names].map(([id, name]) => ({ id, name, ...where.get(id), here: where.has(id) })) });
+  const ghosts = await createGhosts({ THREE, GLTFLoader, clone, game, base, mine: () => me?.id });
+  game.others = ghosts.people; const online = createOnline({ self: () => me, line: () => line }); game.online = online;
+  const together = (id) => game.modes?.together?.(id) !== false; // a match is a city of its own: its players and the others do not meet
+  const panel = createPanel({ game, base, onSay: (m) => line.send({ t: 'c', m }), onVisit: visit, people: () => [...names].map(([id, name]) => ({ id, name, ...where.get(id), here: where.has(id) && together(id) })) });
+
+  const peers = createPeers({ online, ice: await fetch(new URL('/api/live', document.baseURI)).then((r) => r.json()).then((d) => d.ice || undefined, () => undefined) });
+  const voice = createVoice({ game, peers, online, together, place: (id) => ghosts.list.get(id) || where.get(id) || null }); game.voiceChat = voice;
+  const ride = createRide({ THREE, game, ghosts, online, names });
+  const lines = setInterval(() => { if (me && game.started) peers.want(voice.wants()); }, 500);
+  const keyed = (e) => { if (e.code === 'KeyN' && !e.repeat && game.started && !/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) { const was = voice.live; voice.toggle().then((on) => { if (on || was) game.say(on ? 'Mikrofon yoqildi' : 'Mikrofon oʻchirildi'); }); }; }; addEventListener('keydown', keyed);
 
   line = connect(url, (d) => {
-    if (d.t === 's') { const now = performance.now(); for (const s of d.l) if (names.has(s[0])) ghosts.receive(s, names.get(s[0]), now); }
+    if (d.t === 's') { const now = performance.now(); for (const s of d.l) if (names.has(s[0]) && together(s[0])) ghosts.receive(s, names.get(s[0]), now); }
     else if (d.t === 'm') { where.clear(); for (const [id, x, z, wanted] of d.l) if (id !== me?.id) where.set(id, { x, z, wanted }); panel.refresh(); }
     else if (d.t === 'hi') { // the same id again: only the line is new, so everybody I see stays where they are
       const same = me?.id === d.id, here = new Map(d.players); me = { id: d.id, name: d.name }; last = '';
       if (same) { for (const id of [...names.keys()]) if (!here.has(id)) { names.delete(id); where.delete(id); ghosts.remove(id); } } else clear();
-      for (const [id, name] of here) names.set(id, name); if (same) panel.refresh(); else panel.online(me.name);
+      for (const [id, name] of here) names.set(id, name); online.hello(d.players, same); if (same) panel.refresh(); else panel.online(me.name);
     }
-    else if (d.t === 'join') { const known = names.has(d.id); names.set(d.id, d.name); if (!known && !d.quiet) panel.note(`${d.name} shaharga kirdi`); panel.refresh(); }
-    else if (d.t === 'left') { const n = names.get(d.id); names.delete(d.id); where.delete(d.id); ghosts.remove(d.id); if (n) panel.note(`${n} chiqib ketdi`); panel.refresh(); }
+    else if (d.t === 'join') { const known = names.has(d.id); names.set(d.id, d.name); online.came(d.id, d.name); if (!known && !d.quiet) panel.note(`${d.name} shaharga kirdi`); panel.refresh(); }
+    else if (d.t === 'left') { const n = names.get(d.id); names.delete(d.id); where.delete(d.id); ghosts.remove(d.id); online.gone(d.id); if (n) panel.note(`${n} chiqib ketdi`); panel.refresh(); }
     else if (d.t === 'c') panel.said(d.id === me?.id ? me.name : names.get(d.id) || '?', d.m, d.id === me?.id);
     else if (d.t === 'shot') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playShot?.(g.person, d); }
     else if (d.t === 'hit') struck(d);
     else if (d.t === 'dent') dented(d);
+    else if (d.t === 'from') online.message(d.id, d.d);
+    else if (d.t === 'tag') online.tagged(d.id, d.v);
+    else if (d.t === 'time') online.clock(d);
+    else if (d.t === 'throw') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playThrow?.(g.person, d); }
     else if (d.t === 'punch') { const g = ghosts.list.get(d.id); if (g?.ok) game.combat?.playPunch?.(g.person); }
     else if (d.t === 'bump') { if (game.started && game.car) takeBlow(game.car, ghosts.list.get(d.id)?.car, d); }
     else if (d.t === 'slow') panel.note('Juda tez yozyapsiz, biroz kuting');
-    else if (d.t === 'off') { me = null; clear(); panel.offline(d.full); }
+    else if (d.t === 'off') { me = null; clear(); online.lost(); panel.offline(d.full); }
   });
   function clear() { for (const id of [...ghosts.list.keys()]) ghosts.remove(id); names.clear(); where.clear(); }
 
@@ -42,6 +57,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     const c = game.combat; if (fights || !c?.on || !c.player) return; fights = c; const mine = (e) => e.by === game.hero, punch = c.player.punch;
     c.player.punch = (...a) => { const ok = punch(...a); if (ok) line.send({ t: 'punch' }); return ok; };
     c.on('shot', (e) => mine(e) && line.send({ t: 'shot', weapon: e.weapon, origin: [...e.origin].map(r2), direction: [...e.direction].map(r4), seed: e.seed | 0 }));
+    c.on('throw', (e) => mine(e) && line.send({ t: 'throw', weapon: e.weapon, origin: [...e.origin].map(r2), velocity: [...e.velocity].map(r2), fuse: r2(e.fuse), seed: e.seed | 0 }));
     c.on('hit', (e) => mine(e) && landed(e)); c.on('melee', (e) => mine(e) && landed(e));
   }
   function landed(e) { // all pellets of one shotgun blast travel as one message for each target
@@ -50,13 +66,14 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     else if (e.position) { const m = pellets.get(t); if (m) m.n++; else { t.object.updateMatrixWorld(); pellets.set(t, { t: 'dent', to: t.playerId, weapon: e.weapon, at: t.object.worldToLocal(e.position.clone()).toArray().map(r2), n: 1 }); } }
   }
   function struck(d) {
-    const h = game.hero, w = game.combat?.WEAPONS?.[d.weapon]; if (!h?.alive || h.car || performance.now() < safe) return; const dir = new THREE.Vector3(...d.dir), y = { head: 1.65, torso: 1.2 }[d.region] ?? 0.6, weak = w?.melee && h.health < 45 && Math.random() < 0.45;
+    const h = game.hero, w = game.combat?.WEAPONS?.[d.weapon]; if (!h?.alive || h.car || performance.now() < safe || game.modes?.allowed?.(d.id, me?.id) === false) return; const dir = new THREE.Vector3(...d.dir), y = { head: 1.65, torso: 1.2 }[d.region] ?? 0.6, weak = w?.melee && h.health < 45 && Math.random() < 0.45;
     h.hit({ impulse: dir.clone().multiplyScalar(weak ? 185 : PUSH[d.weapon] ?? w?.push ?? 40), point: h.position.clone().add(new THREE.Vector3(0, y, 0)), damage: d.damage });
     if (h.alive && !w?.melee && h.mode === 'move' && h.health < 22) h.knockDown(dir.multiplyScalar(1.2));
-    if (!h.alive) panel.note(`${names.get(d.id) || 'Kimdir'} sizni yiqitdi`);
+    game.modes?.hurt?.({ by: d.id, weapon: d.weapon, region: d.region, damage: d.damage, killed: !h.alive });
+    if (!h.alive && !game.modes?.match) panel.note(`${names.get(d.id) || 'Kimdir'} sizni yiqitdi`);
   }
   function dented(d) { // on my own car, wherever it stands
-    const c = game.car, w = game.combat?.WEAPONS?.[d.weapon]; if (!c?.object || performance.now() < safe) return; c.object.updateMatrixWorld(); const point = c.object.localToWorld(new THREE.Vector3(...d.at));
+    const c = game.car, w = game.combat?.WEAPONS?.[d.weapon]; if (!c?.object || performance.now() < safe || game.modes?.allowed?.(d.id, me?.id) === false) return; c.object.updateMatrixWorld(); const point = c.object.localToWorld(new THREE.Vector3(...d.at));
     if (w?.melee) c.damage?.(0.05); else for (let i = 0; i < d.n; i++) if (c.shot) c.shot({ point, joules: w?.joules || 500 }); else c.damage?.(0.04);
   }
 
@@ -68,12 +85,12 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
       p: [r2(p.x), r2(p.y), r2(p.z), r2(Math.atan2(Math.sin((h || c).heading), Math.cos((h || c).heading))), r2(within(h ? h.speed : 0, -50, 50)), h ? Math.max(0, MODES.indexOf(h.mode)) : 3, Math.round(within(h ? h.health : 100, 0, 100)), bits],
       c: v && [/^[a-z][a-z0-9-]{0,19}$/.test(c.object.name) ? c.object.name : 'cobalt', paint(c), r2(c.position.x), r2(c.position.y), r2(c.position.z), r4(q.x), r4(q.y), r4(q.z), r4(q.w), r2(v.x), r2(v.y), r2(v.z), r2(within(c.steer, -1, 1)), Math.round(within(c.health ?? 100, 0, 100)),
         (c.burning ? 1 : 0) | (c.wrecked ? 2 : 0) | (seated && game.keys.horn ? 4 : 0) | (seated && stop ? 8 : 0) | (seated && P?.engineOn !== false ? 16 : 0)],
-      w: Math.round(within(game.police?.wanted, 0, 5)), b: game.combat?.state?.() ?? null,
+      w: Math.round(within(game.police?.wanted, 0, 5)), b: game.combat?.state?.() ?? null, r: ride.seat,
     };
   }
-  const paint = (c) => { if (!c.color) return null; const s = '#' + new THREE.Color(c.color).getHexString(); return /^#[0-9a-f]{6}$/.test(s) ? s : null; };
+  const paint = (c) => { if (typeof c.look === 'string' && /^#[0-9a-f]{6}(\/[0-9a-zA-Z]{1,24})?$/.test(c.look)) return c.look; if (!c.color) return null; const s = '#' + new THREE.Color(c.color).getHexString(); return /^#[0-9a-f]{6}$/.test(s) ? s : null; };
   // Nobody within sight: the others only need my place for their map, once a second.
-  const company = () => { const p = (game.hero || game.car).position; for (const o of where.values()) if (Math.hypot(o.x - p.x, o.z - p.z) < 600) return true; return ghosts.list.size > 0; };
+  const company = () => { const p = (game.hero || game.car).position; const far = game.modes?.match ? 1500 : 600; for (const o of where.values()) if (Math.hypot(o.x - p.x, o.z - p.z) < far) return true; return ghosts.list.size > 0; };
   const ticker = setInterval(() => { // on a timer, so others still see me while my map is open
     if (!me || !game.started || !game.car) return; const s = state(), key = JSON.stringify(s), now = performance.now(); if (now - lastT < (key === last || !company() ? 990 : 0)) return; last = key; lastT = now; line.send({ t: 's', k: Math.round(now), ...s });
   }, 1000 / 15);
@@ -108,7 +125,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     } else if (!at && !apart(list, x0, z0)) at = spots.find(([x, z, h]) => apart(list, x, z) && room(x, z, h)); // crowded: at least not inside each other
     if (!at) return false; put(at[0], at[1], at[2]); return true;
   }
-  function arrive(now) { spread(); const p = game.hero?.position; rest = p ? { t: now, x: p.x, z: p.z, next: now + 250, elders: new Set(where.keys()) } : null; }
+  function arrive(now) { if (game.modes?.match) { safe = 0; rest = null; return; } spread(); const p = game.hero?.position; rest = p ? { t: now, x: p.x, z: p.z, next: now + 250, elders: new Set(where.keys()) } : null; }
   // people who start in the same second do not know about each other yet: once they do, the later one moves again
   function settle(now) {
     const p = game.hero?.position, car = game.car; if (!rest || !p || !car) return; if (now > rest.t + 12000 || !/^(move|seat)$/.test(game.hero.mode) || Math.hypot(p.x - rest.x, p.z - rest.z) > 1.5) { rest = null; return; }
@@ -119,18 +136,18 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   function visit(id) { const p = where.get(id); if (!p) return; if (game.plugins.some((q) => q.canTravel?.() === false)) return game.say('Avval missiyani tugating'); if (game.hero && !game.hero.alive) return; game.travel(p.x, p.z); }
 
   const renamed = () => line.again(); addEventListener('tg-account', renamed);
-  const dots = (g, X, Y, r, label) => { for (const [id, p] of where) { const q = ghosts.list.get(id) || p, x = X(q.x), y = Y(q.z); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = '#7b3fe4'; g.strokeStyle = '#fff'; g.lineWidth = r / 3; g.fill(); g.stroke(); if (label) { g.font = '600 14px "Golos Text", sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(names.get(id) || '', x, y - 13); g.fillStyle = '#4b1fa6'; g.fillText(names.get(id) || '', x, y - 13); } } };
+  const dots = (g, X, Y, r, label) => { for (const [id, p] of where) { if (!together(id)) continue; const q = ghosts.list.get(id) || p, x = X(q.x), y = Y(q.z); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = '#7b3fe4'; g.strokeStyle = '#fff'; g.lineWidth = r / 3; g.fill(); g.stroke(); if (label) { g.font = '600 14px "Golos Text", sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(names.get(id) || '', x, y - 13); g.fillStyle = '#4b1fa6'; g.fillText(names.get(id) || '', x, y - 13); } } };
   return {
     ghosts, get me() { return me; }, names, where, line,
     step(dt) {
-      arms(); if (!placed) { placed = true; const now = performance.now(); safe = now + 5000; arrive(now); } settle(performance.now()); ghosts.step(dt, performance.now()); const car = game.car, hero = game.hero;
+      arms(); if (!placed) { placed = true; const now = performance.now(); safe = now + 5000; arrive(now); } settle(performance.now()); for (const id of [...ghosts.list.keys()]) if (!together(id)) ghosts.remove(id); ghosts.step(dt, performance.now()); voice.step(dt); ride.step(dt); const car = game.car, hero = game.hero;
       for (const g of ghosts.list.values()) {
         if (g.car && car.physics && !rest) { const blow = touch(car, g.car, dt, me?.id < g.id); if (blow) line.send({ t: 'bump', to: g.id, ...blow }); }
         if (hero && hero.mode === 'move' && g.person.mode === 'move') { const dx = hero.position.x - g.person.position.x, dz = hero.position.z - g.person.position.z, d = Math.hypot(dx, dz); if (d < 0.5 && d > 0.01 && Math.abs(hero.position.y - g.person.position.y) < 1.5) { hero.position.x += dx / d * (0.5 - d); hero.position.z += dz / d * (0.5 - d); } }
       }
     },
-    onReset() { placed = false; },
+    onReset() { placed = false; }, onUse: ride.onUse, useHint: ride.useHint, camera: ride.camera,
     drawMini(g, X, Y, k) { dots(g, X, Y, 9 / k); }, drawMap(g, X, Y) { dots(g, X, Y, 7, true); },
-    dispose() { clearInterval(ticker); removeEventListener('tg-account', renamed); line.stop(); ghosts.dispose(); panel.dispose(); },
+    dispose() { clearInterval(ticker); removeEventListener('tg-account', renamed); clearInterval(lines); removeEventListener('keydown', keyed); ride.dispose(); voice.close(); peers.close(); if (game.voiceChat === voice) game.voiceChat = null; line.stop(); online.close(); if (game.online === online) game.online = null; ghosts.dispose(); panel.dispose(); },
   };
 }

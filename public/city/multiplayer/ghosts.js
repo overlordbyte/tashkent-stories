@@ -1,10 +1,11 @@
 // Other players in the city: their person, their car, the name above them.
 // Their own browser decides where they are; here the way between two messages is filled in, a little in the past.
-export const MODES = ['move', 'toCar', 'enter', 'seat', 'exit', 'ragdoll', 'getup', 'sit'];
+export const MODES = ['move', 'toCar', 'enter', 'seat', 'exit', 'ragdoll', 'getup', 'sit', 'ride'];
 const DELAY = 140, GONE = 3500; // ms behind the newest message; ms without a message before somebody disappears
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) {
+/** mine(): my own id, for others who sit in my car */
+export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mine = () => null }) {
   const { scene, city } = game, root = new URL('../', new URL(base, document.baseURI)).href;
   const [{ CARS }, { CarAudio }, { createEffects }, { createCharacter }] = await Promise.all(['car/car.js', 'car/audio.js', 'car/effects.js', 'character/character.js'].map((f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + f)));
   const people = []; // the characters alone, for other plugins
@@ -17,7 +18,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
   const file = (model, i) => { const u = `${root}car/${model}.lod${i}.glb`; if (!files.has(u)) files.set(u, loader.loadAsync(u).then((g) => g.scene, (e) => { console.warn('multiplayer car', e.message); return null; })); return files.get(u); };
   function buildCar(from, cfg, color) {
     const view = new T.Group(), src = from.clone(true), mats = new Map(), wheels = [], S = cfg.spec, own = (m) => { let c = mats.get(m); if (!c) { c = m.clone(); mats.set(m, c);
-      if (m.name === 'glass') Object.assign(c, { transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.6 }); if (m.name === 'paint' && color) c.color.set(color); if (/^(tail|brake|lampsR)/.test(m.name)) { c.emissive = new T.Color('#ff1503'); c.emissiveIntensity = 0; } } return c; };
+      if (m.name === 'glass') Object.assign(c, { transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.6 }); if (m.name === 'paint' && color) c.color.set(color.slice(0, 7)); if (/^(tail|brake|lampsR)/.test(m.name)) { c.emissive = new T.Color('#ff1503'); c.emissiveIntensity = 0; } } return c; };
     src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) { o.material = own(o.material); o.castShadow = !/glass|lens/.test(o.material.name); o.receiveShadow = true; } });
     if (cfg.bike) { // the front fork and wheel turn with the bars
       const part = {}, H = new T.Vector3(...cfg.pivots.steer); for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) { const n = src.getObjectByName(k), g = (part[k] = new T.Group()); if (!n) continue; const at = new T.Vector3(...cfg.pivots[k]); n.removeFromParent(); n.position.sub(at); g.add(n); g.position.copy(at); }
@@ -29,6 +30,8 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     if (front) for (let i = 0; i < 4; i++) { const steer = new T.Group(), spin = new T.Group(), side = i % 2 ? -1 : 1, w = (i > 1 ? rear : front).clone(true); w.rotation.y = side > 0 ? Math.PI : 0; spin.add(w); steer.add(spin); steer.position.set(side * (i > 1 ? S.halfTrackRear || S.halfTrack : S.halfTrack), S.wheel.radius, (i > 1 ? -1 : 1) * S.wheelbase / 2); view.add(steer); wheels.push({ steer, spin, front: i < 2 }); }
     return { view, wheels, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } }; // geometry is shared by all copies
   }
+  /** What the owner changed in the garage: the plugin garage/ draws it on this copy. */
+  function dressed(built, model, color, level) { if (!built || !color || color.length < 8 || !game.garage?.dress) return built; try { const undo = game.garage.dress({ view: built.view, wheels: built.wheels.map((w) => w.spin), model, code: color, level }), free = built.free; built.free = () => { undo?.(); free(); }; } catch (e) { console.warn('multiplayer garage', e); } return built; }
   function createGhostCar(id, model, color) {
     const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, dead = false, burnt = false, puff = 0, audio = null;
     const c = { object, position: object.position, velocity: new T.Vector3(), heading: 0, speed: 0, steer: 0, size: S.size, mass: S.mass, centre: S.bodyCentre || 0, seat: new T.Vector3(...cfg.seat), eye: new T.Vector3(...cfg.eye), wheel: cfg.wheel, health: 100, burning: false, wrecked: false, horn: false, braking: false, engine: false, remote: true, locked: true, onCrash: null, hitT: 0,
@@ -39,7 +42,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     }
     c.step = (dt) => {
       const d = (c.distance = eye.distanceTo(object.position)); let want = LEVELS.length - 1; while (want > 0 && d < LEVELS[want][1] * (want <= level ? 1 : 0.9)) want--;
-      if (!asked[want]) { asked[want] = true; file(CARS[model] ? model : 'cobalt', LEVELS[want][0]).then((g) => { if (g && !dead) { views[want] = buildCar(g, cfg, color); burnt = false; } }); if (want !== 1 && !views[1] && !asked[1]) { asked[1] = true; file(CARS[model] ? model : 'cobalt', 1).then((g) => { if (g && !dead) { views[1] = buildCar(g, cfg, color); burnt = false; } }); } }
+      if (!asked[want]) { asked[want] = true; file(CARS[model] ? model : 'cobalt', LEVELS[want][0]).then((g) => { if (g && !dead) { views[want] = dressed(buildCar(g, cfg, color), model, color, want); burnt = false; } }); if (want !== 1 && !views[1] && !asked[1]) { asked[1] = true; file(CARS[model] ? model : 'cobalt', 1).then((g) => { if (g && !dead) { views[1] = dressed(buildCar(g, cfg, color), model, color, 1); burnt = false; } }); } }
       const show = views[want] ? want : views[1] ? 1 : views.findIndex(Boolean); if (show >= 0 && show !== level) { if (views[level]) object.remove(views[level].view); object.add(views[show].view); level = show; }
       const v = views[level]; if (v) {
         if (v.bars) { v.bars.quaternion.setFromAxisAngle(c.axis, c.steer * S.steerLock); c.standing = clamp(1.6 - Math.abs(c.speed) / 1.5, 0, 1); c.lean = -Math.asin(clamp(tmp.set(1, 0, 0).applyQuaternion(object.quaternion).y, -1, 1)); }
@@ -77,10 +80,10 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
   function remove(id) { const g = list.get(id); if (!g) return; list.delete(id); people.splice(people.indexOf(g.person), 1); g.gone = true; g.person.ready.catch(() => {}).then(() => g.person.dispose()); g.car?.dispose(); scene.remove(g.sign); g.sign.material.map.dispose(); g.sign.material.dispose(); }
   const rename = (id) => remove(id); // comes back with the next message, under the new name
 
-  function receive([id, k, p, c, b], name, now) {
+  function receive([id, k, p, c, b, r], name, now) {
     const g = list.get(id) || add(id, name), last = g.buf.at(-1); if (last && k <= last.k) { if (last.k - k < 5000) return; g.buf.length = 0; g.offset = Infinity; } // a smaller clock: the page was reloaded
     g.heard = now; g.offset = Math.min(g.offset + 0.4, now - k); // follows the quickest messages, so uneven delivery does not show
-    g.hand = b; g.buf.push({ k, p, c }); if (g.buf.length > 24) g.buf.shift(); g.x = p[0]; g.z = p[2];
+    g.hand = b; g.ride = r ?? null; g.buf.push({ k, p, c }); if (g.buf.length > 24) g.buf.shift(); g.x = p[0]; g.z = p[2];
   }
 
   const qa = new T.Quaternion(), qb = new T.Quaternion();
@@ -90,8 +93,8 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
   }
 
   function stepCar(g, s, dt) {
-    const A = s.a.c, B = s.b.c; if (!B) { g.car?.dispose(); g.car = null; return; }
-    if (g.car && (g.car.model !== B[0] || g.car.color !== B[1])) { if (g.person.car === g.car) g.person.car = null; g.car.dispose(); g.car = null; } g.car ??= createGhostCar(g.id, B[0], B[1]);
+    const A = s.a.c, B = s.b.c, lose = () => { const p = g.person; if (p.car === g.car && g.ok) p.revive(p.position.x, p.position.z, p.heading); g.car.dispose(); g.car = null; }; if (!B) { if (g.car) lose(); return; }
+    if (g.car && (g.car.model !== B[0] || g.car.color !== B[1])) lose(); g.car ??= createGhostCar(g.id, B[0], B[1]);
     const c = g.car, from = A && A[0] === B[0] && Math.hypot(A[2] - B[2], A[4] - B[4]) < 40 ? A : B, u = s.u, o = c.object;
     qa.set(from[5], from[6], from[7], from[8]).normalize(); qb.set(B[5], B[6], B[7], B[8]).normalize(); o.quaternion.copy(qa).slerp(qb, u);
     c.velocity.set(lerp(from[9], B[9], u), lerp(from[10], B[10], u), lerp(from[11], B[11], u)); o.position.set(lerp(from[2], B[2], u) + c.velocity.x * s.on, lerp(from[3], B[3], u), lerp(from[4], B[4], u) + c.velocity.z * s.on); o.updateMatrixWorld();
@@ -104,7 +107,18 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     const c = g.person, a = s.a.p, b = s.b.p, u = s.u, mode = MODES[b[5]], alive = !!(b[7] & 1), h = a[3] + wrap(b[3] - a[3]) * u, sp = lerp(a[4], b[4], u); if (!g.ok) return;
     const x = lerp(a[0], b[0], u) + Math.sin(h) * sp * s.on, y = lerp(a[1], b[1], u), z = lerp(a[2], b[2], u) + Math.cos(h) * sp * s.on, set = () => { c.revive(x, z, h); c.position.y = y; };
     if (!c.object.visible) { c.object.visible = true; set(); }
-    c.cars = g.car ? [g.car] : []; const inside = mode === 'seat' || mode === 'enter' || mode === 'toCar'; g.stuck = inside && c.mode !== mode ? g.stuck + dt : 0;
+    if (g.ride || c.riding) {
+      const [owner, n] = g.ride || [], car = owner === undefined ? null : owner === mine() ? game.car : list.get(owner)?.car, r = c.riding, here = r && r.car === car && r.n === n - 1;
+      if (alive && !c.alive) set(); if (r && (!here || (c.car && !game.cars.includes(c.car)))) { if (!g.ride && c.mode === 'ride' && mode === 'exit') c.leave(); else if (!(c.mode === 'exit' && !g.ride)) { if (!c.leave({ now: true })) set(); } }
+      if (g.ride && car && c.alive) {
+        if (c.car && !c.riding) { c.car = null; set(); } g.stuck = c.mode !== mode ? g.stuck + dt : 0;
+        if (!c.riding && c.mode === 'move' && (mode === 'toCar' || mode === 'enter')) c.ride(car, n - 1);
+        if (mode === 'ride' && c.mode !== 'ride' && (!c.riding || g.stuck > 3.2)) c.ride(car, n - 1, { now: true });
+        if (mode === 'exit' && c.mode === 'ride' && !c.leave()) c.leave({ now: true });
+      }
+      if (c.riding) { if (!alive && c.alive) c.hurt(1000, 'torso'); else if (c.alive) c.health = Math.max(1, b[6]); if (g.hand) game.combat?.applyState?.(c, g.hand); c.step(dt, { x: 0, z: 0, gait: 'walk', jump: false }); c.updateDetail(game.camera); return; }
+    }
+    c.cars = g.car ? [g.car] : []; const inside = !g.ride && (mode === 'seat' || mode === 'enter' || mode === 'toCar'); g.stuck = inside && c.mode !== mode ? g.stuck + dt : 0;
     if (alive && !c.alive) set(); if (c.car && c.car !== g.car) { c.car = null; set(); }
     if (g.car && inside && c.alive) { if (c.mode === 'move' && mode !== 'seat') c.enter(g.car); else if (mode === 'seat' && c.mode !== 'seat' && (g.stuck > 3.2 || c.mode === 'move' || !g.car.engine)) { c.car = g.car; c.mode = 'seat'; } }
     else if (mode === 'exit') { if (c.mode === 'seat') c.exit(); }
@@ -122,11 +136,15 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base }) 
     c.updateDetail(game.camera);
   }
 
+  let before = 0;
   function step(dt, now) {
+    if (now - before > 700 && before) for (const g of list.values()) g.heard += now - before; // this page stood still, not the others
+    before = now;
     game.camera.getWorldPosition(eye);
     for (const g of [...list.values()]) {
-      if (now - g.heard > GONE) { remove(g.id); continue; } const s = sample(g, now); stepCar(g, s, dt); stepPerson(g, s, dt);
-      const p = g.person, at = g.car && p.car === g.car ? g.car.position : p.position, d = eye.distanceTo(at), S = g.sign; S.visible = g.ok && d < 130; if (S.visible) { const size = clamp(d * 0.028, 0.16, 2.2); S.position.set(at.x, at.y + (at === p.position ? 2.05 : g.car.size.height + 0.45) + size / 2, at.z); S.scale.set(size * S.userData.ratio, size, 1); S.material.opacity = clamp((130 - d) / 30, 0, 1); }
+      if (now - g.heard > GONE) { remove(g.id); continue; } g.now = sample(g, now); stepCar(g, g.now, dt); }
+    for (const g of list.values()) { stepPerson(g, g.now, dt); // after all cars: some sit in another player's
+      const p = g.person, at = g.car && p.car === g.car ? g.car.position : p.position, up = p.riding ? (p.car?.size?.height || 1.5) + 0.75 + p.riding.n * 0.35 : 2.05, d = eye.distanceTo(at), S = g.sign; S.visible = g.ok && d < 130; if (S.visible) { const size = clamp(d * 0.028, 0.16, 2.2); S.position.set(at.x, at.y + (at === p.position ? up : g.car.size.height + 0.45) + size / 2, at.z); S.scale.set(size * S.userData.ratio, size, 1); S.material.opacity = clamp((130 - d) / 30, 0, 1); }
     }
     const cars = [...list.values()].map((g) => g.car).filter(Boolean).sort((a, b) => a.distance - b.distance); cars.forEach((c, i) => c.listen(i < 2 && c.distance < 80 && (c.engine || c.burning)));
     fx?.update(dt);

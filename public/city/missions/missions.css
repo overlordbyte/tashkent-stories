@@ -14,8 +14,7 @@
 .tg.ms-quiet .tg-hud{visibility:hidden}.tg.ms-quiet .ms-money,.tg.ms-quiet .ms-nav,.tg.ms-quiet .ms-top,.tg.ms-quiet .ms-act,.tg.ms-quiet .ms-sub{visibility:hidden}
 @media(max-width:1500px){.ms-top{top:72px;width:380px}}
 @media(max-width:1180px){.ms-top{top:138px;width:min(420px,calc(100vw - 32px))}}
-.ms-goal{position:relative}.ms .ms-quit{display:none}
-.tg-coarse .ms-quit{position:absolute;top:0;right:0;width:44px;height:44px;padding:0;background:none;border:0;color:#fff;font-size:18px}.tg-coarse .ms-goal.on .ms-quit{display:block}.tg-coarse .ms-goal{padding:8px 40px 10px}
+.tg-coarse .ms-goal{padding:8px 14px 10px}
 .tg-coarse .ms-top{top:8px;left:256px;right:226px;width:auto;min-width:0;max-width:440px;margin:0 auto;transform:none}.tg-coarse .ms-goal p{font-size:15px}.tg-coarse .ms-row{gap:12px;margin-top:4px}.tg-coarse .ms-clock{font-size:19px}.tg-coarse .ms-bar i{width:76px}
 .tg-coarse .ms-nav{left:180px;bottom:auto;top:104px;width:168px;padding:6px 10px}.tg-coarse .ms-nav svg{width:26px;height:26px}.tg-coarse .ms-money{top:auto;bottom:34px;left:50%;transform:translateX(-50%);font-size:16px;white-space:nowrap}
 .tg-coarse .ms-act{bottom:auto;top:208px}.tg-coarse .ms-sub{bottom:60px;font-size:15px;max-width:calc(100vw - 520px)}.tg-coarse .ms-talk p{font-size:18px}.tg-coarse .ms-talk div{top:76%;bottom:24px}.tg-coarse .ms-talk{background:linear-gradient(#081430 0 9%,transparent 9% 76%,#081430 76%)}

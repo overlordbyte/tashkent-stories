@@ -1,6 +1,2 @@
-Weapon models. All CC0 (public domain): free to use, change and share, no credit required; named here with thanks.
-pistol.glb   Service Pistol, Poly Haven, https://polyhaven.com/a/service_pistol (lighter mesh and textures)
-bat.glb      Baseball Bat, Poly Haven, https://polyhaven.com/a/baseball_bat (smaller textures)
-rifle.glb    AKM, OpenGameArt, https://opengameart.org/content/akm , by LonesomeDucky (smaller textures)
-shotgun.glb  Shotgun (Remington 870), OpenGameArt, https://opengameart.org/content/shotgun-1 , by MikeMoon (edges rounded, new materials, wood from Poly Haven "Walnut Veneer", CC0)
-Sounds are made by sounds.js.
+All weapon models (17 *.glb) were drawn for this game in Blender; the sources are in tools/arms/ (kit.py, models.py, build.py). They copy no maker's name or logo.
+Sounds are made by sounds.js. Blood, smoke and fire are drawn by blood.js, throw.js and fx.js.

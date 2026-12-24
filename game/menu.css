@@ -1,0 +1,39 @@
+/* The pause menu (menu.js): the city stays visible, dimmed, behind a strip of tabs and one wide panel. */
+.tg .tg-big{position:absolute;inset:0;z-index:9;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding:clamp(14px,4.5vh,52px) max(16px,5.5vw) clamp(26px,3vh,36px);background:linear-gradient(rgba(5,7,12,.82),rgba(5,7,12,.62) 40%,rgba(5,7,12,.86));font:400 17px/1.45 "Oswald","Golos Text",system-ui,sans-serif;touch-action:pan-y}
+.tg-big header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:clamp(8px,2vh,18px)}
+.tg-big header h2{margin:0;font:700 clamp(22px,3.3vw,44px)/1 "Unbounded",sans-serif;letter-spacing:-.03em;color:#ffc65c}
+.tg-info{margin:0;font-size:20px;font-weight:500;white-space:pre;font-variant-numeric:tabular-nums;color:#fff}
+.tg-tabs{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.tg .tg-tabs button{flex:1 0 auto;min-height:46px;padding:6px 18px 4px;border-radius:0;border-top:4px solid transparent;background:rgba(0,0,0,.62);color:#d5d8de;font:500 19px/1.2 "Oswald","Golos Text",sans-serif;text-align:left}
+.tg .tg-tabs button:hover{background:rgba(40,44,54,.8)}.tg .tg-tabs button[aria-selected=true]{background:#f3f1ea;border-top-color:#ffc65c;color:#11141a}
+.tg .tg-tabs button:focus-visible{outline:0;color:#ffc65c}.tg .tg-tabs button[aria-selected=true]:focus-visible{color:#11141a;box-shadow:inset 0 -3px #ffc65c}
+.tg-panes{position:relative;margin-top:3px;min-height:0;overflow:auto;background:rgba(0,0,0,.55);touch-action:pan-y}
+.tg-pane{padding:clamp(16px,3vh,28px) clamp(16px,2.4vw,32px)}.tg-pane h3{margin:0 0 10px;font:500 22px/1.2 "Oswald","Golos Text",sans-serif;color:#ffc65c}.tg-pane p{margin:0 0 14px;color:#d5d8de;max-width:60ch}
+.tg .tg-pane button{border-radius:2px;background:rgba(255,255,255,.09);color:#fff;font:500 18px/1.2 "Oswald","Golos Text",sans-serif}
+.tg .tg-pane button:hover{background:rgba(255,255,255,.18)}.tg .tg-pane button:focus-visible,.tg #tg-close:focus-visible{outline:2px solid #ffc65c;outline-offset:-2px}.tg .tg-pane button:disabled{color:#8d939e;background:rgba(255,255,255,.05);cursor:default}
+.tg-big footer{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-top:10px}.tg-big footer p{margin:0;font-size:15px;color:#d5d8de}.tg-big footer b{margin:0 5px 0 14px}.tg-big footer b+b{margin-left:0}.tg-big footer b:first-child{margin-left:0}
+.tg #tg-close{margin-left:auto;min-height:42px;padding:0 22px;border-radius:2px;background:#ffc65c;color:#14161c;font:500 18px/1.2 "Oswald","Golos Text",sans-serif}
+.tg-paused .tg-credit{z-index:10}
+/* map */
+#tg-pane-map{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) 280px;padding:0}#tg-pane-map canvas{width:100%;height:100%;min-width:0;min-height:0;display:block;cursor:crosshair;touch-action:none}
+.tg-list{padding:18px 14px;overflow:auto;touch-action:pan-y;background:rgba(5,7,12,.7)}.tg-list h3{padding-left:12px}.tg-list p{padding:12px 12px 0;margin:0;font-size:15px;line-height:1.35}
+#tg-places{display:grid;gap:2px}.tg .tg-pane #tg-places button{min-height:40px;padding:4px 12px;background:none;border-left:3px solid transparent;text-align:left}.tg .tg-pane #tg-places button:hover,.tg .tg-pane #tg-places button:focus-visible{background:rgba(255,198,92,.16);border-left-color:#ffc65c;color:#ffc65c;outline:0}
+/* settings */
+#tg-pane-settings{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:24px 48px;align-items:start}.tg-set{display:grid;gap:2px}
+.tg .tg-pane .tg-row{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:46px;padding:4px 14px;text-align:left}.tg-row b{font-weight:500;color:#ffc65c}.tg-row[data-turn] b::before{content:"‹";margin-right:12px;opacity:.6}.tg-row[data-turn] b::after{content:"›";margin-left:12px;opacity:.6}
+.tg .tg-pane .tg-row:hover,.tg .tg-pane .tg-row:focus-visible{background:#f3f1ea;color:#11141a;outline:0}.tg-row:hover b,.tg-row:focus-visible b{color:#7a4d00}
+.tg .tg-pane #tg-apply{background:#ffc65c;color:#14161c}
+.tg-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px 28px}.tg-help p{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:baseline;margin:0;font-size:16px}.tg-coarse .tg-help,.tg-coarse .tg-big footer p{display:none}
+.tg-set details{margin-top:14px;font:15px/1.45 "Golos Text",sans-serif;color:#d5d8de}.tg-set summary{cursor:pointer;color:#fff;text-decoration:underline;padding:6px 0}.tg-set details p{margin:8px 0;font-size:14px}.tg-set a{color:#ffd998}
+/* missions */
+#tg-pane-missions,#tg-pane-online,#tg-pane-radio{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px 48px;align-items:start}
+.ms-now p{font-size:18px}.ms-now .ms-sum{margin-top:18px;color:#aeb4c0}.ms-now b{color:#ffc65c}
+.ms-line{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:9px 14px;margin-bottom:2px;background:rgba(255,255,255,.06);border-left:4px solid #ffc65c}.ms-line b,.ms-line span{display:block}.ms-line b{font-weight:500;font-size:19px;line-height:1.25}.ms-line span{font-size:15px;color:#b9bec8}.ms-line em{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}.ms-line.ok{border-left-color:#63b35a}.ms-line.ok em{color:#a5df95}.ms-line.shut{border-left-color:#3a3f4a;color:#8d939e}.ms-line.shut span{color:#8d939e}
+/* radio */
+#tg-pane-radio{grid-template-columns:minmax(0,1fr) minmax(0,300px)}.vb-list{display:grid;gap:2px}.tg .tg-pane .vb-row{display:grid;grid-template-columns:110px 1fr;gap:0 14px;align-items:baseline;min-height:54px;padding:8px 14px;text-align:left}.vb-row small{font-size:15px;color:#ffc65c}.vb-row b{font-weight:500;font-size:22px;grid-column:2}.vb-row span{grid-column:2;font-size:15px;color:#b9bec8;overflow:hidden;text-overflow:ellipsis}
+.tg .tg-pane .vb-row[aria-pressed=true]{background:#f3f1ea;color:#11141a}.vb-row[aria-pressed=true] small{color:#7a4d00}.vb-row[aria-pressed=true] span{color:#4a4f59}
+/* phones and small windows */
+@media(max-width:760px){.tg .tg-big{padding:12px 10px 26px}.tg-info{font-size:16px}.tg .tg-tabs button{font-size:17px;padding:4px 13px 2px;min-height:44px}
+#tg-pane-settings,#tg-pane-missions,#tg-pane-online,#tg-pane-radio{grid-template-columns:minmax(0,1fr)}#tg-pane-map{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 38%}#tg-places{grid-template-columns:repeat(2,minmax(0,1fr))}.tg-list{padding:12px 8px}.tg .tg-pane #tg-places button{font-size:16px;padding:4px 8px}.tg-big footer p{display:none}.tg .tg-pane .vb-row{grid-template-columns:78px 1fr}}
+@media(max-height:480px){.tg .tg-big{padding-top:8px;padding-bottom:22px}.tg-big header{margin-bottom:6px}.tg-big header h2{font-size:20px}.tg-info{font-size:16px}.tg .tg-tabs button{min-height:36px;font-size:16px}.tg-big footer{padding-top:5px}.tg .tg-big #tg-close{min-height:34px;font-size:16px}#tg-pane-map{grid-template-columns:minmax(0,1fr) 230px;grid-template-rows:auto}}
+@media(max-height:480px) and (min-width:621px){.tg-coarse .tg-big header{margin-bottom:12px}.tg-coarse .tg-big footer{position:absolute;top:0;right:max(16px,5.5vw)}.tg-coarse .tg-info{margin-right:150px}}

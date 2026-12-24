@@ -16,7 +16,7 @@ export async function create({ THREE: T, game }) {
   const nearest = (p) => { let b = null, s = Infinity; for (const c of city.choyxona || []) { const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < s) { s = d; b = c; } } return b; };
   const set = (p) => { phase = p; t = 0; };
   const clean = () => { panel.classList.remove('on', 'dark'); low.classList.remove('on'); view.classList.remove('tq-grey'); };
-  function died() { if (phase === 'dying' || phase === 'dark') return; low.classList.remove('on'); set('dying'); const p = game.player.position; angle = Math.atan2(camera.position.x - p.x, camera.position.z - p.z); view.classList.add('tq-grey'); }
+  function died() { if (phase === 'dying' || phase === 'dark' || game.plugins?.some((p) => p.onDown?.())) return; /* a match brings its players back itself */ low.classList.remove('on'); set('dying'); const p = game.player.position; angle = Math.atan2(camera.position.x - p.x, camera.position.z - p.z); view.classList.add('tq-grey'); }
   function wake() { // the street around the choyxona is there
     const h = game.hero, s = spot; for (const k in game.keys) game.keys[k] = 0;
     if (!s) { h.revive(h.position.x, h.position.z, h.heading); set('up'); clean(); return; }

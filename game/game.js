@@ -2,6 +2,7 @@
 import { createCity } from './city.js';
 import { createMapNames } from './mapnames.js';
 import { createCar } from './car.js';
+import { createMenu } from './menu.js';
 import { NAME } from './name.js';
 import { QUALITY } from './look.js';
 import { createPost } from './post.js';
@@ -12,6 +13,8 @@ const PLACES = [ // [name, lon, lat]
   ['Hazrati Imom majmuasi', 69.2399, 41.3362], ['Teleminora', 69.2868, 41.3448], ['Navoiy teatri', 69.2716, 41.3085], ['Milliy bogʻ', 69.2245, 41.3065],
   ['Milliy stadion (Bunyodkor)', 69.2145, 41.2815], ['Janubiy vokzal', 69.2262, 41.2612], ['Yunusobod', 69.2885, 41.3655], ['Olimpiya stadioni', 69.4255, 41.3200],
 ];
+const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = { menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'), left: icon('<path d="M15 5l-7 7 7 7"/>'), right: icon('<path d="M9 5l7 7-7 7"/>'), gas: icon('<path d="M6 14l6-6 6 6M6 19l6-6 6 6"/>'), brake: icon('<rect x="4" y="8" width="16" height="9" rx="2"/><path d="M8 8v9M12 8v9M16 8v9"/>'), run: icon('<circle cx="15" cy="4.5" r="1.6"/><path d="M8 9l4-2 3 3 3 1M12 7l-2 6 4 3v5M10 13l-2 4H4"/>'), jump: icon('<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>') };
 const HTML = `
 <canvas class="tg-view" tabindex="0" aria-label="Toshkentning 3D xaritasi"></canvas>
 <div class="tg-hud" hidden>
@@ -21,13 +24,15 @@ const HTML = `
   <div class="tg-life" id="tg-life"><span>Sogʻliq</span><i id="tg-hp"></i><span>Kuch</span><i id="tg-st"></i><span class="tg-c">Mashina</span><i class="tg-c" id="tg-cp"></i></div>
   <div class="tg-mid"><p id="tg-msg" role="status"></p><button id="tg-use" hidden></button></div>
   <div class="tg-speed"><b id="tg-kmh">0</b><span>km/soat</span></div>
-  <div class="tg-tools"><button id="tg-more" aria-expanded="false">Menyu</button><h2>Pauza</h2><button id="tg-map">Xarita</button><button id="tg-time">Vaqtni oʻtkazish</button><button id="tg-cam">Kamera</button><button id="tg-fix">Yoʻlga qaytish</button><button id="tg-mute">Ovoz yoniq</button><button id="tg-q"></button></div>
+  <button id="tg-more" aria-label="Menyu">${ICON.menu}</button>
   <p class="tg-keys"></p><div class="tg-land" aria-hidden="true"><b>Toshkent</b><span></span></div>
-  <div class="tg-foot"><div id="tg-stick"><i></i></div><div><button data-k="run">Yugurish</button><button data-k="hand">Sakrash</button></div></div>
-  <div class="tg-touch"><div><button data-k="left" aria-label="Chapga">◀</button><button data-k="right" aria-label="Oʻngga">▶</button></div><div><button data-k="down" aria-label="Tormoz">Tormoz</button><button data-k="up" aria-label="Gaz">Gaz</button></div></div>
+  <div class="tg-foot"><div id="tg-stick"><i></i></div><div><button data-k="run" aria-label="Yugurish">${ICON.run}</button><button data-k="hand" aria-label="Sakrash">${ICON.jump}</button></div></div>
+  <div class="tg-touch"><div><button data-k="left" aria-label="Chapga">${ICON.left}</button><button data-k="right" aria-label="Oʻngga">${ICON.right}</button></div><div><button data-k="down" aria-label="Tormoz">${ICON.brake}</button><button data-k="up" aria-label="Gaz">${ICON.gas}</button></div></div>
 </div>
 <div class="tg-start"><h1>${NAME}</h1><p>Butun Toshkent sizniki. Koʻchasi haqiqiy, qoidasi oʻzingizniki.</p><button id="tg-go" disabled><i></i><span>Shahar yuklanmoqda</span></button><p id="tg-err" role="alert"></p></div>
-<div class="tg-big" hidden role="dialog" aria-label="Shahar xaritasi"><canvas></canvas><div class="tg-list"><h2>Qayerga boramiz?</h2><div id="tg-places"></div><p>Xaritaning istalgan joyini bossangiz, mashina oʻsha yerga oʻtadi.</p></div><button id="tg-close">Yopish</button></div>
+<div class="tg-big" hidden role="dialog" aria-modal="true" aria-label="Menyu">
+  <header><h2>${NAME}</h2><p class="tg-info"></p></header><div class="tg-tabs" role="tablist"></div><div class="tg-panes"></div>
+  <footer><p><b>Q</b><b>E</b> boʻlimlar <b>↑</b><b>↓</b> tanlash <b>Esc</b> oʻyinga qaytish</p><button id="tg-close">Davom etish</button></footer></div>
 <div class="tg-credit">Xarita: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari, Overture Maps <details id="tg-by" hidden><summary>Modellar</summary></details></div>`;
 
 export function startGame({ THREE, root, base = './', GLTFLoader = null, clone = null, makeCar = null }) {
@@ -53,7 +58,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
   const cars = [], parked = [], plugins = [], markers = []; // cars: every car in the city; parked: those the game itself steps
-  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, ti = 0, paused = false, drop = null, keysT = 0, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
+  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
   // The clock of the city, moved on by vibe/vibe.js; missions may set it with setTime('day' | 'evening' | 'night').
   const HOUR = { day: 11, evening: 17.6, night: 21.5 }, clock = { rain: 0, wet: 0, hour: 17.1,
     run(h, now = false) { clock.hour = (clock.hour + h) % 24; clockT += h; if (!now && clockT < 0.006 && Math.abs(clock.wet - city.uni.wet.value) < 0.02) return; clockT = 0; city.setClock(clock.hour, clock.rain, clock.wet, now); const n = city.uni.night.value; ti = n > 0.8 ? 2 : n > 0.2 ? 1 : 0; const l = n > 0.2 || clock.rain > 0.5; if (l !== lampsOn) { lampsOn = l; car?.lights?.(l); } } };
@@ -62,9 +67,9 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
 
   // ---------- city map
   let img, span, names = null; const tiny = matchMedia('(pointer: coarse), (max-width: 620px), (max-height: 480px)');
-  const DARK = { bg: '#171c22', land: '#20262d', park: '#29402f', water: '#27566c', edge: '#0d1014', road: '#8b9198', main: '#c9ced3' }, LIGHT = { bg: '#cdbf9f', land: '#e9e0cc', park: '#a9c08a', water: '#3aa0b0', edge: '#8a7f6b', road: '#fff', main: '#f2b63c' };
+  const DARK = { bg: '#171c22', land: '#20262d', park: '#29402f', water: '#27566c', edge: '#0d1014', road: '#8b9198', main: '#c9ced3' }, BIG = { bg: '#12161b', land: '#232930', park: '#2c4634', water: '#2a6078', edge: '#101317', road: '#7d848c', main: '#b99a5c' };
   const drawMap = (g, X, Y, s, big) => { // X, Y: world -> canvas
-    const m = city.meta, C = big ? LIGHT : DARK, path = (f, close) => { g.beginPath(); for (let i = 0; i < f.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(f[i]), Y(f[i + 1])); if (close) g.closePath(); };
+    const m = city.meta, C = big ? BIG : DARK, path = (f, close) => { g.beginPath(); for (let i = 0; i < f.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(f[i]), Y(f[i + 1])); if (close) g.closePath(); };
     g.fillStyle = C.land; for (const p of m.city) { path(p, 1); g.fill(); }
     g.fillStyle = C.park; for (const p of m.parks) { path(p, 1); g.fill(); }
     g.fillStyle = g.strokeStyle = C.water; for (const p of m.water) { path(p, 1); g.fill(); } g.lineWidth = Math.max(1, 14 * s); for (const p of m.canals) { path(p); g.stroke(); }
@@ -72,26 +77,27 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (big) names?.small(g, X, Y, s, bigC.clientWidth, bigC.clientHeight);
     for (const [w, c, k] of [[26, C.edge, 0], [16, C.road, 1]]) for (const [r, p] of m.roads) { g.strokeStyle = k && r === 6 ? C.main : c; g.lineWidth = Math.max(k ? 0.8 : 1.4, w * s * (r - 2) * 0.55); path(p); g.stroke(); }
   };
-  const bigC = $('.tg-big canvas'), v = { x: 2500, z: 1500, s: 0 };
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['C', 'kamera'], ['R', 'tuzatish'], ['M', 'xarita'], ['Esc', 'menyu']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-5', 'qurol'], ['C', 'kamera'], ['M', 'xarita'], ['Esc', 'menyu']];
+  const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['C', 'kamera'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
     if (!v.s) v.s = Math.min(W / 34500, H / 30500);
-    const g = bigC.getContext('2d'), X = (x) => W / 2 + (x - v.x) * v.s, Y = (z) => H / 2 + (z - v.z) * v.s; g.scale(dpr, dpr); g.fillStyle = '#cdbf9f'; g.fillRect(0, 0, W, H); drawMap(g, X, Y, v.s, 1);
-    const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,250,238,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); names?.book(t, x, y - 5, f, g); }; names?.start();
+    const g = bigC.getContext('2d'), X = (x) => W / 2 + (x - v.x) * v.s, Y = (z) => H / 2 + (z - v.z) * v.s; g.scale(dpr, dpr); g.fillStyle = BIG.bg; g.fillRect(0, 0, W, H); drawMap(g, X, Y, v.s, 1);
+    const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(8,11,16,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); names?.book(t, x, y - 5, f, g); }; names?.start();
     // a label is left out where it would cover another one; the marks of missions come first, then where the player is
     const put = [], room = (t, x, y, f) => { g.font = f; const w = g.measureText(t).width / 2 + 4, r = [x - w, y - 14, x + w, y + 4]; if (put.some((q) => q[0] < r[2] && q[2] > r[0] && q[1] < r[3] && q[3] > r[1])) return false; put.push(r); return true; }, F14 = '600 14px "Golos Text", sans-serif', F13 = '600 13px "Golos Text", sans-serif', zoomed = v.s > 0.045;
     for (const m of markers) { const x = X(m.x), y = Y(m.z); if (m.label) room(m.label, x, y - 14, F14); put.push([x - 10, y - 10, x + 10, y + 10]); } { const p = me().position, x = X(p.x), y = Y(p.z); put.push([x - 11, y - 11, x + 11, y + 11]); }
-    for (const [n, lo, la] of PLACES) { const [x, z] = city.lonLat(lo, la), a = X(x), b = Y(z); g.fillStyle = '#123c8c'; g.beginPath(); g.arc(a, b, 5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); if (zoomed) for (const y of [b - 11, b + 19]) if (room(n, a, y, F13)) { text(n, a, y, F13, '#123c8c'); break; } }
-    for (const d of city.meta.districts) { const x = X(d[1]), y = Y(d[2]); if (room(d[0], x, y, F14)) text(d[0], x, y, F14, '#51482f'); }
+    for (const [n, lo, la] of PLACES) { const [x, z] = city.lonLat(lo, la), a = X(x), b = Y(z); g.fillStyle = '#ffc65c'; g.beginPath(); g.arc(a, b, 5, 0, 7); g.fill(); g.strokeStyle = '#101317'; g.lineWidth = 2; g.stroke(); if (zoomed) for (const y of [b - 11, b + 19]) if (room(n, a, y, F13)) { text(n, a, y, F13, '#ffd998'); break; } }
+    for (const d of city.meta.districts) { const x = X(d[1]), y = Y(d[2]); if (room(d[0], x, y, F14)) text(d[0], x, y, F14, '#aeb6bf'); }
     for (const m of markers) names?.book(m.label || '', X(m.x), Y(m.z) - 8, '600 14px "Golos Text", sans-serif', g);
     for (const p of plugins) p.drawMap?.(g, X, Y);
     names?.big(g, X, Y, v.s, W, H); g.textBaseline = 'alphabetic';
-    for (const m of markers) { spot(g, X(m.x), Y(m.z), 9, m.color || '#f5b83d'); if (m.label) text(m.label, X(m.x), Y(m.z) - 14, '600 14px "Golos Text", sans-serif', '#14213d'); }
+    for (const m of markers) { spot(g, X(m.x), Y(m.z), 9, m.color || '#f5b83d'); if (m.label) text(m.label, X(m.x), Y(m.z) - 14, '600 14px "Golos Text", sans-serif', '#fff'); }
     if (car) { const p = me(); if (p !== car) spot(g, X(car.position.x), Y(car.position.z), 6); arrow(g, X(p.position.x), Y(p.position.z), p.heading, 11); }
   }
   const locked = () => plugins.some((p) => p.locked);
-  const seated = () => !hero || !!hero.car && hero.mode !== 'toCar', driving = () => !hero || (hero.mode === 'seat' && hero.alive), me = () => (seated() ? car : hero);
+  const seated = () => !hero || !!hero.car && hero.mode !== 'toCar' && !hero.riding, driving = () => !hero || (hero.mode === 'seat' && hero.alive), me = () => (seated() ? car : hero);
   function spot(g, x, y, r, c = '#0e8f97') { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.fill(); g.stroke(); }
   function arrow(g, x, y, h, r) { g.save(); g.translate(x, y); g.rotate(Math.PI - h); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.75, r * 0.8); g.lineTo(0, r * 0.4); g.lineTo(-r * 0.75, r * 0.8); g.closePath(); g.fillStyle = '#d8322a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.fill(); g.restore(); }
   function makeMini() { span = { x: -14000, z: -18000, s: 0.075 }; img = document.createElement('canvas'); img.width = 36000 * span.s; img.height = 37000 * span.s; const g = img.getContext('2d'); g.fillStyle = DARK.bg; g.fillRect(0, 0, img.width, img.height); drawMap(g, (x) => (x - span.x) * span.s, (z) => (z - span.z) * span.s, span.s); }
@@ -99,7 +105,11 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const c = $('#tg-mini canvas'), g = c.getContext('2d'), who = me(), k = 2.1, p = who.position; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = DARK.bg; g.fillRect(0, 0, 360, 260);
     g.translate(180, 165); g.rotate(who.heading - Math.PI); g.scale(k, k); g.drawImage(img, -(p.x - span.x) * span.s, -(p.z - span.z) * span.s); if (names) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); names.mini(g, p, who.heading - Math.PI, span.s * k, 360, 260, 180, 165, $('#tg-street').textContent, tiny.matches); g.restore(); } for (const q of plugins) q.drawMini?.(g, (x) => (x - p.x) * span.s, (z) => (z - p.z) * span.s, k); if (who !== car) spot(g, (car.position.x - p.x) * span.s, (car.position.z - p.z) * span.s, 4); for (const m of markers) { let dx = (m.x - p.x) * span.s, dz = (m.z - p.z) * span.s; const l = Math.hypot(dx, dz), q = Math.min(1, 52 / (l || 1)); spot(g, dx * q, dz * q, 5, m.color || '#f5b83d'); } g.setTransform(1, 0, 0, 1, 0, 0); arrow(g, 180, 165, Math.PI, 15);
   }
-  const map = (open) => { if (open) free(); $('.tg-big').hidden = !open; $('.tg-tools').style.visibility = open ? 'hidden' : ''; for (const k in keys) keys[k] = 0; if (open) { const p = me().position; v.s = 0.09; v.x = p.x; v.z = p.z; paintBig(); $('#tg-close').focus(); } else view.focus(); };
+  // ---------- the menu (menu.js): what is not needed while playing. The world stands still behind it, unless other players are close by.
+  const menu = createMenu({ el: $('.tg-big'), on, info: () => { const m = api.missions?.progress?.().money; return [`${String(Math.floor(clock.hour)).padStart(2, '0')}:${String(Math.floor((clock.hour % 1) * 60)).padStart(2, '0')}`, m === undefined ? '' : `${String(m).replace(/\B(?=(\d{3})+$)/g, ' ')} soʻm`].filter(Boolean).join('   '); },
+    onOpen() { for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; free(); root.classList.add('tg-paused'); }, onClose() { root.classList.remove('tg-paused'); view.focus(); grab(); } });
+  const mapTab = menu.tab('map', { title: 'Xarita', order: 10, show() { const p = me().position; v.s = 0.09; v.x = p.x; v.z = p.z; paintBig(); } }), mapList = document.createElement('div');
+  mapTab.button.id = 'tg-map'; mapTab.pane.setAttribute('aria-labelledby', 'tg-map'); bigC.setAttribute('aria-label', 'Shahar xaritasi'); mapList.className = 'tg-list'; mapList.innerHTML = '<h3>Qayerga boramiz?</h3><div id="tg-places"></div><p>Xaritaning istalgan joyini bossangiz, mashina oʻsha yerga oʻtadi.</p>'; mapTab.pane.append(bigC, mapList);
   let drag = null; const ptr = new Map();
   on(bigC, 'pointerdown', (e) => { bigC.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); drag = { x: e.offsetX, y: e.offsetY, m: ptr.size > 1 ? 99 : 0 }; });
   on(bigC, 'pointermove', (e) => { const o = ptr.get(e.pointerId); if (!o) return; const n = [e.offsetX, e.offsetY];
@@ -109,8 +119,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   on(bigC, 'pointerup', up); on(bigC, 'pointercancel', up);
   const zoom = (f, px, py) => { const s = Math.min(1.2, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
   on(bigC, 'wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); paintBig(); }, { passive: false });
-  const go = (x, z) => { if (plugins.some((p) => p.canTravel?.() === false)) return map(false); travel(x, z); }; // asked by the player, a mission may refuse
-  function travel(x, z) { const p = me()?.position; target = { x, z, t: 0, far: !!p && Math.hypot(p.x - x, p.z - z) > 700 }; map(false); }
+  const go = (x, z) => { if (plugins.some((p) => p.canTravel?.() === false)) return menu.close(); travel(x, z); }; // asked by the player, a mission may refuse
+  function travel(x, z, quick = false) { const p = me()?.position; target = { x, z, t: 0, far: !quick && !!p && Math.hypot(p.x - x, p.z - z) > 700 }; menu.close(); }
   function land(force) { // put the car on the closest real street once tiles are there
     if (!city.loaded(target.x, target.z) && !force) return false;
     const big = city.nearestRoad(target.x, target.z, 3), any = city.nearestRoad(target.x, target.z, 1), r = big && (big.dist < 220 || !any) && !target.near ? big : any; if (!r) return false;
@@ -121,19 +131,27 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
 
   // ---------- input
   const KEY = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand' };
-  on(window, 'keydown', (e) => { if (mode !== 'drive' || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) return; if (drop && !e.repeat) drop.t = Math.max(drop.t, DROP * 3); if (e.code === 'Escape') return $('.tg-big').hidden ? pause(!paused) : map(false); if (paused) return; if (e.code === 'KeyM' && !e.repeat) return map($('.tg-big').hidden); if (!$('.tg-big').hidden) return;
+  on(window, 'keydown', (e) => { if (mode !== 'drive' || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) return; if (drop && !e.repeat) drop.t = Math.max(drop.t, DROP * 3); if (e.code === 'Escape') return e.repeat ? undefined : menu.show(); if (e.code === 'KeyM' && !e.repeat) return menu.show('map');
     if (KEY[e.code]) { keys[KEY[e.code]] = 1; e.preventDefault(); } else if (e.code.startsWith('Shift')) keys.run = 1; else if (e.repeat) return; else if (e.code === 'KeyF') use(); else if (e.code === 'KeyH') keys.horn = 1; else if (e.code === 'KeyC') camMode = (camMode + 1) % 3; else if (e.code === 'KeyR') fix(); });
   on(window, 'keyup', (e) => { if (KEY[e.code]) keys[KEY[e.code]] = 0; if (e.code.startsWith('Shift')) keys.run = 0; if (e.code === 'KeyH') keys.horn = 0; }); on(window, 'blur', () => { for (const k in keys) keys[k] = 0; });
   root.querySelectorAll('[data-k]').forEach((b) => { const k = b.dataset.k; on(b, 'pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); keys[k] = 1; }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, t, () => (keys[k] = 0)); on(b, 'contextmenu', (e) => e.preventDefault()); });
   const fix = () => { const p = me().position; target = { x: p.x, z: p.z, t: 0, near: 1 }; };
   const say = (t, s = 3) => { $('#tg-msg').textContent = t; msgT = s; };
   function take(c) { c.taken = true; if (!parked.includes(c)) parked.push(c); car = c; c.camera = cam; c.start?.(); c.audio?.mute?.(quiet); c.lights?.(!!lampsOn); for (const p of plugins) p.onTake?.(c); }
+  const release = (c) => { for (const l of [parked, cars]) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } }, shed = (c) => { release(c); if (c !== car) c.dispose?.(); }; // a mode takes its own car out of the city again; shed also frees its memory
   const closest = () => { let b = null, d = 1e9; for (const c of cars) if (!c.locked) { const e = c.position.distanceTo(hero.position); if (e < d && hero.canEnter(c)) { d = e; b = c; } } return b; };
-  const use = () => { if (!hero || !hero.alive || locked()) return; if (hero.mode === 'seat') { if (!hero.exit()) say('Avval mashinani toʻxtating'); } else { const c = closest(); if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
+  // a plugin may take over F and its button: onUse() -> true when it did something, useHint() -> text, '' for no button, null for the usual one
+  const use = () => { if (!hero || !hero.alive || locked() || plugins.some((p) => p.onUse?.())) return; if (hero.mode === 'seat') { if (!hero.exit()) say('Avval mashinani toʻxtating'); } else { const c = closest(); if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
   on($('#tg-use'), 'click', () => { use(); view.focus(); });
-  on($('#tg-mute'), 'click', () => { if (held) { held = false; car.start?.(); voice?.unlock(); } else quiet = !quiet; car.audio?.mute(quiet); voice?.volume(quiet ? 0 : 0.9); sound(); view.focus(); });
-  const sound = () => { const t = held ? 'Ovozni yoqish' : quiet ? 'Ovoz oʻchiq' : 'Ovoz yoniq', b = $('#tg-mute'); if (b.textContent !== t) b.textContent = t; };
-  $('#tg-q').textContent = 'Sifat: ' + level.name; on($('#tg-q'), 'click', () => { const n = LEVELS[(LEVELS.indexOf(quality) + 1) % LEVELS.length]; try { localStorage.setItem('toshkent-sifat', n); } catch { /* storage is off */ } say(`Sifat: ${QUALITY[n].name}. Sahifani yangilang.`, 5); });
+  const setTab = menu.tab('settings', { title: 'Sozlamalar', order: 50 }), set = document.createElement('div'); set.className = 'tg-set'; setTab.pane.append(set); menu.settings = set;
+  let want_ = quality; const mute = () => { if (held) { held = false; car.start?.(); voice?.unlock(); } else quiet = !quiet; car.audio?.mute(quiet); voice?.volume(quiet ? 0 : 0.9); };
+  menu.row(set, { id: 'tg-mute', label: 'Ovoz', value: () => (held ? 'Bosib yoqing' : quiet ? 'Oʻchiq' : 'Yoniq'), turn: mute });
+  menu.row(set, { id: 'tg-q', label: 'Grafika sifati', value: () => QUALITY[want_].name, turn(by) { want_ = LEVELS[(LEVELS.indexOf(want_) + by + LEVELS.length) % LEVELS.length]; try { localStorage.setItem('toshkent-sifat', want_); } catch { /* storage is off */ } $('#tg-apply').hidden = want_ === quality; } });
+  menu.row(set, { id: 'tg-cam', label: 'Kamera', value: () => ['Oddiy', 'Uzoqdan', 'Yaqindan'][camMode], turn(by) { camMode = (camMode + by + 3) % 3; } });
+  menu.row(set, { id: 'tg-time', label: 'Kun vaqti', value: () => { const h = clock.hour; return h < 5 || h >= 20.5 ? 'Tun' : h < 10 ? 'Ertalab' : h < 16.5 ? 'Kunduzi' : 'Kechqurun'; }, turn(by) { const P = [8, 12.5, 18, 22], h = clock.hour, i = h < 5 || h >= 20.5 ? 3 : h < 10 ? 0 : h < 16.5 ? 1 : 2; clock.hour = P[(i + by + 4) % 4]; clock.run(0, true); } });
+  menu.row(set, { id: 'tg-fix', label: 'Mashinani yoʻlga qaytarish', turn() { fix(); menu.close(); } });
+  { const b = document.createElement('button'), k = document.createElement('div'); b.id = 'tg-apply'; b.type = 'button'; b.hidden = true; b.textContent = 'Yangi sifat uchun sahifani yangilash'; on(b, 'click', () => location.reload()); $('#tg-q').after(b);
+    k.className = 'tg-help'; k.innerHTML = [['Mashinada', KEYS_CAR], ['Piyoda', KEYS_FOOT], ['Har doim', KEYS_ALL]].map(([h, l]) => `<div><h3>${h}</h3><p>${keyRows(l)}</p></div>`).join(''); setTab.pane.append(k); }
   let turn = null; on(view, 'contextmenu', (e) => e.preventDefault());
   on(view, 'pointerdown', (e) => { turn = [e.pointerId, e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
   on(view, 'pointermove', (e) => { if (!turn || turn[0] !== e.pointerId) return; yaw -= (e.clientX - turn[1]) * 0.0055; pitch = Math.min(1.1, Math.max(-0.12, pitch + (e.clientY - turn[2]) * 0.004)); turn = [e.pointerId, e.clientX, e.clientY]; drift = 0; });
@@ -144,16 +162,11 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   // Esc: the pause menu. The browser itself frees the mouse on Esc, so losing the mouse opens the menu as well.
   const grab = () => { if (touch || mode !== 'drive' || document.pointerLockElement === view || !view.requestPointerLock) return; try { view.requestPointerLock()?.catch?.(() => {}); } catch { /* the drag-look still works */ } };
   const free = () => { if (document.pointerLockElement) { let_ = true; document.exitPointerLock(); } }; let let_ = false;
-  const more = (open) => { paused = open; root.classList.toggle('tg-paused', open); $('.tg-tools').classList.toggle('on', open); $('#tg-more').setAttribute('aria-expanded', open); $('#tg-more').textContent = open ? 'Davom etish' : 'Menyu'; if (open) { for (const k in keys) keys[k] = 0; free(); $('#tg-more').focus(); } };
-  const pause = (open) => { more(open); if (!open) { view.focus(); grab(); } };
-  on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === view; root.classList.toggle('tg-lock', l); if (!l && !let_ && mode === 'drive' && $('.tg-big').hidden && !paused) more(true); let_ = false; if (l) turn = null; });
-  on(window, 'resize', () => { if (!$('.tg-big').hidden) paintBig(); });
-  on(view, 'click', grab); on($('#tg-more'), 'click', (e) => { e.stopPropagation(); pause(!paused); }, { capture: true });
-   on($('.tg-tools'), 'click', (e) => { if (e.target.id !== 'tg-more') more(false); }, { capture: true }); // first, so that a field a button opens (chat) can take the focus
-  on($('#tg-map'), 'click', () => map(true)); on($('#tg-mini'), 'click', () => map(true)); on($('#tg-close'), 'click', () => map(false));
-  on($('#tg-time'), 'click', () => { clock.hour += 3; clock.run(0, true); view.focus(); }); on($('#tg-cam'), 'click', () => { camMode = (camMode + 1) % 3; view.focus(); }); on($('#tg-fix'), 'click', () => { fix(); view.focus(); });
+  on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === view; root.classList.toggle('tg-lock', l); if (!l && !let_ && mode === 'drive' && !menu.open) menu.show(); let_ = false; if (l) turn = null; });
+  on(window, 'resize', () => { if (menu.current === 'map') paintBig(); });
+  on(view, 'click', grab); on($('#tg-more'), 'click', () => menu.show()); on($('#tg-mini'), 'click', () => menu.show('map')); on($('#tg-close'), 'click', () => menu.close());
   PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => go(...city.lonLat(lo, la))); $('#tg-places').append(b); });
-  on($('#tg-go'), 'click', () => { mode = 'drive'; fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); });
+  on($('#tg-go'), 'click', () => { mode = 'drive'; set.append($('#tg-by')); fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); });
 
   // ---------- frame
   const inside = (f, x, z) => { let r = false; for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) if (f[i + 1] > z !== f[j + 1] > z && x < ((f[j] - f[i]) * (z - f[i + 1])) / (f[j + 1] - f[i + 1]) + f[i]) r = !r; return r; };
@@ -203,14 +216,15 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     crowd?.step(dt, { center: me().position, camera: cam, cars, hero });
     hurt = Math.max(0, hurt - dt * 0.55); if (msgT > 0 && (msgT -= dt) <= 0) $('#tg-msg').textContent = '';
   }
+  const FIX = touch ? 'Menyu, Sozlamalar: yoʻlga qaytarish' : 'R: yoʻlga qaytarish';
   function status() {
     const sit = seated(), w = (id, v) => $(id).style.setProperty('--v', Math.max(0, v) / 100), hud = $('.tg-hud'), b = $('#tg-use'); w('#tg-cp', car.health ?? 100);
-    if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; $('.tg-keys').innerHTML = (sit ? KEYS_CAR : KEYS_FOOT).map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join(''); keysT = 8; $('.tg-keys').classList.add('on'); }
-    held = !quiet && car.audio?.state === 'blocked'; sound(); if (!hero) { $('#tg-life').hidden = true; return; }
+    if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; keysT = 0.01; if (!taught[sit]) { taught[sit] = 1; $('.tg-keys').innerHTML = keyRows((sit ? KEYS_CAR : KEYS_FOOT).slice(0, 5)); keysT = 8; $('.tg-keys').classList.add('on'); } } // the keys are shown once; later they are in the menu
+    held = !quiet && car.audio?.state === 'blocked'; if (!hero) { $('#tg-life').hidden = true; return; }
     w('#tg-hp', hero.health); w('#tg-st', hero.stamina); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
-    let near; const t = !hero.alive ? '' : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t) b.textContent = t + (touch ? '' : ' (F)');
+    let near, hint = null; for (const p of plugins) hint ??= p.useHint?.() ?? null; const t = !hero.alive ? '' : hint !== null ? hint : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t && b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = (touch ? '' : '<b>F</b>') + t; }
     if (keysT > 0 && !drop && (keysT -= 0.05) <= 0) $('.tg-keys').classList.remove('on');
-    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. Tuzatish: Yoʻlga qaytish' : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. Turgʻazish: Yoʻlga qaytish' : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
+    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. ' + FIX : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. ' + FIX : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
   }
   // The car and the person are separate modules with their own files; without them the map still works with a simple car.
   async function cast() {
@@ -224,7 +238,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     hero.onHurt = ({ amount }) => { hurt = Math.min(1, hurt + amount / 45); }; hero.onStruck = ({ kmh }) => say(`Mashina ${Math.round(kmh)} km/soat tezlikda urdi`);
   }
   // Extra modules (traffic, missions): plugins.json lists files; each exports create(game) -> { step(dt), onTake(car), onReset(), dispose() }
-  const api = { THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, say, travel, setTime, clock, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; } };
+  function steady() { drop = null; root.classList.remove('tg-drop'); } // ends the fall from the sky at once
+  const api = { THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, menu, say, travel, take, release, shed, steady, free: () => free(), grab: () => grab(), setTime, clock, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; } };
   async function extras() {
     const list = await fetch(base + 'plugins.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
     for (const u of list) try { const m = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ new URL(base + u, document.baseURI).href), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
@@ -239,7 +254,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
       if (q === 1 && b.disabled && car && land(true)) { b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (!touch) b.focus(); }
     } else {
       if (target) { city.update(target.x, target.z, 20); target.t += raw; if (!land(target.t > 6000) && target?.t > 12000) target = null; }
-      else { const open = !$('.tg-big').hidden; if (!open && !paused) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
+      else { if (!menu.open || api.others?.length || api.modes?.match) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
       camera(dt); if (drop) fallCam(dt); post.rush(still || !seated() || drop ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
       if (now - roadT > 300) { roadT = now; const p = me().position, r = city.roadAt(p.x, p.z, p.y); if (r && r.dist < r.width + 6) $('#tg-street').textContent = r.name || 'Nomsiz koʻcha'; const d = city.meta.districts.find((q) => q[3].some((f) => inside(f, p.x, p.z))); $('#tg-dist').textContent = d ? d[0] + ' tumani' : 'Shahar chekkasi'; }
       if (!document.hidden) pace.tick(raw);

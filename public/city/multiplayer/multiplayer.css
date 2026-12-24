@@ -1,11 +1,11 @@
 .mp-chat{position:absolute;top:104px;left:16px;width:min(340px,calc(100vw - 32px));font-size:15px}
-.mp-log{max-height:190px;overflow:hidden}.mp-log p{width:fit-content;max-width:100%;margin:0 0 4px;padding:4px 10px;border-radius:8px;background:rgba(12,34,84,.78);overflow-wrap:anywhere;transition:opacity .6s}
-.mp-log b{color:#ffd37a}.mp-log .mp-me{color:#8fe3e8}.mp-log .mp-note{color:#cddcff}.mp-log .mp-old{opacity:0}
+.mp-log{max-height:190px;overflow:hidden}.mp-log p{width:fit-content;max-width:100%;margin:0 0 4px;padding:4px 10px;border-radius:3px;background:rgba(9,13,21,.66);overflow-wrap:anywhere;transition:opacity .6s}
+.mp-log b{color:#ffd37a}.mp-log .mp-me{color:#8fe3e8}.mp-log .mp-note{color:#d5d8de}.mp-log .mp-old{opacity:0}
 .mp-open .mp-log{overflow:auto;pointer-events:auto;touch-action:pan-y}.mp-open .mp-old{opacity:1}
-.mp-form input{width:100%;min-height:44px;padding:0 12px;border:2px solid #f5b83d;border-radius:8px;background:#fff;color:#14213d;font:inherit;font-size:16px;pointer-events:auto;user-select:text;-webkit-user-select:text}
-.mp-list{position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));max-height:70%;overflow:auto;padding:20px;border-radius:12px;background:#0f2f6e;box-shadow:0 12px 40px rgba(0,10,30,.5);pointer-events:auto;touch-action:pan-y}
-.mp-list h2{margin:0 0 8px;font:700 20px/1.2 "Unbounded",sans-serif}.mp-list p{margin:0 0 10px;color:#cddcff}
-.mp-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid rgba(255,255,255,.18)}.mp-row b,.mp-row span{display:block;overflow-wrap:anywhere}.mp-row span{font-size:14px;color:#cddcff}
-.tg .mp-row button{flex:none;background:#f5b83d;color:#14213d}.tg .mp-row button:disabled{background:#33507f;color:#cddcff;cursor:default}
+.mp-form input{width:100%;min-height:44px;padding:0 12px;border:2px solid #ffc65c;border-radius:3px;background:#fff;color:#14213d;font:inherit;font-size:16px;pointer-events:auto;user-select:text;-webkit-user-select:text}
+/* Z: who is here */
+.mp-board{position:absolute;left:26px;top:122px;z-index:4;width:300px;font:400 17px/1.3 "Oswald","Golos Text",sans-serif}.mp-board h3{margin:0 0 2px;padding:6px 12px;background:#ffc65c;color:#14161c;font:500 18px/1.3 "Oswald","Golos Text",sans-serif}.mp-board p{display:flex;gap:10px;margin:0 0 1px;padding:5px 12px;background:rgba(0,0,0,.72)}.mp-board b{flex:1;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-board em{font-style:normal;color:#ffc65c}.mp-board .mp-me{background:rgba(70,58,30,.86)}
+/* the tab in the pause menu */
+.mp-side h3{overflow-wrap:anywhere}.mp-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px 6px 14px;margin-bottom:2px;background:rgba(255,255,255,.06)}.mp-row div{min-width:0}.mp-row b,.mp-row span{display:block;overflow-wrap:anywhere}.mp-row b{font-weight:500;font-size:19px;line-height:1.25}.mp-row span{font-size:15px;color:#b9bec8;white-space:pre-wrap}.tg .tg-pane .mp-row button{flex:none}
 .tg-coarse .mp-chat{top:312px}.tg-coarse .mp-log{max-height:96px}
 @media(prefers-reduced-motion:reduce){.mp-log p{transition:none}}

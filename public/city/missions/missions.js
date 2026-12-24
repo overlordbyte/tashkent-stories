@@ -10,7 +10,7 @@ import { REWARDS } from './rewards.js';
 const KEY = 'toshkent-missiyalar', PINK = '#c2328f', AMBER = '#f5b83d', clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const som = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ' ') + ' soʻm', mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`, meters = (d) => (d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.max(10, Math.round(d / 10) * 10) + ' m');
 const HTML = `<div class="ms-money" id="ms-money"></div>
-<div class="ms-top"><div class="ms-goal" id="ms-goal" hidden><button class="ms-quit" id="ms-quit" aria-label="Missiyani toʻxtatish">✕</button><small id="ms-name"></small><p id="ms-text" role="status"></p><div class="ms-row"><span class="ms-clock" id="ms-clock" hidden></span><span class="ms-count" id="ms-count" hidden></span><span class="ms-bar" id="ms-bar" hidden><span></span><i></i></span></div></div></div>
+<div class="ms-top"><div class="ms-goal" id="ms-goal" hidden><small id="ms-name"></small><p id="ms-text" role="status"></p><div class="ms-row"><span class="ms-clock" id="ms-clock" hidden></span><span class="ms-count" id="ms-count" hidden></span><span class="ms-bar" id="ms-bar" hidden><span></span><i></i></span></div></div></div>
 <div class="ms-nav" id="ms-nav" hidden><svg viewBox="0 0 34 34" fill="none" stroke="#ffd27a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg><div><b></b><span></span></div></div>
 <p class="ms-sub" id="ms-sub" hidden></p><div class="ms-act"><button id="ms-act" hidden></button></div>
 <div class="ms-num" id="ms-num" hidden></div><div class="ms-big" id="ms-big" role="alertdialog" hidden></div><div class="ms-talk" id="ms-talk" role="dialog" hidden><div><b></b><p></p><small></small></div></div><div class="ms-fade" id="ms-fade"></div><div class="ms-flash" id="ms-flash"></div>`;
@@ -65,7 +65,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   // ---------- words
   let talk = null, subT = 0, bark = null;
   const say = (who, text, s = 5) => { $('sub').innerHTML = `<b>${who}:</b> `; $('sub').append(text); $('sub').hidden = false; subT = s; sound.line(); };
-  const act = (label, f) => { if (label !== bark?.label) { const b = $('act'); b.hidden = !label; if (label) b.textContent = label + (game.touch ? '' : ' (E)'); } bark = label ? { label, f } : null; };
+  const act = (label, f) => { if (label !== bark?.label) { const b = $('act'); b.hidden = !label; if (label) b.innerHTML = (game.touch ? '' : '<b>E</b>') + label; } bark = label ? { label, f } : null; };
   function converse(lines, actor, then) { me.locked = true; talk = { lines, i: -1, actor, then, t: 0, cam: 0 }; root.classList.add('ms-quiet'); $('talk').hidden = false; if (actor) actor.facing = hero()?.position; next(); }
   function next() { if (!talk || talk.t < 0.25 && talk.i >= 0) return; talk.i++; talk.t = 0; const l = talk.lines[talk.i]; if (!l) return hush(true); $('talk').querySelector('b').textContent = l[0]; $('talk').querySelector('p').textContent = l[1]; $('talk').querySelector('small').textContent = game.touch ? 'Davom etish uchun bosing' : 'E yoki bosish: davom etish. X: oʻtkazib yuborish.'; sound.line(); }
   function hush(ok) { const t = talk; if (!t) return; talk = null; me.locked = false; root.classList.remove('ms-quiet'); $('talk').hidden = true; if (hero()) hero().lookAt = null; if (t.actor?.c) t.actor.c.lookAt = null; if (ok) t.then?.(); }
@@ -170,15 +170,25 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     } else if (me.next && !big && !talk) { const o = me.next; if (goal && near(o, 14)) guide(null); }
     stepGuide(dt); stepMarks(clock);
   };
+  // ---------- the list in the pause menu
+  const tab = game.menu?.tab('missions', { title: 'Missiyalar', order: 20, show: list });
+  function list() {
+    const now = document.createElement('div'), all = document.createElement('div'), el = (t, c, text) => { const e = document.createElement(t); if (c) e.className = c; if (text) e.textContent = text; return e; }; now.className = 'ms-now'; all.className = 'ms-all'; const done = Object.keys(save.done).length;
+    if (run) { const p = el('p'); p.innerHTML = bold(run.s?.text || ''); const b = el('button', '', 'Missiyani toʻxtatish'); b.type = 'button'; b.onclick = () => { game.menu.close(); quit(); }; now.append(el('h3', '', run.m.title), p, b); }
+    else if (me.next) now.append(el('h3', '', 'Keyingi ish'), el('p', '', `${me.next.m.giver} sizni kutyapti: ${me.next.m.where}. Xaritadagi yoʻlga qarab boring.`)); else now.append(el('h3', '', 'Missiyalar'), el('p', '', 'Hozir yangi topshiriq yoʻq.'));
+    now.append(el('p', 'ms-sum', `Bajarilgan: ${done} / ${MISSIONS.length}`));
+    for (const m of MISSIONS) { const d = save.done[m.id], open = m.needs.every((n) => save.done[n]), r = el('div', 'ms-line' + (d ? ' ok' : open ? '' : ' shut')), t = el('div'); t.append(el('b', '', open || d ? m.title : 'Hali ochilmagan'), el('span', '', open || d ? `${m.giver}, ${m.where}` : 'Avvalgi missiyalarni bajaring')); r.append(t, el('em', '', d ? mmss(d.best) : open ? som(REWARDS[m.id].first) : '')); all.append(r); }
+    tab.pane.replaceChildren(now, all);
+  }
   me.nav = nav; me.fail = (why, wait = 6.5) => { if (run && !run.busy) lose(why, wait); }; // whoever stops a mission shows its own scene first
   me.fine = (n) => { const k = Math.min(save.money, Math.max(0, Math.round(n) || 0)); if (k) { save.money -= k; keep(); money(); } return k; };
   me.canTravel = () => { if (!run) return true; game.say('Missiya vaqtida xaritadan sakrab boʻlmaydi. X: missiyani toʻxtatish.', 4); return false; };
   me.onReset = () => { offT = 9; wayT = 0; if (run?.st?.h !== undefined) run.st.h = game.car.health; if (run?.st?.v) run.st.v.copy(game.car.velocity); };
   const press = () => { if (talk) next(); else if (big) { if (big.buttons.length) shut(big.buttons[0][2]); else shut(); } else if (bark) { const f = bark.f; act(null); f(); } };
-  const quit = () => { if (run && !run.busy) lose('Missiyani toʻxtatdingiz.'); }; $('quit').addEventListener('click', quit);
-  addEventListener('keydown', (e) => { if (game.mode !== 'drive' || e.repeat || root.querySelector('.tg-big:not([hidden])')) return; const k = e.code; if (k === 'KeyE' || (talk && (k === 'Space' || k === 'Enter'))) { e.preventDefault(); if (talk || big || bark) e.stopImmediatePropagation(); /* E also punches in combat */ press(); } else if (k === 'KeyX') { if (talk) { talk.i = talk.lines.length; hush(true); } else if (big) shut(big.buttons[1]?.[2]); else quit(); } }, { signal: ac.signal, capture: true });
+  const quit = () => { if (run && !run.busy) lose('Missiyani toʻxtatdingiz.'); }; 
+  addEventListener('keydown', (e) => { if (game.mode !== 'drive' || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || root.querySelector('.tg-big:not([hidden])')) return; const k = e.code; if (k === 'KeyE' || (talk && (k === 'Space' || k === 'Enter'))) { e.preventDefault(); if (talk || big || bark) e.stopImmediatePropagation(); /* E also punches in combat */ press(); } else if (k === 'KeyX') { if (talk) { talk.i = talk.lines.length; hush(true); } else if (big) shut(big.buttons[1]?.[2]); else quit(); } }, { signal: ac.signal, capture: true });
   $('act').addEventListener('click', () => { press(); root.querySelector('.tg-view')?.focus(); }); $('talk').addEventListener('click', next);
-  me.dispose = () => { gone = true; ac.abort(); for (const p of posts.values()) p.actor?.dispose(); for (const m of [...marks]) m.off(); if (run) { run.people.forEach((a) => a.dispose()); run.cars.forEach(dropCar); } for (const m of leaving) { m.a?.dispose(); if (m.d) dropCar(m.d); } ui.remove(); css.remove(); root.classList.remove('ms-quiet'); sound.dispose(); ringGeo.dispose(); signGeo.dispose(); fade.dispose(); };
+  me.dispose = () => { gone = true; ac.abort(); for (const p of posts.values()) p.actor?.dispose(); for (const m of [...marks]) m.off(); if (run) { run.people.forEach((a) => a.dispose()); run.cars.forEach(dropCar); } for (const m of leaving) { m.a?.dispose(); if (m.d) dropCar(m.d); } tab?.remove(); ui.remove(); css.remove(); root.classList.remove('ms-quiet'); sound.dispose(); ringGeo.dispose(); signGeo.dispose(); fade.dispose(); };
   me.debug = { get run() { return run; }, posts, begin, nav, get way() { return way; }, get talk() { return talk; }, press, win: () => win(), advance, kerb, stand };
   game.missions = me; return me;
 }

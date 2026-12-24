@@ -1,5 +1,6 @@
 import '../game/game.css';
 import '../game/hud.css';
+import '../game/menu.css';
 import { NAME } from '../game/name.js';
 
 export const metadata = { title: NAME, description: 'Toshkent boʻylab onlayn haydash oʻyini' };

@@ -13,9 +13,9 @@ export async function call(path, method = 'GET', data, keepalive = false) {
 }
 
 export function createSync({ onSignedOut }) {
-  let game = null, missions = null, name = null, rev = 0, pending = null, travelTo = null, sent = '', busy = null, soon = 0;
+  let game = null, missions = null, name = null, last = null, rev = 0, pending = null, travelTo = null, sent = '', busy = null, soon = 0;
 
-  const started = () => !!game && document.querySelector('.tg-start')?.hidden === true;
+  const started = () => !!game && game.api.mode !== 'intro';
   const progress = () => (missions ? cleanProgress(missions.progress()) : null);
   const place = () => {
     if (!started() || travelTo) return null;
@@ -23,11 +23,12 @@ export function createSync({ onSignedOut }) {
     return p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: Math.round(p.x), z: Math.round(p.z) } : null;
   };
 
-  /** Keeps whichever progress has earned more. Progress left here by another player is never taken over. */
+  /** Keeps whichever progress has earned more, or bought later when both earned the same. Progress left here by another player is never taken over. */
   function merge(theirs) {
     if (!missions) return;
     const mine = progress(), held = owner.get(), foreign = held !== null && held !== name;
-    if (foreign || (theirs && earned(theirs) >= earned(mine))) missions.restore(theirs ?? emptyProgress());
+    const ahead = earned(theirs) - earned(mine) || (theirs?.garage?.n ?? 0) - (mine?.garage?.n ?? 0);
+    if (foreign || (theirs && ahead >= 0)) missions.restore(theirs ?? emptyProgress());
     owner.set(name);
     pending = null;
   }
@@ -62,7 +63,9 @@ export function createSync({ onSignedOut }) {
   return {
     attach(g) { game = g; tick(); },
     signedIn(player) {
-      name = player.name; rev = player.save.rev; sent = ''; pending = player.save; travelTo = player.save.place;
+      name = player.name; rev = player.save.rev; sent = ''; pending = player.save;
+      if (name !== last) travelTo = player.save.place; // signing in again during play leaves the player where they are
+      last = name;
       if (missions) merge(player.save.missions);
       tick(); save();
     },

@@ -30,6 +30,8 @@ export function createRadio({ base, onShow = () => {} }) {
     get station() { return STATIONS[at]?.name ?? null; }, get playing() { return on && tuned >= 0; }, get index() { return at; }, get element() { return el?.a || null; }, get bus() { return bus; },
     /** next station; past the last one the radio is off */
     turn(by = 1) { const n = STATIONS.length + 1; at = ((at + 1 + by + n) % n) - 1; store(at); if (on) tune(); show(); },
+    /** the station with this number, -1 for silence */
+    pick(i) { if (i !== at) this.turn(i - at); },
     /** every frame: context shared with the car, seated in a car that has a radio, cabin view */
     step(shared, seated, quiet, cabin) {
       if (gone || !open(shared) || ctx.state !== 'running') return;

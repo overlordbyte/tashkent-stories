@@ -30,18 +30,19 @@ Mac yoki Linuxda kerakli sertifikatni `certs/` ga `.pem` qilib qoʻying. Bu fayl
     npm run dev
     npm run live      (ikkinchi terminalda: birga oʻynash)
 
-`.env` boʻlmasa ham oʻyin ochiladi, faqat akkauntsiz.
+Oʻynash uchun akkaunt kerak, yaʼni baza ishlab turishi shart. Bazasiz sinash uchun: `GUESTS=1` (faqat oʻz kompyuteringizda, internetdagi serverda hech qachon).
 
 ## Baza
 - `lib/migrations.js`: jadvallar. Server birinchi soʻrovda ularni oʻzi yaratadi. Oʻzgartirish uchun roʻyxat oxiriga yangisini qoʻshing, eskisini tahrirlamang.
-- `players`: ism va parol (scrypt bilan yashirilgan). `sessions`: kirishlar, 30 kun. `saves`: pul, missiyalar, turgan joy.
-- `app/api/`: `auth/register`, `auth/login`, `auth/logout`, `me`, `save`, `top`, `health`.
+- `players`: ism, parol (scrypt bilan yashirilgan) va tiklash kodining izi. `login_fails`: notoʻgʻri urinishlar, 10 tadan keyin 10 daqiqa kutiladi. `sessions`: kirishlar, 30 kun. `saves`: pul, missiyalar, turgan joy.
+- `app/api/`: `auth/register`, `auth/login`, `auth/logout`, `auth/reset`, `auth/code`, `me`, `save`, `top`, `health`.
 - `app/sync.js`: oʻyin holatini har 15 soniyada va missiya tugaganda saqlaydi.
+- Parol unutilsa: roʻyxatdan oʻtganda bir marta koʻrsatiladigan tiklash kodi bilan yangilanadi (`auth/reset`). Email soʻralmaydi.
 - Bazani koʻrish: `docker compose exec db psql -U toshkent`
 - Zaxira: `docker compose exec -T db pg_dump -U toshkent toshkent > zaxira.sql`
 
 ## Birga oʻynash
-- `live/city.mjs`: birga oʻynash qoidalari. Uni Dockerda `live/server.mjs`, Vercelda `app/api/ws` ishga tushiradi. `live/bus.mjs`: Vercelda bir nechta nusxa ishlasa, ularni PostgreSQL (LISTEN/NOTIFY) orqali bogʻlaydi. Oʻyinchilar joyi, mashinasi va suhbat shu orqali oʻtadi, bazaga hech narsa yozilmaydi. Ism akkauntdan olinadi, akkauntsiz oʻyinchi "Mehmon 123" boʻladi.
+- `live/city.mjs`: birga oʻynash qoidalari. Uni Dockerda `live/server.mjs`, Vercelda `app/api/ws` ishga tushiradi. `live/bus.mjs`: Vercelda bir nechta nusxa ishlasa, ularni PostgreSQL (LISTEN/NOTIFY) orqali bogʻlaydi. Oʻyinchilar joyi, mashinasi va suhbat shu orqali oʻtadi, bazaga hech narsa yozilmaydi. Ism akkauntdan olinadi, akkauntsiz oʻyinchi kiritilmaydi.
 - `public/city/multiplayer/`: oʻyin tomoni. `app/api/live` brauzerga xizmat manzilini aytadi.
 - Bitta kompyuterda sinash: http://localhost:3000 ni ikkita oynada oching.
 - Bir xil Wi-Fi dagi doʻstingiz bilan: u brauzerida `http://KOMPYUTERINGIZ-IP:3000` ni ochadi (Windowsda IP: `ipconfig`). Brandmauer 3000 va 3001 portlarga ruxsat bersin.
@@ -56,7 +57,7 @@ Uchala qism (sayt, baza, birga oʻynash) Vercelda ishlaydi, boshqa server kerak 
 
 Shundan keyin `main` ga har push yangi versiyani chiqaradi.
 
-- Bazasiz ham ochiladi, lekin akkauntsiz, va oʻyinchilar bir-birini har doim ham koʻrmaydi.
+- Baza ulanmaguncha oʻyin boshlanmaydi: kirish oynasi "Server bilan aloqa yoʻq" deb turadi.
 - Bepul tarifda ulanish 5 daqiqada uziladi, shuning uchun brauzer undan oldin yangisiga oʻtadi, oʻyinchi buni sezmaydi.
 - Bepul tarifda oyiga 360 GB-soat xotira bor. Kamida bitta oʻyinchi onlayn turgan har soat 2 GB-soat oladi, yaʼni oyiga taxminan 180 soat.
 - Bepul (Hobby) tarif faqat notijorat loyihalar uchun.

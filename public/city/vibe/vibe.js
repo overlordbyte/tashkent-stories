@@ -53,7 +53,13 @@ export async function create({ THREE: T, game, base }) {
   const tuneable = () => wasSeat && !game.car.bike;
   on(window, 'keydown', (e) => { if (!game.started || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || !tuneable()) return; if (e.code === 'KeyQ') radio.turn(e.shiftKey ? -1 : 1); });
   on(root.querySelector('.tg-view'), 'wheel', (e) => { if (!tuneable() || Math.abs(e.deltaY) < 4 || (sky.spin || 0) > 0) return; e.preventDefault(); sky.spin = 0.35; radio.turn(e.deltaY > 0 ? 1 : -1); }, { passive: false });
-  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Radio'; on(b, 'click', () => (tuneable() ? radio.turn(1) : game.say('Radio mashinada ishlaydi'))); root.querySelector('.tg-tools').append(b);
+  const tab = game.menu?.tab('radio', { title: 'Radio', order: 40, show: stations });
+  function stations() {
+    const p = document.createElement('p'), rows = [...STATIONS.map((q, i) => [i, q.name, q.kind, q.live ? 'jonli doira' : [...new Set(q.songs.map((o) => o[3]))].join(', ')]), [-1, 'Radio oʻchiq', '', '']].map(([i, name, kind, by]) => {
+      const r = document.createElement('button'); r.type = 'button'; r.className = 'vb-row'; r.setAttribute('aria-pressed', radio.index === i); for (const [t, v] of [['small', kind], ['b', name], ['span', by]]) if (v) { const e = document.createElement(t); e.textContent = v; r.append(e); }
+      on(r, 'click', () => { radio.pick(i); for (const q of rows) q.setAttribute('aria-pressed', q === r); }); return r; });
+    p.textContent = tuneable() ? 'Mashinada Q yoki sichqoncha gʻildiragi ham stansiyani almashtiradi.' : 'Radio mashinaga oʻtirganingizda yangraydi.'; const l = document.createElement('div'); l.className = 'vb-list'; l.append(...rows); tab.pane.replaceChildren(l, p);
+  }
 
   const me = {
     credits, radio, sky,
@@ -70,7 +76,7 @@ export async function create({ THREE: T, game, base }) {
       if (radioT > 0 && (radioT -= dt) <= 0) box.classList.remove('on'); if (carT > 0 && (carT -= dt) <= 0) $('.vb-car').classList.remove('on');
       const m = Math.floor((h * 60) / 5) * 5, s = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (s !== clockS) $('.vb-clock').textContent = clockS = s;
     },
-    dispose() { ac.abort(); radio.dispose(); snd?.out.disconnect(); scene.remove(drops); geo.dispose(); drops.material.dispose(); el.remove(); b.remove(); if (game.vibe === me) game.vibe = null; },
+    dispose() { ac.abort(); radio.dispose(); snd?.out.disconnect(); scene.remove(drops); geo.dispose(); drops.material.dispose(); el.remove(); tab?.remove(); if (game.vibe === me) game.vibe = null; },
   };
   game.vibe = me; return me;
 }
