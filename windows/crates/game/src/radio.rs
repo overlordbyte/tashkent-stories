@@ -99,7 +99,8 @@ impl Source for Playing {
 /// The set in the car: the station it is tuned to and the song that is heard now
 #[derive(Resource, Default)]
 struct Radio { zero: f64, on: Option<(usize, usize, Arc<Wire>)>, /// when the last song was put on
-    since: f64, /// seconds the name still stands on the screen
+    since: f64, /// the song whose name has been shown
+    named: Option<(usize, usize)>, /// seconds the name still stands on the screen
     show: f32, seated: bool, /// seconds since the player got out: the song dies away first
     left: f32 }
 /// Try-out: --radio 8,20 presses Q at these seconds
@@ -170,8 +171,8 @@ fn listen(speaker: Res<Speaker>, time: Res<Time<Real>>, keys: Res<ButtonInput<Ke
             let wire = Arc::new(Wire { loud: AtomicU32::new(loud.to_bits()), ..default() });
             if let Some(d) = song(&one.file[at..]) { speaker.once(Playing::new(d, wire.clone())); } else { wire.over.store(true, Relaxed); }
             (radio.on, radio.since) = (Some((s, n, wire)), now);
-            info!("radio: {}, {} from {t:.0} s", STATIONS[s].name, one.title);
-            turned = true;
+            if radio.named != Some((s, n)) { info!("radio: {}, {} from {t:.0} s", STATIONS[s].name, one.title); turned = true; }
+            radio.named = Some((s, n));
         }
     }
 
