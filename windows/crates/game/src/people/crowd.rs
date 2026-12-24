@@ -67,18 +67,18 @@ pub(super) fn today(s: &mut Street, n: usize) {
 }
 
 fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, camera: Query<&Transform, With<Camera3d>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut s: ResMut<Street>, mut numbers: ResMut<crate::car::Numbers>,
-    mut people: Query<(Entity, &mut Passer, &Person)>, guests: Query<&Person, (With<Guest>, Without<Passer>)>, hero: Query<&Person, (Without<Guest>, Without<Passer>)>) {
+    mut people: Query<(Entity, &mut Passer, &Person, Has<super::Claimed>)>, guests: Query<&Person, (With<Guest>, Without<Passer>)>, hero: Query<&Person, (Without<Guest>, Without<Passer>)>) {
     let Some(me) = me else { for (e, ..) in &people { commands.entity(e).despawn(); } s.since = 0.0; return };
     let (Ok(hero), Ok(camera)) = (hero.get(me.hero), camera.single()) else { return };
     let (dt, center, ahead) = (time.delta_secs(), hero.body.place, *camera.forward());
     s.since += dt; s.change += dt;
     let seen = |p: DVec3| { let d = p.as_vec3() + Vec3::Y - eye.0; d.dot(ahead) > d.length() * 0.45 };
     let mut n = 0;
-    for (e, mut w, p) in &mut people {
+    for (e, mut w, p, claimed) in &mut people {
         let at = p.body.place;
         let d = at.distance(center);
-        if !p.body.alive { w.gone += dt; }
-        if d > FAR * 1.25 || d > 30.0 && !seen(at) && (!p.body.alive || d > FAR) || w.gone > 60.0 && !seen(at) { commands.entity(e).despawn(); } else { n += 1; }
+        w.gone = if p.body.alive { 0.0 } else { w.gone + dt };
+        if d > FAR * 1.25 || !claimed && (d > 30.0 && !seen(at) && (!p.body.alive || d > FAR) || w.gone > 60.0 && !seen(at)) { commands.entity(e).despawn(); } else { n += 1; }
     }
     // the others' people count too where the players are close together
     let around = n + guests.iter().filter(|g| g.body.place.distance(center) < FAR).count();

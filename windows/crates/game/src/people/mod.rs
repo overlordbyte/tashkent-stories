@@ -58,6 +58,10 @@ fn forget(mut world: DeferredWorld, on: HookContext) {
     for j in joints { commands.entity(j).despawn(); }
 }
 
+/// Medics are on their way to this person: nobody else takes them off the street
+#[derive(Component)]
+pub struct Claimed;
+
 /// Something that a person did or that was done to them, in the last step
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Happened { pub who: Entity, pub at: Vec3, pub what: Event }
@@ -91,6 +95,7 @@ pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8
     let walks = &moves.0.walks[woman as usize];
     let walk = (paces.0[1] < 4.0).then(|| walks[Dice::new(seed).below(walks.len())]);
     let mut body = Body::new(&moves.0, rig, woman, walk, paces, seed);
+    if looks::medic(look) { body.care = Some(Box::default()); }
     if look == *looks::OFFICER { body.tablet = Some(Box::new(tablet::Tablet::new(&body.rig))); }
     body.stand(place, heading);
     let joints: Vec<Entity> = (0..motion::N).map(|_| commands.spawn(GlobalTransform::default()).id()).collect();
@@ -208,6 +213,47 @@ pub mod tests {
         b
     }
     fn whole(b: &Body) { for (p, d) in b.shape.p.iter().zip(&b.shape.d) { assert!(p.is_finite() && p.length() < 6.0 && (d.length() - 1.0).abs() < 1e-3, "{p} {d} in {:?}", b.mode); } }
+
+    #[test]
+    fn a_medic_kneels_and_carries() {
+        let mut b = somebody();
+        b.care = Some(default());
+        b.care.as_mut().unwrap().case = true;
+        let mut run = |b: &mut Body, task, secs: f32| { b.care.as_mut().unwrap().task = task; for _ in 0..(secs / DT) as i32 { b.step(DT, &Want::default(), &Flat, &[], None); whole(b); } };
+        run(&mut b, body::Task::None, 1.0);
+        assert!(b.shape.p[motion::bone::HIPS].y > 0.8);
+        for task in [body::Task::Tend, body::Task::Press] {
+            run(&mut b, task, 3.0);
+            let (hips, hand, case) = (b.shape.p[motion::bone::HIPS], b.shape.p[motion::bone::side(motion::bone::HAND, 1)], b.care.as_ref().unwrap().at);
+            assert!((0.3..0.6).contains(&hips.y), "kneels: {hips}");
+            assert!(hand.y < 0.45 && hand.z > 0.3, "the hand is on the patient: {hand}");
+            assert!(case.y < 0.4, "the case stands on the ground: {case}");
+        }
+        run(&mut b, body::Task::None, 2.0);
+        assert!(b.shape.p[motion::bone::HIPS].y > 0.8, "up again");
+        // what a friend's game is told about them says the same
+        let mut c = somebody();
+        c.care = Some(default());
+        b.care.as_mut().unwrap().task = body::Task::Push;
+        c.noted(b.note(), (DVec3::ZERO, 0.0));
+        assert!(c.care.as_ref().is_some_and(|c| c.task == body::Task::Push && c.case));
+    }
+
+    #[test]
+    fn the_dead_go_on_the_stretcher_and_the_hurt_get_up() {
+        let fallen = |ball: f32| { let mut b = somebody(); b.waits = true; b.wound(ball, Vec3::X); b.knock(Vec3::new(2.4, 0.6, 0.5)); for _ in 0..240 { b.step(DT, &Want::default(), &Flat, &[], None); } b };
+        let mut b = fallen(200.0);
+        assert!(!b.alive);
+        b.bed = Some(body::Bed::new(DVec3::new(2.0, 0.0, 1.0), 1.0));
+        for _ in 0..150 { b.step(DT, &Want::default(), &Flat, &[], None); whole(&b); }
+        for i in [motion::bone::HIPS, motion::bone::HEAD, motion::bone::FOOT] { let y = b.shape.p[i].y; assert!((0.65..1.1).contains(&y), "lies on the mattress: {i} at {y}"); }
+        assert!(b.place.distance(DVec3::new(2.0, 0.0, 1.0)) < 0.01);
+        let mut b = fallen(82.0);
+        assert!(b.alive && matches!(b.mode, body::Mode::Fall), "waits for help: {:?}", b.mode);
+        b.revive(55.0, &Flat);
+        for _ in 0..600 { b.step(DT, &Want::default(), &Flat, &[], None); whole(&b); }
+        assert!(b.alive && b.health > 50.0 && matches!(b.mode, body::Mode::Walk), "on the feet: {:?}", b.mode);
+    }
 
     #[test]
     fn walks_runs_and_jumps() {

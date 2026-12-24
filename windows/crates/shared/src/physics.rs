@@ -175,6 +175,10 @@ pub struct Entry {
 impl Entry {
     /// A patrol car: somebody else's model with its own livery and lights on the roof
     pub fn police(&self) -> bool { self.r#type == "politsiya" }
+    /// An ambulance of the 103
+    pub fn ambulance(&self) -> bool { self.id == "tezyordam" }
+    /// Has a siren and lamps on the roof
+    pub fn rescue(&self) -> bool { self.police() || self.ambulance() }
     /// The name of its files in the packs
     pub fn file(&self) -> &str { if self.police() { "cobalt" } else { &self.id } }
 }

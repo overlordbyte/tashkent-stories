@@ -17,7 +17,7 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/rele
 | `crates/game` | Oʻyinning oʻzi: grafika, ovoz, menyu, boshqaruv, yangilanish. Oʻyin ochgan odamning serveri ham shu faylning ichida |
 | `crates/shared` | Haydash fizikasi, shahar (yer, devorlar, koʻchalar) va tarmoq; oynasiz sinaladi |
 | `assets` | Faqat Windows versiyasiga kerak fayllar va yigʻilgan shahar |
-| `tools` | `pack.mjs` shahar, odamlar, mashinalar, qurollar, metro va politsiya formasini oltita faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni, `pack-arms.mjs` faqat qurollarni, `pack-metro.mjs` faqat metroni, `pack-police.mjs` faqat politsiyani), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
+| `tools` | `pack.mjs` shahar, odamlar, mashinalar, qurollar, metro politsiya va tibbiyot xodimlari formasini yettita faylga yigʻadi (`pack-cars.mjs` faqat mashinalarni, `pack-arms.mjs` faqat qurollarni, `pack-metro.mjs` faqat metroni, `pack-police.mjs` faqat politsiyani, `pack-medics.mjs` faqat tez yordamni), `cars.mjs` mashinalar fizikasini `public/city/car` dan `crates/shared/src/cars.json` ga oladi, `drive-check.mjs` uni brauzerdagi fizika bilan solishtiradi, `synth-check.mjs` dvigatel ovozini brauzerdagisi bilan solishtiradi, `release.sh` yangi versiyani chiqaradi |
 
 ## Yigʻish
 [Rust](https://rustup.rs) va Node.js kerak. Repo papkasida:
@@ -96,3 +96,11 @@ Qoidalari brauzerdagidek (`public/city/police/`). Har bir oʻyin oʻz oʻyinchis
 - `shared/pursuit.rs`: quvib haydash va iz; `shared/nav.rs`: koʻchalar boʻylab yoʻl; `Car::puncture`: teshilgan balon.
 - Forma, planshet va mashina bezagi brauzer kodidan `tools/pack-police.mjs` bilan olinadi. Politsiya mashinasi `cars.json` da `ppx`, xodim `looks::OFFICER`; tasodifiy odam tanlashda faqat `looks::FOLK` ishlatiladi.
 - Tarmoq: `CarState` da ikki bit (chiroqlar, sirena ovozi), `PersonState.note` (oʻyinchida yulduzlar, xodimda jarima qancha yozilgani). Eski versiya bilan mos emas: `MAGIC` oshirilishi kerak.
+
+## Tez yordam
+Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki ogʻir yaralangan odamga 103 mashinasi keladi. Oʻyinchining oʻzini olib ketmaydi, u xontaxtada qaytadi. Bolalar yaralanmaydi.
+- `medics/mod.rs`: chaqiruv, mashinani tanlash va haydash, bemor yonida toʻxtash. `medics/crew.rs`: feldsher va shifokor nima qiladi (`Step`). `medics/props.rs`: jomadon va zambil. `people/body/care.rs`: tiz choʻkish, koʻkrakni bosish, zambilni itarish, unda yotish (`Care`, `Bed`), hushiga kelish (`Body::revive`).
+- `Claimed`: tez yordam yoʻlda ekan, yotganlarni `crowd.rs` va `police/beat.rs` koʻchadan olib tashlamaydi. `Body::waits`: ogʻir yaralangan odam yordamsiz turmaydi.
+- Mashinani F bilan olib ketsa boʻladi (bitta yulduz), H sirenani yoqadi va oʻchiradi. Garajdan olingan tez yordamda ham shunday.
+- Har bir oʻyin oʻz oʻyinchisi atrofidagi bitta mashinani yuritadi, boshqalar uni tarmoqdan koʻradi. Tarmoq xabari oʻzgarmagan, lekin odamlar roʻyxati uzaygan: `MAGIC` oshirilishi kerak.
+- Forma `tools/pack-medics.mjs` bilan olinadi (`assets/medics.pak`, 1,5 MB). Sinash: `--medics 2` oʻyinchi yoniga ikki kishini yiqitadi va kamera tez yordamni koʻrsatadi.
