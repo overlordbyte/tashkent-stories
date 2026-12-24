@@ -434,7 +434,7 @@ pub struct Shown {
     pub dressed: bool, /// four that roll, then those that are only drawn
     pub wheels: Vec<Entity>, /// the door and the steering wheel, and where they turn
     pub hinged: Vec<(Entity, Vec3)>, pub lamps: Vec<(Entity, Skin)>, pub lit: u8, pub spin: f32, /// 0 closed, 1 open; `opened` follows
-    pub door: f32, pub opened: f32, /// the plain driver of the traffic, and whether they can be seen
+    pub door: f32, pub opened: f32, pub swing: f32, /// the plain driver of the traffic, and whether they can be seen
     pub figure: Option<(Entity, bool)>,
     /// what it wears, and everything that was put on it
     style: Option<Style>, pub all: Vec<Entity>, /// what bends and burns
@@ -451,7 +451,7 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         if !s.dressed || s.style == ride.style && !s.again { continue; }
         for c in s.all.drain(..).chain(plates.get(e).into_iter().flat_map(|p| p.0.into_iter().flatten())) { commands.entity(c).try_despawn(); }
         commands.entity(e).remove::<crate::plate::Plated>();
-        *s = Shown { spin: s.spin, door: s.door, opened: s.opened, ..default() };
+        *s = Shown { spin: s.spin, door: s.door, opened: s.opened, swing: s.swing, ..default() };
     }
     let mut bare: Vec<(f32, Entity)> = cars.iter().filter(|c| !c.2.dressed).map(|c| (c.1.vehicle.place.as_vec3().distance_squared(eye.0), c.0)).collect();
     if bare.is_empty() { return; }

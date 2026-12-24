@@ -14,13 +14,33 @@ use std::f64::consts::TAU;
 
 /// Somebody in the street whom this game moves
 #[derive(Component)]
-pub struct Passer { pub number: u16, side: f64, dir: f64, pace: f32, dice: Dice, think: f32, stop: f32, flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, line: usize, keep: bool, face: Option<f32>, curious: bool }
+pub struct Passer { pub number: u16, side: f64, dir: f64, pace: f32, dice: Dice, think: f32, pub(super) stop: f32, pub(super) flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, line: usize, keep: bool, face: Option<f32>, curious: bool }
 
 const NEAR: f64 = 26.0;
 const FAR: f64 = 75.0;
 
 #[derive(Resource)]
-struct Street { dice: Dice, wait: f32, since: f32, looks: Vec<u8>, change: f32 }
+pub(super) struct Street { pub(super) dice: Dice, wait: f32, since: f32, pub(super) looks: Vec<u8>, change: f32 }
+
+impl Passer {
+    pub fn new(number: u16, side: f64) -> Passer {
+        let mut dice = Dice::new(number as u32 + 77);
+        let (dir, pace, think) = (if dice.roll() < 0.5 { 1.0 } else { -1.0 }, dice.between(0.93, 1.07), dice.between(0.0, 0.3));
+        Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, line: 0, keep: false, face: None, curious: false }
+    }
+    /// Saw something ugly at this place: every second one runs from it
+    pub(super) fn shy(&mut self, p: &mut Person, from: DVec3) {
+        let d = (p.body.place - from).as_vec3().xz();
+        let l = d.length();
+        if !(0.3..9.0).contains(&l) || self.dice.roll() < 0.5 { return; }
+        (self.away, self.stop) = (d / l, 0.0);
+        self.flee = self.dice.between(2.0, 4.0);
+        part(self, p);
+    }
+}
+/// What the people in the street make up their minds to do; whoever knows better for one of them comes after this
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Think;
 
 /// How many people are around the player
 pub fn most(l: Level) -> usize { match l { Level::Low => 14, Level::Medium => 20, _ => 26 } }
@@ -28,7 +48,7 @@ pub fn most(l: Level) -> usize { match l { Level::Low => 14, Level::Medium => 20
 pub fn plugin(app: &mut App) {
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos() ^ t.as_secs() as u32);
     app.insert_resource(Street { dice: Dice::new(seed), wait: 0.0, since: 0.0, looks: Vec::new(), change: 0.0 })
-        .add_systems(Update, (come_and_go, think).chain().in_set(People::Think))
+        .add_systems(Update, (come_and_go, think).chain().in_set(Think).in_set(People::Think))
         .add_systems(Update, scare.in_set(People::After).after(People::Move));
 }
 
@@ -39,7 +59,7 @@ pub fn size(look: u8, number: u16) -> f32 {
 }
 
 /// Today's people: a few looks at a time, so that the graphics card holds few pictures; one of them changes now and then
-fn today(s: &mut Street, n: usize) {
+pub(super) fn today(s: &mut Street, n: usize) {
     let pick = |s: &mut Street, i: usize| { let woman = i % 5 >= 3; for _ in 0..200 { let l = 1 + s.dice.below(WHO.len() - 1); if WHO[l].woman() == woman && !s.looks.contains(&(l as u8)) { return l as u8; } } 1 };
     while s.looks.len() < n { let l = pick(s, s.looks.len()); s.looks.push(l); }
     if s.change > 45.0 { s.change = 0.0; let i = s.dice.below(n); let l = pick(s, i); s.looks[i] = l; }
@@ -79,9 +99,7 @@ fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Opt
             let model = looks.get(look, false)?;
             let number = numbers.next();
             let e = spawn(&mut commands, &moves, model, look, size(look, number), STREET, number as u32, at, heading);
-            let mut dice = Dice::new(number as u32 + 77);
-            let (dir, pace, think) = (if dice.roll() < 0.5 { 1.0 } else { -1.0 }, dice.between(0.93, 1.07), dice.between(0.0, 0.3));
-            commands.entity(e).insert(Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, line: s.dice.below(2), keep: false, face: None, curious: false });
+            commands.entity(e).insert(Passer { line: s.dice.below(2), ..Passer::new(number, side) });
             Some(e)
         };
         let look = s.looks[s.dice.below(s.looks.len())];

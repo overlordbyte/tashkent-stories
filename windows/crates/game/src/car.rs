@@ -8,7 +8,7 @@ use crate::damage::Damage;
 use crate::garage::{self, Garage, Shown};
 use crate::look::Solid;
 use crate::tuning::keep::Own;
-use crate::people::{Dice, People, Person, hero::Me};
+use crate::people::{Dice, People, Person, body::Mode, crowd::Passer, hero::Me, theft};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::net::{Bump, CarState, Client, Key, VehicleState};
@@ -118,7 +118,8 @@ pub struct Ride {
     pub rpm: f32, pub load: f32, pub braking: bool, pub horn: bool, /// indicators: 1 left, 2 right, 3 both
     pub blink: u8,
     /// Who sits on each seat or is just getting in or out
-    pub people: [Option<Entity>; 4],
+    pub people: [Option<Entity>; 4], /// A driver of the street as a real person, people/theft.rs; everybody else at the wheel is in `people`
+    pub at_wheel: Option<Entity>,
 }
 impl Ride {
     pub fn driver(&self) -> Option<Entity> { self.people[0] }
@@ -126,10 +127,11 @@ impl Ride {
         let kind = (kind as usize % KINDS.len()) as u8; // whatever another computer says
         let cabin = &KINDS[kind as usize].cabin;
         let ahead = turn * Vec3::Z;
-        Ride { key, kind, colour, plate, style: None, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, people: [None; 4] }
+        Ride { key, kind, colour, plate, style: None, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, people: [None; 4], at_wheel: None }
     }
     #[cfg(test)]
     pub fn test(v: Vehicle, kind: u8) -> Ride { let mut r = Ride::at(Key::default(), kind, 0, 0, v.place.as_vec3(), Quat::from_rotation_y(v.heading)); r.vehicle = v; r }
+    pub fn voice(&self) -> &'static Voice { &KINDS[self.kind as usize].voice }
     pub fn spec(&self) -> &'static Spec { KINDS[self.kind as usize].spec }
     /// How this very vehicle drives, with a stronger engine and better tyres if it has them
     pub fn tuned(&self) -> &'static Spec { self.style.as_ref().map_or(self.spec(), |s| style::tuned(KINDS[self.kind as usize].entry, s)) }
@@ -167,9 +169,9 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
             };
             put(*w, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_z(-side * (0.012 + up * 0.35)) * Quat::from_rotation_x(spin)));
         }
-        let manned = r.rpm > 0.0 && r.driver().is_none();
+        let manned = r.rpm > 0.0 && r.driver().is_none() && r.at_wheel.is_none();
         if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
-        s.opened += (s.door - s.opened) * (dt * 16.0).min(1.0);
+        { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
         garage::lamps(&mut s, &garage, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
@@ -291,10 +293,12 @@ fn fleet(mut commands: Commands, town: Res<Town>, at: Res<Fleet>) {
 }
 
 /// Who sits where
-fn seats(people: Query<(Entity, &Person)>, mut rides: Query<&mut Ride>) {
-    for mut r in &mut rides { r.people = [None; 4]; }
-    for (e, p) in &people {
-        if !p.body.in_car() { continue; }
+fn seats(people: Query<(Entity, &Person, Option<&crate::lan::Guest>, Has<theft::Chauffeur>, Has<Passer>)>, mut rides: Query<&mut Ride>) {
+    for mut r in &mut rides { (r.people, r.at_wheel) = ([None; 4], None); }
+    for (e, p, g, drives, walks) in &people {
+        // whoever is being dragged out has lost the seat, whoever does it has it once the hands have closed
+        if !p.body.in_car() || p.body.mode == Mode::Pulled || p.body.mode == Mode::Pull && !p.body.has_won() { continue; }
+        if (drives || walks || g.is_some_and(|g| g.name.is_empty())) && p.body.seat.is_some_and(|s| s.n == 0) { if let Some(Ok(mut r)) = p.body.seat.map(|s| rides.get_mut(s.car)) { r.at_wheel = Some(e); } continue; }
         if let Some(s) = p.body.seat && let Ok(mut r) = rides.get_mut(s.car) && let Some(at) = r.people.get_mut(s.n as usize) { *at = Some(e); }
     }
 }

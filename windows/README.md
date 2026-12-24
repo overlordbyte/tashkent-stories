@@ -57,6 +57,7 @@ Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, polits
 - **Mashina** (`car.rs`): har bir mashinada `Ride` bor (turi, joyi, tezligi, kim qaysi oʻrindiqda). `Mine`: uni shu kompyuter harakatlantiradi, `Remote`: boshqasi. `Robot(Controls)` qoʻyilgan `Mine` ni kod haydaydi. Turlari `cars.json` dan (`car::kind("nexia")`), tarmoqda tartib raqami yuboriladi. Koʻrinishi `garage.rs` da, raqam belgisi `plate.rs` da.
 - **Koʻcha harakati** (`traffic.rs`, `shared/traffic.rs`, `shared/lanes.rs`): haydovchilar yoʻl qatori boʻylab arzon yuradi (`Passing`), tegilgan zahoti toʻliq fizikali mashinaga aylanadi va keyin yoʻliga qaytadi. Tarmoqda har bir oʻyin oʻziga yaqin koʻchalarni yuritadi, svetofor vaqti oʻyin ochgan kompyuterniki. Chetda turganlar (`Parked`) hamma oʻyinda bir xil hisoblanadi va tegilgandagina yuboriladi.
 - **Odam** (`people/`): `Person` qahramonga, doʻstlarga va koʻchadagilarga umumiy (`body.rs` harakat, `fall.rs` yiqilish, `hero.rs` oʻyinchi, qolganlari koʻchadagi odamlar). Boʻlgan ishlar `Happened` xabari bilan aytiladi: qadam, eshik, yiqilish; ovoz shuni eshitadi.
+- **Birovning mashinasini olish** (`people/theft.rs`): oʻyinchiga yaqin (13 m) mashinadagi chizilgan haydovchi oʻrniga haqiqiy odam oʻtiradi. Eshik oldida `Mode::Pull` (tortayotgan) va `Mode::Pulled` (tortilayotgan) boshlanadi, haydovchi rulni qoʻyib yuborgan paytda `Stolen { car, thief, driver }` xabari yuboriladi va mashina oʻgʻriniki (`Mine`, `Borrowed`) boʻladi. Keyin haydovchi yo qochadi, yo telefon qiladi, yo mashinasini qaytarib olgani keladi. `Ride::manned()`: rulda koʻchadagi haydovchi bor, `driver()`: rulda oʻyinchi yoki missiya odami bor. `Crew { look }` qoʻyilgan mashinada shu koʻrinishdagi haydovchi oʻtiradi va tushirilgach uni bu fayl boshqarmaydi, `Locked("...")` qoʻyilganini olib boʻlmaydi, matni maslahat oʻrnida chiqadi. Oʻyinchilar bir-birini tushira olmaydi, avtobuslar olinmaydi. Sinash: `--walk "10:steal"` eng yaqin toʻxtagan mashinani oladi, `--walk "1:watch"` boshqa oʻyinchining orqasida turib qaraydi.
 - **Kadrdagi tartib:** tarmoq → `Driving` → `People::Think` → `arms::Control` → `People::Move` → `People::After` (`arms::Fight` shu yerda) → kamera va ovoz.
 - **Tarmoq** (`lan.rs`, `shared/net.rs`): har bir oʻyin oʻz odami va mashinasini hisoblab yuboradi. Birovning boʻsh mashinasiga oʻtirgan odam uni oʻziga oladi.
 - **Qurol va jang** (`arms/`): `kinds.rs` qurollar jadvali (test uni saytdagi jadval bilan solishtiradi), `hold.rs` ushlash, `control.rs` tugmalar, `mod.rs` qoidalar, `trace.rs` oʻq nimaga tekkani, `throws.rs` granata, `fx.rs` va `blood.rs` koʻrinish, `ears.rs` ovoz, `link.rs` tarmoq. Koʻchadagi yoki turgan mashinani itarish uchun `Streets::jolts` ga yoziladi, u toʻliq mashinaga aylanadi. Oʻqning zararini tekkan odamning oʻz kompyuteri hisoblaydi, qoʻshilgandan keyin 5 soniya himoya bor. Qon sozlamalarda oʻchiriladi.
@@ -73,6 +74,16 @@ Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil is
 - Qurollar uchun bitta joy bor: `Blows` ga mashina, nuqta va kuchni yozing. Politsiya yoki missiya ham shu orqali zarar yetkazadi. `Damage::fit()` haydovchi yoʻlida davom eta olishini aytadi.
 - R mashinani toʻliq tuzatadi. Zirh garajda sotiladi.
 - Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12).
+
+## Mayda ovozlar
+
+`foley.rs`: tutqich, eshik, kamar, kalit, qoʻl tormozi, uzatma, burilish chirogʻi, kiyim, qadam (asfalt, plitka, oʻt), yiqilib turish, garaj pardasi, qushlar, shamol. Motor, gʻildirak va toʻqnashuv `sound.rs` da qoladi.
+
+- Yozuvlar bitta faylda: `assets/foley.ogg` va `foley.json` (0,37 MB, hammasi CC0, roʻyxati `assets/foley-CREDITS.txt`). Ularni `python3 tools/sounds.py MANBALAR assets` yasaydi.
+- Yangi ovoz: `sounds.py` ga `put(...)`, `foley.rs` dagi `Small` va `NAMES` ga bir xil tartibda nom, keyin istalgan tizimdan `ResMut<Little>`: `say` (joyi bor), `later` (kechikib yoki boshqa balandlikda), `close` (kabina ichida).
+- Eshik ovozi koʻrinib turgan eshikdan chiqadi (`Shown.opened`), kim ochgani farqsiz. Eshik harakati `people/doors.rs` da: qulf boʻshaydi, eshik ogʻirligi bilan ochiladi, yopilishda tezlashib uriladi. Qoʻldan chiqqan eshik oʻzi yopiladi.
+- Motor `Engines` orqali haydovchi oʻtirgach yarim soniyada oʻt oladi, tushganda oʻchadi, tortib olingan mashinada ishlab turaveradi.
+- Noutbuk dinamiki 300 Hz dan pastini deyarli chiqarmaydi: test har bir ovozning shundan yuqori qismini oʻlchaydi. `FOLEY=/tmp/foley.raw cargo test everything_can` hammasini faylga yozadi.
 
 ## Missiyalar
 
