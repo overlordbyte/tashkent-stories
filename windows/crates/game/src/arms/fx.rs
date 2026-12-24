@@ -278,7 +278,7 @@ fn draw(mut commands: Commands, screen: Res<State<crate::ui::Mode>>, time: Res<T
         b.p += b.v * dt;
         if b.p.y < b.floor { b.p.y = b.floor; b.v *= Vec3::new(0.5, -0.3, 0.5); }
         let s = (b.s0 + (b.s1 - b.s0) * u.sqrt()) / 2.0;
-        let a = b.a * (1.0 - u).powf(b.fade) * (u * 14.0 + 0.35).min(1.0);
+        let a = b.a * (1.0 - u).powf(b.fade) * (u * 14.0 + 0.35).min(1.0) * if b.turn == 0.0 { 1.0 } else { ((b.p.distance(eye) - s) / 2.5).clamp(0.0, 1.0) }; // nobody looks out of a cloud
         let q = if b.glow { &mut glow } else { &mut air };
         let c = if b.cools { b.c * Vec3::new(1.0, 1.0 - 0.6 * u, 1.0) } else { b.c };
         if b.turn == 0.0 { q.flat(b.p - eye, right * s, up * s, Vec3::Y, cell(b.cell), c.extend(a)); continue; }

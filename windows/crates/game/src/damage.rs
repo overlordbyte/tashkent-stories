@@ -253,18 +253,20 @@ fn show(time: Res<Time>, eye: Res<Eye>, mut fx: ResMut<Fx>, cars: Query<(&Ride, 
 }
 
 /// Fire and explosions hurt people of this game, never children
-fn scorch(time: Res<Time>, mut tick: Local<f32>, mut gone: Local<Vec<Entity>>, cars: Query<(Entity, &Ride, &Damage)>, mut people: Query<&mut Person>) {
+fn scorch(time: Res<Time>, me: Res<Me>, mut spared: Local<f32>, mut tick: Local<f32>, mut gone: Local<Vec<Entity>>, cars: Query<(Entity, &Ride, &Damage)>, mut people: Query<(Entity, &mut Person)>) {
     *tick += time.delta_secs();
     let boom: Vec<Entity> = cars.iter().filter(|c| c.2.wear.wrecked && !gone.contains(&c.0) && (c.2.age > 1.5 || c.2.moved)).map(|c| c.0).collect();
     gone.retain(|e| cars.get(*e).is_ok_and(|c| c.2.wear.wrecked));
+    // whoever has just come back to life gets time to walk away
+    *spared = if me.dead > 0.0 { 8.0 } else { *spared - time.delta_secs() };
     let due = *tick > 0.5;
     if !due && boom.is_empty() { return; }
     if due { *tick = 0.0; }
     let hot: Vec<_> = cars.iter().filter(|c| due && c.2.wear.burning && c.2.wear.fire > 0.1 || boom.contains(&c.0)).map(|(e, r, d)| (e, r.vehicle, d.wear.fire, boom.contains(&e))).collect();
     gone.extend(boom);
     if hot.is_empty() { return; }
-    for mut p in &mut people {
-        if p.remote || !p.body.alive || trace::child(p.look) { continue; }
+    for (who, mut p) in &mut people {
+        if who == me.hero && *spared > 0.0 || p.remote || !p.body.alive || trace::child(p.look) { continue; }
         for (e, v, fire, bang) in &hot {
             let inside = p.body.seat.is_some_and(|s| s.car == *e) && p.body.in_car();
             let q = v.inside(p.body.place) - Vec3::Z * v.mid;

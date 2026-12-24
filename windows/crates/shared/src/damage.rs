@@ -195,7 +195,7 @@ impl Wear {
         car.alive = false;
         let hop = 1.0 / (s.mass / 1180.0).sqrt();
         let (a, b, c) = (self.swing() as f64, self.swing() as f64, self.swing() as f64);
-        car.kick([a * 900.0 * s.mass / 1180.0 * hop, s.mass * 5.2 * hop, b * 900.0 * s.mass / 1180.0 * hop], car.dir([c * 0.08, 0.0, 0.18]));
+        car.kick([a * 900.0 * s.mass / 1180.0 * hop, s.mass * 5.2 * hop, b * 900.0 * s.mass / 1180.0 * hop], car.dir([c * 0.06, 0.0, 0.09]));
         for i in 0..4 { car.puncture(i, 0.1); }
     }
 
