@@ -15,6 +15,7 @@ mod metro;
 mod missions;
 mod pak;
 mod people;
+mod phone;
 mod rain;
 mod plate;
 mod sound;
@@ -40,6 +41,7 @@ use std::num::NonZero;
 /// --tour STATION,STOPS,SIT (rides the metro by itself: number of the station, how many stops, 1 to sit down; 0 stops only stands on the platform),
 /// --hour 21.5 (the clock stands still there), --rain 0..1,
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
+/// --job taxi or courier (works by itself; also with what goes wrong half way: taxi,cancel  taxi,die  taxi,leave  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -47,6 +49,7 @@ fn main() {
     let mut settings = ui::Settings::read();
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default());
     let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
+    let mut ring = phone::Trial::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -73,6 +76,8 @@ fn main() {
             "--rain" => hour.1 = value().parse().ok(),
             "--mission" => trial.id = Some(value()),
             "--play" => trial.play = true,
+            "--job" => ring.job = Some(value()),
+            "--phone" => ring.script(&value()),
             "--tries" => { value(); }
             "--stats" => stats = true,
             "--bench" => bench = true,
@@ -98,7 +103,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, car::CarPlugin, lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, view::ViewPlugin, ui::UiPlugin, sound::SoundPlugin, missions::MissionsPlugin, tuning::TuningPlugin, phone::PhonePlugin));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -111,6 +116,7 @@ fn main() {
     app.insert_resource(drill);
     app.insert_resource(tour);
     app.insert_resource(trial);
+    app.insert_resource(ring);
     app.insert_resource(shop);
     app.add_systems(Update, plate::put_on);
     traffic::plugin(&mut app);

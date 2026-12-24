@@ -117,6 +117,7 @@ impl Save {
     fn pay(&mut self, cost: u64, change: impl FnOnce(&mut Keep)) -> Result<(), No> {
         if self.money < cost { return Err(No::Money(cost - self.money)); }
         self.money -= cost;
+        if cost > 0 { self.phone.book("Garaj", -(cost as i64)); }
         change(&mut self.garage);
         self.garage.n += 1;
         self.write();
@@ -140,6 +141,7 @@ impl Save {
         self.garage.cars.retain(|c| c.id != id);
         if self.garage.now == id { self.garage.now = self.garage.cars[0].id.clone(); }
         self.money = self.money.saturating_add(sum);
+        self.phone.book("Mashina sotildi", sum as i64);
         self.garage.n += 1;
         self.write();
         Some(sum)

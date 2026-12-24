@@ -430,6 +430,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                     small(p, "Qurol. 1 dan 6 gacha yoki g‘ildirak: tanlash. Q: olish va yashirish. O‘ng tugma: nishonga olish. Chap tugma: otish, urish, uloqtirish. R: o‘qlash. E: musht");
                     small(p, "Mashinada. W A S D: haydash. Bo‘sh joy: qo‘l tormozi. H: signal. R: yo‘lga qaytish. F: tushish");
                     small(p, "Missiyalar. E: gaplashish va harakat. X: missiyani to‘xtatish");
+                    small(p, "Telefon. T: ochish va yopish. Strelkalar yoki g‘ildirak: tanlash. Enter yoki chap tugma: kirish. Backspace yoki o‘ng tugma: orqaga. Taksi, ish, xabarlar, bank va kamera o‘sha yerda");
                     small(p, "Garaj. E: eshigi oldida ichkariga kirish. Mashina sotib olish va tyuning o‘sha yerda");
                     small(p, "Sichqoncha: atrofga qarash. C: kamera. F3: tezlik ko‘rsatkichi");
                 }

@@ -28,7 +28,7 @@ pub struct ScreenMaterial {
     sharp: Vec4,
     #[texture(1)]
     #[sampler(2)]
-    picture: Handle<Image>,
+    pub picture: Handle<Image>,
 }
 impl UiMaterial for ScreenMaterial {
     fn fragment_shader() -> ShaderRef { "embedded://toshkent/screen.wesl".into() }
@@ -40,7 +40,7 @@ pub struct Pace { pub scale: f32, sum: f32, n: u32, calm: f32, hold: f32, before
 impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0, calm: 0.0, hold: 0.0, before: None, size: UVec2::ONE } } }
 
 #[derive(Resource)]
-pub struct Screen { material: Handle<ScreenMaterial> }
+pub struct Screen { pub material: Handle<ScreenMaterial> }
 
 #[derive(Resource)]
 pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
@@ -49,8 +49,9 @@ pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was
     pub zoom: f32, /// through a scope of this magnification
     pub lens: Option<f32>, /// how many degrees narrower the picture gets with it
     pub deep: f32, /// set from outside for a talk; afterwards the camera glides back
-    pub scene: Option<Transform> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None } } }
+    pub scene: Option<Transform>, /// degrees that the picture of a scene is high, 44 if not said
+    pub field: Option<f32> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, field: None } } }
 impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
@@ -59,6 +60,10 @@ pub struct Bench { pub on: bool, pub quit: bool, step: usize, t: f32, times: Vec
 const SPOTS: [[f32; 3]; 3] = [[0.0, 90.0, 0.4], [-900.0, -500.0, 2.0], [700.0, 900.0, -1.2]];
 const WARM: f32 = 1.2;
 const MEASURE: f32 = 1.8;
+
+/// The picture and its material are there
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct ViewSetup;
 
 /// The camera stands where it will be for this picture
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
@@ -69,12 +74,16 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
-            .add_systems(PostStartup, setup)
+            .add_systems(PostStartup, setup.in_set(ViewSetup))
             .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain());
     }
 }
 
-fn picture(size: UVec2) -> Image { Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)) }
+fn picture(size: UVec2) -> Image {
+    let mut i = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb));
+    i.texture_descriptor.usage |= TextureUsages::COPY_SRC; // the telephone takes photos of it
+    i
+}
 
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>, day: Res<crate::day::Day>) {
     let image = images.add(picture(UVec2::new(1280, 720)));
@@ -148,7 +157,7 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
-    if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(44.0); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
+    if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(c.field.unwrap_or(44.0)); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
     if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
     let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * if c.zoom > 0.5 { 0.0014 / 0.0024 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
     for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * if c.zoom > 0.5 { 0.45 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
