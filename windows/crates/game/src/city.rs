@@ -12,10 +12,10 @@ use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Deserialize)]
-struct Meta { ts: f64, tiles: Vec<String>, names: Vec<String> }
+struct Meta { ts: f64, tiles: Vec<String>, names: Vec<String>, landmarks: usize }
 
 #[derive(Deserialize)]
-struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, masts: usize, wires: usize, trees: usize, walls: usize, roads: usize }
+struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, masts: usize, wires: usize, trees: usize, walls: usize, roads: usize, lawn: usize }
 #[derive(Deserialize)]
 struct Part { mat: String, far: f32, at: usize }
 
@@ -60,6 +60,7 @@ struct Opened {
     dress: Vec<(String, Vec3, f32)>,
     walls: Vec<f32>,
     roads: Vec<f32>,
+    lawn: Vec<u8>,
 }
 
 const GROVE: f32 = 125.0;
@@ -100,7 +101,7 @@ fn open(name: &str) -> Opened {
         Grove { far: far.mesh(), trees }
     }).collect();
     let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(t.x + d[0], 0.0, t.z + d[1]), d[2])).collect();
-    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads) }
+    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads), lawn: p.bytes(t.lawn).to_vec() }
 }
 
 // ---------- on the stage
@@ -129,7 +130,9 @@ struct Far(f32);
 struct GroveHere { centre: Vec3, trees: Vec<Tree>, near: Vec<Entity> }
 
 #[derive(Resource, Default)]
-struct Dress { list: Vec<DressCell>, tasks: Vec<(usize, Task<(Mesh, Aabb)>)> }
+struct Dress { list: Vec<DressCell>, tasks: Vec<(usize, Task<[Option<(Mesh, Aabb)>; 2]>)> }
+#[derive(Deserialize)]
+struct Front { walls: bool, sign: bool }
 struct DressCell { name: String, centre: Vec3, r: f32, tile: Vec3, here: Option<Entity>, asked: bool }
 
 #[derive(Resource)]
@@ -143,29 +146,33 @@ pub struct CityPlugin;
 impl Plugin for CityPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Eye>().init_resource::<Dress>()
-            .add_systems(Startup, start)
-            .add_systems(Update, (receive, place, ranges.run_if(resource_changed::<Quality>), groves, dress).chain());
+            .add_systems(Startup, start.after(crate::look::setup))
+            .add_systems(Update, (receive, place, ranges.run_if(resource_changed::<Quality>), groves, dress, mow).chain());
     }
 }
 
-fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Option<Res<Look>>, mut wait: Local<u8>) {
-    let _ = (&look, &mut *wait);
+fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res<Look>, quality: Res<Quality>) {
     let meta: Meta = serde_json::from_slice(&pak::read("meta")).expect("meta");
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
     for t in &meta.tiles {
         let (a, b) = t.split_once('_').expect("name of a tile");
         for (k, v) in [a, b].into_iter().enumerate() { let v: f64 = v.parse().expect("name of a tile"); low[k] = low[k].min(v * meta.ts); high[k] = high[k].max((v + 1.0) * meta.ts); }
     }
+    commands.insert_resource(Lawns { size: meta.ts as f32, tiles: default() });
     let pool = AsyncComputeTaskPool::get();
     let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| pool.spawn(async move { open(&t) })).collect();
     commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
     commands.insert_resource(Town { city: shared::city::City::new([low[0] + 40.0, low[1] + 40.0], [high[0] - 40.0, high[1] - 40.0]), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    for i in 0..meta.landmarks { // the famous buildings
+        let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
+        commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
+    }
     let trees = [0, 1].map(|l| [0, 1, 2, 3].map(|k| Parts::<()>::open_plain(&format!("model/tree_{l}_{k}")).model()));
     let boxes = [0, 1].map(|l| [0, 1, 2, 3].map(|k| trees[l][k].1));
     commands.insert_resource(TreeModels(trees.map(|l| l.map(|(m, _)| meshes.add(m))), boxes));
 }
 
-fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, look: Res<Look>, mut meshes: ResMut<Assets<Mesh>>, mut bare: Local<bool>) {
+fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, mut lawns: ResMut<Lawns>, look: Res<Look>, mut meshes: ResMut<Assets<Mesh>>, mut bare: Local<bool>) {
     if !*bare { // open ground under everything
         *bare = true;
         commands.spawn((Mesh3d(meshes.add(Plane3d::default().mesh().size(12000.0, 12000.0).subdivisions(24))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
@@ -175,6 +182,8 @@ fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMu
         let Some(o) = block_on(poll_once(t)) else { return true };
         *open += 1;
         town.city.add(&o.walls, &o.roads);
+        let size = lawns.size;
+        lawns.tiles.insert(((o.at.x / size).round() as i32, (o.at.z / size).round() as i32), o.lawn);
         let at = o.at;
         for (mat, far, mesh, aabb) in o.parts { queue.push_back(Waiting { mesh, aabb, at, what: What::Part(mat, far) }); }
         for (mesh, aabb) in o.street { queue.push_back(Waiting { mesh, aabb, at, what: What::Street }); }
@@ -200,6 +209,9 @@ fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, 
         match w.what {
             What::Part(mat, _) => match mat.as_str() {
                 "walls" => { e.insert(MeshMaterial3d::<CityMaterial>(look.walls.clone())); }
+                "plate" => { e.insert((MeshMaterial3d(look.plate.clone()), NotShadowCaster)); }
+                "tea" => { e.insert(MeshMaterial3d(look.tea.clone())); }
+                "street" => { e.insert(MeshMaterial3d(look.street.clone())); }
                 "deck" => { e.insert(MeshMaterial3d(look.deck.clone())); }
                 _ => { e.insert((MeshMaterial3d(look.ground.clone()), NotShadowCaster)); }
             },
@@ -236,7 +248,7 @@ fn groves(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, models: 
     }
 }
 
-/// Balconies, pipes and air conditioners: opened only near the player
+/// Balconies, pipes, air conditioners and shop signs: opened only near the player
 fn dress(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, look: Res<Look>, mut dress: ResMut<Dress>, mut meshes: ResMut<Assets<Mesh>>) {
     let far = quality.0.values().dress;
     let Dress { list, tasks } = &mut *dress;
@@ -245,13 +257,79 @@ fn dress(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, look: Res
         if !c.asked && d < far && tasks.len() < 6 {
             c.asked = true;
             let name = c.name.clone();
-            tasks.push((i, AsyncComputeTaskPool::get().spawn(async move { Parts::<()>::open_plain(&name).mesh(0) })));
+            tasks.push((i, AsyncComputeTaskPool::get().spawn(async move {
+                let p = Parts::<Front>::open(&name);
+                [p.head.walls.then(|| p.mesh(0)), p.head.sign.then(|| p.mesh(if p.head.walls { 5 } else { 0 }))]
+            })));
         } else if d > far + 60.0 && let Some(e) = c.here.take() { commands.entity(e).despawn(); c.asked = false; }
     }
     tasks.retain_mut(|(i, t)| {
-        let Some((mesh, aabb)) = block_on(poll_once(t)) else { return true };
+        let Some([walls, sign]) = block_on(poll_once(t)) else { return true };
         let c = &mut list[*i];
-        c.here = Some(commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.walls.clone()), Transform::from_translation(c.tile), NotShadowCaster)).id());
+        let here = commands.spawn((Transform::from_translation(c.tile), Visibility::default())).id();
+        if let Some((mesh, aabb)) = walls { commands.spawn((ChildOf(here), Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.walls.clone()), NotShadowCaster)); }
+        if let Some((mesh, aabb)) = sign { commands.spawn((ChildOf(here), Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.sign.clone()), NotShadowCaster)); }
+        c.here = Some(here);
         false
     });
+}
+
+// ---------- grass, after detail.js
+
+/// Where grass grows: a bit for each of 600 x 600 squares of a tile
+#[derive(Resource)]
+struct Lawns { size: f32, tiles: HashMap<(i32, i32), Vec<u8>> }
+impl Lawns {
+    fn green(&self, x: f32, z: f32) -> bool {
+        let (i, j) = ((x / self.size).floor(), (z / self.size).floor());
+        let Some(t) = self.tiles.get(&(i as i32, j as i32)) else { return false };
+        let at = |v: f32, k: f32| (((v - k * self.size) * 600.0 / self.size) as usize).min(599);
+        let n = at(z, j) * 600 + at(x, i);
+        t[n >> 3] >> (n & 7) & 1 == 1
+    }
+}
+
+const TUFT: f32 = 0.76;
+/// Tufts along the side of a square that comes and goes as one
+const PATCH: i32 = 10;
+
+/// 0 to 1, the same for the same place
+fn chance(a: i32, b: i32, c: i32) -> f32 {
+    let h = a.wrapping_mul(374761393).wrapping_add(b.wrapping_mul(668265263)).wrapping_add(c.wrapping_mul(2147483647));
+    let h = (h ^ (h as u32 >> 13) as i32).wrapping_mul(1274126177);
+    (h as u32 ^ (h as u32 >> 16)) as f32 / 4294967296.0
+}
+
+fn patch(lawns: &Lawns, i0: i32, j0: i32) -> Option<(Mesh, Aabb)> {
+    let (mut places, mut uv, mut index) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, j) in (0..PATCH * PATCH).map(|k| (i0 * PATCH + k % PATCH, j0 * PATCH + k / PATCH)) {
+        let (x, z) = ((i as f32 + chance(i, j, 1)) * TUFT, (j as f32 + chance(i, j, 2)) * TUFT);
+        if !lawns.green(x, z) { continue; }
+        let (high, turn) = ((0.55 + chance(i, j, 3) * 0.75) * 0.3, chance(i, j, 4) * 6.3);
+        for k in 0..3 {
+            let (s, c) = (k as f32 * 1.047 + turn).sin_cos();
+            let (dx, dz, o) = (c * 0.42, s * 0.42, places.len() as u32);
+            places.extend([[x - dx, 0.0, z - dz], [x + dx, 0.0, z + dz], [x + dx, high, z + dz], [x - dx, high, z - dz]]);
+            uv.extend([0.0f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+            index.extend([o, o + 1, o + 2, o, o + 2, o + 3]);
+        }
+    }
+    let n = places.len();
+    (n > 0).then(|| pak::build(places, &[0, 127, 0, 0].repeat(n), &[255, 255, 255, 255].repeat(n), uv, index))
+}
+
+/// Keeps tufts of grass around the player; the shader lets them grow out of the ground at the edge
+fn mow(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, loading: Option<Res<Loading>>, lawns: Res<Lawns>, look: Res<Look>, mut meshes: ResMut<Assets<Mesh>>, mut here: Local<HashMap<(i32, i32), Option<Entity>>>) {
+    if !loading.is_some_and(|l| l.done()) { return; }
+    let (far, side) = (quality.0.values().grass, TUFT * PATCH as f32);
+    let away = |(i, j): (i32, i32)| ((i as f32 + 0.5) * side - eye.0.x).hypot((j as f32 + 0.5) * side - eye.0.z) - side * 0.75;
+    here.retain(|k, e| { let keep = away(*k) < far + side; if !keep && let Some(e) = e { commands.entity(*e).despawn(); } keep });
+    if far == 0.0 { return; }
+    let (i, j, r) = ((eye.0.x / side).floor() as i32, (eye.0.z / side).floor() as i32, (far / side).ceil() as i32 + 1);
+    let mut left = 12; // a few at a time
+    for k in (-r..=r).flat_map(|a| (-r..=r).map(move |b| (i + a, j + b))) {
+        if left == 0 || away(k) > far || here.contains_key(&k) { continue; }
+        left -= 1;
+        here.insert(k, patch(&lawns, k.0, k.1).map(|(mesh, aabb)| commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.grass.clone()), Transform::default(), NotShadowCaster)).id()));
+    }
 }

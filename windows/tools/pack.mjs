@@ -1,5 +1,5 @@
 // Turns the browser game's city and people into two files for the Windows game: windows/assets/city.pak and people.pak
-// The browser game's own code (game/tiles.js, look.js, trees.js) draws the city in a headless Chrome, so both games show the same one.
+// The browser game's own code (game/tiles.js, look.js, trees.js, street.js, detail.js, milliy.js) draws the city in a headless Chrome, so both games show the same one.
 // usage: npm install (in the repository), then: node windows/tools/pack.mjs [tiles from the centre, default 2]; only the people: node windows/tools/pack-people.mjs
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,6 +7,8 @@ import { ROOT, draw, save } from './pak.mjs';
 
 const blobs = await draw('pack-page.js', +(process.argv[2] || 2));
 for (const n of ['asphalt', 'paving', 'grass', 'soil', 'concrete', 'plaster', 'roof', 'bitumen']) for (const k of ['c', 'n']) blobs.set(`tex/${n}_${k}.jpg`, await readFile(join(ROOT, `public/city/tex/${n}_${k}.jpg`)));
+blobs.set('tex/leaves.webp', await readFile(join(ROOT, 'public/city/tex/leaves.webp')));
+blobs.set('tex/landmarks.webp', await readFile(join(ROOT, 'public/city/landmarks/landmarks.webp')));
 blobs.set('tex/noise.jpg', await readFile(join(ROOT, 'public/city/tex/noise.jpg')));
 for (const f of ['cobalt.lod0.glb', 'cobalt.lod1.glb', 'cobalt.lod2.glb']) blobs.set(`car/${f}`, await readFile(join(ROOT, 'public/city/car', f)));
 await save(join(ROOT, 'windows/assets/city.pak'), blobs);

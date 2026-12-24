@@ -4,6 +4,7 @@ import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_functions::get_tag;
+import bevy_pbr::render::pbr_bindings::{base_color_texture as leaf_t, base_color_sampler as leaf_s};
 
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
@@ -71,6 +72,10 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
     let sf = surf_colour(sl, sp + floor(uv.x * 0.25) * 1.7, d, 1.0 - near);
     let mac = noi(sp, d, vec2(0.021, 0.013)); let strk = noi(sp, d, vec2(0.33, 0.021));
     var wall = tint * fx.rgb * mix(vec3(1.0), sf, select(1.0, 0.5, lay == 7 || lay == 9));
+    if !flat_ && (lay == 2 || lay == 3 || lay == 9) { // flats repaired and painted by their owners
+        let own = h21(floor(uv * vec2(2.0, 4.0)) + 3.7);
+        if own > 0.86 { wall *= vec3(1.12, 1.1, 1.04); } else if own < 0.1 { wall *= vec3(0.9, 0.96, 1.0); } else if own > 0.72 { wall *= vec3(1.05, 0.98, 0.88); }
+    }
     if !flat_ {
         wall *= (0.80 + mac * 0.4) * mix(1.0, 0.82 + strk * 0.36, 0.7);
         wall = mix(wall, wall * vec3(0.62, 0.55, 0.46), smoothstep(1.3 + strk * 1.4, 0.0, w.y) * 0.75);
@@ -80,7 +85,7 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         let cell = uv * 4.0; let id = floor(cell); let f = fract(cell);
         let rd = normalize(w - view.world_position); let r = vec3(dot(rd, t), rd.y, max(0.05, -dot(rd, n)));
         let rr = h21(id + f32(lay) * 7.0); let r2 = fract(rr * 57.3);
-        let inv = 1.0 / (r + vec3(1e-4));
+        let inv = select(vec3(-1.0), vec3(1.0), r >= vec3(0.0)) / max(abs(r), vec3(1e-4));
         let tx = (select(0.0, 1.0, r.x > 0.0) - f.x) * 3.2 * inv.x; let ty = (select(0.0, 1.0, r.y > 0.0) - f.y) * 3.1 * inv.y; let tz = 3.6 * inv.z;
         let tt = min(min(tx, ty), tz); let hit = vec3(f * vec2(3.2, 3.1), 0.0) + r * tt;
         var room = mix(vec3(0.55, 0.5, 0.42), vec3(0.42, 0.5, 0.5), r2) * select(1.0, 0.8, tt == tz);
@@ -161,13 +166,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // small pictures of leaves lose their edges: the further away, the more of them counts
     let tx = in.uv * look.far.w; let dx = dpdx(tx); let dy = dpdy(tx);
     let lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
-    pbr.material.base_color.a *= 1.0 + max(0.0, lod) * 0.22;
+    pbr.material.base_color.a *= 1.0 + max(0.0, lod) * 0.2;
+@if(!DEPTH_PREPASS) {
+    if look.far.w > 1000.0 && (in.uv.x < 0.5 || in.uv.y < 0.5) { // a card seen from its edge fades out instead of showing a stripe
+        let turn = abs(dot(normalize(cross(dpdx(w), dpdy(w))), normalize(view.world_position - w)));
+        let soft = textureSampleLevel(leaf_t, leaf_s, in.uv, 1.0).g;
+        pbr.material.base_color.a *= smoothstep(0.06, 0.2, turn) * mix(min(1.0, soft * 5.0), 1.0, smoothstep(0.15, 0.7, turn));
+    }
+}
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let tag = get_tag(in.instance_index);
     if tag != 0u { pbr.material.base_color = vec4(pbr.material.base_color.rgb * unpack4x8unorm(tag).rgb * 1.3, 1.0); }
     pbr.N = n; pbr.world_normal = n;
     let eye = normalize(view.world_position - w);
-    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.09 + 0.015), 1.0);
+    pbr.material.emissive = vec4(pbr.material.base_color.rgb * vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -look.sun_dir.xyz), 0.0), 3.0) * 0.04 + 0.012), 1.0);
 }
 @if(!LEAF) {
     if !is_front { n = -n; }

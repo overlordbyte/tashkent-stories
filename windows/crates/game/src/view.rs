@@ -43,9 +43,10 @@ pub struct Screen { material: Handle<ScreenMaterial> }
 
 #[derive(Resource)]
 pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
-    pub fixed: Option<[f32; 2]> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None } } }
-impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, ..default() }; } }
+    pub fixed: Option<[f32; 2]>, /// stands at the first three numbers and looks at the last three
+    pub post: Option<[f32; 6]> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: None } } }
+impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: self.post, ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
 #[derive(Resource, Default)]
@@ -151,6 +152,7 @@ fn chase(time: Res<Time>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Re
     c.glide = (c.glide - dt / 0.7).max(0.0);
     let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
     *t = if g > 0.0 { Transform::from_translation(at.translation.lerp(c.from.0, g)).with_rotation(at.rotation.slerp(c.from.1, g)) } else { at };
+    if let Some([x, y, z, a, b, d]) = c.post { *t = Transform::from_xyz(x, y, z).looking_at(Vec3::new(a, b, d), Vec3::Y); }
     eye.0 = t.translation;
 }
 

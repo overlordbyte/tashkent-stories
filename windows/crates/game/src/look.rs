@@ -29,6 +29,8 @@ pub struct Values {
     pub trees: f32,
     /// Balconies and pipes
     pub dress: f32,
+    /// Tufts of grass
+    pub grass: f32,
     /// Share of the distances written in the tiles for small things (kerbs, road marks)
     pub fine: f32,
     /// Side of a facade picture
@@ -41,10 +43,10 @@ pub struct Values {
 }
 
 static VALUES: [Values; 4] = [
-    Values { view: 1000.0, trees: 90.0, dress: 80.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 1, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
-    Values { view: 1500.0, trees: 170.0, dress: 130.0, fine: 0.7, facade: 512, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
-    Values { view: 2200.0, trees: 260.0, dress: 190.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
-    Values { view: 3200.0, trees: 400.0, dress: 260.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
+    Values { view: 1000.0, trees: 90.0, dress: 80.0, grass: 0.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 1, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
+    Values { view: 1500.0, trees: 170.0, dress: 130.0, grass: 28.0, fine: 0.7, facade: 512, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
+    Values { view: 2200.0, trees: 260.0, dress: 190.0, grass: 45.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
+    Values { view: 3200.0, trees: 400.0, dress: 260.0, grass: 60.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
 ];
 
 // ---------- light. One hour for now: a clear early afternoon.
@@ -179,6 +181,16 @@ impl MaterialExtension for Own {
 pub type Solid = ExtendedMaterial<StandardMaterial, Own>;
 pub fn solid(base: StandardMaterial) -> Solid { Solid { base, extension: Own::default() } }
 
+/// Tufts of grass. They stay out of the depth pass, which would not know where the shader cuts them off.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
+pub struct Blades { #[uniform(100)] far: Vec4 }
+impl MaterialExtension for Blades {
+    fn fragment_shader() -> ShaderRef { "embedded://toshkent/grass.wesl".into() }
+    fn enable_prepass() -> bool { false }
+    fn enable_shadows() -> bool { false }
+}
+pub type Grass = ExtendedMaterial<StandardMaterial, Blades>;
+
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct SkyMaterial {
     #[uniform(0)]
@@ -210,6 +222,12 @@ pub struct Look {
     pub leaf_far: Handle<CityMaterial>,
     pub metal: Handle<Solid>,
     pub wire: Handle<Solid>,
+    pub street: Handle<Solid>,
+    pub landmark: Handle<Solid>,
+    pub sign: Handle<Solid>,
+    pub plate: Handle<Solid>,
+    pub tea: Handle<Solid>,
+    pub grass: Handle<Grass>,
 }
 impl Look { fn all(&self) -> [&Handle<CityMaterial>; 6] { [&self.walls, &self.ground, &self.deck, &self.bare, &self.leaf, &self.leaf_far] } }
 
@@ -284,7 +302,32 @@ fn photo(name: &str) -> image::RgbaImage {
     image::load_from_memory_with_format(&pak::read(name), image::ImageFormat::Jpeg).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8()
 }
 
-struct Pictures { surf_c: Image, surf_n: Image, wall_c: Image, wall_n: Image, noise: Image, leaf: Image, leaf_far: Image, mean: [Vec4; 8] }
+fn webp(name: &str) -> image::RgbaImage {
+    image::load_from_memory_with_format(&pak::read(name), image::ImageFormat::WebP).unwrap_or_else(|e| panic!("{name}: {e}")).to_rgba8()
+}
+/// Branches and bark: the left half of the picture is the colour, the right half says what is solid
+fn leaves() -> Image {
+    let p = webp("tex/leaves.webp");
+    let (w, h) = (p.width() / 2, p.height());
+    let row = w as usize * 4;
+    let mut out = Vec::with_capacity(row * h as usize);
+    for line in p.as_raw().chunks_exact(row * 2) {
+        let (colour, solid) = line.split_at(row);
+        for (c, s) in colour.as_chunks::<4>().0.iter().zip(solid.as_chunks::<4>().0) { out.extend([c[0], c[1], c[2], s[0]]); }
+    }
+    stack(vec![out], w, h, true, 0, false)
+}
+/// Colours of the famous buildings, and how rough they are: what is a little see-through in the picture is glass
+fn landmarks() -> [Image; 2] {
+    let p = webp("tex/landmarks.webp");
+    let (w, h) = p.dimensions();
+    let rough = p.as_raw().as_chunks::<4>().0.iter().flat_map(|c| { let glass = (2.0 - c[3] as f32 / 127.5).clamp(0.0, 1.0); [0, ((0.82 - 0.66 * glass) * 255.0) as u8, 0, 255] }).collect();
+    let mut colour = p.into_raw();
+    for c in colour.as_chunks_mut::<4>().0 { c[3] = 255; }
+    [stack(vec![colour], w, h, true, 0, false), stack(vec![rough], w, h, false, 0, false)]
+}
+
+struct Pictures { surf_c: Image, surf_n: Image, wall_c: Image, wall_n: Image, noise: Image, leaf: Image, leaf_far: Image, street: Image, sign: Image, plate: Image, tea: Image, grass: Image, landmark: [Image; 2], mean: [Vec4; 8] }
 
 fn pictures(facade: u32) -> Pictures {
     std::thread::scope(|s| {
@@ -302,13 +345,18 @@ fn pictures(facade: u32) -> Pictures {
         };
         let (c, n) = (s.spawn(surfaces("c", true)), s.spawn(surfaces("n", false)));
         let (wc, wn) = (s.spawn(move || sheet("tex/wall_c", true, facade, true)), s.spawn(move || sheet("tex/wall_n", false, facade, true)));
-        let (l, f) = (s.spawn(|| sheet("tex/leaf", true, 1024, false)), s.spawn(|| sheet("tex/leaf_far", true, 1024, false)));
+        let (l, f) = (s.spawn(leaves), s.spawn(|| sheet("tex/leaf_far", true, 1024, false)));
+        let marks = s.spawn(landmarks);
+        let [street, sign, plate] = ["street", "sign", "plate"].map(|n| s.spawn(move || { let p = webp(&format!("tex/{n}.webp")); let (w, h) = p.dimensions(); stack(vec![p.into_raw()], w, h, true, 0, false) }));
         let noise = photo("tex/noise.jpg");
         let (w, h) = noise.dimensions();
         let (surf_c, mean) = c.join().unwrap();
-        Pictures { surf_c, mean, surf_n: n.join().unwrap().0, wall_c: wc.join().unwrap(), wall_n: wn.join().unwrap(), leaf: l.join().unwrap(), leaf_far: f.join().unwrap(), noise: stack(vec![noise.into_raw()], w, h, false, 0, false) }
+        Pictures { surf_c, mean, surf_n: n.join().unwrap().0, wall_c: wc.join().unwrap(), wall_n: wn.join().unwrap(), leaf: l.join().unwrap(), leaf_far: f.join().unwrap(), street: street.join().unwrap(), sign: sign.join().unwrap(), plate: plate.join().unwrap(), tea: sheet("tex/tea", true, 1024, false), grass: sheet("tex/grass", true, 1024, false), landmark: marks.join().unwrap(), noise: stack(vec![noise.into_raw()], w, h, false, 0, false) }
     })
 }
+
+/// The picture of the leaves was taken in the shade
+const LEAF: Color = Color::linear_rgb(1.75, 1.6, 2.1);
 
 #[derive(Resource)]
 struct Painting(Task<Pictures>);
@@ -328,7 +376,8 @@ impl Plugin for LookPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "city.wesl");
         embedded_asset!(app, "sky.wesl");
-        app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<Solid>::default(), MaterialPlugin::<SkyMaterial>::default()))
+        embedded_asset!(app, "grass.wesl");
+        app.add_plugins((MaterialPlugin::<CityMaterial>::default(), MaterialPlugin::<Solid>::default(), MaterialPlugin::<Grass>::default(), MaterialPlugin::<SkyMaterial>::default()))
             .init_resource::<Painted>()
             .add_systems(Startup, setup)
             .add_systems(Update, (finish.run_if(resource_exists::<Painting>), change.run_if(resource_changed::<Quality>)))
@@ -341,7 +390,7 @@ fn numbers(level: Level, mean: [Vec4; 8]) -> Numbers {
     Numbers { mean, sun: (sun_colour() * SUN).extend(1.0), sun_dir: sun_dir().extend(0.0), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: top().extend(0.0), low: low().extend(0.0) }
 }
 
-fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>,
+pub fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>,
     mut skies: ResMut<Assets<SkyMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
     let grey = images.add(Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![128; 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD));
     let greys = {
@@ -354,7 +403,7 @@ fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Asset
         look: numbers(quality.0, [Vec4::splat(0.5); 8]), surf_c: greys.clone(), surf_n: greys.clone(), wall_c: greys.clone(), wall_n: greys.clone(), noise: grey.clone(), kind,
     } });
     let plain = || StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.5, ..default() };
-    let leaf = || StandardMaterial { alpha_mode: AlphaMode::Mask(0.45), cull_mode: None, double_sided: true, perceptual_roughness: 0.85, ..default() };
+    let leaf = || StandardMaterial { alpha_mode: AlphaMode::Mask(0.45), cull_mode: None, double_sided: true, perceptual_roughness: 0.85, reflectance: 0.0, base_color: LEAF, ..default() };
     commands.insert_resource(Look {
         walls: make(Kind::Walls, plain()),
         ground: make(Kind::Ground, plain()),
@@ -364,6 +413,12 @@ fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Asset
         leaf_far: make(Kind::Leaf, StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), perceptual_roughness: 0.9, ..leaf() }),
         metal: std_.add(solid(StandardMaterial { perceptual_roughness: 0.6, metallic: 0.3, ..default() })),
         wire: std_.add(solid(StandardMaterial { base_color: Color::srgb_u8(0x1d, 0x1d, 0x1f), unlit: true, ..default() })),
+        landmark: std_.add(solid(StandardMaterial { perceptual_roughness: 1.0, ..default() })),
+        street: std_.add(solid(StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.8, reflectance: 0.25, ..default() })),
+        sign: std_.add(solid(StandardMaterial { perceptual_roughness: 0.5, ..default() })),
+        plate: std_.add(solid(StandardMaterial { perceptual_roughness: 0.42, ..default() })),
+        tea: std_.add(solid(StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.72, ..default() })),
+        grass: blades.add(Grass { base: StandardMaterial { alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, perceptual_roughness: 0.9, ..default() }, extension: Blades { far: Vec4::splat(quality.0.values().grass) } }),
     });
     let facade = quality.0.values().facade;
     commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn(async move { pictures(facade) })));
@@ -382,28 +437,34 @@ fn setup(mut commands: Commands, quality: Res<Quality>, mut images: ResMut<Asset
 pub struct SkyLight(pub EnvironmentMapLight);
 
 fn finish(mut commands: Commands, mut task: ResMut<Painting>, look: Res<Look>, quality: Res<Quality>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>,
-    mut skies: ResMut<Assets<SkyMaterial>>, mut painted: ResMut<Painted>) {
+    mut skies: ResMut<Assets<SkyMaterial>>, mut solids: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>, mut painted: ResMut<Painted>) {
     let Some(p) = block_on(poll_once(&mut task.0)) else { return };
     commands.remove_resource::<Painting>();
     painted.0 = true;
     let [surf_c, surf_n, wall_c, wall_n, noise, leaf, leaf_far] = [p.surf_c, p.surf_n, p.wall_c, p.wall_n, p.noise, p.leaf, p.leaf_far].map(|i| images.add(i));
     for h in look.all() {
         let Some(mut m) = city.get_mut(h) else { continue };
+        let size = m.extension.look.far.w;
         m.extension.look = numbers(quality.0, p.mean);
+        m.extension.look.far.w = size;
         let e = &mut m.extension;
         (e.surf_c, e.surf_n, e.wall_c, e.wall_n, e.noise) = (surf_c.clone(), surf_n.clone(), wall_c.clone(), wall_n.clone(), noise.clone());
-        if h == &look.leaf { m.base.base_color_texture = Some(leaf.clone()); }
+        if h == &look.leaf { m.extension.look.far.w = 2048.0; m.base.base_color_texture = Some(leaf.clone()); }
         if h == &look.leaf_far { m.base.base_color_texture = Some(leaf_far.clone()); m.extension.look.far.w = 512.0; }
     }
+    for (h, i) in [(&look.street, p.street), (&look.sign, p.sign), (&look.plate, p.plate), (&look.tea, p.tea)] { if let Some(mut m) = solids.get_mut(h) { m.base.base_color_texture = Some(images.add(i)); } }
+    if let Some(mut m) = blades.get_mut(&look.grass) { m.base.base_color_texture = Some(images.add(p.grass)); }
+    if let Some(mut m) = solids.get_mut(&look.landmark) { let [c, r] = p.landmark.map(|i| images.add(i)); (m.base.base_color_texture, m.base.metallic_roughness_texture) = (Some(c), Some(r)); }
     for (_, m) in skies.iter_mut() { m.noise = noise.clone(); }
 }
 
-fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>, mut city: ResMut<Assets<CityMaterial>>, sun: Query<Entity, With<Sun>>, cameras: Query<Entity, With<Camera3d>>, mut facade: Local<u32>) {
+fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>, mut city: ResMut<Assets<CityMaterial>>, mut blades: ResMut<Assets<Grass>>, sun: Query<Entity, With<Sun>>, cameras: Query<Entity, With<Camera3d>>, mut facade: Local<u32>) {
     let v = quality.0.values();
     let Some(look) = look else { return };
     let size = std::mem::replace(&mut *facade, v.facade);
     if size != 0 && size != v.facade { commands.insert_resource(Painting(AsyncComputeTaskPool::get().spawn({ let f = v.facade; async move { pictures(f) } }))); }
     for h in look.all() { if let Some(mut m) = city.get_mut(h) { let w = m.extension.look.far.w; m.extension.look.far = Vec4::new(v.relief[0], v.relief[1], v.relief[2], w); } }
+    if let Some(mut m) = blades.get_mut(&look.grass) { m.extension.far = Vec4::splat(v.grass); }
     commands.insert_resource(DirectionalLightShadowMap { size: v.shadow_map });
     for e in &sun {
         commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: v.cascades, minimum_distance: 0.3, maximum_distance: v.shadow, first_cascade_far_bound: if v.cascades == 1 { v.shadow } else { 22.0 }, overlap_proportion: 0.12 }.build());

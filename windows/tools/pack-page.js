@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { createLook, QUALITY } from '/game/look.js';
 import { createTrees, createPlanting } from '/game/trees.js';
 import { createTiles, Buf } from '/game/tiles.js';
+import { streetMaterial } from '/game/street.js';
+import { createDetail } from '/game/detail.js';
+import { createMilliy, SORI } from '/game/milliy.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { box, send } from './pack-box.js';
 
 const base = '/public/city/';
@@ -44,7 +48,7 @@ function* split(o) {
     const all = o.parts.length === 1, to = new Int32Array(o.position.length / 3).fill(-1), from = [], ix = new Uint32Array(p.index.length);
     for (let k = 0; k < ix.length; k++) { const v = p.index[k]; if (to[v] < 0) { to[v] = from.length; from.push(v); } ix[k] = to[v]; }
     const n = from.length, P = new Float32Array(n * 3), N = new Int8Array(n * 4), C = new Uint8Array(n * 4), U = new Float32Array(n * 2);
-    from.forEach((v, i) => { for (let c = 0; c < 3; c++) { P[i * 3 + c] = o.position[v * 3 + c]; N[i * 4 + c] = o.normal[v * 3 + c]; C[i * 4 + c] = o.color[v * 3 + c]; } C[i * 4 + 3] = Math.round(o.tuv[v * 3 + 2]); U[i * 2] = o.tuv[v * 3]; U[i * 2 + 1] = o.tuv[v * 3 + 1]; });
+    from.forEach((v, i) => { for (let c = 0; c < 3; c++) { P[i * 3 + c] = o.position[v * 3 + c]; N[i * 4 + c] = o.normal[v * 3 + c]; C[i * 4 + c] = o.color[v * 3 + c]; } C[i * 4 + 3] = o.mat === 'street' ? 255 : Math.round(o.tuv[v * 3 + 2]); U[i * 2] = o.tuv[v * 3]; U[i * 2 + 1] = o.tuv[v * 3 + 1]; });
     yield { mat: o.mat, far: o.far || 0, arrays: [packPlaces(P), N, C, U, packIndex(ix)] };
   }
 }
@@ -52,6 +56,41 @@ function* split(o) {
 const model = (g) => { const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = g.attributes.color, k = p.count, N = new Int8Array(k * 4), C = new Uint8ClampedArray(k * 4).fill(255), U = new Float32Array(k * 2); // models of trees and lamps, in the same layout
   for (let i = 0; i < k; i++) { N[i * 4] = n.getX(i) * 127; N[i * 4 + 1] = n.getY(i) * 127; N[i * 4 + 2] = n.getZ(i) * 127; if (c) { C[i * 4] = c.getX(i) * 255; C[i * 4 + 1] = c.getY(i) * 255; C[i * 4 + 2] = c.getZ(i) * 255; } if (u) { U[i * 2] = u.getX(i); U[i * 2 + 1] = u.getY(i); } }
   return [new Float32Array(p.array), N, C, U, new Uint16Array(g.index ? g.index.array : Array.from({ length: k }, (_, i) => i))]; };
+
+/** A mesh of three.js as one part of a tile, moved into the tile */
+const part = (geo, mat, far, matrix) => {
+  const g = geo.clone().applyMatrix4(matrix), n = g.attributes.position.count, c = g.attributes.color, uv = g.attributes.uv, tuv = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { tuv[i * 3] = uv.getX(i); tuv[i * 3 + 1] = uv.getY(i); tuv[i * 3 + 2] = 255; }
+  return { mat, far, parts: [{ index: g.index ? g.index.array : Array.from({ length: n }, (_, i) => i) }], position: g.attributes.position.array, normal: g.attributes.normal.array.map((v) => v * 127), color: c ? c.array.map((v) => Math.min(255, v * 255)) : new Uint8Array(n * 3).fill(255), tuv };
+};
+
+/** A picture as three.js hands it to the graphics card: upside down */
+const picture = (image) => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = image.width; c.height = image.height; g.scale(1, -1); g.drawImage(image, 0, -image.height); return new Promise((ok) => c.toBlob(ok, 'image/webp', 0.93)); };
+
+/** Name plates of the streets: all names of the city in one picture, as signs.js letters them */
+class Plates {
+  constructor(tea) {
+    this.w = 2048; this.h = 4096; this.cols = 8; this.cw = Math.floor(this.w / this.cols); this.ch = 51; this.at = new Map(); this.tea = tea;
+    this.canvas = document.createElement('canvas'); this.canvas.width = this.w; this.canvas.height = this.h; this.g = this.canvas.getContext('2d');
+    this.g.fillStyle = '#7f868c'; this.g.fillRect(0, 0, 32, 32); this.g.drawImage(tea, 40, 0); this.top = Math.ceil(tea.height / this.ch) * this.ch;
+  }
+  slot(name) {
+    if (this.at.has(name)) return this.at.get(name); const i = this.at.size, x = (i % this.cols) * this.cw, y = this.top + Math.floor(i / this.cols) * this.ch, { g, cw: w, ch: h } = this; if (y + h > this.h) throw new Error('too many street names');
+    g.fillStyle = '#e9edf0'; g.fillRect(x, y, w, h); g.fillStyle = '#12418f'; g.fillRect(x + 3, y + 3, w - 6, h - 6); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let px = 29; do g.font = `600 ${px}px "Golos Text", sans-serif`; while (g.measureText(name).width > w - 18 && (px -= 1) > 12); g.fillText(name, x + w / 2, y + h / 2 + 1, w - 18);
+    const o = [x / this.w, 1 - (y + h) / this.h, (x + w) / this.w, 1 - y / this.h]; this.at.set(name, o); return o;
+  }
+  /** signs: [x, z, [[name, angle], ...]] of one tile */
+  mesh(signs) {
+    const LONG = 2.1, TALL = LONG * 0.2, P = [], N = [], T = [], K = [], I = [], pole = new THREE.CylinderGeometry(0.035, 0.04, 3.2, 8).translate(0, 1.6, 0), grey = [16 / this.w, 1 - 16 / this.h];
+    for (const [X, Z, l] of signs) {
+      let b = P.length / 3; const p = pole.attributes; for (let i = 0; i < p.position.count; i++) { P.push(p.position.getX(i) + X, p.position.getY(i), p.position.getZ(i) + Z); N.push(p.normal.getX(i) * 127, p.normal.getY(i) * 127, p.normal.getZ(i) * 127); T.push(...grey, 255); K.push(255, 255, 255); } for (const i of pole.index.array) I.push(b + i);
+      l.forEach(([name, a], j) => { const c = Math.cos(a), o = -Math.sin(a), y = 3.0 - j * (TALL + 0.03), [u0, v0, u1, v1] = this.slot(name);
+        for (const f of [1, -1]) { b = P.length / 3; const nx = -o * f, nz = c * f; for (const [q, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const L = (q * f * LONG) / 2; P.push(X + c * L + nx * 0.045, y + (r * TALL) / 2, Z + o * L + nz * 0.045); N.push(nx * 127, 0, nz * 127); T.push(q > 0 ? u1 : u0, r > 0 ? v1 : v0, 255); K.push(255, 255, 255); } I.push(b, b + 1, b + 2, b, b + 2, b + 3); } });
+    }
+    return { mat: 'plate', far: 130, parts: [{ index: I }], position: P, normal: N, color: K, tuv: T };
+  }
+}
 
 window.pack = async (reach) => {
   const q = { ...QUALITY.high, fac: 1024, tex: 512, radius: 2000 }, meta = await json('meta.json'), models = await json('models.json');
@@ -61,12 +100,31 @@ window.pack = async (reach) => {
   const look = createLook({ THREE, base, q, noise, uni }); await look.ready;
   for (const [n, t] of [['wall_c', look.U.fC.value], ['wall_n', look.U.fN.value]]) await send(`tex/${n}`, box({ w: t.image.width, h: t.image.height, layers: t.image.depth }, [t.image.data]));
 
-  const renderer = new THREE.WebGLRenderer(), trees = createTrees({ THREE, q, look, uni, renderer });
+  const renderer = new THREE.WebGLRenderer(), trees = createTrees({ THREE, q, look, uni, renderer, base }); await trees.ready;
   const near = trees.group.children, holder = new THREE.Group(); trees.block({ matrix: new Float32Array(16), color: new Float32Array(3), kd: new Float32Array(1), ball: [0, 0, 0, 1] }, holder);
   const far = holder.children[0];
-  for (const [n, t] of [['leaf', near[0].material.map], ['leaf_far', far.material.map]]) await send(`tex/${n}`, box({ w: t.image.width, h: t.image.height, layers: 1 }, [t.image.data]));
+  const pic = far.material.map.image; await send('tex/leaf_far', box({ w: pic.width, h: pic.height, layers: 1 }, [pic.data]));
+  // the one picture of everything that stands along the streets, upside down as WebGL reads it
+  await document.fonts.add(await new FontFace('Golos Text', 'url(/windows/assets/GolosText.ttf)', { weight: '400 900' }).load()).ready;
+  await send('tex/street.webp', await picture(streetMaterial({ THREE, look, q }).map.image));
+
+  // shop signs and tufts of grass: detail.js keeps its pictures to itself, so one empty wall is drawn to get at them
+  let board; const detail = createDetail({ THREE, look, q, mesh: (_, mat) => { board = mat; return new THREE.Mesh(); }, dress: async () => [null, {}] });
+  detail.update(0, 0, [{ done: true, near: { '0,0': [] }, i: 0, j: 0, group: holder }]); while (!board) await new Promise((ok) => setTimeout(ok, 5));
+  await send('tex/sign.webp', await picture(board.map.image));
+  { const { data, width: w, height: h } = detail.grass.material.map.image; await send('tex/grass', box({ w, h, layers: 1 }, [data])); }
+
+  // choyxonas
+  const milliy = createMilliy({ THREE, look, q }); milliy.update(0, 0, [{ x: 0, z: 0, heading: 0 }], 0); const house = milliy.group.children[0], name = house.children[0], tea = await json('choyxona.json');
+  { const { data, width: w, height: h } = house.material.map.image; await send('tex/tea', box({ w, h, layers: 1 }, [data])); } const plates = new Plates(name.material.map.image);
+  { const u = name.geometry.attributes.uv, { width: w, height: h } = name.material.map.image; for (let i = 0; i < u.count; i++) u.setXY(i, (40 + u.getX(i) * w) / plates.w, 1 - ((1 - u.getY(i)) * h) / plates.h); }
   for (let i = 0; i < near.length; i++) await send(`model/tree_${i < 4 ? 0 : 1}_${i % 4}`, box({}, model(near[i].geometry)));
   await send('model/tree_far', box({}, model(far.geometry)));
+
+  // the famous buildings, each standing in its place in the city
+  const { scene } = await new GLTFLoader().loadAsync(base + 'landmarks/landmarks.glb'), places = []; scene.updateMatrixWorld(true);
+  scene.traverse((m) => { if (m.isMesh) places.push(m); });
+  for (const [i, m] of places.entries()) { const g = m.geometry, flat = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) { const o = new Float32Array(a.count * a.itemSize); for (let k = 0; k < a.count; k++) for (let c = 0; c < a.itemSize; c++) o[k * a.itemSize + c] = a.getComponent(k, c); flat.setAttribute(n, new THREE.BufferAttribute(o, a.itemSize)); } if (g.attributes.position.count > 65535) throw new Error('too many points in ' + m.name); flat.setIndex(g.index); flat.applyMatrix4(m.matrixWorld); await send(`landmark/${i}`, box({}, model(flat))); }
 
   // street lamps and wire poles, as in city.js
   const merge = (list) => { const P = [], N = []; for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return o; };
@@ -76,21 +134,29 @@ window.pack = async (reach) => {
   await send('model/mast', box({}, model(merge([new THREE.CylinderGeometry(0.2, 0.26, 1.1, 8).translate(0, 0.55, 0), new THREE.CylinderGeometry(0.07, 0.14, 8.6, 8, 1, true).translate(0, 5.1, 0), ...mastArm(1), ...mastArm(-1)]))));
   await send('model/post', box({}, model(merge([new THREE.CylinderGeometry(0.1, 0.17, 8.6, 7).translate(0, 4.3, 0), new THREE.BoxGeometry(0.09, 0.11, 1.8).translate(0, 8.1, 0), ...[-0.8, 0, 0.8].map((z) => new THREE.CylinderGeometry(0.04, 0.05, 0.18, 6).translate(0, z ? 8.24 : 8.7, z))]))));
 
-  const plant = createPlanting(THREE), make = createTiles({ T: THREE, q: { ...q, grass: 0 }, TS: meta.ts, names: meta.names, head: [2.3, 8.985, 0], canvas });
+  const plant = createPlanting(THREE), make = createTiles({ T: THREE, q: { ...q, grass: 45 }, TS: meta.ts, names: meta.names, head: [2.3, 8.985, 0], canvas });
   const clear = models.filter((m) => m.clear).map(({ x, z, clear }) => ({ x, z, clear })), have = new Set(meta.tiles.map((t) => t.join('_'))), list = [], P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
   for (let i = -reach; i < reach; i++) for (let j = -reach; j < reach; j++) {
     const k = `${i}_${j}`; if (!have.has(k)) continue; const X = i * meta.ts, Z = j * meta.ts, g = make.build({ X, Z, clear }, await json(`tiles/${k}.json`)); let s; do s = g.next(); while (!s.done); const r = s.value;
     const meshes = [], arrays = [], put = (o) => { for (const m of split(o)) { meshes.push({ mat: m.mat, far: m.far, at: arrays.length }); arrays.push(...m.arrays); } };
     const by = (n) => r.out.filter((o) => o.kind === 'mesh' && o.mat === n), layers = new Layers(); for (const n of ['area', 'water', 'road', 'mark']) for (const o of by(n)) layers.put(o);
     for (const o of r.out) if (o.kind === 'mesh') put(o);
-    const dress = [], sent = []; for (const cell of Object.values(r.near)) { const [w] = make.dress(cell); if (!w) continue; const [m] = [...split(w)], b = w.parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({}, m.arrays))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
+    if (r.signs.length) put(plates.mesh(r.signs));
+    const walls = [...r.walls.rec]; for (const s of tea) if (Math.floor(s.x / meta.ts) === i && Math.floor(s.z / meta.ts) === j) { // as teaWalls() in city.js
+      const at = new THREE.Matrix4().makeRotationY(s.heading).setPosition(s.x - X, 0, s.z - Z), to = (x, z) => [s.x + x * Math.cos(s.heading) + z * Math.sin(s.heading), s.z - x * Math.sin(s.heading) + z * Math.cos(s.heading)];
+      put(part(house.geometry, 'tea', 260, at)); put(part(name.geometry, 'plate', 260, at.clone().multiply(new THREE.Matrix4().makeTranslation(...name.position.toArray()))));
+      for (const [x, z, a, b, h] of [[0, 0, SORI.half, SORI.half, SORI.top], [0, 0, ...SORI.table], ...milliy.solids]) { const p = [to(x - a, z - b), to(x + a, z - b), to(x + a, z + b), to(x - a, z + b)]; p.forEach((e, n) => walls.push(...e, ...p[(n + 1) % 4], h)); }
+    }
+    const lawn = new Uint8Array(r.green.length / 8); r.green.forEach((v, n) => { if (v) lawn[n >> 3] |= 1 << (n & 7); }); // where tufts of grass grow: 600 x 600 squares
+    const dress = [], sent = []; for (const cell of Object.values(r.near)) { const [w, shop] = make.dress(cell); if (!w && !shop) continue; const both = [w, shop].map((o) => (o ? [...split(o)][0].arrays : [])), b = (w || shop).parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({ walls: !!w, sign: !!shop }, both.flat()))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
     await Promise.all(sent);
     const many = (what) => { const a = []; for (const o of r.out) if (o.kind === 'many' && o.what === what) for (let n = 0; n < o.matrix.length; n += 16) a.push(o.matrix[n + 12], o.matrix[n + 14], Math.atan2(o.matrix[n + 8], o.matrix[n])); return new Float32Array(a); };
     const wire = r.out.filter((o) => o.kind === 'wire').map((o) => o.p), wires = new Float32Array(wire.reduce((a, b) => a + b.length, 0)); { let o = 0; for (const w of wire) { wires.set(w, o); o += w.length; } }
     const T = []; for (const b of r.trees) for (let e = 0; e < b.pts.length; e += 3) { const [x, z, seed] = b.pts.subarray(e, e + 3); plant.place(x, z, seed).decompose(P, Q, S); const c = plant.tint(seed), sh = plant.SHAPE[plant.kind(seed)]; T.push(x, z, (seed * 1.7) % (Math.PI * 2), S.x, S.y, plant.kind(seed), c.r, c.g, c.b, sh.r * 1.45, sh.h * 1.08); } // place() and tint() of trees.js
-    const named = { lamps: arrays.push(many('lamp')) - 1, posts: arrays.push(many('post')) - 1, masts: arrays.push(many('mast')) - 1, wires: arrays.push(wires) - 1, trees: arrays.push(new Float32Array(T)) - 1, walls: arrays.push(r.walls.rec) - 1, roads: arrays.push(r.roads.rec) - 1 };
+    const named = { lamps: arrays.push(many('lamp')) - 1, posts: arrays.push(many('post')) - 1, masts: arrays.push(many('mast')) - 1, wires: arrays.push(wires) - 1, trees: arrays.push(new Float32Array(T)) - 1, walls: arrays.push(new Float32Array(walls)) - 1, lawn: arrays.push(lawn) - 1, roads: arrays.push(r.roads.rec) - 1 };
     await send(`tile/${k}`, box({ x: X, z: Z, meshes, dress, ...named }, arrays)); list.push(k);
     console.log(k, meshes.length, 'meshes,', T.length / 11, 'trees,', layers.most, 'ground steps');
   }
-  await send('meta', new TextEncoder().encode(JSON.stringify({ ts: meta.ts, tiles: list, names: meta.names })));
+  await send('tex/plate.webp', await picture(plates.canvas)); console.log(plates.at.size, 'street names');
+  await send('meta', new TextEncoder().encode(JSON.stringify({ ts: meta.ts, tiles: list, names: meta.names, landmarks: places.length })));
 };

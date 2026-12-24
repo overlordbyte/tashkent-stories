@@ -24,13 +24,13 @@ use shared::physics::Controls;
 use std::num::NonZero;
 
 /// Choices for trying the game out, all optional: --alone, --host, --join ADDRESS, --name NAME, --colour N, --window 1280x720, --quality 0..3, --scale PERCENT,
-/// --stats, --look 1.5,0.2 (side and height to look from), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer),
+/// --stats, --look 1.5,0.2 (side and height to look from), --eye X,Y,Z,X,Y,Z (stand there, look there), --at X,Z (where to start), --bench (measures the speed, writes tezlik.txt and quits), --auto "0:1,0,0 5:0,1,0.5" (from second: throttle, brake, steer),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
-    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut at, mut plan) = (None, None, None, false, false, None, None, people::hero::Plan::default());
+    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut plan) = (None, None, None, false, false, None, None, None, people::hero::Plan::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -44,6 +44,7 @@ fn main() {
             "--scale" => settings.scale = value().parse().unwrap_or(0),
             "--window" => { size = value().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))); settings.full_screen = false; }
             "--look" => side = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
+            "--eye" => post = <[f32; 6]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok(),
             "--at" => at = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--walk" => plan = people::hero::Plan::read(&value()),
             "--character" => settings.look = value().parse().unwrap_or(0),
@@ -82,7 +83,7 @@ fn main() {
     app.insert_resource(plan);
     app.add_systems(Update, plate::put_on);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
-    app.world_mut().resource_mut::<view::Chase>().fixed = side;
+    { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }
     if app.run().is_success() { trouble::closed(); }
 }
