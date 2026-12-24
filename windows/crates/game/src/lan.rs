@@ -1,7 +1,7 @@
 //! The game over the local network. Every game moves its own player, the vehicles they drove last and the people in the street around them, and tells the
 //! others; here the others' things are put on the stage and kept in step with the news.
 
-use crate::car::{self, Driving, Mine, Ride, Robot};
+use crate::car::{self, Driving, Mine, MissionCar, Ride, Robot};
 use crate::city::{Eye, Town};
 use crate::metro;
 use crate::traffic::{Parked, Passing, Streets};
@@ -198,12 +198,15 @@ fn state_of(p: &Person, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> Person
 }
 
 /// Tells the others, up to 128 times a second; people in the street 20 times
-fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, folk: Query<(&Folk, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(&Ride, &Mine), Without<Passing>>) {
+fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, crowd: Query<(&Passer, &Person)>, folk: Query<(&Folk, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(Entity, &Ride, &Mine, Has<MissionCar>), Without<Passing>>) {
     let (Some(me), Net { client: Some(c), sent, crowd_sent, traffic_sent, .. }) = (me, &mut *net) else { return };
     let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
     if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
         *sent = Some(Instant::now());
-        let vehicles = own.iter().map(|(r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
+        // the car they drive comes first, then the closest ones
+        let mut near: Vec<_> = own.iter().filter(|(e, .., m)| !m || me.drives == Some(*e)).map(|(e, r, m, _)| (if me.drives == Some(e) { -1.0 } else { r.vehicle.place.distance_squared(p.body.place) }, r, m)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let vehicles = near.iter().map(|(_, r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
         c.send(&PlayerState { person: state_of(p, &rides), vehicles });
         if p.body.place.y < -3.0 { c.send_ride(metro::told(&aboard, me.hero, p.body.heading)); }
     }

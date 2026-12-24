@@ -14,7 +14,6 @@ use crate::city::Town;
 use crate::people::body::{Mode as Moving, Pace, Seat};
 use crate::people::People;
 use crate::ui::Mode;
-use bevy::audio::AddAudioSource;
 use actors::{Actor, Blow, Drone, Kerb, Speech, Stage, chain, flat, toward};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -35,7 +34,7 @@ pub struct Trial { pub id: Option<String>, pub play: bool }
 pub struct MissionsPlugin;
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(minimap::MapPlugin).add_audio_source::<chime::Chime>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().insert_resource(Save::read(crate::ui::folder()))
+        app.add_plugins(minimap::MapPlugin).init_resource::<crate::speaker::Speaker>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().insert_resource(Save::read(crate::ui::folder()))
             .add_systems(Startup, marks::setup)
             .add_systems(Update, begin.run_if(resource_added::<Town>))
             .add_systems(Update, play.run_if(resource_exists::<Missions>).after(People::Think).before(People::Move).before(crate::arms::Control))
@@ -84,6 +83,8 @@ struct Now { dt: f32, clock: f32, hero: Entity, at: DVec3, mode: Moving, alive: 
 struct Wheels { e: Entity, at: DVec3, heading: f64, v: Vec3, speed: f64 }
 
 enum Out { Stay, Next, Lose(&'static str) }
+/// No car of the mission is there, which should not happen
+const LOST: &str = "Mashina yo‘qolib qoldi.";
 
 #[derive(Resource, Default)]
 pub struct Missions {
@@ -107,6 +108,7 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     let now = Now { dt, clock: m.clock, hero, at, mode: moving, alive, seated: drives.is_some() && moving == Moving::Seat, car };
     if s.paused.0 || dt <= 0.0 { for d in m.run.iter().flat_map(|r| &r.drones) { s.hold(d); } m.board(&save, &mut show); return; }
     m.clock += dt;
+    if !s.cover.0 && let Some(t) = save.note { save.note = None; m.tip(&mut show, t, 9.0); }
     if !m.open { m.open = true; show.money = save.money; m.givers(&mut s, &save, now, &mut show); if let Some(id) = &trial.id { m.retry = Some(Retry { id: id.clone(), t: 0.0, moved: false }); } }
     if let Some(r) = trial.id.take_if(|_| true) { info!("begins with mission {r}"); }
     m.input(&mut s, &mut save, now, &mut show, trial.play);
@@ -115,10 +117,17 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     m.waiting(&mut s, now, &mut show);
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);
-    m.guide(now, &mut show);
+    m.guide(&s.town, now, &mut show);
     if trial.play { m.test(&mut s, now, &show); }
     let still = s.cover.0 || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
     if hold != still && let Some(me) = &mut s.me { me.hold = still; }
+}
+
+/// The street at a point of the way, called what the screen calls it on the street itself
+fn street(town: &Town, p: shared::nav::Place) -> Option<&str> {
+    let (r, off) = town.city.road_at(p.x, p.z, 0.0)?;
+    let n = town.names.get(usize::try_from(r.name).ok()?)?;
+    (off < r.width as f64 / 2.0 + 3.0 && !n.is_empty() && !n.chars().any(|c| ('\u{400}'..'\u{530}').contains(&c))).then_some(n)
 }
 
 impl Missions {
@@ -280,7 +289,7 @@ impl Missions {
 
     fn lead(&mut self, to: Option<[f64; 2]>) { (self.goal, self.way, self.along, self.wait) = (to, None, None, 0.0); }
 
-    fn guide(&mut self, now: Now, show: &mut Show) {
+    fn guide(&mut self, town: &Town, now: Now, show: &mut Show) {
         show.guide = None;
         show.route.clear();
         let Some(goal) = self.goal else { return };
@@ -296,7 +305,7 @@ impl Missions {
         show.route.extend(w.points.iter().zip(&w.dist).filter(|(_, s)| **s > q.s && **s < q.s + 700.0).map(|(p, _)| Vec2::new(p[0] as f32, p[1] as f32)));
         if self.talk.is_some() || q.left < 12.0 { return; }
         show.guide = Some(match w.turn(q.s) {
-            Some((t, d)) if t.s < w.length() - 3.0 => Guide { arrow: match t.side { Side::Left => 0, Side::Right => 1, Side::Back => 2 }, far: metres(d), text: match t.side { Side::Back => "Qayrilib oling".into(), s => { let o = if s == Side::Left { "Chapga" } else { "O‘ngga" }; if t.name.is_empty() { o.into() } else { format!("{o}, {}", t.name.replace(['\'', '`', '’', 'ʻ', 'ʼ'], "‘")) } } } },
+            Some((t, d)) if t.s < w.length() - 3.0 => Guide { arrow: match t.side { Side::Left => 0, Side::Right => 1, Side::Back => 2 }, far: metres(d), text: match t.side { Side::Back => "Qayrilib oling".into(), s => { let o = if s == Side::Left { "Chapga" } else { "O‘ngga" }; street(town, w.at(t.s + 18.0)).map_or(o.into(), |n| format!("{o}, {n}")) } } },
             _ => Guide { arrow: if q.left < 60.0 { 4 } else { 3 }, far: metres(q.left), text: "Manzilgacha to‘g‘riga".into() },
         });
     }
@@ -603,7 +612,7 @@ impl Missions {
             What::Chase { who, places, .. } => {
                 Self::need_car(now, show, r, &step.text);
                 let Some(c) = now.car else { return Out::Stay };
-                let d = r.drones.last_mut().unwrap();
+                let Some(d) = r.drones.last_mut() else { return Out::Lose(LOST) };
                 if !d.ok { return Out::Stay; }
                 if d.pilot.wants_more() {
                     let e = d.pilot.end();
@@ -633,7 +642,7 @@ impl Missions {
                 }
             }
             What::Search { button } => {
-                let d = r.drones.last_mut().unwrap();
+                let Some(d) = r.drones.last_mut() else { return Out::Lose(LOST) };
                 if !d.man.busy() && d.man.mode == Moving::Walk && r.st.phase == 0 { r.st.phase = 1; let a = d.heading + 2.4; d.man.go(d.at.x + a.sin() * 160.0, d.at.z + a.cos() * 160.0, Pace::Sprint, 40.0); }
                 let far = flat(d.at, now.at);
                 if far > 400.0 { return Out::Lose("Telefonlar joyida qolib ketdi."); }
@@ -643,7 +652,8 @@ impl Missions {
             What::Tail { .. } => {
                 Self::need_car(now, show, r, &step.text);
                 let Some(c) = now.car else { return Out::Stay };
-                let (total, d) = (r.st.total, r.drones.last_mut().unwrap());
+                let total = r.st.total;
+                let Some(d) = r.drones.last_mut() else { return Out::Lose(LOST) };
                 if !d.ok { return Out::Stay; }
                 let far = flat(d.at, c.at) as f32;
                 let part = 1.0 - d.pilot.left() / total;
@@ -664,7 +674,7 @@ impl Missions {
                 r.st.t += dt;
                 let b = r.st.actor.unwrap();
                 let at = r.people[b].at;
-                let man = &mut r.drones.last_mut().unwrap().man;
+                let Some(Drone { man, .. }) = r.drones.last_mut() else { return Out::Lose(LOST) };
                 if r.st.phase == 0 && !man.busy() && man.mode == Moving::Walk { r.st.phase = 1; let to = at + (man.at - at).normalize_or_zero() * 1.3; man.go(to.x, to.z, Pace::Walk, 20.0); }
                 if man.arrived.is_some() { man.facing = Some(at); man.speech = Speech::Talk; r.people[b].speech = Speech::Listen; }
                 r.people[b].facing = Some(man.at);
@@ -733,6 +743,7 @@ impl Missions {
     }
 
     fn race(&mut self, s: &mut Stage, now: Now, show: &mut Show, r: &mut Run, step: &story::Step) -> Out {
+        if r.drones.is_empty() { return Out::Lose(LOST); }
         r.st.t += now.dt;
         if r.st.phase == 0 {
             if !r.drones[0].ok || r.st.t < 0.6 { return if r.st.t > 30.0 { Out::Lose("Raqib kelmadi.") } else { Out::Stay }; }

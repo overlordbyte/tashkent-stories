@@ -15,6 +15,7 @@ mod pak;
 mod people;
 mod plate;
 mod sound;
+mod speaker;
 mod synth;
 mod trouble;
 mod tuning;
@@ -84,6 +85,8 @@ fn main() {
         present_mode: PresentMode::AutoNoVsync, desired_maximum_frame_latency: NonZero::new(1), ..default()
     };
     let mut app = App::new();
+    // something that is gone already is worth a line in the log, not the end of the game
+    app.set_error_handler(bevy::ecs::error::warn);
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,bevy_render::renderer=info,wgpu=error,naga=warn".into(), custom_layer: trouble::journal, ..default() })
         .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(trouble::drawing())), ..default() }))
         .insert_resource(ClearColor(Color::BLACK))
@@ -105,6 +108,8 @@ fn main() {
     app.insert_resource(trial);
     app.insert_resource(shop);
     app.add_systems(Update, plate::put_on);
+    // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
+    app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }

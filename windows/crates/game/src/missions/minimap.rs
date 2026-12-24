@@ -78,7 +78,7 @@ fn put(mut commands: Commands, mut streets: ResMut<Streets>, mut images: ResMut<
     commands.spawn((Here, Visibility::Hidden, GlobalZIndex(5), MaterialNode(materials.add(MapMaterial { n, streets: images.add(p) })), Node { position_type: PositionType::Absolute, left: px(36), bottom: px(BOTTOM), width: px(SIDE), height: px(SIDE), ..default() }));
 }
 
-fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, (cover, visit): (Res<crate::ui::Cover>, Res<crate::tuning::Visit>), show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<&Person, With<Guest>>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {
+fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, (cover, visit): (Res<crate::ui::Cover>, Res<crate::tuning::Visit>), show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<(&Person, &Guest)>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {
     let Ok((node, mut seen)) = here.single_mut() else { return };
     let hero = me.as_ref().and_then(|m| people.get(m.hero).ok());
     let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && !cover.0 && show.talk.is_none() && !show.below && hero.is_some();
@@ -101,6 +101,6 @@ fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res
     for k in &marks { if k.blip { blip(k.at, if k.r == 4.0 { 0.035 } else { 0.055 }, k.colour); } }
     if car.is_none() && let Ok(r) = rides.get(me.own) { blip(r.vehicle.place.as_vec3().xz(), 0.04, 0x9fc4ff); }
     for (p, near) in visit.map(at) { if near { blip(p, 0.05, 0x2fb2bd); } }
-    for g in &guests { if !g.remote { continue; } blip(g.body.place.as_vec3().xz(), 0.045, WHITE); }
+    for (g, who) in &guests { if !g.remote || who.name.is_empty() { continue; } blip(g.body.place.as_vec3().xz(), 0.045, WHITE); }
     (n.me.y, n.me.z) = (pieces as f32, count as f32);
 }

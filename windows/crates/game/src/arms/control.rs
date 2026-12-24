@@ -103,7 +103,7 @@ fn all() -> Fighter { let mut f = Fighter::default(); for (i, w) in ARMS.iter().
 #[derive(SystemParam)]
 struct Keys<'w, 's> { keys: Res<'w, ButtonInput<KeyCode>>, mouse: Res<'w, ButtonInput<MouseButton>>, wheel: Res<'w, AccumulatedMouseScroll>, pads: Query<'w, 's, &'static Gamepad> }
 
-fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Paused>, screen: Res<State<Screen>>, bench: Res<Bench>, town: Res<Town>, shells: Res<Shells>,
+fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), screen: Res<State<Screen>>, bench: Res<Bench>, town: Res<Town>, shells: Res<Shells>,
     mut me: Option<ResMut<Me>>, mut hand: ResMut<Hand>, mut drill: ResMut<Drill>, mut chase: ResMut<Chase>, mut fx: ResMut<Fx>, camera: Query<&Transform, With<Camera3d>>,
     (mut people, mut fighters, rides, mut seen, street): (Query<(Entity, &mut Person)>, Query<&mut Fighter>, Query<(Entity, &Ride)>, Query<&mut Visibility, With<Person>>, Query<(&Ride, Has<Parked>), Or<(With<Parked>, With<Passing>)>>)) {
     let Keys { keys, mouse, wheel, pads } = input;
@@ -113,8 +113,8 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
     (hand.eye, hand.ahead) = (camera.translation, *camera.forward());
     let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, ..default() }; return };
     let f = &mut *f;
-    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !hand.held; // the click that ends a talk is no shot
-    hand.held = me.hold;
+    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !chart.open && !hand.held; // the click that ends a talk or closes the plan of the metro is no shot
+    hand.held = me.hold || chart.open;
     hand.list -= dt;
 
     // what the keys, the mouse and the stick say

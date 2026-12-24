@@ -28,7 +28,7 @@ struct Trip(Option<(usize, f32, bool)>);
 enum Word { Strip, Panel, Dot, Small, Big, Bar, Dark, DarkBig, DarkSmall, Chart, ChartTitle, ChartNote, Spot(usize), Close }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Chart>().init_resource::<Trip>().add_systems(Startup, setup.after(ui::setup))
+    app.add_systems(PreUpdate, shut.after(bevy::input::InputSystems)).init_resource::<Chart>().init_resource::<Trip>().add_systems(Startup, setup.after(ui::setup))
         .add_systems(Update, (keys, trip, strip).chain().after(super::here).in_set(crate::people::People::After));
 }
 
@@ -77,6 +77,9 @@ fn station(town: &Town, here: &Here) -> Option<(usize, bool)> {
         Place::Floor(s, f, [_, z]) => { let s_ = &m.stations[s]; let p = s_.floors[f].part; Some((s, matches!(p, Part::Platform | Part::Stairs) || p == Part::Hall && z < s_.gate)) }
     }
 }
+
+/// Before the menu sees it: Escape closes the plan and does not open the menu
+fn shut(mut chart: ResMut<Chart>, mut keys: ResMut<ButtonInput<KeyCode>>) { if chart.open && keys.clear_just_pressed(KeyCode::Escape) { chart.open = false; } }
 
 fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&Gamepad>, Res<ButtonInput<MouseButton>>, Query<&Window, With<PrimaryWindow>>), mode: Res<State<Mode>>, (paused, cover): (Res<Paused>, Res<ui::Cover>), town: Res<Town>, here: Res<Here>, me: Option<Res<Me>>, people: Query<&Person>, mut chart: ResMut<Chart>, mut trip: ResMut<Trip>,
     mut words: Query<(&Word, &ComputedNode, &UiGlobalTransform, &mut BackgroundColor, &mut BorderColor)>, mut texts: Query<(&Word, &mut Text)>, mut seen: Query<(&Word, &mut Visibility)>, mut was: Local<bool>, mut paid: Local<Option<bool>>, noises: Res<Noises>) {
