@@ -157,13 +157,15 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   function gate(st) { run.bits.splice(0).forEach((b) => b.off()); const g = st.gates[st.g], n = st.gates[st.g + 1]; run.bits.push(mark({ x: g.x, z: g.z, r: 8, h: 5, color: n ? AMBER : '#6fd0d6', blip: '' })); if (n) run.bits.push(mark({ x: n.x, z: n.z, r: 4, h: 2.5, color: '#ffffff', blip: '' })); guide({ x: g.x, z: g.z }); }
 
   // ---------- frame
-  let wasQuiet = null;
+  let wasQuiet = null, inMatch = false;
   me.step = (dt) => {
     if (!game.started && game.mode !== 'drive') return; clock += dt; frame++; hintT = Math.max(0, hintT - dt); if (!me.begun) { me.begun = true; money(); givers(); }
     if (game.quiet !== wasQuiet) { wasQuiet = game.quiet; sound.quiet = wasQuiet; for (const c of me.cars) c.audio?.mute?.(wasQuiet); }
     const cars = game.cars; if (subT > 0 && (subT -= dt) <= 0) $('sub').hidden = true;
     if (talk) { talk.t += dt; const h = hero(), a = talk.actor; if (h && a) { const k = wrap(Math.atan2(a.position.x - h.position.x, a.position.z - h.position.z) - h.heading); h.heading += Math.sign(k) * Math.min(Math.abs(k), dt * 5); h.lookAt = a.position.clone().setY(a.position.y + 1.6); a.c.lookAt = h.position.clone().setY(h.position.y + 1.6); } if (talk.t > 2.2 + (talk.lines[talk.i]?.[1].length || 0) * 0.075) next(); }
     if (big && (big.t -= dt) <= 0) shut(); if (woke && (((woke.t += dt) > 60 && !hero()?.alive) || (woke.t > woke.wait && (!hero() || (hero().alive && (hero().mode === 'move' || (hero().mode === 'seat' && !woke.dead))))))) { const w = woke; woke = null; w.ask(); }
+    if (inMatch !== !!game.modes?.match) { inMatch = !inMatch; act(null); guide(null); if (inMatch) { $('goal').hidden = true; for (const o of posts.values()) { o.mark?.off(); o.mark = null; } } else if (!run) givers(); } // a game with friends has the streets for itself; it may use pin() and guide()
+    if (inMatch) { stepGuide(dt); stepMarks(clock); return; }
     stepPosts(dt, cars); for (const m of leaving.slice()) { m.t += dt; const pos = m.a ? m.a.position : m.d.car.position; if (m.a) { if (!m.a.goal && m.t > 3 && !m.home) { m.home = 1; m.a.facing = null; } m.a.step(dt, { camera: game.camera, cars }); } else { m.d.limit = 12; m.d.halt ||= m.d.done; stepCar(m.d, dt); } if (!near(pos, 120) || (m.t > 90 && !near(pos, 45))) { leaving.splice(leaving.indexOf(m), 1); if (m.a) m.a.dispose(); else dropCar(m.d); } }
     if (run) {
       for (const d of run.cars) stepCar(d, dt); for (const a of run.people) a.step(dt, { camera: game.camera, cars }); if (run.rider) run.rider.step(dt, { camera: game.camera, cars: [game.car] });
@@ -184,7 +186,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     tab.pane.replaceChildren(now, all);
   }
   // a job from another plugin: { id (with a line in rewards), title, steps, pay(run), mount(car), back, job: { won(pay), lost(why) } }. false while something else runs
-  me.work = (m) => { if (run || big || talk || woke) return false; begin({ m, k: null, x: 0, z: 0, actor: null }, true); return true; }; me.quit = () => quit(); me.say = say; me.pin = mark; me.kerb = kerb; me.idle = () => givers();
+  me.work = (m) => { if (run || big || talk || woke) return false; begin({ m, k: null, x: 0, z: 0, actor: null }, true); return true; }; me.quit = () => quit(); me.say = say; me.pin = mark; me.kerb = kerb; me.stand = stand; me.guide = (g) => { const p = game.player.position; guide(g); offT = 9; return p; }; me.idle = () => givers();
   me.nav = nav; me.fail = (why, wait = 6.5) => { if (run && !run.busy) lose(why, wait); }; // whoever stops a mission shows its own scene first
   me.fine = (n) => { const k = Math.min(save.money, Math.max(0, Math.round(n) || 0)); if (k) { save.money -= k; keep(); money(); } return k; };
   /** Pay from outside the missions (a game with friends): never more than the table allows for that id. Returns what was paid. */

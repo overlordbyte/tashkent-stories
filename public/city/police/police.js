@@ -9,7 +9,7 @@ import { touch, close } from './contact.js';
 
 const UNITS = [1, 1, 2, 3, 4, 5], UNITS_PHONE = [1, 1, 2, 2, 3, 3], HIDE = [0, 12, 18, 26, 36, 48], FINE = 150000, WRITE = 4.5; // seconds he needs to fill in the fine
 const SPEED_CAUGHT = 90 / 3.6; // a patrol that sees you faster than this gives a star
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), url = (u) => new URL(u, document.baseURI).href;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z, Math.abs((a.y || 0) - (b.y || 0)) > 3 ? 60 : 0), url = (u) => new URL(u, document.baseURI).href;
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.2l3 6.3 6.8.9-5 4.8 1.3 6.9L12 17.7l-6.1 3.4 1.3-6.9-5-4.8 6.8-.9z"/></svg>';
 
 export async function create({ THREE: T, GLTFLoader, clone, game, base }) {

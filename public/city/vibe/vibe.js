@@ -70,7 +70,7 @@ export async function create({ THREE: T, game, base }) {
       const h = city.hour; game.clock.rain = sky.rain; game.clock.wet = sky.wet; game.clock.run(dt / (MIN * 60) * (h > 20.2 || h < 5 ? NIGHT_SPEED : 1));
       // lightning
       if (sky.rain > 0.6 && (sky.thunder -= dt) < 0) { sky.thunder = 9 + Math.random() * 22; sky.flash = 1; if (snd && !game.quiet) boom(snd, Math.random()); } if (sky.flash > 0) { sky.flash -= dt * 3.2; const k = Math.max(0, sky.flash) * (Math.sin(sky.flash * 40) > -0.2 ? 1 : 0.25); scene.environmentIntensity = (sky.env ??= scene.environmentIntensity) * (1 + k * 3.5); if (sky.flash <= 0) { scene.environmentIntensity = sky.env; sky.env = undefined; } }
-      const v = drops.visible = sky.rain > 0.02; if (v) { const u = drops.material.uniforms; u.at.value.copy(game.camera.position); u.t.value += dt; u.amt.value = sky.rain; u.low.value.copy(scene.fog.color); u.vel.value.copy(seated ? car.velocity : hero.velocity || u.vel.value.set(0, 0, 0)); }
+      const v = drops.visible = sky.rain > 0.02 && !game.below; if (v) { const u = drops.material.uniforms; u.at.value.copy(game.camera.position); u.t.value += dt; u.amt.value = sky.rain; u.low.value.copy(scene.fog.color); u.vel.value.copy(seated ? car.velocity : hero.velocity || u.vel.value.set(0, 0, 0)); }
       if (seated !== wasSeat || car !== was) { if (seated && car.name) { $('.vb-car').textContent = String(car.name); $('.vb-car').classList.add('on'); carT = 4; } wasSeat = seated; was = car; }
       radio.step(game.audio, seated && !car.bike && !car.wrecked, game.quiet, !!car.inside); ambience(dt, seated);
       if (radioT > 0 && (radioT -= dt) <= 0) box.classList.remove('on'); if (carT > 0 && (carT -= dt) <= 0) $('.vb-car').classList.remove('on');

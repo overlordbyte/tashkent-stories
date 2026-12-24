@@ -109,7 +109,7 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
     if (phys.scrape > .12) every('sc', phys.scrape * 50, dt, () => fx.emit('spark', vec([phys.lean > 0 ? .25 : -.25, .3, R(.5)]).applyMatrix4(object.matrixWorld).toArray(), va, [R(1), .3, R(1)]));
     if (!effects) fx.update(dt);
     if (audio?.ready) audio.update({ rpm: phys.engineOn ? phys.rpm : 0, load: phys.engineLoad, throttle: phys.throttle, on: phys.engineOn ? 1 : 0, speed: sp, gearHz: av * 30, skidF: skid[0] * .8, skidR: skid[1] * .8, slideF: slide[0], slideR: slide[1], loose, roll: phys.grounded / 4 * .6, scrape: phys.scrape > .05 ? phys.scrape : 0, inside: 0, fire: fire * .7, steam: 0, horn: input.horn && !dead ? 1 : 0, misfire: phys.misfire || 0, flat: Math.max(...W.map((w) => (w.rim ? 0 : w.flat * w.flat))) * Math.min(1, av / 8), wheelHz: av / (Math.PI * 2 * spec.wheel.radius), rim, hissAir: leak, wind: me.inside ? 1.8 : 1.2 }, near, 0);
-    lastBig *= Math.exp(-dt * 4); me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .06 : 0);
+    lastBig *= Math.exp(-dt * 4); me.jolt = lastBig; me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .06 : 0);
   }
   function dispose() { rig.drop(me); audio?.dispose(); scene.remove(object); object.traverse((o) => o.geometry?.dispose()); if (!effects) fx.dispose(); }
   return me;

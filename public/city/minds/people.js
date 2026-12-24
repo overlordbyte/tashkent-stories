@@ -45,12 +45,3 @@ export function createChooser(saved = null, rnd = Math.random) {
   function learn({ choice, f }, reward) { const w = W[choice], n = f.reduce((a, v) => a + v * v, 0); let guess = 0; for (let i = 0; i < N; i++) guess += w[i] * f[i]; const e = 0.25 * (clamp(reward, -1.5, 1) - guess) / n; for (let i = 0; i < N; i++) w[i] = clamp(w[i] + e * f[i], -1.5, 1.5); }
   return { choose, learn, W, dump: () => Object.fromEntries(CHOICES.map((c) => [c, [...W[c]].map((v) => +v.toFixed(3))])) };
 }
-
-// ---------------------------------------------------------------- what they say
-const LINES = {
-  shout: ['Koʻzing qayoqda?!', 'Haydashni qayerda oʻrgangansan?', 'Mashinamga nima qilding!', 'Hoy, sekinroq hayda!', 'Prava sotib olganmisan?'], shoutPolite: ['Uka, ehtiyot boʻling-da!', 'Shunaqa haydaydimi odam?', 'Yoʻlga qarang, iltimos!'],
-  fight: ['Tush mashinadan!', 'Hozir koʻrsataman senga!', 'Kel bu yoqqa!', 'Oʻzing qidirding!'], drag: ['Chiq bu yoqqa!', 'Tush, gaplashamiz!'], again: ['Yana senmi?!', 'Seni eslab qolganman!', 'Oʻtgan safar yetmadimi?'],
-  flee: ['Voy, yordam beringlar!', 'Tegmang menga!', 'Qochinglar!'], giveup: ['Boʻldi, boʻldi!', 'Yetar, taslimman!', 'Mayli, tegma!'], won: ['Endi bilib qoʻy!', 'Boshqa qilma!'], leave: ['Mayli, bu safar kechirdim.', 'Vaqtim yoʻq sen bilan.'],
-  police: ['Politsiyaga qoʻngʻiroq qilyapman!', 'Raqamingizni yozib oldim!'], sorry: ['Uzr, men aybdorman!', 'Kechirasiz, koʻrmay qoldim!'], hello: ['Assalomu alaykum!', 'Yaxshimisiz?', 'Salom, qalaysiz?', 'Hormang!'], calmdown: ['Qoʻyinglar, uyat boʻladi!', 'Bas qilinglar!'], near: ['Ehtiyot boʻl!', 'Voy!', 'Sal qoldi-ya!'], thief: ['Mashinam! Ushlanglar!', 'Hoy, mashinamni qaytar!'], fire: ['Yonyapti! Qochinglar!'],
-};
-export const line = (kind, p = null, rnd = Math.random) => { const l = LINES[kind === 'shout' && p && p.traits.kind > 0.55 ? 'shoutPolite' : kind]; return l[Math.floor(rnd() * l.length)]; };

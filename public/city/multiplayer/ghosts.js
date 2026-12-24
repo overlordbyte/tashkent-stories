@@ -107,7 +107,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
   function stepPerson(g, s, dt) {
     const aims = g.hand?.length > 4; // somebody aiming walks
     const c = g.person, a = s.a.p, b = s.b.p, u = s.u, mode = MODES[b[5]], alive = !!(b[7] & 1), h = a[3] + wrap(b[3] - a[3]) * u, sp = lerp(a[4], b[4], u); if (!g.ok) return;
-    const x = lerp(a[0], b[0], u) + Math.sin(h) * sp * s.on, y = lerp(a[1], b[1], u), z = lerp(a[2], b[2], u) + Math.cos(h) * sp * s.on, set = () => { c.revive(x, z, h); c.position.y = y; };
+    const x0 = lerp(a[0], b[0], u) + Math.sin(h) * sp * s.on, y = lerp(a[1], b[1], u), z0 = lerp(a[2], b[2], u) + Math.cos(h) * sp * s.on, m = game.metro?.rider?.(c, x0, y, z0, DELAY / 1000 + 0.03 + s.on), x = m ? m.x : x0, z = m ? m.z : z0, set = () => { c.revive(x, z, h); c.position.y = y; };
     if (!c.object.visible) { c.object.visible = true; set(); }
     if (g.ride || c.riding) {
       const [owner, n] = g.ride || [], car = owner === undefined ? null : owner === mine() ? game.car : list.get(owner)?.car, r = c.riding, here = r && r.car === car && r.n === n - 1;

@@ -302,7 +302,7 @@ const near = me.camera ? me.camera.getWorldPosition(CP).distanceTo(object.positi
       const cam = me.camera, dist = cam ? cam.getWorldPosition(CP).distanceTo(object.position) : 6, inside = me.inside ? 1 : 0;
       audio.update({ rpm: phys.rpm, load: phys.engineLoad, throttle: phys.throttle, on: phys.engineOn ? 1 : 0, speed: vel.length(), gearHz: av * 24 * (phys.gear < 0 ? 1.8 : 1), skidF: skid[0], skidR: skid[1], slideF: slide[0], slideR: slide[1], loose: dirtW, roll: phys.grounded / 4, scrape: phys.scrape > .05 ? phys.scrape : 0, inside, fire, steam: !dead && hp < WEAK.steam ? .5 : 0, horn: input.horn && !dead ? 1 : 0, misfire: phys.misfire || 0, flat: Math.max(...W.map((w) => (w.rim ? 0 : w.flat * w.flat))) * Math.min(1, av / 8), wheelHz: av / (Math.PI * 2 * spec.wheel.radius), rim: rimNoise, hissAir: leakNoise }, dist, inside);
     }
-    lastBig *= Math.exp(-dt * 4); me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .05 : 0);
+    lastBig *= Math.exp(-dt * 4); me.jolt = lastBig; me.shake = lastBig + phys.scrape * .1 + (av > 5 ? W.reduce((n, w) => n + w.hit, 0) * .05 : 0);
   }
   const Rm = (i) => phys.R[i], CP = new V3(), AX = new V3(0, Math.sin(cfg.steerTilt), -Math.cos(cfg.steerTilt)).negate(), flatQ = (o) => { const e = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ'); e.x = 0; e.z = Math.abs(e.z) > 1.57 ? Math.PI : 0; return new THREE.Quaternion().setFromEuler(e); };
 
