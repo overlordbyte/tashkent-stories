@@ -1,6 +1,6 @@
-// Turns the browser game's city, people and weapons into three files for the Windows game: windows/assets/city.pak, people.pak and arms.pak
+// Turns the browser game's city, people, vehicles, weapons and metro into files for the Windows game: windows/assets/city.pak, people.pak, cars.pak, arms.pak and metro.pak
 // The browser game's own code (game/tiles.js, look.js, trees.js, street.js, detail.js, milliy.js) draws the city in a headless Chrome, so both games show the same one.
-// usage: npm install (in the repository), then: node windows/tools/pack.mjs [tiles from the centre, default 2]; only the people: node windows/tools/pack-people.mjs
+// usage: npm install (in the repository), then: node windows/tools/pack.mjs [tiles from the centre, default 2]; only the people or the metro: node windows/tools/pack-people.mjs, pack-metro.mjs
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT, draw, save } from './pak.mjs';
@@ -14,3 +14,4 @@ await save(join(ROOT, 'windows/assets/city.pak'), blobs);
 await import('./pack-people.mjs');
 await import('./pack-cars.mjs');
 await import('./pack-arms.mjs');
+await import('./pack-metro.mjs');

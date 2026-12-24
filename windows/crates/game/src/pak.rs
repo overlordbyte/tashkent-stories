@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::LazyLock;
 
-static FILES: [&[u8]; 4] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/cars.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/arms.pak"))];
+static FILES: [&[u8]; 5] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/cars.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/arms.pak")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metro.pak"))];
 
 /// name -> which file, where it starts there, its packed length, its real length
 static INDEX: LazyLock<HashMap<String, (&'static [u8], usize, usize)>> = LazyLock::new(|| {
@@ -58,16 +59,23 @@ impl<H> Parts<H> {
     pub fn floats(&self, i: usize) -> Vec<f32> { bytemuck::pod_collect_to_vec(self.bytes(i)) }
 
     /// Five arrays from `at` on, as `split()` in pack-page.js writes them
-    pub fn mesh(&self, at: usize) -> (Mesh, Aabb) {
-        let places = unpack_places(self.bytes(at));
-        let index = unpack_index(self.bytes(at + 4));
-        build(places, self.bytes(at + 1), self.bytes(at + 2), self.floats(at + 3), index)
+    pub fn mesh(&self, at: usize) -> (Mesh, Aabb) { self.shape(at).mesh() }
+    /// The same as numbers that can still be changed
+    pub fn shape(&self, at: usize) -> Shape {
+        Shape { places: unpack_places(self.bytes(at)), normals: self.bytes(at + 1).as_chunks().0.to_vec(), colours: self.bytes(at + 2).as_chunks().0.to_vec(), uv: self.floats(at + 3).as_chunks().0.to_vec(), index: unpack_index(self.bytes(at + 4)) }
     }
     /// The same for the models of trees and lamps, whose places and index are plain
     pub fn model(&self) -> (Mesh, Aabb) {
         let index = bytemuck::pod_collect_to_vec::<u8, u16>(self.bytes(4)).into_iter().map(u32::from).collect();
         build(self.floats(0).as_chunks().0.to_vec(), self.bytes(1), self.bytes(2), self.floats(3), index)
     }
+}
+
+/// A mesh as plain numbers
+#[derive(Default, Clone)]
+pub struct Shape { pub places: Vec<[f32; 3]>, pub normals: Vec<[u8; 4]>, pub colours: Vec<[u8; 4]>, pub uv: Vec<[f32; 2]>, pub index: Vec<u32> }
+impl Shape {
+    pub fn mesh(self) -> (Mesh, Aabb) { build(self.places, self.normals.as_flattened(), self.colours.as_flattened(), self.uv.into_flattened(), self.index) }
 }
 
 fn planes(b: &[u8]) -> impl Iterator<Item = u32> + '_ {
@@ -85,8 +93,8 @@ fn unpack_places(b: &[u8]) -> Vec<[f32; 3]> {
     out
 }
 fn unpack_index(b: &[u8]) -> Vec<u32> {
-    let mut top = 0;
-    planes(b).map(|u| { let i = top - u; if i == top { top += 1; } i }).collect()
+    let mut top = 0u32;
+    planes(b).map(|u| { let i = top.wrapping_sub(u); if i == top { top += 1; } i }).collect()
 }
 
 // Small number formats under the names and places that Bevy's own shaders read: a third of the memory of the usual ones

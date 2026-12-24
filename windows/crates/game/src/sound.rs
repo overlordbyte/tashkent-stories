@@ -246,7 +246,9 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
     let place = |at: Vec3| { // loudness, side and dullness of a sound at some distance
         let d = (at.distance(eye.0) - 5.0).max(0.0);
         let side = (at - eye.0).normalize_or_zero().dot(*cam.right());
-        (1.0 / (1.0 + d / 9.0), side * (d / 10.0).min(1.0), 18000.0 / (1.0 + d / 35.0))
+        // the ground is between the street and somebody in the metro
+        let under = ((-1.5 - at.y.min(eye.0.y)) / 4.0).min((at.y - eye.0.y).abs() / 4.0).clamp(0.0, 1.0);
+        (1.0 / (1.0 + d / 9.0) * (1.0 - 0.97 * under), side * (d / 10.0).min(1.0), 18000.0 / (1.0 + d / 35.0) * (1.0 - 0.95 * under))
     };
     let mut near: Vec<(f32, Heard)> = Vec::new();
     for (e, r, mine) in &mut cars {

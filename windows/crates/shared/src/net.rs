@@ -37,6 +37,7 @@ const CROWD: u8 = 14;
 const TRAFFIC: u8 = 15;
 const ARMED: u8 = 16;
 const DEED: u8 = 17;
+const RIDE: u8 = 18;
 
 // ---------- writing and reading packets
 
@@ -192,6 +193,20 @@ fn read_crowd(i: &mut In) -> Option<Crowd> { let n = i.u8()? as usize; if n > MA
 pub const PART: usize = 24;
 fn write_traffic(c: &[VehicleState], o: Out) -> Out { let c = &c[..c.len().min(PART)]; c.iter().fold(o.u8(c.len() as u8), |o, v| v.write(o)) }
 fn read_traffic(i: &mut In) -> Option<Vec<VehicleState>> { let n = i.u8()? as usize; if n > PART { return None; } (0..n).map(|_| VehicleState::read(i)).collect() }
+
+/// The place of a player in a train of the metro, in the frame of the car: the train is so fast that a place in the city would be old by metres when it arrives
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RideState { pub line: u8, pub train: u8, pub car: u8, /// across the car, above its floor, along it
+    pub at: [f32; 3], /// from the way the car looks
+    pub heading: f32, pub sits: bool }
+impl RideState {
+    fn write(r: Option<Self>, o: Out) -> Out { match r { Some(r) => o.u8(1).u8(r.line).u8(r.train).u8(r.car).f32s(&r.at).f32s(&[r.heading]).u8(r.sits as u8), None => o.u8(0) } }
+    fn read(i: &mut In) -> Option<Option<Self>> {
+        if i.u8()? == 0 { return Some(None); }
+        let (line, train, car, at, [heading], sits) = (i.u8()?, i.u8()?, i.u8()?, i.f32s::<3>()?, i.f32s()?, i.u8()? != 0);
+        (at.iter().all(|a| a.abs() < 12.0) && heading.abs() < 10.0).then_some(Some(RideState { line, train, car, at, heading, sits }))
+    }
+}
 
 /// A blow that one vehicle gave another, number `car` of the player who gets this: the push (N s) and the place it hit, world axes
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -352,6 +367,7 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
             let o = deed.write(Out::new(DEED).u8(id).u32(n));
             for (k, g) in guests.iter() { if *k == to || to == 255 && *k != id { send(&o, g.addr); } }
         }
+        RIDE => { let (seq, r) = (i.u32()?, RideState::read(&mut i)?); let o = RideState::write(r, Out::new(RIDE).u8(id).u32(seq)); for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } } }
         PING => send(&Out::new(PONG).u32(i.u32()?).u32(START.elapsed().as_millis() as u32), from),
         LEAVE => { guests.remove(&id); return Some(true); }
         _ => {}
@@ -365,7 +381,11 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
 #[derive(Clone, Debug)]
 pub struct Other { pub name: String, pub colour: u8, pub state: Option<PlayerState>, pub at: Instant, seq: u32, /// The people around them
     pub crowd: Crowd, pub crowd_at: Instant, crowd_seq: u32, /// The vehicles of the street that their game moves, by number: the last news, when it came and in which packet
-    pub traffic: HashMap<u16, (VehicleState, Instant, u32)>, pub armed: Option<Armed>, armed_seq: u32 }
+    pub traffic: HashMap<u16, (VehicleState, Instant, u32)>, pub armed: Option<Armed>, armed_seq: u32, ride: Option<RideState>, ride_seq: u32 }
+impl Other {
+    /// Where they are in a train; it belongs to the state it was sent with, or one shortly before in case a packet got lost
+    pub fn ride(&self) -> Option<RideState> { self.ride.filter(|_| self.ride_seq + 12 > self.seq) }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link { Joining, Playing, Full, Lost, Closed }
@@ -447,6 +467,12 @@ impl Client {
         let _ = self.socket.send(&write_crowd(crowd, Out::new(CROWD).u8(id).u32(key).u32(self.crowds)).0);
     }
 
+    /// The place in a train, or none; to be sent after each state while the player is below the ground
+    pub fn send_ride(&self, ride: Option<RideState>) {
+        let Some((id, key)) = self.who() else { return };
+        let _ = self.socket.send(&RideState::write(ride, Out::new(RIDE).u8(id).u32(key).u32(self.seq)).0);
+    }
+
     /// Tells the game that moves vehicle `to` that ours hit it. Sent three times, because a packet may get lost; the other side counts it once.
     pub fn bump(&mut self, to: Key, push: [f32; 3], at: [f32; 3]) {
         let Some((id, key)) = self.who() else { return };
@@ -525,6 +551,11 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
             for v in list { if o.traffic.get(&v.number).is_none_or(|t| t.2 < seq) { o.traffic.insert(v.number, (v, now, seq)); } }
             o.traffic.retain(|_, t| now - t.1 < Duration::from_secs(1)); // whatever is no longer told of has gone
         }
+        RIDE => {
+            let (id, seq, ride) = (i.u8()?, i.u32()?, RideState::read(&mut i)?);
+            let o = s.others.get_mut(&id)?;
+            if seq > o.ride_seq { (o.ride_seq, o.ride) = (seq, ride); }
+        }
         CROWD => {
             let (id, seq, crowd) = (i.u8()?, i.u32()?, read_crowd(&mut i)?);
             let o = s.others.get_mut(&id)?;
@@ -536,7 +567,7 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
                 let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
                 if id == s.id && s.link == Link::Playing { continue; }
                 let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
-                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0 }));
+                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0, ride: None, ride_seq: 0 }));
             }
             s.others = now;
         }
@@ -661,6 +692,11 @@ mod tests {
         assert_eq!((got.car.place, got.plate, got.car.horn, got.car.blink), (many[41].car.place, many[41].plate, true, 2));
         a.send_crowd(&[(9, state(4.0).person); MAX_CROWD]);
         wait("crowd", || b.others()[0].1.crowd.len() == MAX_CROWD);
+        let ride = RideState { line: 1, train: 7, car: 3, at: [-0.93, 0.0, 5.5], heading: 1.57, sits: true };
+        wait("ride", || { x += 1.0; a.send(&state(x)); a.send_ride(Some(ride)); b.others()[0].1.ride() == Some(ride) });
+        wait("out of the train", || { x += 1.0; a.send(&state(x)); a.send_ride(None); b.others()[0].1.ride().is_none() });
+        a.send_ride(Some(ride));
+        wait("no news of the ride for a while", || { x += 1.0; a.send(&state(x)); b.others()[0].1.ride().is_none() });
         let got = b.others()[0].1.clone();
         assert_eq!((got.crowd[31].0, got.crowd[31].1.place, got.state.as_ref().unwrap().vehicles[3].was), (9, state(4.0).person.place, Some(Key { owner: 2, number: 77 })));
         let (got_all, want_all) = (got.state.unwrap(), state(0.0));

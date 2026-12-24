@@ -18,6 +18,7 @@ use bevy::render::render_resource::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::shader::ShaderRef;
 use bevy::window::PrimaryWindow;
+use shared::metro::Place;
 use shared::physics::World as _;
 use std::f32::consts::{PI, TAU};
 
@@ -68,7 +69,7 @@ impl Plugin for ViewPlugin {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
             .add_systems(PostStartup, setup)
-            .add_systems(Update, (pace, resize, (chase, stroll, bench).in_set(Chased).after(People::Move)).chain());
+            .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain());
     }
 }
 
@@ -141,13 +142,13 @@ fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 fn smooth(k: f32) -> f32 { k * k * (3.0 - 2.0 * k) }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, paused: Res<Paused>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
     if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
-    let mut look = if paused.0 { Vec2::ZERO } else { mouse.delta * 0.0025 * if c.zoom > 0.5 { 0.0014 / 0.0024 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
+    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * if c.zoom > 0.5 { 0.0014 / 0.0024 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
     for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * if c.zoom > 0.5 { 0.45 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
@@ -165,6 +166,17 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
     eye.0 = t.translation;
 }
 
+/// In a narrow place the camera may end up inside the player or somebody next to them, who is not drawn then
+fn hide(c: Res<Chase>, me: Option<Res<Me>>, bench: Res<Bench>, eye: Res<Eye>, mut people: Query<(Entity, &Person, &mut Visibility)>) {
+    let Some(me) = me else { return };
+    let on = !c.in_car && !bench.on && c.post.is_empty();
+    for (e, p, mut v) in &mut people {
+        let d = eye.0 - p.body.place.as_vec3();
+        let inside = d.xz().length() < 0.36 && d.y > -0.2 && d.y < 2.0 || e == me.hero && (c.reach < 0.55 || c.lens.is_some());
+        v.set_if_neq(if on && inside { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
 impl Chase {
     pub fn yaw(&self) -> f32 { self.yaw }
     /// A shot throws the view up and a little aside
@@ -173,6 +185,8 @@ impl Chase {
     pub fn hold_still(&mut self) { self.still = 0.0; }
     pub fn look(&mut self, yaw: f32, pitch: f32) { (self.yaw, self.pitch, self.still) = (yaw, pitch, 0.0); }
     pub fn forward(&self) -> Vec3 { let (s, k) = self.pitch.sin_cos(); Vec3::new(self.yaw.sin() * k, -s, self.yaw.cos() * k) }
+    /// The ground under the player moved along with them, a train for example
+    pub fn carried(&mut self, by: Vec3, turn: f32) { self.yaw += turn; self.focus += by; self.from.0 += by; }
 
     /// How far back there is room, at most `want`
     fn room(&mut self, town: &Town, focus: Vec3, forward: Vec3, want: f32, r: f64, ground: f32, k: f32) {
@@ -192,8 +206,10 @@ impl Chase {
         let ease = |k: f32| 1.0 - (-dt * k).exp();
         let falling = matches!(b.mode, Body::Fall | Body::Rise) || !b.alive;
         let p = b.place.as_vec3();
+        let metro = &town.metro;
+        let below = metro.place(b.place.x, b.place.y, b.place.z);
         let k = smooth(c.zoom);
-        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * 1.46 };
+        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * if b.pinned { 1.18 } else { 1.46 } };
         let focus = if c.focus.distance(to) > 3.0 || c.glide > 0.99 { to } else { c.focus.lerp(to, ease(if falling { 6.0 } else { 14.0 })) };
         // up and down slower than along, so that kerbs and stairs do not shake the picture
         let focus = if falling { focus } else { Vec3::new(to.x, focus.y, to.z) };
@@ -205,14 +221,35 @@ impl Chase {
         let forward = c.forward();
         let right = Vec3::new(-c.yaw.cos(), 0.0, c.yaw.sin());
         let side = if c.kind == 1 { 0.0 } else { 0.4 };
-        let focus = focus + right * (side + (0.52 - side) * k) + Vec3::Y * 0.13 * k;
-        if c.lens.is_some() { return Transform::from_translation(p + Vec3::Y * (1.62 + focus.y - 0.13 * k - p.y - 1.46) + Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()) * 0.12).looking_to(forward, Vec3::Y); }
+        let side = right * (side + (0.52 - side) * k) + Vec3::Y * 0.13 * k;
+        if c.lens.is_some() { return Transform::from_translation(p + Vec3::Y * (1.62 + focus.y - p.y - 1.46) + Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()) * 0.12).looking_to(forward, Vec3::Y); }
+        if let Some(place) = below { return c.in_metro(place, metro, focus, side, forward, want, ease(5.0)); }
+        let focus = focus + side;
         c.room(town, focus, forward, want, 0.25, p.y, ease(5.0));
         let mut at = focus - forward * c.reach;
-        at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.3);
+        at.y = at.y.max(town.ground().height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.3);
         c.bump = 0.0;
         c.was = 0.0;
         Transform::from_translation(at).looking_to(forward, Vec3::Y)
+    }
+
+    /// Below the ground there is little room: the camera stays between the walls, whichever way the player looks
+    fn in_metro(&mut self, place: Place, metro: &shared::metro::Metro, focus: Vec3, side: Vec3, forward: Vec3, want: f32, k: f32) -> Transform {
+        let free = |p: Vec3| metro.room(place, p.x as f64, p.y as f64, p.z as f64);
+        let car = matches!(place, Place::Car(..));
+        // over the shoulder only as far as there is a wall; before the back of a bench no further out than the head
+        let side = side * if car { 0.45 } else { 1.0 };
+        let over = (0..=8).map(|i| i as f32 / 8.0).take_while(|u| free(focus + side * *u)).last().unwrap_or(0.0);
+        let focus = focus + side * over;
+        let want = if car { want.min(2.7) } else { want };
+        let way = |d: f32| focus - forward * d;
+        let mut far = 0.0;
+        while far < want && free(way(far + 0.1)) { far += 0.1; }
+        let mut far = far.clamp(0.0, want);
+        if far < want { far = (far - 0.05).max(0.0); }
+        self.reach = if far < self.reach { far } else { self.reach + (far - self.reach) * k };
+        (self.bump, self.was) = (0.0, 0.0);
+        Transform::from_translation(way(self.reach)).looking_to(forward, Vec3::Y)
     }
 
     fn behind_car(&mut self, dt: f32, clock: f32, ride: &Ride, mine: Option<&Mine>, town: &Town) -> Transform {

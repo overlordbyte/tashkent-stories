@@ -56,7 +56,8 @@ pub struct Body {
     pub health: f32, pub alive: bool, /// 0 closed, 1 open: the door this person is using
     pub door: f32, pub events: Vec<Event>, /// Another recording for standing still: talking, a telephone
     pub act: Option<ClipId>, /// Close enough for the finer details of the feet
-    pub near: bool,
+    pub near: bool, /// On a seat that is not a car's: stays there
+    pub pinned: bool,
     pose: Pose, pub shape: Shape, /// Where the body is and how it leans, in the world
     pub root: (DVec3, Quat),
     t: f32, dice: Dice, a: f32, rest: bool, blend: (ClipId, ClipId, f32), goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
@@ -84,7 +85,7 @@ impl Body {
         let mut dice = Dice::new(seed);
         let (idle_t, breath) = (dice.between(0.0, 8.0), dice.roll());
         let mut b = Body {
-            lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, events: Vec::new(), act: None, near: true,
+            lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, events: Vec::new(), act: None, near: true, pinned: false,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, a: 0.0, rest: true, blend: (gaits[1].clip, gaits[1].clip, 0.0), goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, air: 0.0, jump_t: -1.0, jumped: false, lead: 0.0, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
             act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, hold: None, blow: Vec3::ZERO,
@@ -102,6 +103,17 @@ impl Body {
         (self.drop, self.drop_v, self.flinch, self.flinch_v, self.mix, self.plant, self.leg_yaw) = (0.0, 0.0, Vec3::ZERO, Vec3::ZERO, (0.0, 1.0), [PLANT; 2], 0.0);
         self.set(Mode::Walk);
         self.root = (place, ry(heading));
+    }
+    /// The ground under somebody moved along with them, a train for example: from their place to another, and turned.
+    /// All that remembers places and ways of the world goes along, so that the steps do not notice.
+    pub fn carried(&mut self, to: DVec3, turn: f32) {
+        let (from, q) = (self.place, ry(turn));
+        let along = |p: DVec3| to + (q * (p - from).as_vec3()).as_dvec3();
+        for p in &mut self.plant { let at = along(DVec3::new(p.at.x, from.y, p.at.y)); (p.at, p.yaw) = (DVec2::new(at.x, at.z), p.yaw + turn); }
+        self.root = (along(self.root.0), q * self.root.1);
+        self.place = to;
+        (self.heading, self.dir, self.velocity) = (turn_of(self.heading + turn), turn_of(self.dir + turn), q * self.velocity);
+        if let Some(f) = &mut self.fall { f.carried(along, q); }
     }
     /// Sits in a car already
     pub fn sit(&mut self, seat: Seat) { (self.seat, self.car_v, self.fall, self.door) = (Some(seat), None, None, 0.0); self.set(Mode::Seat); }
@@ -199,7 +211,7 @@ impl Body {
             }
         }
         let mag = go.length().min(1.0);
-        let mut target = if self.alive { mag * self.paces.0[pace as usize] } else { 0.0 };
+        let mut target = if self.alive && !self.pinned { mag * self.paces.0[pace as usize] } else { 0.0 };
         // turns towards the wanted direction; quick turns are slower at speed, and a runner brakes before turning back
         let aim = if self.mode == Mode::Walk { face } else { None };
         let way = (mag > 0.05).then(|| go.x.atan2(go.y));
@@ -243,7 +255,7 @@ impl Body {
         let own = toward(self.dir) * self.speed;
         if self.push > 0.0 { self.velocity = self.velocity.lerp(own, (dt * 7.0).min(1.0)); } else if self.grounded { self.velocity = own; }
         self.place += DVec3::new(self.velocity.x as f64, 0.0, self.velocity.z as f64) * dt as f64;
-        if let Some(w) = city.collide(self.place.x, self.place.z, 0.27, self.place.y + 0.9) {
+        if !self.pinned && let Some(w) = city.collide(self.place.x, self.place.z, 0.27, self.place.y + 0.9) {
             let n = Vec3::new(w.nx as f32, 0.0, w.nz as f32);
             let into = -self.velocity.dot(n);
             (self.place.x, self.place.z) = (w.x, w.z);
@@ -301,7 +313,7 @@ impl Body {
                 }
             }
         }
-        self.drop_v += (-self.drop * 120.0 - self.drop_v * 17.0) * dt;
+        self.drop_v = (self.drop_v - self.drop * 120.0 * dt) / (1.0 + 17.0 * dt + 120.0 * dt * dt); // calm also when pictures are slow
         self.drop = (self.drop + self.drop_v * dt).clamp(-0.03, 0.42);
     }
 

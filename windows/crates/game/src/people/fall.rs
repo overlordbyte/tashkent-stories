@@ -90,6 +90,11 @@ impl Fall {
     pub fn chest(&self) -> DVec3 { self.x[MID].as_dvec3() + self.origin }
     pub fn neck(&self) -> DVec3 { self.x[NECK_].as_dvec3() + self.origin }
 
+    /// The ground under the body moved: `along` says where a place of the world is now
+    pub fn carried(&mut self, along: impl Fn(DVec3) -> DVec3, turn: Quat) {
+        for (x, was) in self.x.iter_mut().zip(&mut self.was) { let v = turn * (*x - *was); *x = (along(x.as_dvec3() + self.origin) - self.origin).as_vec3(); *was = *x - v; }
+    }
+
     pub fn step(&mut self, dt: f32, city: &dyn City, cars: &[Vehicle]) {
         self.time += dt;
         self.left = (self.left + dt).min(0.06);

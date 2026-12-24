@@ -133,7 +133,8 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     let closest = |x: f64, z: f64| { let own = (x - centre.x).hypot(z - centre.z); players.iter().all(|p| (x - p[0]).hypot(z - p[1]) >= own) };
     let garage = RefCell::new(&mut *garage);
     s.traffic.clock = net.clock().unwrap_or(time.elapsed_secs_f64());
-    let count = if s.on { most(quality.0).saturating_sub(guests) } else { 0 };
+    // down in the metro the street need not be busy; it fills again on the way up
+    let count = if s.on && centre.y > crate::metro::DEEP { most(quality.0).saturating_sub(guests) } else { 0 };
     s.traffic.step(dt as f64, &Around {
         centre: [centre.x, centre.z], city: &town.city, count, reach: REACH, others: &others, sirens: &[],
         ready: &|k| garage.borrow_mut().get(k as u8).is_some(), mine: &closest,

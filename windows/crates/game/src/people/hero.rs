@@ -23,7 +23,8 @@ pub struct Me {
     /// Wants to get out: the car brakes first
     pub leaving: bool, name: String, /// Seconds since the death
     pub dead: f32, /// What F would do now
-    pub hint: Option<&'static str>, /// A gun is in the hands: R loads it, and the right trigger fires
+    pub hint: Option<&'static str>, /// F was pressed and no car took it
+    pub act: bool, /// A gun is in the hands: R loads it, and the right trigger fires
     pub armed: bool,
 }
 
@@ -57,7 +58,7 @@ pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves:
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None, armed: false });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, name, dead: 0.0, hint: None, act: false, armed: false });
     heading
 }
 
@@ -77,7 +78,7 @@ pub fn seat_near(at: DVec3, rides: impl Iterator<Item = (Entity, Ride)>) -> Opti
     best
 }
 
-fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, paused: Res<Paused>, chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>)>>,
+fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>)>>,
     mut commands: Commands, town: Res<Town>, settings: Res<Settings>, mut numbers: ResMut<Numbers>) {
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     let any = |a: KeyCode, b: KeyCode| (keys.pressed(a) || keys.pressed(b)) as i8 as f32;
@@ -99,7 +100,7 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
         while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
-    if paused.0 { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
+    if paused.0 || chart.open { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
     let stick = stick.clamp_length_max(1.0);
     let (s, k) = chase.yaw().sin_cos();
     // ahead is where the camera looks; its right is -x when it looks along +z
@@ -112,14 +113,14 @@ fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepa
         b.stand(r.vehicle.outside(at + Vec3::X * at.x.signum() * 0.8), 0.0);
         act = true;
     }
-    me.hint = None;
+    (me.hint, me.act) = (None, act);
     match b.mode {
         Mode::Walk if b.alive => {
             if let Some(seat) = seat_near(b.place, rides.iter().map(|(e, r)| (e, r.clone()))) {
                 me.hint = Some(if seat.n == 0 { "F: mashinaga o‘tirish" } else { "F: yo‘lovchi bo‘lib o‘tirish" });
-                if act { b.enter(seat, rides.get(seat.car).unwrap().1); }
+                if act { b.enter(seat, rides.get(seat.car).unwrap().1); me.act = false; }
             }
-            if call { // the own car comes to the street nearby, wherever it was left
+            if call && b.place.y > -0.5 { // the own car comes to the street nearby, wherever it was left
                 if rides.get(me.own).is_ok_and(|r| r.1.people.iter().any(Option::is_some)) { return; }
                 let at = b.place;
                 let others: Vec<DVec3> = rides.iter().filter(|r| r.0 != me.own).map(|r| r.1.vehicle.place).chain(folk.iter().map(|p| p.body.place)).collect();

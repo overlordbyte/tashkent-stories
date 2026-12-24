@@ -51,14 +51,14 @@ static VALUES: [Values; 4] = [
 
 // ---------- light. One hour for now: a clear early afternoon.
 
-const SUN: f32 = 4.95;
+pub const SUN: f32 = 4.95;
 const ENV: f32 = 1.35;
 /// The sky is shown brighter than the light it gives, as a camera set for the street sees it
 const BRIGHT: f32 = 1.95; // light from the sky, with the web game's separate fill light added
 fn srgb(hex: u32) -> Vec3 { Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8).to_linear().to_vec3() }
 fn top() -> Vec3 { srgb(0x437eef) }
 fn low() -> Vec3 { srgb(0xaecbf5) }
-fn sun_colour() -> Vec3 { srgb(0xffefdc) }
+pub fn sun_colour() -> Vec3 { srgb(0xffefdc) }
 pub fn sun_dir() -> Vec3 {
     let u = std::f32::consts::PI * (14.4 - 5.6) / (19.0 - 5.6);
     Vec3::new(u.cos(), u.sin() * 1.05, 0.2 + 0.34 * u.sin()).normalize()
@@ -87,8 +87,10 @@ fn sky(v: Vec3) -> Vec3 {
     Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, 0.24) // a camera takes the blue out of the shade
 }
 
-/// Blurred pictures of the sky for every roughness, worked out once at the start instead of every picture on the graphics card
-fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight {
+fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight { cube_light(images, &sky, ENV) }
+
+/// Blurred pictures of what is seen in every direction, for every roughness, worked out once at the start instead of every picture on the graphics card
+pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intensity: f32) -> EnvironmentMapLight {
     use std::f32::consts::{PI, TAU};
     let cube = |size: u32, mips: u32, f: &dyn Fn(Vec3, u32) -> Vec3| {
         let mut data = Vec::new();
@@ -126,7 +128,7 @@ fn sky_light(images: &mut Assets<Image>) -> EnvironmentMapLight {
         }
         sum / all.max(1e-6)
     });
-    EnvironmentMapLight { diffuse_map: images.add(diffuse), specular_map: images.add(specular), intensity: ENV, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
+    EnvironmentMapLight { diffuse_map: images.add(diffuse), specular_map: images.add(specular), intensity, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
 }
 
 // ---------- materials

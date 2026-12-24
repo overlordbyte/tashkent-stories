@@ -7,7 +7,7 @@ import { streetMaterial } from '/game/street.js';
 import { createDetail } from '/game/detail.js';
 import { createMilliy, SORI } from '/game/milliy.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { box, send } from './pack-box.js';
+import { box, packIndex, packPlaces, send } from './pack-box.js';
 
 const base = '/public/city/';
 const json = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
@@ -36,11 +36,6 @@ class Layers {
     }
   }
 }
-
-// Numbers that hardly change from one point to the next pack far smaller: differences, small numbers first, equal bytes side by side.
-const planes = (u) => { const n = u.length, b = new Uint8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) b[k * n + i] = u[i] >>> (k * 8); return b; };
-const packPlaces = (P) => { const u = new Uint32Array(P.length), was = [0, 0, 0]; for (let i = 0; i < P.length; i++) { const v = Math.round(P[i] * 4000), d = v - was[i % 3]; was[i % 3] = v; u[i] = (d << 1) ^ (d >> 31); } return planes(u); }; // quarter millimetres
-const packIndex = (ix) => { const u = new Uint32Array(ix.length); let top = 0; for (let i = 0; i < ix.length; i++) { u[i] = top - ix[i]; if (ix[i] === top) top++; } return planes(u); };
 
 const LANE = 8192; // on a road the second number of uv is lanes * LANE + metres along it (city.wesl takes it apart)
 /** One mesh per part with its own points: position (packed), normal i8x4, colour u8x4 (alpha: surface or facade layer), uv f32x2, index (packed) */

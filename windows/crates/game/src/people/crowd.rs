@@ -61,7 +61,7 @@ fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Opt
     }
     // the others' people count too where the players are close together
     let around = n + guests.iter().filter(|g| g.body.place.distance(center) < FAR).count();
-    let most = most(quality.0);
+    let most = if center.y > crate::metro::DEEP { most(quality.0) } else { 0 }; // nobody new up there while the player is in the metro
     s.wait -= dt;
     if s.wait > 0.0 || around >= most || n >= shared::net::MAX_CROWD { return; }
     today(&mut s, 12);
