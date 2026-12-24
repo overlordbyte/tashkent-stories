@@ -40,9 +40,10 @@ pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub fov: u32, /// shares of the total volume
     pub effects: u32, pub engines: u32, /// size of the signs while playing
     pub hud: u32, /// on a wide screen the signs stay in the middle 16:9
-    pub middle: bool }
+    pub middle: bool, /// the car radio: its loudness within the volume, and the station it is tuned to
+    pub radio: u32, pub station: u8 }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -64,10 +65,10 @@ impl Settings {
 
 /// The settings that are a number: least, most, step
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Knob { Volume, Effects, Engines, Mouse, Aim, Pad, Fov, Hud }
+enum Knob { Volume, Effects, Engines, Radio, Mouse, Aim, Pad, Fov, Hud }
 impl Knob {
-    fn range(self) -> (u32, u32, u32) { match self { Knob::Volume | Knob::Effects | Knob::Engines => (0, 100, 5), Knob::Mouse | Knob::Aim | Knob::Pad => (20, 300, 5), Knob::Fov => (50, 75, 1), Knob::Hud => (70, 130, 5) } }
-    fn of(self, s: &mut Settings) -> &mut u32 { match self { Knob::Volume => &mut s.volume, Knob::Effects => &mut s.effects, Knob::Engines => &mut s.engines, Knob::Mouse => &mut s.mouse, Knob::Aim => &mut s.aim, Knob::Pad => &mut s.pad, Knob::Fov => &mut s.fov, Knob::Hud => &mut s.hud } }
+    fn range(self) -> (u32, u32, u32) { match self { Knob::Volume | Knob::Effects | Knob::Engines | Knob::Radio => (0, 100, 5), Knob::Mouse | Knob::Aim | Knob::Pad => (20, 300, 5), Knob::Fov => (50, 75, 1), Knob::Hud => (70, 130, 5) } }
+    fn of(self, s: &mut Settings) -> &mut u32 { match self { Knob::Volume => &mut s.volume, Knob::Effects => &mut s.effects, Knob::Engines => &mut s.engines, Knob::Radio => &mut s.radio, Knob::Mouse => &mut s.mouse, Knob::Aim => &mut s.aim, Knob::Pad => &mut s.pad, Knob::Fov => &mut s.fov, Knob::Hud => &mut s.hud } }
     /// 0 to 1 along its bar; true if that changed something
     fn put(self, s: &mut Settings, share: f32) -> bool {
         let ((a, b, step), v) = (self.range(), self.of(s));
@@ -118,7 +119,7 @@ enum Page { Main, Cars, Settings, Missions, Report, Update, Controls, Credits }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Slide(Knob), Blood, Bench, Update, Fetch, Stop, Controls, Credits }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Bench, Update, Fetch, Stop, Controls, Credits }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool,
@@ -440,6 +441,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Sync => { g.settings.sync = !g.settings.sync; g.settings.save(); }
             Act::Invert => { g.settings.invert = !g.settings.invert; g.settings.save(); }
             Act::Middle => { g.settings.middle = !g.settings.middle; g.settings.save(); }
+            Act::Station => { g.settings.station = crate::radio::next(g.settings.station, false); g.settings.save(); }
             Act::Slide(k) => g.menu.drag = Some((*k, false)),
             Act::Blood => { g.settings.blood = !g.settings.blood; g.settings.save(); }
             Act::Bench => { bench.begin(); g.menu.go(Page::Main); }
@@ -596,6 +598,8 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                             slider(p, Knob::Volume, "Umumiy");
                             slider(p, Knob::Effects, "Effektlar");
                             slider(p, Knob::Engines, "Mashinalar");
+                            slider(p, Knob::Radio, "Mashina radiosi");
+                            button(p, Act::Station, "Stansiya (mashinada Q)", Some(short(crate::radio::name(settings.station))), false);
                             head(p, "Boshqaruv");
                             slider(p, Knob::Mouse, "Sichqoncha tezligi");
                             slider(p, Knob::Pad, "Gamepad tezligi");
@@ -693,7 +697,7 @@ const KEYS: [&[Group]; 2] = [&[
     ("Qurol", &[("1 – 6 yoki g‘ildirak", "LB va RB", "tanlash"), ("Q", "", "olish va yashirish"), ("O‘ng tugma", "LT", "nishonga olish"), ("Chap tugma", "RT", "otish, urish, uloqtirish"), ("R", "X", "o‘qlash"), ("E", "X", "qurolsiz: musht")]),
     ("Metro", &[("M", "", "metro sxemasi"), ("E", "D-pad o‘ng", "bekat tanlab tez borish"), ("F", "Y", "vagonda o‘tirish va turish")]),
 ], &[
-    ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
+    ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
     ("Umumiy", &[("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
@@ -855,7 +859,7 @@ mod tests {
     fn numbers_stay_in_their_range_and_old_settings_are_read() {
         let mut s: Settings = serde_json::from_str(r#"{"name":"A","volume":60,"blood":false}"#).unwrap();
         assert_eq!((s.volume, s.mouse, s.fov, s.middle), (60, 100, 58, true));
-        for k in [Knob::Volume, Knob::Effects, Knob::Engines, Knob::Mouse, Knob::Aim, Knob::Pad, Knob::Fov, Knob::Hud] {
+        for k in [Knob::Volume, Knob::Effects, Knob::Engines, Knob::Radio, Knob::Mouse, Knob::Aim, Knob::Pad, Knob::Fov, Knob::Hud] {
             let (a, b, step) = k.range();
             let share = k.share(&s);
             assert!(!k.put(&mut s, share), "{k:?} moves by itself");

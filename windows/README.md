@@ -92,6 +92,12 @@ Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil is
 - `lamps.rs`: shahardagi hamma chiroqning yerga tushgan yorugʻligi bitta 1024 x 1024 rasmda (2 m/nuqta), u oʻyinchi bilan birga siljiydi. `city.wesl` va `solid.wesl` uni bir marta oʻqiydi, shuning uchun chiroqlar soni tezlikka taʼsir qilmaydi. Haqiqiy chiroq faqat eng yaqin mashinalarning faralarida: sifatga qarab 1, 3 yoki 5 ta.
 - `rain.rs`: 2200 ta tomchi, bitta chizish. Hoʻl asfalt va koʻlmaklar `city.wesl` da.
 - Sinash: `--hour 22` soatni, `--rain 0.9` yomgʻirni toʻxtatib qoʻyadi.
+## Radio
+Mashinada **Q** stansiyani almashtiradi (Shift+Q orqaga, geympadda D-pad yuqoriga), oxirgisidan keyin radio oʻchadi. Tanlangan stansiya va radio ovozi sozlamalarda saqlanadi. Mashinada Q endi qurolni olmaydi: buning uchun 1-6 yoki gʻildirak.
+- `crates/game/src/radio.rs`: stansiyalar roʻyxati saytdagi `public/city/vibe/radio.js` bilan bir xil (jonli “Doira FM” dan tashqari), qoʻshiqlar `public/city/vibe/music/` dan dasturning ichiga olinadi (39 MB).
+- “Doʻppi FM” kuylari shu oʻyin uchun yasalgan: `scripts/radio`. Yangi qoʻshiq oʻzgarmas bit tezligidagi MP3 boʻlishi shart, `cargo test -p toshkent radio` tekshiradi.
+- Radio tarmoqqa hech narsa yubormaydi, uni faqat mashinadagi oʻyinchining oʻzi eshitadi.
+- Sinash: `--radio 20,30` shu soniyalarda Q ni bosadi; nima yangragani jurnalda.
 
 ## Missiyalar
 
