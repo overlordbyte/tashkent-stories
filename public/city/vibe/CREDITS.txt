@@ -1,4 +1,8 @@
-Radio music, all CC0 (public domain), from OpenGameArt.org, re-encoded at an even loudness:
+Doʻppi FM (toyxona, tungi, chorsu, choyxona, xorazm, karvon, bahor, registon): own melodies and arrangements, made for this game by code in scripts/radio.
+Plucked strings, garmon reeds, drums, claps and jingles in them start from the Versilian Community Sample Library, CC0, https://github.com/sgossner/VCSL
+(strumstick as dutor, psaltery as chang, frame drum, darbuka and tambourine as doira, harmonica as garmon); rubob, nay, gijjak, surnay, karnay, bass and electronics are synthesised.
+
+The other stations: radio music, all CC0 (public domain), from OpenGameArt.org, re-encoded at an even loudness:
 CVP701 Jam, Chill lofi inspired, Lofi hip hop - omfgdude
   https://opengameart.org/content/funky-hip-hop-lofi-jam  https://opengameart.org/content/chill-lofi-inspired  https://opengameart.org/content/lofi-hip-hop
 A cup of tea, Bartender - TAD  https://opengameart.org/content/lofi-compilation
