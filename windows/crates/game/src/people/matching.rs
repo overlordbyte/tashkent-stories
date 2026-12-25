@@ -273,8 +273,8 @@ impl Book {
 
 /// What is left of the movement before: the difference to the new one, which dies away together with its speed
 #[derive(Clone)]
-pub struct Glide { turn: [Vec3; N], turn_v: [Vec3; N], hips: Vec3, hips_v: Vec3, on: bool, half: f32 }
-impl Default for Glide { fn default() -> Self { Glide { turn: [Vec3::ZERO; N], turn_v: [Vec3::ZERO; N], hips: Vec3::ZERO, hips_v: Vec3::ZERO, on: false, half: 0.1 } } }
+pub struct Glide { turn: [Vec3; N], turn_v: [Vec3; N], hips: Vec3, hips_v: Vec3, slow: [f32; N], on: bool, half: f32 }
+impl Default for Glide { fn default() -> Self { Glide { turn: [Vec3::ZERO; N], turn_v: [Vec3::ZERO; N], hips: Vec3::ZERO, hips_v: Vec3::ZERO, slow: [1.0; N], on: false, half: 0.1 } } }
 
 pub fn between(a: Quat, b: Quat) -> Vec3 { let d = a * b.inverse(); (if d.w < 0.0 { -d } else { d }).to_scaled_axis() }
 /// Springs back to nothing without swinging; `half`: seconds until half is gone
@@ -292,17 +292,21 @@ impl Glide {
         for b in 0..N {
             self.turn[b] = between(was.turn[b], to.turn[b]);
             self.turn_v[b] = ((if h > 0.0 { between(was.turn[b], before.turn[b]) / h } else { Vec3::ZERO }) - if k > 0.0 { between(next.turn[b], to.turn[b]) / k } else { Vec3::ZERO }).clamp_length_max(12.0);
+            // a limb that has far to go takes longer, or it would set off with a jerk
+            let y = 2.0 * std::f32::consts::LN_2 / half;
+            self.slow[b] = ((self.turn[b] * y * y + self.turn_v[b] * 2.0 * y).length() / 150.0).sqrt().clamp(1.0, 1.6);
         }
         self.hips = was.hips - to.hips;
         self.hips_v = ((if h > 0.0 { (was.hips - before.hips) / h } else { Vec3::ZERO }) - if k > 0.0 { (next.hips - to.hips) / k } else { Vec3::ZERO }).clamp_length_max(9.0);
         (self.on, self.half) = (true, half);
     }
     pub fn stop(&mut self) { self.on = false; }
+    pub fn runs(&self) -> bool { self.on }
     pub fn apply(&mut self, dt: f32, p: &mut Pose) {
         if !self.on { return; }
         let mut most = 0.0f32;
         for b in 0..N {
-            die(&mut self.turn[b], &mut self.turn_v[b], self.half, dt);
+            die(&mut self.turn[b], &mut self.turn_v[b], self.half * self.slow[b], dt);
             p.turn[b] = Quat::from_scaled_axis(self.turn[b]) * p.turn[b];
             most = most.max(self.turn[b].abs().max_element() + self.turn_v[b].abs().max_element() * 0.05);
         }

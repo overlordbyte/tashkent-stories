@@ -73,10 +73,16 @@ impl Library {
 }
 
 impl Gaits {
+    /// Behind a weapon nobody jogs: a quick walk, one foot always on the ground
+    pub fn armed(&self, g: &[Gait; 5]) -> [Gait; 3] {
+        let quick = self.walks[0].iter().map(|w| w.1).find(|w| w.speed > 1.9);
+        [g[0], g[1], quick.unwrap_or(g[2])]
+    }
+
     /// The pose of a stride at a speed, `phase` in strides. Gives between which gaits it is, and the length of the stride
-    pub fn gait(&self, m: &Motion, g: &[Gait; 5], s: f32, phase: f32, scale: f32, out: &mut Pose) -> ((ClipId, ClipId, f32), f32) {
+    pub fn gait(&self, m: &Motion, g: &[Gait], s: f32, phase: f32, scale: f32, out: &mut Pose) -> ((ClipId, ClipId, f32), f32) {
         let mut i = 0;
-        while i < 3 && s > g[i + 1].speed { i += 1; }
+        while i + 2 < g.len() && s > g[i + 1].speed { i += 1; }
         let u = ((s - g[i].speed) / (g[i + 1].speed - g[i].speed)).clamp(0.0, 1.0);
         let (a, b) = (g[i].clip, g[i + 1].clip);
         let ph = phase.rem_euclid(1.0);

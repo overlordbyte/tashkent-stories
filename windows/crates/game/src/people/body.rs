@@ -65,7 +65,7 @@ pub struct Seat { pub car: Entity, pub n: u8 }
 pub type Grip = [Vec3; 3];
 /// `held`: a key was held already when it began; `at`: when the driver let go of the wheel
 #[derive(Default)]
-struct Tug { held: bool, at: Option<f32>, last: Option<Grip> }
+struct Tug { held: bool, at: Option<f32>, last: Option<Grip>, hold: f32 }
 
 /// Speed and facing, as they follow what is wanted: starting, braking and turning take a body with weight some time
 #[derive(Clone, Copy, Default)]
@@ -102,7 +102,7 @@ impl Motor {
 pub enum Source { Stand, Match, Stride, /// a jump, from the crouch until the landing is over
     Leap }
 
-struct GetUp { clip: ClipId, mirror: bool, t: f32, rate: f32 }
+struct GetUp { clip: ClipId, mirror: bool, t: f32, rate: f32, fresh: bool }
 
 pub struct Body {
     lib: Arc<Library>, pub rig: Rig, woman: bool, gaits: [Gait; 5], idle: ClipId, paces: Paces,
@@ -117,9 +117,9 @@ pub struct Body {
     pose: Pose, pub shape: Shape, /// Where the body is and how it leans, in the world
     pub root: (DVec3, Quat),
     t: f32, dice: Dice, goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
-    drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, foot_h: [f32; 2], look: Vec2, sway: Vec2,
+    drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, foot_h: [f32; 2], tilt: [f32; 2], slope: f32, aims: bool, look: Vec2, sway: Vec2,
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
-    snap: Pose, fresh: f32, /// the last two poses in the space of the new mode, so that it begins with the movement of the old one: seconds between them, and how long half of it lasts
+    snap: Pose, feet: [Vec3; 2], rising: Glide, fresh: f32, /// the last two poses in the space of the new mode, so that it begins with the movement of the old one: seconds between them, and how long half of it lasts
     balls: [DVec2; 2], leans: f32, cutting: Option<Box<(Pose, Pose, f32, f32)>>, shut: bool, pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32, join: f32, tug: Option<Tug>,
     /// The jump that is going on, and how far its recording has got
     leap: Option<(Leap, f32)>,
@@ -153,8 +153,8 @@ impl Body {
         let mut b = Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
-            drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, blow: Vec3::ZERO,
+            drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], tilt: [0.0; 2], slope: 0.0, aims: false, look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, blow: Vec3::ZERO,
         };
         b.standing(0.0);
         b.shown = [b.pose.clone(), b.pose.clone()];
@@ -293,13 +293,14 @@ impl Body {
         let mag = go.length().min(1.0);
         let mut target = if self.alive && !self.pinned { mag * self.paces.0[pace as usize] } else { 0.0 };
         let aim = if self.mode == Mode::Walk { face } else { None };
+        self.aims = aim.is_some();
         let way = (mag > 0.05).then(|| go.x.atan2(go.y));
         let goal = aim.or(way).unwrap_or(self.heading);
         let diff = turn_of(goal - self.heading);
         self.goal_turn = diff;
         if aim.is_some() && let Some(w) = way { // backwards nobody runs
             let a = turn_of(w - self.heading).abs();
-            target = target.min(2.7 - 0.9 * ss(0.9, 2.6, a));
+            target = target.min(2.5 - 0.7 * ss(0.9, 2.6, a));
         }
         // who walks straight into a car stands still; at an angle the walk goes on along its side
         if target > 0.0 && self.mode == Mode::Walk && let Some(w) = way {
@@ -502,14 +503,37 @@ impl Body {
     }
 
     /// Getting up: the recording that starts the way the body lies
+    /// The recorded way of getting up, and the moment in it, in which a body is most like this one lies. Whoever is on hands and knees already goes on from there
+    fn find_rise(&self) -> (ClipId, bool, f32) {
+        const LYING: [usize; 10] = [NECK, HEAD, FOREARM, FOREARM + 23, HAND, HAND + 23, CALF, CALF + 23, FOOT, FOOT + 23];
+        let o = self.shape.p[HIPS];
+        let at = LYING.map(|b| self.shape.p[b] - o.with_y(0.0));
+        let way = at[0].x.atan2(at[0].z);
+        let (mut best, mut low) = ((self.lib.ups[0], false, 0.0), f32::MAX);
+        let (mut p, mut s) = (Pose::default(), Shape::default());
+        for clip in self.lib.ups {
+            let steps = (self.lib.motion.clips[clip].length * 0.45 / 0.12) as usize;
+            for mirror in [false, true] { for i in 0..=steps {
+                let t = i as f32 * 0.12;
+                self.lib.motion.sample(clip, t, self.rig.scale, &mut p, false, mirror);
+                self.rig.work_out(&p, &mut s);
+                let h = s.p[HIPS];
+                let n = s.p[NECK] - h;
+                let q = ry(way - n.x.atan2(n.z));
+                let mut d = 3.0 * (h.y - o.y).powi(2) + t * 0.06;
+                for (b, a) in LYING.iter().zip(&at) { let e = q * (s.p[*b] - h.with_y(0.0)) - *a; d += e.x * e.x + e.y * e.y * 1.5 + e.z * e.z; }
+                if d < low { (low, best) = (d, (clip, mirror, t)); }
+            } }
+        }
+        best
+    }
+
     fn begin_rise(&mut self, o: DVec3, city: &dyn City) {
         let f = self.fall.take().unwrap();
-        let (front, side) = (self.shape.d[SPINE2] * Vec3::Z, self.shape.d[SPINE2] * Vec3::X);
         let d = (f.neck() - o).as_vec3();
-        let ups = self.lib.ups;
-        let (clip, mirror) = if front.y > 0.45 { (ups[0], self.dice.roll() < 0.5) } else if front.y > -0.35 { (ups[1], side.y > 0.0) } else { (ups[2 + (self.dice.roll() < 0.5) as usize], self.dice.roll() < 0.5) };
+        let (clip, mirror, t) = self.find_rise();
         let (mut p, mut s) = (Pose::default(), Shape::default());
-        self.lib.motion.sample(clip, 0.0, self.rig.scale, &mut p, false, mirror);
+        self.lib.motion.sample(clip, t, self.rig.scale, &mut p, false, mirror);
         self.rig.work_out(&p, &mut s);
         let n = s.p[NECK] - p.hips;
         let yaw = turn_of(d.x.atan2(d.z) - n.x.atan2(n.z));
@@ -521,17 +545,20 @@ impl Body {
         self.root = (at, ry(yaw));
         f.pose(&self.rig, at, yaw, &mut self.pose, &mut self.shape);
         self.snap = self.pose.clone();
-        self.up = Some(GetUp { clip, mirror, t: 0.0, rate: 1.2 / (1.0 + (1.0 - self.health / 100.0) * 0.6) });
+        self.up = Some(GetUp { clip, mirror, t, fresh: true, rate: 1.2 / (1.0 + (1.0 - self.health / 100.0) * 0.6) });
         self.set(Mode::Rise);
     }
 
     fn rise(&mut self, dt: f32, city: &dyn City, cars: &[Vehicle]) {
         let Some(u) = &mut self.up else { self.set(Mode::Walk); return };
+        let fresh = std::mem::take(&mut u.fresh);
         u.t += dt * u.rate * ss(0.05, 0.6, self.t);
         let (clip, t, mirror) = (u.clip, u.t, u.mirror);
         let length = self.lib.motion.clips[clip].length;
         self.lib.motion.sample(clip, t, self.rig.scale, &mut self.pose, false, mirror);
-        self.pose.blend(&self.snap, 1.0 - ss(0.0, 0.75, self.t));
+        // the way they lay melts away; a blend could swing an arm the other way round in between
+        if fresh { self.rising.cut(&self.snap, &self.snap, 0.0, &self.pose, &self.pose, 0.0, 0.2); }
+        self.rising.apply(dt, &mut self.pose);
         self.rig.work_out(&self.pose, &mut self.shape);
         self.keep_above();
         if t >= length - 0.05 {
@@ -561,7 +588,11 @@ impl Body {
                 self.foot(s, f.with_y(0.07), 1.0, Some(pole));
             }
             let h = self.shape.p[of(HAND, s)];
-            if h.y < 0.05 { self.hand(s, h.with_y(0.05), 1.0, None); }
+            if h.y < 0.05 { // and so does the elbow
+                let p = &self.shape.p;
+                let bent = p[of(FOREARM, s)] - (p[of(UPPER_ARM, s)] + h) * 0.5;
+                self.hand(s, h.with_y(0.05), 1.0, (bent.length() > 0.015).then_some(bent * 8.0));
+            }
         }
     }
 
@@ -613,6 +644,7 @@ impl Body {
             match to { Source::Leap => self.leaping(new), Source::Stand => self.standing(dt), _ => self.striding(dt) }
             if new { let p = self.pose.clone(); self.glide.cut(&self.shown[0], &self.shown[1], self.shown_dt, &p, &p, 0.0, if half > 0.0 { half } else { 0.11 }); }
         }
+        if self.shown[0].hips == Vec3::ZERO && half == 0.0 { self.glide.stop(); } // the first pose of all comes from nowhere
         self.glide.apply(dt, &mut self.pose);
         self.shown.swap(0, 1);
         self.shown[0] = self.pose.clone();
@@ -691,9 +723,11 @@ impl Body {
             if new || to.take != now.take || (to.f - now.f).abs() > 4.0 {
                 let (mut a, mut b) = (Pose::default(), Pose::default());
                 let t = book.at(sex, &to);
-                self.stretched(t, to.f, 1.0, &mut a);
-                self.stretched(t, to.f + 0.5, 1.0, &mut b);
-                self.glide.cut(&self.shown[0], &self.shown[1], self.shown_dt, &a, &b, 0.5 / 30.0 / t.rate, if self.speed > 3.0 { 0.075 } else { 0.1 });
+                // with the strides and at the pace in which it is going to be played
+                let (k, l) = (self.hurry(t, to.f), self.hurry(t, to.f + 0.5));
+                self.stretched(t, to.f, k / k.sqrt(), &mut a);
+                self.stretched(t, to.f + 0.5, l / l.sqrt(), &mut b);
+                self.glide.cut(&self.shown[0], &self.shown[1], self.shown_dt, &a, &b, 0.5 / 30.0 / t.rate / k.sqrt(), if self.speed > 3.0 { 0.075 } else { 0.1 });
                 self.walker.spot = to;
                 self.walker.found += 1;
             }
@@ -701,7 +735,7 @@ impl Body {
         let t = *book.at(sex, &self.walker.spot);
         let (v, w) = book.drift(&t, self.walker.spot.f);
         let (v, s) = (v * scale, self.speed);
-        let ratio = if v.length() > 0.5 && s > 0.5 { (s / v.length()).clamp(0.72, 1.4) } else { 1.0 };
+        let ratio = self.hurry(&t, self.walker.spot.f);
         let rate = ratio.sqrt();
         let f = (self.walker.spot.f + dt * 30.0 * t.rate * rate).min(book.frames(&t));
         self.walker.spot.f = f;
@@ -725,6 +759,11 @@ impl Body {
         self.settle = if calm && (v.length() < 0.15 && w.abs() < 0.4 || self.settle > 0.0) { self.settle + dt } else { 0.0 };
     }
 
+    /// How much faster than recorded a moment is played: half of it in the number of the steps, half in their length
+    fn hurry(&self, t: &Take, f: f32) -> f32 {
+        let v = self.lib.book.drift(t, f).0.length() * self.rig.scale;
+        if v > 0.5 && self.speed > 0.5 { (self.speed / v).clamp(0.72, 1.4) } else { 1.0 }
+    }
     /// A recorded moment with its strides made longer or shorter
     fn stretched(&self, t: &Take, f: f32, k: f32, p: &mut Pose) {
         let (book, k) = (&self.lib.book, k * t.stretch);
@@ -770,7 +809,8 @@ impl Body {
         if mv <= 0.0 { return; }
         let mut out = Pose::default();
         let old = self.stride;
-        let (blend, len) = lib.ways.gait(&lib.motion, &self.gaits, s, old, scale, &mut out);
+        let armed = lib.ways.armed(&self.gaits);
+        let (blend, len) = lib.ways.gait(&lib.motion, if self.aims { &armed[..] } else { &self.gaits[..] }, s, old, scale, &mut out);
         self.stride += if self.back { -1.0 } else { 1.0 } * dt * s / len.max(0.5);
         if self.leg_yaw.abs() > 0.02 { self.sidestep(&mut out); }
         self.pose.blend(&out, mv);
@@ -913,12 +953,30 @@ impl Body {
         self.calm = if still && self.plant.iter().all(|p| p.step < 0.0) { self.calm + dt } else { 0.0 };
         let w = if self.grounded { 1.0 - ss(2.5, 5.0, self.speed) * 0.7 } else { 0.0 };
         let mut low = 0.0f32;
+        let mut axis = [None; 2];
+        // a street that climbs: both feet follow its slope at once, only kerbs and steps are smoothed
+        let up = if self.grounded { let a = |m: f64| city.height_at(at0.x + sn as f64 * m, at0.z + cs as f64 * m, self.place.y); ((a(0.4) - a(-0.4)) / 0.8) as f32 } else { 0.0 };
+        self.slope += (up.clamp(-0.5, 0.5) - self.slope) * (dt * 10.0).min(1.0);
         for s in 0..2 {
-            let mut h = 0.0;
-            if w > 0.0 { let p = at0 + (ry(yaw) * to[s]).as_dvec3(); h = ((city.height_at(p.x, p.z, self.place.y) - self.place.y) as f32).clamp(-0.32, 0.32) * w; }
+            let (mut h, mut tilt) = (0.0, 0.0);
+            let plane = self.slope * to[s].z;
+            if w > 0.0 {
+                let p = at0 + (ry(yaw) * to[s]).as_dvec3();
+                let g = city.height_at(p.x, p.z, self.place.y);
+                h = ((g - self.place.y) as f32 - plane).clamp(-0.32, 0.32) * w;
+                // the sole lies on the slope
+                let t = (self.shape.p[of(TOE, s)] - self.shape.p[of(FOOT, s)]).with_y(0.0);
+                let (l, n) = (t.length(), ry(yaw) * t);
+                let e = (city.height_at(p.x + n.x as f64, p.z + n.z as f64, self.place.y) - g) as f32;
+                if e.abs() < 0.6 * l { tilt = e.atan2(l) * w * (1.0 - ss(0.17, 0.3, to[s].y)); }
+                axis[s] = Vec3::new(-t.z, 0.0, t.x).try_normalize();
+            }
+            self.tilt[s] += (tilt - self.tilt[s]) * (dt * 14.0).min(1.0);
+            if self.tilt[s].abs() < 0.01 { axis[s] = None; } else if axis[s].is_some() { moved = true; }
             self.foot_h[s] += (h - self.foot_h[s]) * (dt * 16.0).min(1.0);
-            to[s].y += self.foot_h[s];
-            low = low.min(self.foot_h[s]);
+            if plane.abs() > 0.002 { moved = true; }
+            to[s].y += self.foot_h[s] + plane;
+            low = low.min(self.foot_h[s] + plane);
         }
         let d = self.drop - low;
         if !moved && d.abs() < 0.002 && self.foot_h[0].abs() + self.foot_h[1].abs() < 0.002 { return; }
@@ -935,6 +993,11 @@ impl Body {
                 self.rig.set(of(FOOT, s), turned, &mut self.pose, &mut self.shape);
                 self.rig.work_out(&self.pose, &mut self.shape);
             } else { self.foot(s, to[s], 1.0, None); }
+            if let Some(a) = axis[s] {
+                let sole = Quat::from_axis_angle(a, self.tilt[s]) * self.shape.d[of(FOOT, s)];
+                self.rig.set(of(FOOT, s), sole, &mut self.pose, &mut self.shape);
+                self.rig.work_out(&self.pose, &mut self.shape);
+            }
         }
     }
 
@@ -980,7 +1043,7 @@ impl Body {
     pub fn board_full(&mut self, seat: Seat, r: &Ride) { (self.seat, self.by) = (Some(seat), seat.n); self.begin_pull(r); }
     fn begin_pull(&mut self, r: &Ride) { self.begin_enter(r); self.tug = Some(Tug { held: true, ..default() }); self.set(Mode::Pull); }
     /// Has hold of the driver, who has to come out now
-    pub fn tears(&self) -> bool { self.mode == Mode::Pull && self.t > GRAB && self.grip.is_some() && self.tug.as_ref().is_some_and(|t| t.at.is_none()) }
+    pub fn tears(&self) -> bool { self.mode == Mode::Pull && self.t > GRAB && self.grip.is_some() && self.tug.as_ref().is_some_and(|t| t.at.is_none() && t.hold >= 1.0) }
     /// Reaches into an empty seat
     pub fn grasps(&self) -> bool { self.mode == Mode::Pull && self.grip.is_none() && self.tug.as_ref().is_some_and(|t| t.at.is_none()) }
     /// He comes: from now on the car is as good as taken
@@ -1044,7 +1107,7 @@ impl Body {
                 let u = ((t - 0.26) / 0.56).clamp(0.0, 1.0);
                 self.doors(if t < 0.86 { doors::open((t - 0.1) / 0.18) } else { doors::shut((t - 0.86) / 0.12) });
                 self.cabin(r, n, u, (ss(0.02, 0.1, t) * (1.0 - ss(0.3, 0.42, t)), 1.0 - ss(0.1, 0.28, t)), ss(0.78, 0.87, t));
-                self.glided(dt);
+                self.step_up(dt, if r.cabin.side(n) < 0.0 { 0 } else { 1 });
                 if t >= 1.0 && !over { self.doors(0.0); self.events.push(Event::Seated); self.set(Mode::Seat); self.shut = true; }
             }
             Mode::Exit => {
@@ -1079,6 +1142,26 @@ impl Body {
         self.rig.work_out(&self.pose, &mut self.shape);
     }
 
+    /// The last two steps to the door: each foot is lifted and put down where it is needed, `first` before the other, for it is the first to go in
+    fn step_up(&mut self, dt: f32, first: usize) {
+        if let Some(c) = &self.cutting {
+            let mut was = Shape::default();
+            self.rig.work_out(&c.0, &mut was);
+            self.feet = [0, 1].map(|s| was.p[of(FOOT, s)]);
+        }
+        let to = [0, 1].map(|s| self.shape.p[of(FOOT, s)]);
+        self.glided(dt);
+        if self.join > 0.5 && !self.glide.runs() { return; }
+        for s in 0..2 {
+            let (a, b) = (self.feet[s], to[s]);
+            let k = ((self.join - if s == first { 0.0 } else { 0.14 }) / 0.2).clamp(0.0, 1.0);
+            let e = ss(0.0, 1.0, k);
+            let l = (b - a).with_y(0.0).length();
+            self.foot(s, Vec3::new(lerp(a.x, b.x, e), lerp(a.y, b.y, k) + (PI * k).sin() * (l * 0.3).min(0.09), lerp(a.z, b.z, e)), 1.0, None);
+        }
+        self.rig.work_out(&self.pose, &mut self.shape);
+    }
+
     /// The pose of a new mode, reached from the old one without a jump
     fn glided(&mut self, dt: f32) {
         if let Some(c) = self.cutting.take() { let p = self.pose.clone(); self.glide.cut(&c.0, &c.1, c.2, &p, &p, 0.0, c.3); }
@@ -1094,9 +1177,9 @@ impl Body {
         if !push { q.held = false; }
         if q.at.is_none() {
             if push && !q.held || r.vehicle.speed.length() > 2.0 { return self.step_out(r, n, city); } // thought better of it, or the car drives off
-            if self.grip.is_none() && (!self.soon || t > 1.6) { (self.t, self.join, self.mode) = (0.2 * IN, 0.15, Mode::Enter); return; } // nobody there after all
+            if self.grip.is_none() && (!self.soon || t > 1.6) { self.cutting = Some(Box::new((self.pose.clone(), self.pose.clone(), 0.0, 0.1))); (self.t, self.join, self.mode) = (0.2 * IN, 0.0, Mode::Enter); return; } // nobody there after all
         }
-        if self.grip.is_some() { q.last = self.grip; }
+        if self.grip.is_some() { q.last = self.grip; q.hold = (q.hold + dt / 0.25).min(1.0); } // a driver who turns up late is taken hold of first
         let e = q.at.map_or(0.0, |at| t - at);
         let (x0, z0) = (r.cabin.door_x(), r.cabin.door_z(n));
         let g = ss(0.26, GRAB, t) * (1.0 - ss(DRAG - 0.03, DRAG + 0.12, e));
@@ -1118,12 +1201,13 @@ impl Body {
         self.rig.set(of(FOOT, 0), ry(-0.8), &mut self.pose, &mut self.shape);
         self.rig.set(of(FOOT, 1), ry(-1.35), &mut self.pose, &mut self.shape);
         self.rig.work_out(&self.pose, &mut self.shape);
-        if g > 0.0 && let Some([arm, fore, chest]) = q.last {
-            self.hand(1, arm.lerp(chest, 0.35) + Vec3::new(0.05, 0.07, 0.06), g, Some(Vec3::new(0.4, -0.7, -0.5)));
-            self.hand(0, arm.lerp(fore, 0.6) + Vec3::new(0.05, 0.02, 0.02), g, Some(Vec3::new(0.5, -0.7, 0.3)));
-            for (s, m) in [(0, -1.0), (1, 1.0)] { for b in INDEX..INDEX + 12 { self.pose.add(of(b, s), rz(m * 0.6 * g)); } }
+        let hold = g * ss(0.0, 1.0, q.hold);
+        if hold > 0.0 && let Some([arm, fore, chest]) = q.last {
+            self.hand(1, arm.lerp(chest, 0.35) + Vec3::new(0.05, 0.07, 0.06), hold, Some(Vec3::new(0.4, -0.7, -0.5)));
+            self.hand(0, arm.lerp(fore, 0.6) + Vec3::new(0.05, 0.02, 0.02), hold, Some(Vec3::new(0.5, -0.7, 0.3)));
+            for (s, m) in [(0, -1.0), (1, 1.0)] { for b in INDEX..INDEX + 12 { self.pose.add(of(b, s), rz(m * 0.6 * hold)); } }
         }
-        self.glided(dt);
+        self.step_up(dt, 1);
         let w = if q.at.is_none() { ss(0.0, 0.1, t) * (1.0 - ss(0.26, 0.36, t)) } else { 0.0 };
         if w > 0.0 { self.hand(1, Vec3::new(lerp(r.cabin.size.x / 2.0 + 0.03, x0 - 0.15, ss(0.05, 0.26, t)), 0.88, z0 - 0.13), w, Some(Vec3::new(-0.2, -0.8, -0.6))); self.rig.work_out(&self.pose, &mut self.shape); }
         if e > CLEAR { self.cutting = Some(Box::new((self.pose.clone(), self.pose.clone(), 0.0, 0.1))); (self.t, self.join, self.mode) = (0.24 * IN, 0.0, Mode::Enter); return; }

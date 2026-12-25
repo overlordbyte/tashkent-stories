@@ -339,6 +339,71 @@ pub mod tests {
         rec("die", &mut b, 3.0, default(), &[], None);
     }
 
+    /// A street that climbs three metres in ten, forever
+    struct Hill;
+    impl Ground for Hill {
+        fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { z * 0.3 }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+
+    /// Moving behind a pistol and on a slope: how far the hands go in a frame, how high the lower toe is and how much it slides
+    #[test]
+    fn behind_a_weapon_and_uphill() {
+        fn go(name: &str, b: &mut Body, x: f32, z: f32, pace: Pace, aim: bool, secs: f32, land: &(dyn Ground + Sync)) -> (f32, f32, f32) {
+            let toes = [0, 1].map(|s| motion::bone::side(motion::bone::TOE, s));
+            let hands = [0, 1].map(|s| motion::bone::side(motion::bone::HAND, s));
+            if let Some(h) = &mut b.hold { h.aiming = aim; h.target = b.place + if name == "close" { DVec3::new(0.6, 1.2, 1.0) } else { DVec3::new(0.0, 1.4, 20.0) }; }
+            let want = Want { go: Vec2::new(x, z), pace, face: aim.then_some(0.0), ..default() };
+            let (mut most, mut second, mut high, mut slides) = (0.0f32, 0.0f32, f32::MIN, vec![]);
+            let mut last: Option<([Vec3; 2], [DVec3; 2])> = None;
+            let mut was = [0.0f32; 2];
+            for i in 0..(secs / DT) as usize {
+                b.step(DT, &want, land, &[], None);
+                b.events.clear();
+                whole(b);
+                let h = hands.map(|k| (b.joint(k) - b.place).as_vec3());
+                let t = toes.map(|k| b.joint(k));
+                let over = |p: DVec3| (p.y - land.height_at(p.x, p.z, 0.0)) as f32;
+                if let Some((h0, t0)) = last {
+                    for s in 0..2 { let v = h[s].distance(h0[s]); most = most.max(v); if i > 1 { second = second.max(v - was[s]); } was[s] = v; }
+                    let low = if over(t[0]) < over(t[1]) { 0 } else { 1 };
+                    high = high.max(over(t[low]));
+                    slides.push((t[low] - t0[low]).with_y(0.0).length() as f32 / DT);
+                }
+                last = Some((h, t));
+            }
+            slides.sort_by(f32::total_cmp);
+            let slide = slides[slides.len() * 3 / 4];
+            println!("{name:10} {:?} v {:.1} hand most {:.0} cm, gains {:.0} cm a frame; lower toe up to {:.1} cm, slides p50 {:.2} p75 {slide:.2} m/s", b.what(), b.speed, most * 100.0, second * 100.0, high * 100.0, slides[slides.len() / 2]);
+            (second, high, slide)
+        }
+        for woman in [false, true] {
+            let (rig, lib) = library();
+            let mut b = Body::new(lib, rig.clone(), woman, None, HERO, 5);
+            b.stand(DVec3::ZERO, 0.0);
+            let mut h = crate::arms::hold::Hold::new(rig);
+            h.take(crate::arms::kinds::ARMS.iter().position(|a| a.grip == Some(crate::arms::kinds::Grip::Pistol)).unwrap() as u8);
+            b.hold = Some(Box::new(h));
+            go("idle", &mut b, 0.0, 0.0, Pace::Run, false, 1.5, &Flat);
+            for (name, x, z, aim) in [("raise", 0.0, 0.0, true), ("close", 0.0, 0.0, true), ("far", 0.0, 0.0, true), ("lower", 0.0, 0.0, false), ("run", 0.0, 1.0, false), ("run aim", 0.0, 1.0, true), ("run lower", 0.0, 1.0, false)] {
+                let (gain, ..) = go(name, &mut b, x, z, Pace::Run, aim, 0.8, &Flat);
+                assert!(gain < 0.08, "{name}: hands start with a jerk");
+            }
+            for (name, x, z) in [("side", 1.0, 0.0), ("diagonal", 0.7, 0.7), ("back", 0.0, -1.0), ("ahead", 0.0, 1.0)] {
+                go(name, &mut b, x, z, Pace::Run, true, 1.0, &Flat);
+                let (_, high, slide) = go(name, &mut b, x, z, Pace::Run, true, 3.0, &Flat);
+                assert!(slide < 0.1 && high < 0.1, "{name}: no foot on the ground");
+            }
+            b.hold = None;
+            for (name, z) in [("uphill", 1.0), ("downhill", -1.0)] {
+                b.stand(DVec3::ZERO, 0.0);
+                go(name, &mut b, 0.0, z, Pace::Walk, false, 1.0, &Hill);
+                go(name, &mut b, 0.0, z, Pace::Walk, false, 3.0, &Hill);
+            }
+        }
+    }
+
     /// A wall along the driver's side of a car, and one on the other side as well if wanted
     struct Alley(f64, f64);
     impl Ground for Alley {
