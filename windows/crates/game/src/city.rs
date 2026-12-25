@@ -535,4 +535,33 @@ mod tests {
         }
         println!("{} tiles in {all:.1} s, the slowest {most:?}", meta.tiles.len());
     }
+
+    /// All streets of the drivers are free and at the right height: where tiles meet as well as elsewhere
+    #[test]
+    fn streets_go_on_from_tile_to_tile() {
+        let (c, _, _) = ground();
+        let mut net = shared::lanes::Network::default();
+        for n in pak::names("nav/") {
+            let at = n["nav/".len()..n.len() - 5].split('_').map(|v| v.parse().unwrap()).collect::<Vec<i32>>();
+            net.add([at[0], at[1]], &pak::read(n), c.low, c.high).unwrap();
+        }
+        // points, walls in the way, wrong heights: near the edge of a tile, and elsewhere
+        let mut sums = [[0usize; 3]; 2];
+        for e in 0..net.edges.len() {
+            let l = net.lane(e, 1, 0);
+            let mut s = 4.0;
+            while s < l.line.length - 4.0 {
+                let o = l.line.at(s);
+                let edge = [o.x, o.z].iter().any(|v| (v.rem_euclid(SIZE as f64) - 750.0).abs() > 742.0);
+                let n = &mut sums[!edge as usize];
+                n[0] += 1;
+                n[1] += shared::physics::World::collide(&c, o.x, o.z, 0.9, o.h + 0.1).is_some() as usize;
+                n[2] += ((shared::physics::World::height_at(&c, o.x, o.z, o.h) - o.h).abs() > 0.6) as usize;
+                s += 5.0;
+            }
+        }
+        let part = |n: [usize; 3], k: usize| n[k] as f64 / n[0] as f64;
+        println!("edges {:?}, elsewhere {:?}", sums[0], sums[1]);
+        assert!(sums[0][0] > 1000 && (1..3).all(|k| part(sums[0], k) < part(sums[1], k) * 1.5 + 0.005 && part(sums[1], k) < 0.05), "{sums:?}");
+    }
 }
