@@ -333,7 +333,11 @@ fn yard(city: &shared::city::City, at: [f64; 2], turn: f64) -> Option<[f64; 4]> 
     (0..20).flat_map(|k| { let (r, n) = (k as f64 * 2.2, ((k as f64 * 3.5) as i32).max(1)); (0..n).map(move |i| { let a = turn + i as f64 * std::f64::consts::TAU / n as f64; [at[0] + a.sin() * r, at[1] + a.cos() * r] }) }).find_map(|[x, z]| {
         let y = city.height_at(x, z, 1.0);
         let road = city.road_at(x, z, y).is_some_and(|(r, d)| d < r.width as f64 / 2.0 + 1.2);
-        (y.abs() < 0.6 && !road && city.depth_at(x, z, y) <= 0.0 && city.collide(x, z, 1.3, y).is_none()).then_some([x, y, z, turn])
+        (y.abs() < 0.6 && !road && city.depth_at(x, z, y) <= 0.0 && city.collide(x, z, 1.3, y).is_none()).then(|| {
+            // the way ahead is free, if there is any
+            let open = |h: &f64| [2.0, 4.0, 6.0, 8.0].iter().all(|d| city.collide(x + h.sin() * d, z + h.cos() * d, 0.7, y).is_none());
+            [x, y, z, (0..8).map(|j| turn + j as f64 * 0.785).find(open).unwrap_or(turn)]
+        })
     })
 }
 /// Bicycles come and go like the cars at the kerb

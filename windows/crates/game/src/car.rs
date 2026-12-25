@@ -389,6 +389,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         m.horn = driven && horn && !away && !KINDS[r.kind as usize].entry.rescue(); // there H is the siren (police/mod.rs, medics/mod.rs)
         m.controls = if let (false, Some(robot)) = (driven, robot) { robot.0 } else if !driven { if r.driver().is_some() { PARKED } else { Controls { brake: if v.abs() > 0.5 { 0.4 } else { 0.0 }, ..PARKED } } }
             else if away || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else if r.pedals().is_some() { Controls { throttle: push, ..c } } else { c };
+        if driven && r.pedals().is_some() && let Auto(Some(_), t) = &*auto && *t % 2.0 < time.delta_secs() { info!("{t:.0} s: bicycle at {:.0?}, {:.1} km/h, leaning {:.2}, pushed {:.1}, on wheels {}", m.car.origin(), v * 3.6, m.car.leans(), m.controls.throttle, m.car.grounded); }
         // a car on its roof is set right after a moment
         m.stuck = if m.car.upside_down() { m.stuck + time.delta_secs() } else { 0.0 };
         if driven && fix && !away && !me.caught || m.stuck > 3.0 {
