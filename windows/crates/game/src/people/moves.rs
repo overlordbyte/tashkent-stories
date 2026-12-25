@@ -1,5 +1,6 @@
 //! What is worked out once from the recordings, for everybody: when each foot carries weight, and how to run faster than anybody ran in them.
 
+use super::matching::Book;
 use super::motion::{ClipId, Motion, N, Pose, bone::{side as of, *}, lerp, ss, turn_of};
 use super::rig::{Rig, Shape};
 use bevy::prelude::*;
@@ -12,18 +13,19 @@ pub struct Gait { pub clip: ClipId, pub speed: f32 }
 /// Of one way of walking. `stance`: from which part of the stride and for how long the left and the right foot carry weight
 pub struct Facts { pub stance: [[f32; 2]; 2], middle: [Quat; N], lift: [f32; 40] }
 
-/// `a`..`b`: the seconds of the recording in the air; `lead`: which foot is ahead (1 left), `land`: which one lands first
-#[derive(Clone, Copy)]
-pub struct Flight { pub clip: ClipId, pub a: f32, pub b: f32, pub lead: f32, pub land: f32 }
-
 pub struct Library {
-    pub motion: Motion, facts: HashMap<ClipId, Facts>, pub gaits: [[Gait; 5]; 2], pub idle: [ClipId; 2], pub breaks: [ClipId; 2], pub sit: ClipId, pub ups: [ClipId; 4], pub flights: [Flight; 2], pub phones: Vec<ClipId>,
-    /// Ways of walking of men and women in the street: which gait it stands for, and the recording
-    pub walks: [Vec<(usize, Gait)>; 2],
+    pub motion: Motion, pub ways: Gaits, /// starts, stops, turns and all steady walking, to be searched
+    pub book: Book, pub idle: [ClipId; 2], pub breaks: [ClipId; 5], pub sit: ClipId, pub ups: [ClipId; 4], pub phones: Vec<ClipId>,
     /// What men and women do while they stand: talking, listening, alone, with a telephone
     pub acts: [Acts; 2],
 }
-pub struct Acts { pub talk: [ClipId; 2], pub listen: ClipId, pub alone: Vec<(ClipId, bool)>, pub phone: [ClipId; 2] }
+/// Walking and running straight on
+pub struct Gaits { facts: HashMap<ClipId, Facts>, pub gaits: [[Gait; 5]; 2],
+    /// Ways of walking of men and women in the street: which gait it stands for, and the recording
+    pub walks: [Vec<(usize, Gait)>; 2] }
+pub struct Acts { pub talk: [ClipId; 2], pub listen: ClipId, pub alone: Vec<(ClipId, bool)>, pub phone: [ClipId; 2],
+    /// Of two who talk: what the one who speaks does and what the other one does, in an ordinary, a merry and an angry talk
+    pub says: [Vec<ClipId>; 3], pub hears: [Vec<ClipId>; 3], pub bye: ClipId }
 
 const REF: f32 = 0.16;
 /// Longer strides, higher knees and stronger arms, not just quicker feet
@@ -46,20 +48,42 @@ fn legs(p: &mut Pose, mid: impl Fn(usize) -> Quat, k: f32) {
 
 impl Library {
     /// `rig`: anybody of the usual build
-    pub fn new(motion: Motion, rig: &Rig) -> Library {
+    pub fn new(mut motion: Motion, rig: &Rig) -> Library {
         let g = |v: [(&str, f32); 5]| v.map(|(n, speed)| Gait { clip: motion.id(n), speed });
         let gaits = [g([("walkSlow", 0.82), ("walk", 1.4), ("jog", 2.41), ("run", 3.07), ("sprint", 5.84)]), g([("fWalkSlow", 0.89), ("fWalk", 1.29), ("fJog", 2.27), ("fRun", 3.16), ("fSprint", 5.38)])];
         let w = |v: &[(usize, &str, f32)]| v.iter().map(|(i, n, speed)| (*i, Gait { clip: motion.id(n), speed: *speed })).collect::<Vec<_>>();
         let walks = [w(&[(1, "walk", 1.4), (1, "walkN2", 1.35), (1, "walkN3", 1.4), (1, "walkCool", 1.05), (0, "walkStroll", 0.69), (1, "walkFast2", 2.0)]), w(&[(1, "fWalk", 1.29), (1, "fWalkN1", 1.21), (1, "fWalkN2", 1.32), (1, "fWalkCool", 0.95), (0, "fWalkStroll", 0.85), (1, "fWalkSure", 1.15)])];
         let id = |n: &str| motion.id(n);
+        let ids = |v: &[&str]| v.iter().map(|n| id(n)).collect::<Vec<_>>();
         let acts = [
-            Acts { talk: [id("talk"), id("talk2")], listen: id("listen"), alone: vec![(id("wait"), false), (id("wait"), false), (id("scratch"), true), (id("stretch"), true), (id("shakeLeg"), true)], phone: [id("phone"), id("text")] },
-            Acts { talk: [id("fTalk"), id("fTalk2")], listen: id("fListen"), alone: vec![(id("fWait"), false), (id("fWait"), false), (id("fLook"), true), (id("fHair"), true)], phone: [id("fPhone"), id("fText")] },
+            Acts { talk: [id("talk"), id("talk2")], listen: id("listen"), alone: vec![(id("wait"), false), (id("wait"), false), (id("scratch"), true), (id("stretch"), true), (id("shakeLeg"), true), (id("yawn1"), true), (id("cough2"), true), (id("look1"), true), (id("think1"), true), (id("nervous1"), true), (id("dust1"), true)], phone: [id("phone"), id("text")],
+                says: [ids(&["talk", "talk2", "talkOpen", "talkRelaxed", "pointRight", "pointLeft", "shrug1", "think1"]), ids(&["talkExcited", "talk2", "talkOpen", "laughLow", "laughLoud", "clap1"]), ids(&["quarrel1", "quarrel2", "angry1", "deny2"])],
+                hears: [ids(&["listen", "listen3", "listen3", "agree1", "agree2", "deny1", "shrug1"]), ids(&["laughLow", "laughLoud", "listen3", "agree1"]), ids(&["deny1", "deny2", "listen", "angry1", "shrug1"])], bye: id("wave1") },
+            Acts { talk: [id("fTalk"), id("fTalk2")], listen: id("fListen"), alone: vec![(id("fWait"), false), (id("fWait"), false), (id("fLook"), true), (id("fHair"), true), (id("fLook2"), true), (id("fCough1"), true), (id("fThink1"), true), (id("fNervous1"), true)], phone: [id("fPhone"), id("fText")],
+                says: [ids(&["fTalk", "fTalk2", "fTalkOpen", "fTalkRelaxed", "fPointRight", "fPointLeft", "fShrug1", "fThink1"]), ids(&["fTalkExcited", "fTalk2", "fTalkOpen", "fLaughLoud", "fCheer1"]), ids(&["fQuarrel1", "fQuarrel2", "fDeny2"])],
+                hears: [ids(&["fListen", "fListen2", "fListen2", "fAgree1", "fAgree2", "fDeny1", "fShrug1"]), ids(&["fLaughLoud", "fListen2", "fAgree1", "fAgree2"]), ids(&["fDeny1", "fDeny2", "fListen", "fShrug1"])], bye: id("fWave1") },
         ];
         let facts = motion.walks().map(|c| (c, facts(&motion, rig, c))).collect();
-        let flights = ["jumpRun", "jumpStand"].map(|n| flight(&motion, rig, motion.id(n)));
         let phones = acts.iter().flat_map(|a| a.phone).collect();
-        Library { facts, gaits, walks, idle: [id("idle"), id("fIdle")], breaks: [id("look"), id("idle2")], sit: id("sit"), ups: ["upBack", "upSide", "upProne", "upProne2"].map(id), flights, phones, acts, motion }
+        let (idle, breaks, sit, ups) = ([id("idle"), id("fIdle")], [id("look"), id("idle2"), id("look1"), id("dust1"), id("think1")], id("sit"), ["upBack2", "upSide2", "upProne3", "upProne"].map(id));
+        let ways = Gaits { facts, gaits, walks };
+        let book = Book::new(&mut motion, rig, &ways);
+        Library { ways, book, idle, breaks, sit, ups, phones, acts, motion }
+    }
+}
+
+impl Gaits {
+    /// The pose of a stride at a speed, `phase` in strides. Gives between which gaits it is, and the length of the stride
+    pub fn gait(&self, m: &Motion, g: &[Gait; 5], s: f32, phase: f32, scale: f32, out: &mut Pose) -> ((ClipId, ClipId, f32), f32) {
+        let mut i = 0;
+        while i < 3 && s > g[i + 1].speed { i += 1; }
+        let u = ((s - g[i].speed) / (g[i + 1].speed - g[i].speed)).clamp(0.0, 1.0);
+        let (a, b) = (g[i].clip, g[i + 1].clip);
+        let ph = phase.rem_euclid(1.0);
+        m.stride(a, ph, scale, out);
+        if u > 0.0 { let mut p = Pose::default(); m.stride(b, ph, scale, &mut p); out.blend(&p, u); }
+        if s > 3.15 { self.stronger(out, (a, b, u), s, ph, scale); }
+        ((a, b, u), lerp(m.stride_length(a, scale), m.stride_length(b, scale), u) * More::reach(s))
     }
 
     pub fn facts(&self, c: ClipId) -> &Facts { &self.facts[&c] }
@@ -112,20 +136,4 @@ fn facts(m: &Motion, rig: &Rig, c: ClipId) -> Facts {
     let raw: Vec<[f32; 2]> = (0..40).map(|i| { m.stride(c, i as f32 / 40.0, scale, &mut p); let was = lowest(&p); legs(&mut p, |b| middle[b], REF); [was - lowest(&p), 0.04 + 1.0 - ss(0.02, 0.07, was)] }).collect();
     let lift = std::array::from_fn(|i| { let (mut v, mut w) = (0.0, 0.0); for k in 0..13 { let d = k as f32 - 6.0; let [x, y] = raw[(i + 34 + k) % 40]; let g = (-d * d / 5.0).exp() * y; v += x * g; w += g; } v / w / scale });
     Facts { stance, middle, lift }
-}
-
-fn flight(m: &Motion, rig: &Rig, clip: ClipId) -> Flight {
-    let (mut p, mut s) = (Pose::default(), Shape::default());
-    let y = m.rest[FOOT].y * rig.scale + 0.07;
-    let (mut a, mut b, mut lead) = (None, 0.0, 0.0);
-    let ahead = |s: &Shape| if s.p[FOOT].z > s.p[of(FOOT, 1)].z { 1.0 } else { -1.0 };
-    for i in 0..(m.clips[clip].length * 30.0) as usize {
-        let t = i as f32 / 30.0;
-        m.sample(clip, t, rig.scale, &mut p, false, false);
-        rig.work_out(&p, &mut s);
-        if s.p[FOOT].y > y && s.p[of(FOOT, 1)].y > y { if a.is_none() { a = Some(t); lead = ahead(&s); } b = t; }
-    }
-    m.sample(clip, b, rig.scale, &mut p, false, false);
-    rig.work_out(&p, &mut s);
-    Flight { clip, a: a.unwrap_or(0.0), b, lead, land: ahead(&s) }
 }

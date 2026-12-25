@@ -134,6 +134,26 @@ impl City {
         best
     }
 
+    /// Is a point inside a building? A ray that leaves one crosses its walls an odd number of times; a few open or missing walls do not matter
+    pub fn inside(&self, x: f64, z: f64) -> bool {
+        let mut odd = [false; 8];
+        let way = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| { let a = 0.2137 + i as f64 * std::f64::consts::FRAC_PI_4; (a.cos(), a.sin()) });
+        for w in self.walls.iter().filter(|w| w.h > 2.0) {
+            let (ax, az, bx, bz) = (w.a[0] as f64 - x, w.a[1] as f64 - z, w.b[0] as f64 - x, w.b[1] as f64 - z);
+            for (o, (cx, cz)) in odd.iter_mut().zip(way) {
+                let (sa, sb) = (cx * az - cz * ax, cx * bz - cz * bx);
+                if (sa > 0.0) == (sb > 0.0) { continue; }
+                let u = sa / (sa - sb);
+                if (ax + (bx - ax) * u) * cx + (az + (bz - az) * u) * cz > 0.0 { *o = !*o; }
+            }
+        }
+        odd.iter().filter(|o| **o).count() >= 7
+    }
+    /// The closest free place outside of a building, for somebody who is in one
+    pub fn way_out(&self, x: f64, z: f64) -> Option<[f64; 2]> {
+        (1..=80).flat_map(|r| (0..24).map(move |a| (r as f64 * 0.75, a as f64 * std::f64::consts::TAU / 24.0))).map(|(r, a)| [x + a.sin() * r, z + a.cos() * r]).filter(|p| self.collide(p[0], p[1], 0.35, 0.9).is_none()).find(|p| !self.inside(p[0], p[1]))
+    }
+
     pub fn counts(&self) -> (usize, usize) { (self.walls.len(), self.roads.len()) }
 }
 
@@ -204,6 +224,20 @@ impl World for City {
         hit
     }
 
+    fn crosses(&self, a: [f64; 2], b: [f64; 2], y: f64) -> bool {
+        if y > 2.5 { return false; }
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        self.wall_grid.at(a[0], a[1]).iter().chain(self.wall_grid.at(b[0], b[1])).any(|&i| {
+            let w = &self.walls[i as usize];
+            if (w.h as f64) < y + 0.3 { return false; }
+            let (px, pz, ex, ez) = (w.a[0] as f64 - a[0], w.a[1] as f64 - a[1], (w.b[0] - w.a[0]) as f64, (w.b[1] - w.a[1]) as f64);
+            let k = dx * ez - dz * ex;
+            if k.abs() < 1e-9 { return false; }
+            let (t, u) = ((px * ez - pz * ex) / k, (px * dz - pz * dx) / k);
+            (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
+        })
+    }
+
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface {
         match self.road_at(x, z, y) {
             Some((r, d)) if d < r.width as f64 / 2.0 + 0.3 => Surface::Asphalt,
@@ -221,6 +255,16 @@ mod tests {
         let mut c = City::new([-500.0; 2], [500.0; 2]);
         c.add(&[-50.0, 20.0, 50.0, 20.0, 9.0], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 200.0, 0.0, 0.0, 200.0, 100.0, 6.0, 8.0, 5.0, 1.0, 1.0]);
         c
+    }
+
+    #[test]
+    fn a_house_is_left_again() {
+        let mut c = City::new([-500.0; 2], [500.0; 2]);
+        c.add(&[10.0, 10.0, 30.0, 10.0, 9.0, 30.0, 10.0, 30.0, 30.0, 9.0, 30.0, 30.0, 10.0, 30.0, 9.0, 10.0, 30.0, 10.0, 10.0, 9.0], &[]);
+        assert!(c.inside(20.0, 20.0) && c.inside(11.0, 29.0) && !c.inside(9.0, 20.0) && !c.inside(200.0, 20.0));
+        assert!(c.crosses([9.0, 20.0], [11.0, 20.0], 0.9) && !c.crosses([7.0, 20.0], [9.0, 20.0], 0.9));
+        let p = c.way_out(28.0, 20.0).unwrap();
+        assert!(!c.inside(p[0], p[1]) && p[0] > 30.0 && p[0] < 32.0, "{p:?}");
     }
 
     #[test]
