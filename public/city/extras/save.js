@@ -18,7 +18,7 @@ const num = (v, max) => (Number.isFinite(v) ? clamp(v, 0, max) : 0), int = (v, m
 const list = (l, max, ok) => (Array.isArray(l) ? [...new Set(l)].filter(ok).slice(0, max) : []);
 const text = (t, max) => (typeof t === 'string' ? t.slice(0, max) : ''), key = (k) => /^[a-z][A-Za-z0-9-]{0,31}$/.test(k);
 
-export const freshExtras = () => ({ v: 1, n: 0, clock: 0, homes: [], begin: false, firms: [], has: [], wear: {}, snacks: 0, shut: {}, cups: [], ramps: [], prizes: [], stats: {}, sent: [], letters: [], book: [] });
+export const freshExtras = () => ({ v: 1, n: 0, clock: 0, homes: [], begin: false, firms: [], has: [], wear: {}, snacks: 0, shut: {}, cups: [], ramps: [], prizes: [], stats: {}, sent: [], letters: [], book: [], balls: { gate: { best: 0, level: 0 }, hoop: { best: 0, level: 0 }, day: 0, put: 0 } });
 
 /** A clean copy of whatever is given; what is broken falls away. null when there is nothing. */
 export function cleanExtras(e) {
@@ -40,6 +40,7 @@ export function cleanExtras(e) {
   o.sent = list(e.sent, 100, (id) => typeof id === 'string' && key(id));
   o.letters = (Array.isArray(e.letters) ? e.letters : []).filter(isObject).slice(-30).map((l) => ({ who: text(l.who, 40), text: text(l.text, 300), at: text(l.at, 10), read: l.read === true }));
   o.book = (Array.isArray(e.book) ? e.book : []).filter(isObject).slice(-30).map((b) => ({ what: text(b.what, 40), sum: Number.isFinite(b.sum) ? Math.round(clamp(b.sum, -1e12, 1e12)) : 0 }));
+  if (isObject(e.balls)) { for (const [k, top] of [['gate', 5], ['hoop', 999]]) if (isObject(e.balls[k])) o.balls[k] = { best: int(e.balls[k].best, top), level: int(e.balls[k].level, 6) }; o.balls.day = int(e.balls.day, 1e6); o.balls.put = int(e.balls.put, 1e6); } // the ball games: best results, how good the yard's player is, what was staked on that day
   return o;
 }
 
