@@ -3,6 +3,8 @@
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), SIZE = 1024, wait = () => new Promise((r) => setTimeout(r, 0)), done = new Map();
 const NAVY = [23, 29, 52], TROUSERS = [20, 24, 42], NEON = [206, 240, 38], BLACK = [15, 16, 19], WHITE = [226, 230, 232], BOARD = [120, 176, 222];
 
+// Painting takes 0.1 to 0.3 s, so it stops for the game after every 5 ms: `if (tired()) await rest();`
+let since = 0; const tired = () => performance.now() - since > 5, rest = async () => { await wait(); since = performance.now(); };
 // what is printed on the shirt, seen from outside: 1 m x 0.7 m, middle of the chest in the centre
 function prints(back) {
   const c = document.createElement('canvas'); c.width = 1000; c.height = 700; const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -15,9 +17,9 @@ function prints(back) {
 async function paint(T, rig, meshes) {
   const map = meshes[0].material.map, im = map.image; if (done.has(im)) return done.get(im);
   const job = (async () => {
-    const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; };
-    const [c, g] = mk(SIZE), [sm, sg] = mk(24); g.drawImage(im, 0, 0, SIZE, SIZE); sg.drawImage(im, 0, 0, 24, 24); const I = g.getImageData(0, 0, SIZE, SIZE), d = I.data, src = d.slice(), [, bg] = mk(SIZE); bg.drawImage(sm, 0, 0, SIZE, SIZE); const soft = bg.getImageData(0, 0, SIZE, SIZE).data, lum = (a, i) => a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
-    const front = prints(false), rear = prints(true), J = (n) => rig.restT[rig.idx[n]], arms = [['L', 1], ['R', -1]].map(([s]) => { const a = J('upperArm' + s), e = J('foreArm' + s), h = J('hand' + s); return { a, e, h, u: e.clone().sub(a).normalize(), l: e.distanceTo(a), w: h.clone().sub(e).normalize() }; }), sy = arms[0].a.y, v = new T.Vector3();
+    const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; }; await rest();
+    const [c, g] = mk(SIZE), [sm, sg] = mk(24); g.drawImage(im, 0, 0, SIZE, SIZE); sg.drawImage(im, 0, 0, 24, 24); const I = g.getImageData(0, 0, SIZE, SIZE), d = I.data, src = d.slice(), [, bg] = mk(SIZE); await rest(); bg.drawImage(sm, 0, 0, SIZE, SIZE); const soft = bg.getImageData(0, 0, SIZE, SIZE).data, lum = (a, i) => a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
+    await rest(); const front = prints(false); await rest(); const rear = prints(true), J = (n) => rig.restT[rig.idx[n]], arms = [['L', 1], ['R', -1]].map(([s]) => { const a = J('upperArm' + s), e = J('foreArm' + s), h = J('hand' + s); return { a, e, h, u: e.clone().sub(a).normalize(), l: e.distanceTo(a), w: h.clone().sub(e).normalize() }; }), sy = arms[0].a.y, v = new T.Vector3();
     // skin colour of his own hands
     const skin = [0, 0, 0]; let n = 0; for (let y = Math.floor(SIZE * 0.84); y < SIZE; y += 5) for (let x = 0; x < SIZE; x += 5) { const i = (y * SIZE + x) * 4; if (src[i] > 130 && src[i] > src[i + 2] * 1.25) { for (let k = 0; k < 3; k++) skin[k] += src[i + k]; n++; } } for (let k = 0; k < 3; k++) skin[k] = n ? skin[k] / n : [196, 144, 116][k];
     const colour = (x, y, z, nx, ny, nz, arm, hand) => {
@@ -28,18 +30,18 @@ async function paint(T, rig, meshes) {
       const edge = 0.092 + Math.max(0, sy + 0.03 - y) * 0.42; if (ax > edge && y > sy - 0.13) return ax < edge + 0.008 ? WHITE : NEON;
       if (nz > 0.25 || nz < -0.25) { const P = nz > 0 ? front : rear, u = Math.round(500 + (nz > 0 ? 1 : -1) * x * 1000), w = Math.round((sy + 0.07 - y) * 1000 + (nz > 0 ? 100 : 60)); if (u >= 0 && u < 1000 && w >= 0 && w < 700) { const i = (w * 1000 + u) * 4; if (P.data[i + 3] > 110) return [P.data[i], P.data[i + 1], P.data[i + 2]]; } }
       return NAVY; };
-    const q = rig.holder.position, turn = rig.toModel, un = rig.unit; let work = 0;
+    const q = rig.holder.position, turn = rig.toModel, un = rig.unit; await rest();
     for (const m of meshes) {
       const G = m.geometry, A = G.attributes, ix = G.index.array, N = A.position.count, P = new Float32Array(N * 3), R = new Float32Array(N * 3), W = new Float32Array(N * 2), names = m.skeleton.bones.map((b) => rig.motion.names[rig.map.get(b)] || '');
-      for (let i = 0; i < N; i++) { v.fromBufferAttribute(A.position, i).applyQuaternion(turn).multiplyScalar(un).add(q).toArray(P, i * 3); v.fromBufferAttribute(A.normal, i).applyQuaternion(turn).toArray(R, i * 3); for (let k = 0; k < 4; k++) { const w = A.skinWeight.getComponent(i, k), b = names[A.skinIndex.getComponent(i, k)]; if (/^(upperArm|foreArm|hand|thumb|index|middle|ring|pinky)/.test(b)) W[i * 2] += w; if (/^(hand|thumb|index|middle|ring|pinky)/.test(b)) W[i * 2 + 1] += w; } }
+      for (let i = 0; i < N; i++) { v.fromBufferAttribute(A.position, i).applyQuaternion(turn).multiplyScalar(un).add(q).toArray(P, i * 3); v.fromBufferAttribute(A.normal, i).applyQuaternion(turn).toArray(R, i * 3); for (let k = 0; k < 4; k++) { const w = A.skinWeight.getComponent(i, k), b = names[A.skinIndex.getComponent(i, k)]; if (/^(upperArm|foreArm|hand|thumb|index|middle|ring|pinky)/.test(b)) W[i * 2] += w; if (/^(hand|thumb|index|middle|ring|pinky)/.test(b)) W[i * 2 + 1] += w; } if (i % 200 === 199 && tired()) await rest(); }
       for (let t = 0; t < ix.length; t += 3) {
         const [a, b, e] = [ix[t], ix[t + 1], ix[t + 2]], X = [a, b, e].map((i) => A.uv.getX(i) * SIZE), Y = [a, b, e].map((i) => A.uv.getY(i) * SIZE), area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (Math.abs(area) < 1e-6) continue; const pad = 2.5 * (Math.abs(X[1] - X[0]) + Math.abs(Y[1] - Y[0]) + Math.abs(X[2] - X[0]) + Math.abs(Y[2] - Y[0])) / Math.abs(area) + 0.01, e0 = Math.min(0.6, pad);
         for (let y = Math.max(0, Math.floor(Math.min(...Y) - 2)); y <= Math.min(SIZE - 1, Math.max(...Y) + 2); y++) for (let x = Math.max(0, Math.floor(Math.min(...X) - 2)); x <= Math.min(SIZE - 1, Math.max(...X) + 2); x++) {
           const w1 = ((x + 0.5 - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (y + 0.5 - Y[0])) / area, w2 = ((X[1] - X[0]) * (y + 0.5 - Y[0]) - (x + 0.5 - X[0]) * (Y[1] - Y[0])) / area, w0 = 1 - w1 - w2; if (w0 < -e0 || w1 < -e0 || w2 < -e0) continue; const inside = w0 >= 0 && w1 >= 0 && w2 >= 0, i = (y * SIZE + x) * 4; if (!inside && d[i + 3] === 254) continue;
           const mix = (F, k, s) => F[a * s + k] * w0 + F[b * s + k] * w1 + F[e * s + k] * w2, C = colour(mix(P, 0, 3), mix(P, 1, 3), mix(P, 2, 3), mix(R, 0, 3), mix(R, 1, 3), mix(R, 2, 3), mix(W, 0, 2), mix(W, 1, 2)); if (inside) d[i + 3] = 254; if (!C) { for (let k = 0; k < 3; k++) d[i + k] = src[i + k]; continue; }
           const f = clamp((lum(src, i) + 14) / (lum(soft, i) + 14), 0.55, 1.4), s = C === skin ? 1 + (f - 1) * 0.35 : C === NEON ? 1 + (f - 1) * 0.75 : f; for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, C[k] * s); }
-        if ((work += Math.abs(area)) > 90000) { work = 0; await wait(); } } }
-    for (let i = 3; i < d.length; i += 4) d[i] = 255; g.putImageData(I, 0, 0); const t = new T.CanvasTexture(c); t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT; t.anisotropy = 4; return t;
+        if (tired()) await rest(); } }
+    await rest(); for (let i = 3; i < d.length; i += 4) d[i] = 255; g.putImageData(I, 0, 0); const t = new T.CanvasTexture(c); t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT; t.anisotropy = 4; return t;
   })(); done.set(im, job); return job;
 }
 // bare forearms are thinner than the long sleeves the model was made with
@@ -86,8 +88,8 @@ export function makeTablet(T) {
 
 // Dress a person made by createCharacter from people/m4. Call the returned function when finer models have loaded.
 export async function dressOfficer(T, c) {
-  const rig = c.rig, first = bodies(rig.meshes), sk = rig.meshes[0].skeleton; const items = gear(T, rig, sk); let fine = null;
-  const wear = (ms, t) => { for (const m of ms) if (!m.userData.ppx) { m.userData.ppx = true; m.geometry = slim(T, rig, m, slims); for (const k of [].concat(m.material)) { k.map = t; k.roughness = 0.88; k.needsUpdate = true; } } };
-  const again = async () => { const all = []; c.object.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'body' && !o.userData.ppx && !o.userData.busy) all.push(o); }); if (!all.length) return; all.forEach((m) => (m.userData.busy = true)); const big = all.filter((m) => !first.includes(m)); if (big.length && !fine) fine = paint(T, rig, big); const t = await (fine || paint(T, rig, first)); wear(all, t); };
+  const rig = c.rig, first = bodies(rig.meshes), sk = rig.meshes[0].skeleton; const items = gear(T, rig, sk); let fine = null, coarse = null;
+  const wear = async (ms, t) => { for (const m of ms) if (!m.userData.ppx) { m.userData.ppx = true; await rest(); m.geometry = slim(T, rig, m, slims); for (const k of [].concat(m.material)) { k.map = t; k.roughness = 0.88; k.needsUpdate = true; } } };
+  const again = async () => { const all = []; c.object.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'body' && !o.userData.ppx && !o.userData.busy) all.push(o); }); if (!all.length) return; all.forEach((m) => (m.userData.busy = true)); const big = all.filter((m) => !first.includes(m)); if (big.length && !fine) fine = paint(T, rig, big); if (coarse) for (const m of big) for (const k of [].concat(m.material)) k.map = coarse; /* until the fine one is painted */ const t = await (fine || paint(T, rig, first)); coarse ??= t; await wear(all, t); };
   await again(); return { again, items };
 }

@@ -56,7 +56,7 @@
 @media(max-width:620px),(max-height:480px){.vb-clock{display:none}.vb-radio{top:64px}.vb-radio b{font-size:22px}}
 @media(max-width:620px){.tg:not(.tg-coarse) .tg-mid{left:215px;right:12px}.tg:not(.tg-coarse) .mp-chat{top:136px;width:min(300px,55vw)}.tg:not(.tg-coarse) .mp-log{max-height:130px}.tg.tg:not(.tg-coarse) .ms-act{left:215px;right:12px}
 .tg.tg-coarse .tg-mid{left:12px;right:170px;bottom:180px}.tg.tg-coarse .mp-chat{top:508px;left:12px;width:min(230px,56vw)}.tg.tg-coarse .mp-log{max-height:60px}}
-@media(min-width:621px) and (max-height:480px){.tg:not(.tg-coarse) .mp-chat{top:156px;left:176px;width:300px}.tg:not(.tg-coarse) .mp-log{max-height:62px}
+@media(min-width:621px) and (max-height:480px){/* a low window: messages at the top right, clear of the prompt in the middle */.tg:not(.tg-coarse) .mp-chat{top:52px;left:auto;right:16px;width:clamp(156px,calc(50vw - 250px),230px)}.tg:not(.tg-coarse) .vb-radio{top:14px}.tg:not(.tg-coarse) .mp-log{max-height:104px}.tg:not(.tg-coarse) .mp-log p{margin-left:auto}
 .tg.tg-coarse .mp-chat{top:auto;bottom:56px;left:184px;width:230px}.tg.tg-coarse .mp-log{max-height:58px}.tg.tg-coarse .tg-mid{left:335px;right:165px;bottom:150px}.tg.tg-coarse .ms-act{left:335px;right:165px}.tg.tg-coarse .tp-stars{top:62px;left:auto;right:16px;transform:none;align-items:flex-end}
 .tg.tg-coarse .ms-talk{background:linear-gradient(#000 0 9%,transparent 9% 66%,#000 66%)}.tg.tg-coarse .ms-talk div{top:66%}}
 @media(min-width:621px){.tg.tg-coarse .tc-w{right:140px}}

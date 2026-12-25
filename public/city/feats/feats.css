@@ -10,3 +10,4 @@
 .tg-pane .ft-list>p{margin:0 0 10px}.ft-row{margin-bottom:2px;box-sizing:border-box;border:0}.ft-row small{display:block;font-size:14px;font-weight:400;color:#b9bec8}.ft-row.ok{border-left:4px solid #6fae5e;padding-left:10px}.ft-row.ok b{color:#a5df95}
 @media(max-width:760px){#tg-pane-feats{grid-template-columns:minmax(0,1fr)}.ft-side{grid-template-columns:1fr 1fr}.ft-side .ft-all{grid-column:1/-1}.tg .tg-pane .ft-side button{font-size:16px;padding:4px 10px}.ft-news{right:12px;top:222px;font-size:15px;padding:8px 12px}}
 @media(max-height:480px){.ft-news{top:78px;right:246px;max-width:240px;font-size:14px;padding:6px 12px}.ft-news b{font-size:16px}}
+@media(min-width:621px) and (max-width:1000px) and (min-height:481px){.tg:not(.tg-coarse) .ft-news{top:92px;right:235px}} /* the task stands at the top there, game/hud.css */

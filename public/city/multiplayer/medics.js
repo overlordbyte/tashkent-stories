@@ -7,7 +7,7 @@ export function createAid({ THREE, game, ghosts, online, share }) {
   const A = game.medics, guests = [], told = new Set(), idle = [[], []]; let n = 0, clock = 0, hiring = false; const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), v3 = new THREE.Vector3();
   const van = () => A.van, onFoot = (c) => c && c.object.visible && !/seat|ride|toCar|enter|exit/.test(c.mode), sits = (c) => c && !onFoot(c);
   const kind = share.add({
-    id: 5, size: 28 + MAN * 2, see: 300, list: () => [...A.units, ...guests], at: (u) => (u.guest ? u : van().position), mark: (u) => (u.guest ? 0 : u.t * 100 + (u.crew[0]?.position.x || 0) * 37 + (u.crew[1]?.position.z || 0) * 91), byId: (g) => guests.find((u) => u.gid === g),
+    id: 5, size: 28 + MAN * 2, see: 300, list: () => [...A.units, ...guests], at: (u) => (u.guest ? u : u.seen || van().position), mark: (u) => (u.guest ? 0 : u.t * 100 + (u.crew[0]?.position.x || 0) * 37 + (u.crew[1]?.position.z || 0) * 91), byId: (g) => guests.find((u) => u.gid === g),
     write(d, a, u, ox, oz) {
       const c = van(), p = c.position, q = c.object.quaternion, v = c.velocity, i16 = (o, x) => d.setInt16(a + o, clamp(Math.round(x), -32767, 32767));
       d.setUint8(a, (A.loud ? 1 : 0) | (c.wrecked ? 2 : 0) | (c.burning ? 4 : 0) | (u.bed ? 8 : 0)); d.setUint8(a + 1, clamp(c.health, 0, 100)); i16(2, (p.x - ox) * 50); i16(4, (p.z - oz) * 50); i16(6, p.y * 100); [q.x, q.y, q.z, q.w].forEach((k, i) => i16(8 + i * 2, k * S)); [v.x, v.y, v.z].forEach((k, i) => i16(16 + i * 2, k * 200)); d.setInt8(a + 22, clamp((c.steer || 0) * 100, -100, 100)); d.setUint8(a + 23, 0);
@@ -35,7 +35,7 @@ export function createAid({ THREE, game, ghosts, online, share }) {
   return {
     guests,
     step(dt) {
-      clock += dt; const here = new Set(A.units); for (const u of told) if (!here.has(u)) { told.delete(u); share.removed(kind, u, true); u.gid = 0; } for (const u of here) told.add(u); A.guests = guests; const night = game.time === 'day' ? 0 : game.time === 'evening' ? 0.5 : 1;
+      clock += dt; const here = new Set(A.units); for (const u of told) if (!here.has(u)) { told.delete(u); share.removed(kind, u, true); u.gid = 0; } for (const u of here) { told.add(u); u.seen = van().position; } /* asked for once more when the unit is over and its van is no longer A.van */ A.guests = guests; const night = game.time === 'day' ? 0 : game.time === 'evening' ? 0.5 : 1;
       for (const u of [...guests]) {
         const g = share.sample(u); if (!g) continue; const [a, b, k, on] = g; if (!u.car) A.lamps.fit((u.car = ghosts.makeCar('tez' + u.n, 'tezyordam', '#f4f4f2'))); const c = u.car, o = c.object; c.seats = A.seats;
         qa.set(...a.q); qb.set(...b.q); o.quaternion.copy(qa.slerp(qb, k)).normalize(); c.velocity.set(lerp(a.v[0], b.v[0], k), lerp(a.v[1], b.v[1], k), lerp(a.v[2], b.v[2], k)); o.position.set(lerp(a.x, b.x, k) + c.velocity.x * on, lerp(a.y, b.y, k), lerp(a.z, b.z, k) + c.velocity.z * on); o.updateMatrixWorld();

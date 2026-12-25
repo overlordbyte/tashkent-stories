@@ -17,8 +17,11 @@ export function crash(k, seed, SR, soft = false) {
 function level(o, to) { let top = 0.01; for (const v of o) top = Math.max(top, Math.abs(v)); const n = o.length; for (let i = 0; i < n; i++) o[i] *= to / top * Math.min(1, (n - 1 - i) / 480); return o; }
 
 const SIZES = [[0.12, 1], [0.14, 2], [0.1, 3], [0.5, 4], [0.55, 5], [0.45, 6], [1, 7], [0.95, 8]], GROUPS = { drop: [0, 3], body: [3, 3], car: [6, 2], crash: [8, 2], thump: [10, 1] };
+/** How many short sounds there are, and one of them (called in sound-maker.js) */
+export const SHORT = 11, short = (i, rate) => (i < 8 ? splash(...SIZES[i], rate) : crash(i === 8 ? 0.6 : 1, i, rate, i === 10));
+
 export function createSound({ game, base, T }) {
-  const cam = game.camera, right = new T.Vector3(), q = new T.Vector3(), of = { near: 0, pan: 0 }, bufs = []; let ctx = null, out = null, hum = null, asked = false, quiet = null, beat = 0, still = 0, live = 0;
+  const cam = game.camera, right = new T.Vector3(), q = new T.Vector3(), of = { near: 0, pan: 0 }, bufs = []; let ctx = null, maker = null, out = null, hum = null, asked = false, quiet = null, beat = 0, still = 0, live = 0;
   const me = {
     get on() { return !!ctx && ctx.state === 'running' && !game.quiet; },
     /** Loudness of something, 1 when close, and from which side */
@@ -29,12 +32,12 @@ export function createSound({ game, base, T }) {
     /** Every picture: what the hum is to sound like; null: nothing is near */
     step(dt, want) {
       if (!ctx) { if (!game.audio || game.audio.state !== 'running') return; ctx = game.audio; out = ctx.createGain(); out.connect(ctx.destination); }
-      if (bufs.length < 11) { const i = bufs.length, d = i < 8 ? splash(...SIZES[i], ctx.sampleRate) : crash(i === 8 ? 0.6 : 1, i, ctx.sampleRate, i === 10), b = ctx.createBuffer(1, d.length, ctx.sampleRate); b.copyToChannel(d, 0); bufs.push(b); } // one a picture
+      if (!maker) { const rate = ctx.sampleRate; maker = new Worker(base + 'sound-maker.js', { type: 'module' }); maker.onmessage = ({ data: d }) => { const b = ctx.createBuffer(1, d.length, rate); b.copyToChannel(d, 0); bufs.push(b); }; maker.onerror = (e) => console.warn('craft sound', e.message); maker.postMessage(rate); }
       if (quiet !== (game.quiet || game.menu.open)) { quiet = game.quiet || game.menu.open; out.gain.setTargetAtTime(quiet ? 0 : 0.85, ctx.currentTime, 0.05); }
       if (want && !asked) { asked = true; ctx.audioWorklet?.addModule(new URL('sound-worklet.js', base)).then(() => { hum = new AudioWorkletNode(ctx, 'craft-hum', { numberOfInputs: 0, outputChannelCount: [2] }); }).catch((e) => console.warn('craft sound', e)); }
       if (!hum || (beat += dt) < 0.03) return; beat = 0; still = want ? 0 : still + 0.03; if (want) { if (!hum.wired) { hum.connect(out); hum.wired = true; } hum.port.postMessage(want); } else if (hum.wired && still < 0.1) hum.port.postMessage({}); else if (hum.wired && still > 2) { hum.disconnect(); hum.wired = false; }
     },
-    dispose() { hum?.port.postMessage('end'); hum?.disconnect(); out?.disconnect(); },
+    dispose() { maker?.terminate(); hum?.port.postMessage('end'); hum?.disconnect(); out?.disconnect(); },
   };
   return me;
 }

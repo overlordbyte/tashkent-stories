@@ -65,7 +65,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
   const cars = [], parked = [], plugins = [], markers = []; // cars: every car in the city; parked: those the game itself steps
-  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, /* on foot */ drive = 0, /* in a vehicle: see VIEWS */ ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
+  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, /* on foot */ drive = 0, /* in a vehicle: see VIEWS */ ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, veil = null, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
   // The clock of the city, moved on by vibe/vibe.js; missions may set it with setTime('day' | 'evening' | 'night').
   const HOUR = { day: 11, evening: 17.6, night: 21.5 }, clock = { rain: 0, wet: 0, hour: 17.1,
     run(h, now = false) { clock.hour = (clock.hour + h) % 24; clockT += h; if (!now && clockT < 0.006 && Math.abs(clock.wet - city.uni.wet.value) < 0.02) return; clockT = 0; city.setClock(clock.hour, clock.rain, clock.wet, now); const n = city.uni.night.value; ti = n > 0.8 ? 2 : n > 0.2 ? 1 : 0; const l = n > 0.2 || clock.rain > 0.5; if (l !== lampsOn) { lampsOn = l; car?.lights?.(l); } } };
@@ -246,7 +246,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   function play(dt) {
     if (hero && car.physics && !car.wrecked) car.physics.engineOn = seated() && !car.drowned;
-    const hold = locked() || !!drop;
+    const hold = locked() || !!drop || !!veil;
     car.step(dt, driving() ? hold ? { throttle: 0, brake: 0, steer: 0, handbrake: 0 } : { throttle: keys.up ? 1 : 0, brake: keys.down ? 1 : 0, steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0), handbrake: keys.hand ? 1 : 0, horn: !!keys.horn } : { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     for (const c of parked) if (c !== car) { if (c.physics && !c.wrecked) c.physics.engineOn = false; c.step(dt, { throttle: 0, brake: 0, steer: 0, handbrake: 1 }); }
     for (const p of plugins) p.step?.(dt);
@@ -308,16 +308,18 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
       if (!warm) { if (++settle < 12) return; warm = 1; shaders().then(() => { warm = 2; }); }
       if (warm < 2) return;
       if (turns < LOOKS) { const a = (turns / LOOKS) * 6.2832 * 2, up = turns < LOOKS / 2 ? 3 : 60; cam.position.set(target.x, up, target.z); cam.lookAt(target.x + Math.sin(a) * 100, up - (up > 3 ? 40 : 0), target.z + Math.cos(a) * 100); cam.updateMatrixWorld(); city.update(target.x, target.z, 14, cam); post.render(scene, cam); ready.step(true); turns++; return; }
-      if (warm === 2 && land(true)) { warm = 3; root.classList.add('tg-seen'); b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (onLoad) { begin(); onLoad(1); } else if (!touch) b.focus(); }
+      if (warm === 2 && land(true)) { warm = 3; root.classList.add('tg-seen'); b.disabled = false; b.lastChild.textContent = 'Haydashni boshlash'; if (onLoad) { begin(); veil = { calm: 0, since: now }; } else if (!touch) b.focus(); }
       if (onLoad || warm < 3) return; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
     } else {
       if (target) { city.update(target.x, target.z, 20); target.since ??= performance.now(); const wait = performance.now() - target.since; if (!land(wait > 9000) && wait > 20000) target = null; } // a slow line needs time, a wrong street is worse
       else { if (!menu.open || api.others?.length || api.modes?.match) play(dt); const p = me().position; city.update(p.x, p.z, 5, cam); }
-      camera(dt); if (drop) fallCam(dt); post.rush(still || !seated() || drop || car.inside ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
+      camera(dt); if (drop && !veil) fallCam(dt); post.rush(still || !seated() || drop || car.inside ? 0 : Math.min(1, Math.max(0, (Math.abs(car.speed) - 16) / 26))); if (++frames % 3 === 0) { mini(); $('#tg-kmh').textContent = Math.round(Math.abs(car.speed) * 3.6); status(); }
       if (now - roadT > 300) { roadT = now; const p = me().position, r = city.roadAt(p.x, p.z, p.y); if (r && r.dist < r.width + 6) $('#tg-street').textContent = r.name || 'Nomsiz koʻcha'; const d = city.meta.districts.find((q) => q[3].some((f) => inside(f, p.x, p.z))); $('#tg-dist').textContent = d ? d[0] + ' tumani' : 'Shahar chekkasi'; }
-      if (!document.hidden) pace.tick(raw);
+      if (!document.hidden && !veil) pace.tick(raw);
     }
     hero?.updateDetail(cam); ready.step(); if (!menu.open && raw < 1500) ms += (raw - ms) * 0.03; pace.begin(); post.render(scene, cam); pace.end();
+    // The first pictures of the played game are the slowest: every module does something for the first time, people and vehicles arrive. They pass behind the loading screen.
+    if (veil) { const t = performance.now(); veil.calm = t - now < 20 ? veil.calm + 1 : 0; if (veil.calm > 24 || t - veil.since > 4000) { veil = null; onLoad(1); } }
   }
   const BY = [{ title: 'Chevrolet Cobalt LTZ', author: 'uzb_rx7', source: 'https://sketchfab.com/3d-models/chevrolet-cobalt-ltz-6bbacfcb4c224acda978f5ee74554b58', license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }, { title: 'Turish va sakrash harakatlari: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217', author: 'Carnegie Mellon University', source: 'http://mocap.cs.cmu.edu', license: 'erkin foydalanish', licenseUrl: 'http://mocap.cs.cmu.edu/faqs.php' }, { title: 'Jang harakatlari: Universal Animation Library', author: 'Quaternius', source: 'https://quaternius.com', license: 'CC0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/' }, { title: 'Qahramon, odamlar va harakatlar: Rocketbox', author: 'Microsoft', source: 'https://github.com/microsoft/Microsoft-Rocketbox', license: 'MIT', licenseUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md' }];
   const credits = (list) => list.filter((m) => m.author).forEach((m) => { // CC BY: title, author, source, licence, changes

@@ -232,7 +232,8 @@ export function createLook({ THREE, base, q, noise, uni }) {
         gMir = 0.; if (wet > .01 && vWn.y > .5) { // rain: dark stone, puddles in the hollows, a film of water on the road
           float hard = l == 0 ? 1. : l == 1 || l == 4 ? .8 : .12, pud = smoothstep(.47, .6, texture2D(noi, p * .043).r * .75 + texture2D(noi, p * .31).r * .25) * hard;
           diffuseColor.rgb *= 1. - wet * (.3 + .25 * hard); gR = mix(gR, mix(.34, .05, pud), wet * max(hard, .25)); gN = normalize(mix(gN, vWn, wet * (.35 * hard + .6 * pud))); gMir = wet * hard * mix(.42, 1., pud); }`],
-      ['#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1. - gMir;'], // post.js mirrors the street there
+      ['#include <opaque_fragment>', q.post ? '#include <opaque_fragment>\ngl_FragColor.a = 1. - gMir;' // post.js mirrors the street there
+        : '#include <opaque_fragment>\n{ float f = 1. - max(0., dot(normalize(cameraPosition - vWp), vec3(0., 1., 0.))); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, gMir * (.03 + .2 * f * f * f)); }'], // without it the canvas is see-through where alpha is below 1: the wet street takes the colour of the haze instead
       ['#include <roughnessmap_fragment>', 'float roughnessFactor = gR;'],
       ['#include <normal_fragment_maps>', q.relief || water ? `{ vec3 wn = gN; ${VIEW} }` : ''],
     ]));

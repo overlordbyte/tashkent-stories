@@ -16,4 +16,6 @@ export const ALL = [
 
 /** A point measured from the front: to the left as one steps out, and ahead */
 export const point = (p, side, ahead) => { const s = Math.sin(p.heading), c = Math.cos(p.heading); return { x: p.x + side * c + ahead * s, z: p.z - side * s + ahead * c }; };
+/** How far somebody is from the way between the ring and the door: right at the door counts as well */
+export const reach = (p, m) => { const s = Math.sin(p.heading), c = Math.cos(p.heading), x = m.x - p.x, z = m.z - p.z, ahead = x * s + z * c; return Math.hypot(x * c - z * s, ahead - Math.min(PAD, Math.max(0, ahead))); };
 export const pad = (p) => point(p, 0, PAD), seller = (p) => (p.kind === 'food' ? point(p, -0.6, -1.1) : point(p, 1.5, 0.75));

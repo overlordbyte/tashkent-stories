@@ -44,7 +44,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mLetters = new THREE.MeshStandardMaterial({ map: new THREE.TextureLoader().load(base + 'tex/letters.webp'), vertexColors: true, roughness: 0.5, metalness: 0, alphaTest: 0.36 }); mLetters.map.anisotropy = 8; // names on the buildings, a little lit at night
   mLetters.onBeforeCompile = (s) => { s.uniforms.night = uni.night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * night * .7;'); };
   const mBulb = new THREE.MeshBasicMaterial({ color: '#fff' });
-  const mGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.2, 0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+  // the pool of light under a lamp: what is drawn there already, times (1 + this), so that asphalt stays dark asphalt with its cracks and lines and does not turn to sand
+  scene.userData.plain = !q.post; const mGlow = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, toneMapped: false, fog: false,
     map: new THREE.CanvasTexture(canvas(64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#999'); r.addColorStop(0.4, '#444'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); })) });
 
   // ---------- meshes from the numbers of tiles.js
@@ -196,10 +197,10 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(), sunT = new THREE.Vector3(1e9, 0, 0), sunD = new THREE.Vector3();
   scene.add(hemi, sun, sun.target);
   // Real light of the few closest street lamps. Their number never changes, only the place, so no shader is rebuilt.
-  const bulbs = Array.from({ length: q.lamps }, () => new THREE.PointLight('#ffcb94', 0, 34, 1.6)); if (bulbs.length) scene.add(...bulbs);
+  const bulbs = Array.from({ length: q.lamps }, () => new THREE.PointLight('#ffd9b0', 0, 34, 1.6)); if (bulbs.length) scene.add(...bulbs);
   function lampLight(x, z) {
     if (!bulbs.length) return; const on = uni.night.value > 0.2 ? 1 : 0, c = [];
-    if (on) { for (const t of tiles.values()) if (t.lamps && x > t.X - 60 && x < t.X + TS + 60 && z > t.Z - 60 && z < t.Z + TS + 60) for (const l of t.lamps) { const d = (l[0] - x) ** 2 + (l[1] - z) ** 2; if (d < 4900) c.push([Math.sqrt(d), ...l, 46]); }
+    if (on) { for (const t of tiles.values()) if (t.lamps && x > t.X - 60 && x < t.X + TS + 60 && z > t.Z - 60 && z < t.Z + TS + 60) for (const l of t.lamps) { const d = (l[0] - x) ** 2 + (l[1] - z) ** 2; if (d < 4900) c.push([Math.sqrt(d), ...l, 36]); }
       for (const s of tea) { const d = Math.hypot(s.x - x, s.z - z); if (d < 70) c.push([d * 0.7, s.x + 1.85 * Math.cos(s.heading), s.z - 1.85 * Math.sin(s.heading), 2.55, 14]); } c.sort((a, b) => a[0] - b[0]); }
     const far = c[bulbs.length] ? c[bulbs.length][0] : 70; bulbs.forEach((b, i) => { const l = c[i]; if (!l) return void (b.intensity = 0); b.position.set(l[1], l[3], l[2]); b.intensity = l[4] * uni.night.value * Math.min(1, (1 - l[0] / far) * 4); }); // fades out before another lamp takes its place
   }
@@ -219,7 +220,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     const I = hourMix(h, 'sunI') * (1 - gloom), low = hourMix(h, 'low', skyU.low.value), top = hourMix(h, 'top', skyU.top.value); GREY.setScalar(0.30 * (1 - night) + 0.03); top.lerp(GREY, gloom); GREY.setRGB(0.42, 0.45, 0.5).multiplyScalar(1 - night * 0.88); low.lerp(GREY, gloom);
     hourMix(h, 'sun', CA); sun.color.copy(CA); sun.intensity = I; uni.sunCol.value.copy(CA).multiplyScalar(I); skyU.cloud.value = hourMix(h, 'cloud') + rain * 0.42;
     skyU.bright.value = 1 + 0.62 * (1 - night) * (1 - gloom); scene.fog.color.copy(low).multiplyScalar(skyU.bright.value); scene.fog.near = radius * (0.3 - rain * 0.2); scene.fog.far = radius * (0.99 - rain * 0.28); hemi.color.copy(low).lerp(GREY.setScalar((low.r + low.g + low.b) / 3), 0.6 * (1 - night)); hemi.groundColor.set('#66605a'); hemi.intensity = hourMix(h, 'fill') * (1 + rain * 0.35); scene.environmentIntensity = hourMix(h, 'env'); if (renderer) renderer.toneMappingExposure = hourMix(h, 'exp');
-    const lit = Math.min(1, Math.max(0, (night - 0.2) / 0.35)); mBulb.color.set('#d9dde0').lerp(CB.set('#ffd9a0'), lit).multiplyScalar(1 + lit * 5); mGlow.opacity = lit * 0.4; for (const q of tiles.values()) if (q.glow) q.glow.visible = lit > 0;
+    const lit = Math.min(1, Math.max(0, (night - 0.2) / 0.35)); mBulb.color.set('#d9dde0').lerp(CB.set('#ffd9a0'), lit).multiplyScalar(1 + lit * 5); mGlow.color.setRGB(3.4, 2.9, 2.2).multiplyScalar(lit * night ** 2 * (q.post ? 1 : 0.08)); for (const t of tiles.values()) if (t.glow) t.glow.visible = lit > 0; // without post.js the glow lies on the finished picture, where a little does much
     if (force || Math.abs(h - envH) > 0.075 || Math.abs(rain - envRain) > 0.12) { envH = h; envRain = rain; light(); } placeSun();
   }
   const setTime = (name) => setClock({ day: 13, evening: 17.9, night: 22 }[name], 0, uni.wet.value, true);
