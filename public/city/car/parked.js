@@ -15,12 +15,14 @@ export async function create({ THREE, GLTFLoader, game }) {
   Object.keys(CARS).filter((id) => CARS[id].done && !START.some(([m]) => m === id)).forEach((id, i) => { const c = (i * 19 + 5) % (GRID.n * GRID.n), at = ([a, b], k, j) => a + (b - a) * (k + 0.3 + ((i * j) % 5) * 0.1) / GRID.n; places.push(put(id, at(GRID.lon, c % GRID.n, 7), at(GRID.lat, Math.floor(c / GRID.n), 3))); });
   let wait = 0, gone = false; // 19 and 49 share no factor: every square once
 
+  // is this right in front of a car that stands there to be driven off, or beside it, where people walk to its door?
+  const inFront = (x, z) => game.cars.some((o) => { if (o.traffic || o.parkedAt || Math.abs(o.speed) > 0.5) return false; const dx = x - o.position.x, dz = z - o.position.z, s = Math.sin(o.heading), c = Math.cos(o.heading), a = dx * s + dz * c, l = dx * c - dz * s; return (a > 0 && a < 26 && Math.abs(l) < 2.4) || (Math.abs(a) < 5 && Math.abs(l) < 4.5); });
   // a clear spot just outside the kerb of the street the player lands on, ahead of the car
   function spot(p) {
     const c = game.city, r = c.nearestRoad(p.x, p.z, 3) || c.nearestRoad(p.x, p.z, 1); if (!r || r.dist > 220) return null; const s = Math.sin(r.heading), k = Math.cos(r.heading);
     for (const ahead of [7, 11, 16, 22, -8, -13, -19]) for (const side of [1, -1]) for (let off = 2; off < 16; off += 0.5) {
       const x = r.x + s * ahead + k * off * side, z = r.z + k * ahead - s * off * side, y = c.heightAt(x, z, 1), q = c.roadAt(x, z, y); if (q && q.dist < q.width / 2 + 0.9) continue; // still on a road
-      if (Math.abs(y) > 1.5 || c.collide(x, z, 1.1, y)) break; if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3)) continue; return { x, z, y, heading: r.heading + side * 0.35 };
+      if (Math.abs(y) > 1.5 || c.collide(x, z, 1.1, y)) break; if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3) || inFront(x, z)) continue; return { x, z, y, heading: r.heading + side * 0.35 };
     } return null;
   }
   // cars stand along the street, the way its traffic goes; long ones need the whole length free
@@ -36,8 +38,9 @@ export async function create({ THREE, GLTFLoader, game }) {
   }
   function bring(p) {
     const moto = !!CARS[p.model].bike, at = moto ? spot(p) : bay(p); if (!at) { p.tries = (p.tries || 0) + 1; p.free = p.tries < 5; return; } p.tries = 0; p.free = false; // the street may not be loaded yet: a few tries, then not until the next visit
-    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: p.model, camera: game.camera, light: true })); // the full model comes when somebody walks up to it bike.rider = false; bike.object.visible = false;
-    bike.ready.then(() => { if (gone || p.bike !== bike) return; if (moto) bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
+    const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: p.model, camera: game.camera, light: true })); // the full model comes when somebody walks up to it
+    if (moto) bike.rider = false; bike.object.visible = false; // not seen before it has its place
+    bike.ready.then(() => { if (gone || p.bike !== bike) return; if (moto) bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; p.age = 0; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
   }
   function drop(p) { const b = p.bike; p.bike = null; p.free = true; if (!b) return; const i = game.cars.indexOf(b); if (i >= 0) game.cars.splice(i, 1); b.dispose(); }
 
@@ -45,7 +48,7 @@ export async function create({ THREE, GLTFLoader, game }) {
     credits, places,
     step(dt) {
       const me = game.player.position;
-      for (const p of places) { const b = p.bike; if (!b) continue; if (b.taken) { p.bike = null; continue; } if (b.parkedAt) { const d = b.position.distanceTo(me); if (d < 12 && game.renderer) b.full?.(); if (d < 70 || Math.abs(b.speed) > 0.1 || b.down) b.step(dt, { handbrake: 1 }); if (d > FAR) drop(p); } }
+      for (const p of places) { const b = p.bike; if (!b) continue; if (b.taken) { p.bike = null; continue; } if (b.parkedAt) { if (CARS[p.model].bike && (p.age += dt) < 15 && b.position.distanceTo(me) > 3 && inFront(b.position.x, b.position.z)) { drop(p); continue; } const d = b.position.distanceTo(me); if (d < 12 && game.renderer) b.full?.(); if (d < 70 || Math.abs(b.speed) > 0.1 || b.down) b.step(dt, { handbrake: 1 }); if (d > FAR) drop(p); } }
       if ((wait -= dt) > 0) return; wait = 0.7;
       for (const p of places) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > FAR && !p.bike) { p.free = true; p.tries = 0; } else if (d < NEAR && p.free) { bring(p); break; } }
     },

@@ -160,7 +160,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
   const VIEW = 'normal = normalize((viewMatrix * vec4(wn, 0.)).xyz);';
 
   // ---------- walls and roofs. tuv: bays / 4, floors / 4, facade layer; layers of 20 and more are plain surfaces (20 + SURF).
-  // + 32 x material: 0 plaster or concrete with stains, 1 polished marble slabs, 2 metal panels, 3 travertine slabs, 4 clean paint.
+  // + 32 x material: 0 plaster or concrete with stains, 1 polished marble slabs, 2 metal panels, 3 travertine slabs, 4 clean paint, 5 baked brick, 6 glazed tiles with a pattern.
   const walls = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), 'wall', (s) => swap(s, 'vertexShader', VERT), (s) => swap(s, 'fragmentShader', [
     ['#include <common>', `#include <common>\n${GLSL}\nuniform sampler2DArray fC, fN; uniform vec3 top, low; varying vec3 vT, vWp, vWn; float gGlass; vec3 gRoom;`],
     ['#include <map_fragment>', `
@@ -170,11 +170,14 @@ export function createLook({ THREE, base, q, noise, uni }) {
       gGlass = fx.a; vec3 sf = surfC(sl, sp + floor(vT.x * .25) * 1.7); float mac = texture2D(noi, sp * vec2(.021, .013)).r, strk = texture2D(noi, sp * vec2(.33, .021)).r;
       vec3 wall = diffuseColor.rgb * fx.rgb * mix(vec3(1.), sf, lay == 7. || lay == 9. ? .5 : 1.);
       if (up < .5 && (lay == 2. || lay == 3. || lay == 9.)) { float own = h21(floor(vT.xy * vec2(2., 4.)) + 3.7); wall *= own > .86 ? vec3(1.12, 1.1, 1.04) : own < .1 ? vec3(.9, .96, 1.) : own > .72 ? vec3(1.05, .98, .88) : vec3(1.); } // flats repaired and painted by their owners
-      if (ma > .5 && up < .5) { // cladding: slabs with fine joints, clean
+      if (ma > .5 && (up < .5 || abs(lay - 20. - float(${SURF.plaster})) < .5)) { // cladding: slabs with fine joints, clean
         wall = diffuseColor.rgb * fx.rgb; vec2 gs = ma < 1.5 ? vec2(1.2, .6) : ma < 2.5 ? vec2(2.4, 1.2) : vec2(1.5, .75), c = sp / gs, id = floor(c), e = (.5 - abs(fract(c) - .5)) * gs; float far = smoothstep(25., 90., vFogDepth), n = h21(id + 3.1);
-        float joint = ma > 3.5 ? 0. : (1. - smoothstep(0., .012 + vFogDepth * .0022, min(e.x, e.y))) * (1. - far) * .42 * min(1., 14. / vFogDepth + .3);
+        if (ma > 4.5 && ma < 5.5) { gs = vec2(.27, .085); c = sp / gs; c.x += .5 * mod(floor(c.y), 2.); id = floor(c); e = (.5 - abs(fract(c) - .5)) * gs; far = smoothstep(10., 45., vFogDepth); n = h21(id + 3.1); }
+        float joint = ma > 4.5 && ma < 5.5 ? (1. - smoothstep(.003, .010 + vFogDepth * .0015, min(e.x, e.y))) * (1. - far) * .38 : ma > 3.5 ? 0. : (1. - smoothstep(0., .012 + vFogDepth * .0022, min(e.x, e.y))) * (1. - far) * .42 * min(1., 14. / vFogDepth + .3);
         float grain = ma < 1.5 ? 1. - .10 * smoothstep(.5, .72, texture2D(noi, sp * vec2(.31, .23) + n * 5.).r) : ma < 2.5 ? 1. : ma < 3.5 ? .88 + .24 * texture2D(noi, sp * vec2(.09, 1.3) + n * 3.).r : .98 + .04 * strk;
-        wall *= grain * (1. - joint) * (1. + (n - .5) * (ma > 3.5 ? 0. : ma > 2.5 ? .12 : .06)) * (.95 + mac * .1) * mix(.9, 1., smoothstep(0., .8, vWp.y));
+        wall *= grain * (1. - joint) * (1. + (n - .5) * (ma > 5.5 ? 0. : ma > 4.5 ? .34 * (1. - far) : ma > 3.5 ? 0. : ma > 2.5 ? .12 : .06)) * (.95 + mac * .1) * mix(.9, 1., smoothstep(0., .8, vWp.y));
+        if (ma > 4.5 && ma < 5.5) wall *= 1. + mac * .24; // old brick is never of one colour
+        if (ma > 5.5) { vec2 g = sp * 1.15; float k = min(min(abs(fract(g.x) - .5), abs(fract(g.x * .5 + g.y * .866) - .5)), abs(fract(g.x * .5 - g.y * .866) - .5)), w = .05 + vFogDepth * .0011; wall = mix(wall, vec3(.78, .74, .62), (1. - smoothstep(w * .5, w, k)) * .6 * (1. - smoothstep(40., 130., vFogDepth))) ; wall *= .92 + .16 * h21(floor(sp * 4.)) * (1. - smoothstep(15., 50., vFogDepth)); }
       } else if (up < .5) { wall *= (.80 + mac * .4) * mix(1., .82 + strk * .36, .7); float d = smoothstep(1.3 + strk * 1.4, 0., vWp.y); wall = mix(wall, wall * vec3(.62, .55, .46), d * .75); } else wall *= .72 + mac * .56;
       diffuseColor.rgb = mix(wall, vec3(.018, .022, .026), gGlass);
       #if ${+q.rooms}
@@ -189,7 +192,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
       #else
         gRoom = gGlass * mix(vec3(1., .62, .28), vec3(.8, .88, 1.), step(.9, h21(floor(vT.xy * 4.)))) * step(.55, h21(floor(vT.xy * 4.) + lay * 7.)) * night * .5;
       #endif`],
-    ['#include <roughnessmap_fragment>', `float mt = floor(floor(vT.z + .5) / 32.), roughnessFactor = mix(mt < .5 || up > .5 ? q0(sl, sp) : mt < 1.5 ? .42 : mt < 2.5 ? .3 : .78, .06, gGlass);`],
+    ['#include <roughnessmap_fragment>', `float mt = floor(floor(vT.z + .5) / 32.), roughnessFactor = mix(mt < .5 || up > .5 ? q0(sl, sp) : mt < 1.5 ? .42 : mt < 2.5 ? .3 : mt > 5.5 ? .28 : .78, .06, gGlass);`],
     ['#include <normal_fragment_maps>', q.relief ? `{ float fade = 1. - smoothstep(60., 220., vFogDepth); vec3 dn2 = mix(surfN(sl, sp), vec3(.5, .5, 1.), step(.5, ma) * (1. - up) * .85); vec3 wn; vec2 a = (fn.xy * 2. - 1.) * fade * (1. - gGlass * .6), b = (dn2.xy * 2. - 1.) * fade * (1. - gGlass);
         if (up > .5) { vec2 dn = abs(Nw.y) > .97 ? vec2(0., 1.) : normalize(Nw.xz); wn = normalize(Nw + vec3(dn.y, 0., -dn.x) * b.x - vec3(dn.x, 0., dn.y) * b.y); }
         else { if (gGlass > .5) { vec2 pane = floor(vT.xy * vec2(8., 4.)); a += (vec2(h21(pane), h21(pane + 9.)) - .5) * .035; } wn = normalize(Nw + Tw * (a.x + b.x * .6) + vec3(0., 1., 0.) * (a.y + b.y * .6)); } ${VIEW} }` : ''],

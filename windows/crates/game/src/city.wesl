@@ -78,7 +78,7 @@ struct Skin { colour: vec3<f32>, glow: vec3<f32>, normal: vec3<f32>, rough: f32 
 // uv: bays / 4, floors / 4. lay: facade layer; 20 and more are plain surfaces (20 + surface)
 @if(WALLS)
 fn walls(uv: vec2<f32>, code: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32) -> Skin {
-    let ma = code / 32; let lay = code % 32; // material: 0 stained plaster, 1 marble slabs, 2 metal panels, 3 travertine slabs, 4 clean paint
+    let ma = code / 32; let lay = code % 32; // material: 0 stained plaster, 1 marble slabs, 2 metal panels, 3 travertine slabs, 4 clean paint, 5 baked brick, 6 glazed tiles with a pattern
     let dx = dpdx(w); let dy = dpdy(w); let ux = dpdx(uv); let uy = dpdy(uv);
     let flat_ = abs(n.y) > 0.35;
     let t = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
@@ -108,13 +108,16 @@ fn walls(uv: vec2<f32>, code: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, 
         let own = h21(floor(uv * vec2(2.0, 4.0)) + 3.7);
         if own > 0.86 { wall *= vec3(1.12, 1.1, 1.04); } else if own < 0.1 { wall *= vec3(0.9, 0.96, 1.0); } else if own > 0.72 { wall *= vec3(1.05, 0.98, 0.88); }
     }
-    let clad = ma > 0 && !flat_;
+    let clad = ma > 0 && (!flat_ || lay == 25); // a leaning sheet of the same cladding stays clean too
     if clad { // slabs with fine joints, clean
-        wall = tint * fx.rgb; let gs = select(select(vec2(1.5, 0.75), vec2(2.4, 1.2), ma == 2), vec2(1.2, 0.6), ma == 1); let c = sp / gs; let e = (0.5 - abs(fract(c) - 0.5)) * gs; let far = smoothstep(25.0, 90.0, dist); let k = h21(floor(c) + 3.1);
-        let joint = select((1.0 - smoothstep(0.0, 0.012 + dist * 0.0022, min(e.x, e.y))) * (1.0 - far) * 0.42 * min(1.0, 14.0 / dist + 0.3), 0.0, ma == 4);
+        wall = tint * fx.rgb; let gs = select(select(vec2(1.5, 0.75), vec2(2.4, 1.2), ma == 2), vec2(1.2, 0.6), ma == 1); let brick = ma == 5; let gb = select(gs, vec2(0.27, 0.085), brick); var c = sp / gb; if brick { c.x += 0.5 * (floor(c.y) - 2.0 * floor(c.y * 0.5)); } let e = (0.5 - abs(fract(c) - 0.5)) * gb; let far = select(smoothstep(25.0, 90.0, dist), smoothstep(10.0, 45.0, dist), brick); let k = h21(floor(c) + 3.1);
+        var joint = select((1.0 - smoothstep(0.0, 0.012 + dist * 0.0022, min(e.x, e.y))) * (1.0 - far) * 0.42 * min(1.0, 14.0 / dist + 0.3), 0.0, ma == 4 || ma == 6);
+        if brick { joint = (1.0 - smoothstep(0.003, 0.010 + dist * 0.0015, min(e.x, e.y))) * (1.0 - far) * 0.38; }
         var grain = 1.0;
         if ma == 1 { grain = 1.0 - 0.10 * smoothstep(0.5, 0.72, noi(sp + k * 17.0, d, vec2(0.31, 0.23))); } else if ma == 3 { grain = 0.88 + 0.24 * noi(sp + k * 9.0, d, vec2(0.09, 1.3)); } else if ma == 4 { grain = 0.98 + 0.04 * strk; }
-        wall *= grain * (1.0 - joint) * (1.0 + (k - 0.5) * select(select(0.06, 0.12, ma == 3), 0.0, ma == 4)) * (0.95 + mac * 0.1) * mix(0.9, 1.0, smoothstep(0.0, 0.8, w.y));
+        wall *= grain * (1.0 - joint) * (1.0 + (k - 0.5) * select(select(select(0.06, 0.12, ma == 3), 0.0, ma == 4 || ma == 6), 0.34 * (1.0 - far), brick)) * (0.95 + mac * 0.1) * mix(0.9, 1.0, smoothstep(0.0, 0.8, w.y));
+        if brick { wall *= 1.0 + mac * 0.24; } // old brick is never of one colour
+        if ma == 6 { let g = sp * 1.15; let q = min(min(abs(fract(g.x) - 0.5), abs(fract(g.x * 0.5 + g.y * 0.866) - 0.5)), abs(fract(g.x * 0.5 - g.y * 0.866) - 0.5)); let l = 0.05 + dist * 0.0011; wall = mix(wall, vec3(0.78, 0.74, 0.62), (1.0 - smoothstep(l * 0.5, l, q)) * 0.6 * (1.0 - smoothstep(40.0, 130.0, dist))); wall *= 0.92 + 0.16 * h21(floor(sp * 4.0)) * (1.0 - smoothstep(15.0, 50.0, dist)); }
     } else if !flat_ {
         wall *= (0.80 + mac * 0.4) * mix(1.0, 0.82 + strk * 0.36, 0.7);
         wall = mix(wall, wall * vec3(0.62, 0.55, 0.46), smoothstep(1.3 + strk * 1.4, 0.0, w.y) * 0.75);
@@ -161,7 +164,7 @@ fn walls(uv: vec2<f32>, code: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, 
             wn = normalize(n + t * (a.x + b.x * 0.6 * select(1.0, 0.15, clad)) + vec3(0.0, a.y + b.y * 0.6 * select(1.0, 0.15, clad), 0.0));
         }
     }
-    if clad { rough = select(select(0.78, 0.3, ma == 2), 0.42, ma == 1); if ma == 2 { let rv = reflect(normalize(w - view.world_position), n); o.glow += tint * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.4 + 0.1, 0.0, 1.0)) * 0.22 * (1.0 - glass); } }
+    if clad { rough = select(select(0.78, 0.3, ma == 2 || ma == 6), 0.42, ma == 1); if ma == 2 { let rv = reflect(normalize(w - view.world_position), n); o.glow += tint * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.4 + 0.1, 0.0, 1.0)) * 0.22 * (1.0 - glass); } }
     o.normal = wn; o.rough = mix(rough, 0.06, glass);
     return o;
 }
