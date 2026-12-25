@@ -181,7 +181,7 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     // ---------- vehicles of other games that are nearer to this player
     if players.is_empty() { return; }
     for (e, mut r, passing, _, _, remote, _, damage) in &mut cars {
-        if !remote || passing.is_some() || r.rpm <= 0.0 || KINDS[r.kind as usize].entry.police() || r.driver().is_some() || !damage.fit() { continue; }
+        if !remote || passing.is_some() || r.rpm <= 0.0 || KINDS[r.kind as usize].entry.police() || r.siren || r.driver().is_some() || !damage.fit() { continue; }
         let at = r.vehicle.place;
         let own = at.distance(centre);
         // clearly nearer, so that a vehicle between two players does not go to and fro

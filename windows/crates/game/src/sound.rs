@@ -260,7 +260,7 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settin
         let far = at.distance(eye.0);
         if r.wail && r.rpm > 0.0 && far < 420.0 {
             let way = (at - eye.0).normalize_or_zero();
-            sirens.push((e, Wail { d: far as f64, away: r.vehicle.speed.dot(way) as f64, gain: 0.3 / (1.0 + far as f64 / 22.0), pan: way.dot(*cam.right()).clamp(-0.8, 0.8) as f64 }));
+            sirens.push((e, Wail { ambulance: KINDS[r.kind as usize].entry.ambulance(), d: far as f64, away: r.vehicle.speed.dot(way) as f64, gain: 0.3 / (1.0 + far as f64 / 22.0), pan: way.dot(*cam.right()).clamp(-0.8, 0.8) as f64 }));
         }
         let (runs, crank) = engines.of(e); // the driver sits first, then turns the key
         let on = (r.rpm > 0.0) as u8 as f64 * runs;

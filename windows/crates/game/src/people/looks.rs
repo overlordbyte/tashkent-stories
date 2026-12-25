@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
 #[derive(Deserialize, Debug)]
-pub struct Who { pub id: String, pub name: String, pub sex: String, pub age: u32, pub about: String, #[serde(default)] hat: bool, #[serde(default)] police: bool }
+pub struct Who { pub id: String, pub name: String, pub sex: String, pub age: u32, pub about: String, #[serde(default)] hat: bool, #[serde(default)] police: bool, #[serde(default)] medic: bool }
 impl Who {
     pub fn woman(&self) -> bool { self.sex == "f" }
     /// Everybody with this look wears the same thing on the head: the hero always, others now and then
@@ -26,10 +26,13 @@ impl Who {
 /// Everybody there is; 0 is the main character. The place in this list is what other computers are told.
 pub static WHO: LazyLock<Vec<Who>> = LazyLock::new(|| serde_json::from_slice(&pak::read("person/list.json")).expect("the list of people"));
 
-/// How many of them walk in the street and can be chosen; after them comes the police officer
-pub static FOLK: LazyLock<usize> = LazyLock::new(|| WHO.iter().filter(|w| !w.police).count());
+/// How many of them walk in the street and can be chosen; after them come the police officer and the ambulance crew
+pub static FOLK: LazyLock<usize> = LazyLock::new(|| WHO.iter().filter(|w| !w.police && !w.medic).count());
 /// The PPX officer
 pub static OFFICER: LazyLock<u8> = LazyLock::new(|| WHO.iter().position(|w| w.police).expect("the officer") as u8);
+/// The two of an ambulance: who drives and the doctor
+pub static MEDICS: LazyLock<[u8; 2]> = LazyLock::new(|| { let mut all = WHO.iter().enumerate().filter(|w| w.1.medic).map(|w| w.0 as u8); [(); 2].map(|_| all.next().expect("the ambulance crew")) });
+pub fn medic(look: u8) -> bool { MEDICS.contains(&look) }
 
 const HEIGHT: f32 = 1.78;
 const TANGENT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Tangent", 4, VertexFormat::Snorm8x4);
@@ -119,7 +122,7 @@ fn read((look, fine): Name) -> Raw {
     let lods = (if fine { 0 } else { 1 }..3).map(|lod| {
         let mut parts = glb(&pak::read(&format!("person/{}.{lod}.glb", who.id)), rest, &mut joints, cap.as_ref().map(|c| Vec4::from_array(c.head.plane)));
         if let Some(c) = &cap { parts.push(cap_part(c)); }
-        if who.police { parts.push(gear()); }
+        if who.police || who.medic { parts.push(gear(&format!("person/{}.gear", who.id))); }
         parts
     }).collect();
     Raw { joints, lods }
@@ -142,9 +145,9 @@ fn cap_part(c: &pak::Parts<CapHead>) -> RawPart {
 
 #[derive(Deserialize)]
 struct GearHead { bones: Vec<String>, colours: Vec<[f32; 5]> }
-/// What an officer wears over the uniform: cap, radio, badge, lamp and pouches, each point fast to one bone. Its colours are a row of small squares
-fn gear() -> RawPart {
-    let g = pak::Parts::<GearHead>::open("person/ppx.gear");
+/// What somebody wears over a uniform, cap, radio, badge and the like, each point fast to one bone. Its colours are a row of small squares
+fn gear(name: &str) -> RawPart {
+    let g = pak::Parts::<GearHead>::open(name);
     let bones: Vec<u8> = g.head.bones.iter().map(|b| match b.as_str() { "head" => HEAD, "spine2" => SPINE2, _ => HIPS } as u8).collect();
     let n = g.floats(0).len() / 3;
     let all = g.head.colours.len() as u32;
@@ -159,6 +162,14 @@ fn gear() -> RawPart {
         .with_inserted_attribute(WEIGHT, VertexAttributeValues::Unorm8x4(vec![[255, 0, 0, 0]; n]))
         .with_inserted_indices(Indices::U16(bytemuck::pod_collect_to_vec(g.bytes(4))));
     RawPart { mesh, base: im, normal: None, rough: 0.6, cut: false }
+}
+
+/// Something that is carried or stands about, drawn the same way
+pub fn thing(name: &str, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, store: &mut Assets<Solid>) -> (Handle<Mesh>, Handle<Solid>) {
+    let mut p = gear(name);
+    p.mesh.remove_attribute(JOINT);
+    p.mesh.remove_attribute(WEIGHT);
+    (meshes.add(p.mesh), store.add(solid(StandardMaterial { base_color_texture: Some(images.add(p.base)), perceptual_roughness: p.rough, reflectance: 0.4, ..default() })))
 }
 
 pub(super) fn picture(file: &[u8], gamma: bool) -> Image {

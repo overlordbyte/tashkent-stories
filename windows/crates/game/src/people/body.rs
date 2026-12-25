@@ -1,6 +1,9 @@
 //! A person: walking and running, jumping, falling and getting up, getting into a car and out of it. The rules of `character.js` of the browser game,
 //! which moves its people the same way. Nothing here knows about the screen: `step` moves the person, `shape` then holds the bones.
 
+mod care;
+pub use care::{Bed, Care, REACH, Task};
+
 use super::doors;
 use super::fall::{Fall, Muscle};
 use super::matching::{AHEAD, Glide, Leap, LeapKind, Moment, Take, WIDE, Walker};
@@ -113,7 +116,10 @@ pub struct Body {
     pub act: Option<ClipId>, /// Close enough for the finer details of the feet
     pub near: bool, /// On a seat that is not a car's: stays there
     pub pinned: bool, /// what a police officer carries
-    pub tablet: Option<Box<super::tablet::Tablet>>,
+    pub tablet: Option<Box<super::tablet::Tablet>>, /// what somebody of the ambulance is busy with
+    pub care: Option<Box<Care>>, /// lies on a stretcher
+    pub bed: Option<Bed>, /// too badly hurt to get up without help
+    pub waits: bool,
     pose: Pose, pub shape: Shape, /// Where the body is and how it leans, in the world
     pub root: (DVec3, Quat),
     t: f32, dice: Dice, goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
@@ -151,7 +157,7 @@ impl Body {
         let mut dice = Dice::new(seed);
         let (idle_t, breath) = (dice.between(0.0, 8.0), dice.roll());
         let mut b = Body {
-            lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None,
+            lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None, care: None, bed: None, waits: false,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], tilt: [0.0; 2], slope: 0.0, aims: false, look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
             act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, blow: Vec3::ZERO,
@@ -168,6 +174,7 @@ impl Body {
         (self.place, self.heading, self.dir) = (place, heading, heading);
         (self.speed, self.velocity, self.up_speed, self.grounded) = (0.0, Vec3::ZERO, 0.0, true);
         (self.health, self.alive, self.seat, self.fall, self.up, self.door, self.tug) = (100.0, true, None, None, None, 0.0, None);
+        (self.bed, self.waits) = (None, false);
         (self.drop, self.drop_v, self.flinch, self.flinch_v, self.fresh, self.plant, self.leg_yaw) = (0.0, 0.0, Vec3::ZERO, Vec3::ZERO, 0.0, [PLANT; 2], 0.0);
         self.leap = None;
         (self.cutting, self.shut) = (None, false);
@@ -211,6 +218,7 @@ impl Body {
         self.t += dt;
         if let Some(t) = &mut self.tablet { t.at = None; }
         self.vitals(dt);
+        if self.bed.is_some() { return self.lie(dt); }
         match (self.mode, ride) {
             (Mode::Walk, _) => self.walk(dt, want, city, cars, None),
             (Mode::ToCar, Some(r)) => self.walk(dt, want, city, cars, Some(r)),
@@ -359,6 +367,7 @@ impl Body {
         self.overlay();
         self.feet(dt, city);
         if let Some(t) = &mut self.tablet { t.layer(dt, self.speed, &self.rig, &mut self.pose, &mut self.shape); }
+        if let Some(c) = &mut self.care { c.layer(dt, self.speed, &self.rig, &mut self.pose, &mut self.shape); }
     }
 
     /// Steps, falls and jumps
@@ -497,7 +506,7 @@ impl Body {
         self.root = (self.place, ry(self.heading));
         f.pose(&self.rig, self.place, self.heading, &mut self.pose, &mut self.shape);
         let wait = 0.5 + (1.0 - self.health / 100.0) * 1.6;
-        let rises = self.alive && (f.still > wait || f.time > 7.0 && f.energy < 1.5) && mid.y - g < 0.6;
+        let rises = self.alive && !self.waits && (f.still > wait || f.time > 7.0 && f.energy < 1.5) && mid.y - g < 0.6;
         self.fall = Some(f);
         if rises { self.begin_rise(mid, city); }
     }

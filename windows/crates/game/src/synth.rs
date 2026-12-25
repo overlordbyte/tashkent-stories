@@ -307,17 +307,18 @@ pub struct Siren { sweep: f64, at: [f64; 2], f: f64, high: [Low; 2], body: Band,
     now: [f64; 2] }
 /// How it is heard: metres, how fast it moves away (m/s), loudness, side
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Wail { pub d: f64, pub away: f64, pub gain: f64, pub pan: f64 }
+pub struct Wail { /// a lower voice that goes up and down more slowly
+    pub ambulance: bool, pub d: f64, pub away: f64, pub gain: f64, pub pan: f64 }
 impl Siren {
     /// `n` keeps two of them from sounding as one
     pub fn new(n: u32) -> Siren { Siren { sweep: (n % 7) as f64 * 0.37, at: [0.0; 2], f: 800.0, high: [Low::new(420.0), Low::new(420.0)], body: Band::new(1500.0, 0.9), air: Low::new(7000.0), now: [0.0; 2] } }
     pub fn silent(&self) -> bool { self.now[0] < 1e-4 }
     pub fn add(&mut self, t: &Wail, out: &mut [[f32; 2]; BLOCK]) {
         let close = t.d < 30.0;
-        self.sweep += BLOCK as f64 / SR / if close { 0.34 } else { 4.4 };
+        self.sweep += BLOCK as f64 / SR / match (t.ambulance, close) { (false, true) => 0.34, (false, false) => 4.4, (true, true) => 0.9, (true, false) => 2.6 };
         let p = self.sweep.fract();
         let w = if close { if p < 0.7 { p / 0.7 } else { (1.0 - p) / 0.3 } } else { 0.5 - 0.5 * (TAU * p.powf(0.8)).cos() };
-        let to = (620.0 + 830.0 * w) * 343.0 / (343.0 + t.away.clamp(-60.0, 60.0));
+        let to = if t.ambulance { 500.0 + 640.0 * w } else { 620.0 + 830.0 * w } * 343.0 / (343.0 + t.away.clamp(-60.0, 60.0));
         self.air.set((7000.0 / (1.0 + t.d / 90.0)).max(900.0));
         // rounds the jumps of the waves, so that they do not ring falsely
         let round = |p: f64, d: f64| if p < d { let x = p / d; x + x - x * x - 1.0 } else if p > 1.0 - d { let x = (p - 1.0) / d; x * x + x + x + 1.0 } else { 0.0 };
@@ -387,12 +388,12 @@ mod tests {
 
     #[test]
     fn the_siren_goes_up_and_down() {
-        for (d, low, high) in [(100.0, 600.0, 1470.0), (10.0, 600.0, 1470.0)] {
+        for (ambulance, d, low, high) in [(false, 100.0, 600.0, 1470.0), (false, 10.0, 600.0, 1470.0), (true, 100.0, 480.0, 1160.0), (true, 10.0, 480.0, 1160.0)] {
             let mut s = Siren::new(0);
             let (mut f, mut top, mut sum) = ((f64::MAX, 0.0f64), 0.0f32, 0.0f64);
             for i in 0..375 * 6 {
                 let mut o = [[0.0; 2]; BLOCK];
-                s.add(&Wail { d, away: 0.0, gain: 0.3, pan: 0.0 }, &mut o);
+                s.add(&Wail { ambulance, d, away: 0.0, gain: 0.3, pan: 0.0 }, &mut o);
                 if i > 375 { f = (f.0.min(s.f), f.1.max(s.f)); for v in o { assert!(v[0].is_finite()); top = top.max(v[0].abs()); sum += (v[0] * v[0]) as f64; } }
             }
             println!("{d} m: {:.0} to {:.0} Hz, peak {top:.2}, mean {:.3}", f.0, f.1, (sum / (375 * 5 * BLOCK) as f64).sqrt());
