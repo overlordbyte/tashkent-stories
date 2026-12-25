@@ -1,6 +1,7 @@
 //! Where the bank stands: a wide front with columns that leans on a tall house. The same as public/city/bank/spot.js.
 
 use crate::places::spots::{Kind, Spot};
+use std::f32::consts::PI;
 
 pub const NAME: &str = "Yostiq bank";
 /// Of the front: width, depth behind the wall, height, and how far the porch with its columns reaches out
@@ -9,7 +10,31 @@ pub const SIZE: [f64; 4] = [12.6, 0.8, 7.0, 2.2];
 pub const PAD: f64 = 3.6;
 /// Of the columns: how far from the middle, how thick, and how far before the wall
 pub const COLUMNS: ([f64; 6], f64, f64) = ([-5.7, -3.75, -1.8, 1.8, 3.75, 5.7], 0.34, 1.75);
-pub const AT: Spot = Spot { kind: Kind::Firm, n: 9, name: NAME, x: 0.0, z: 0.0, heading: 0.0 };
+pub const AT: Spot = Spot { kind: Kind::Firm, n: 9, name: NAME, x: 608.86, z: -389.32, heading: 0.535 };
+
+/// Behind the door: where one stands after coming in, and before the door of the vault. Side and ahead, as all that follows
+pub const INSIDE: [f64; 2] = [0.0, -1.7];
+pub const SAFE: [f64; 2] = [7.0, -17.9];
+/// Who is in the hall: model, side, ahead, where they look (0: to the street)
+type One = (&'static str, f64, f64, f32);
+pub const CLERKS: [One; 3] = [("f16", -7.6, -12.3, 0.0), ("f5", -3.5, -12.3, 0.0), ("f15", 0.6, -12.3, 0.0)];
+pub const GUARDS: [One; 2] = [("m19", -2.4, -1.5, 2.9), ("m20", 5.4, -12.4, 0.5)];
+pub const GUESTS: [One; 5] = [("m2", -7.5, -9.7, PI), ("f1", -3.4, -9.75, PI), ("m13", 0.7, -9.7, PI), ("f7", -8.7, -8.2, 0.6), ("m5", 7.3, -6.1, PI)];
+/// Two officers come in by the door
+pub const ENTRY: [[f64; 2]; 2] = [[-0.7, -1.2], [0.7, -1.2]];
+/// Somebody who walks from one part to another goes through these
+pub const WAY: [[f64; 2]; 5] = [[2.4, -9.6], [6.6, -11.2], [7.0, -14.6], [7.0, -18.6], [7.0, -20.4]];
+
+/// The walls that keep people out of the house and its columns, as the city keeps them
+pub fn walls() -> Vec<f32> {
+    let [w, d, h, _] = SIZE;
+    let mut all = Vec::new();
+    let mut round = |side: [f64; 2], ahead: [f64; 2]| { let c = [[side[0], ahead[1]], [side[1], ahead[1]], [side[1], ahead[0]], [side[0], ahead[0]]].map(|p| AT.point(p[0], p[1])); for i in 0..4 { let (a, b) = (c[i], c[(i + 1) % 4]); all.extend([a[0] as f32, a[1] as f32, b[0] as f32, b[1] as f32, h as f32]); } };
+    round([-w / 2.0, w / 2.0], [-d, 0.0]);
+    let (sides, r, ahead) = COLUMNS;
+    for s in sides { round([s - r, s + r], [ahead - r, ahead + r]); }
+    all
+}
 
 /// How far somebody is from the way between the ring and the door
 pub fn reach(x: f64, z: f64) -> f64 { let ((s, c), dx, dz) = (AT.heading.sin_cos(), x - AT.x, z - AT.z); let ahead = dx * s + dz * c; (dx * c - dz * s).hypot(ahead - ahead.clamp(0.0, PAD)) }

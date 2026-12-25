@@ -9,7 +9,6 @@ use crate::people::motion::bone::{side as of, *};
 use crate::people::Person;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
-use shared::physics::World as _;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part { Head, Torso, Arm, Leg }
@@ -193,7 +192,7 @@ impl<'a> Field<'a> {
     }
     pub fn figure(&self, who: Entity) -> Option<&Figure> { self.people.iter().find(|p| p.who == who) }
 }
-pub fn floor(town: &Town, at: Vec3) -> f32 { town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 }
+pub fn floor(town: &Town, at: Vec3) -> f32 { town.level(at.x as f64, at.z as f64, at.y as f64) as f32 }
 
 /// Ground and walls: long steps first, short ones near something
 pub fn world(town: &Town, o: Vec3, d: Vec3, max: f32) -> Option<Met> {
@@ -202,7 +201,7 @@ pub fn world(town: &Town, o: Vec3, d: Vec3, max: f32) -> Option<Met> {
         let mut t = (a - 0.05).max(0.0);
         while t <= b {
             let p = o + d * t;
-            if let Some(c) = town.city.collide(p.x as f64, p.z as f64, 0.045, p.y.min(2.45) as f64).filter(|_| p.y < 60.0) {
+            if let Some(c) = town.wall(p.x as f64, p.z as f64, 0.045, p.y as f64).filter(|_| p.y < 60.0) {
                 let n = Vec3::new(c.nx as f32, 0.0, c.nz as f32);
                 let n = if n.dot(d) > 0.0 { -n } else { n };
                 return Some(Met { t, what: What::Wall, point: Vec3::new(c.x as f32, p.y, c.z as f32) - n * 0.043, normal: n });
@@ -219,7 +218,7 @@ pub fn world(town: &Town, o: Vec3, d: Vec3, max: f32) -> Option<Met> {
             for _ in 0..9 { let m = (a + b) / 2.0; if under(o + d * m) { b = m; } else { a = m; } }
             return near(before, b).or(Some(Met { t: b, what: What::Ground, point: o + d * b, normal: Vec3::Y }));
         }
-        if p.y < 60.0 && town.city.collide(p.x as f64, p.z as f64, 0.42, p.y.min(2.45) as f64).is_some() && let Some(w) = near(before, t + 0.8) { return Some(w); }
+        if p.y < 60.0 && town.wall(p.x as f64, p.z as f64, 0.42, p.y as f64).is_some() && let Some(w) = near(before, t + 0.8) { return Some(w); }
         before = t;
         t += 0.75;
     }

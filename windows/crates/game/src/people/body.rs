@@ -115,7 +115,7 @@ pub enum Source { Stand, Match, Stride, /// a jump, from the crouch until the la
 struct GetUp { clip: ClipId, mirror: bool, t: f32, rate: f32, fresh: bool }
 
 pub struct Body {
-    lib: Arc<Library>, pub rig: Rig, woman: bool, gaits: [Gait; 5], idle: ClipId, paces: Paces,
+    lib: Arc<Library>, pub rig: Rig, woman: bool, gaits: [Gait; 5], idle: ClipId, pub paces: Paces,
     pub place: DVec3, pub heading: f32, pub speed: f32, pub velocity: Vec3, pub up_speed: f32, pub grounded: bool, pub mode: Mode, pub seat: Option<Seat>,
     pub health: f32, pub alive: bool, /// 0 closed, 1 open: the door this person is using
     pub door: f32, /// the seat whose door that is: a wall may stand before the own one

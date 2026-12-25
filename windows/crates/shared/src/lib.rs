@@ -18,4 +18,5 @@ pub mod pursuit;
 pub mod safe;
 pub mod style;
 pub mod traffic;
+pub mod vault;
 pub mod water;

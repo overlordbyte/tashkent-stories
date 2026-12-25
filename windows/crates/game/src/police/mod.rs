@@ -93,6 +93,11 @@ pub struct Police {
     guilty: bool, driver: u8,
     fallen: HashMap<Entity, bool>, was: HashMap<Entity, Vec3>, hit: f32, line: Option<Line>, line_t: f32,
     text: (String, f32), pop: f32,
+    /// The player is behind closed doors (bank/): nobody sees them, the stars stay, and what they do there is not counted
+    pub sealed: bool, /// places before that door, with a heading, where the patrols drive to
+    pub siege: Vec<[f64; 3]>, /// put them there at once
+    pub gather: bool, /// an officer who is not one of the patrols has caught the player
+    pub nab: bool,
     /// For trying the game out: so many seconds after the start so many stars
     pub trial: Option<(f32, u8)>,
 }
@@ -101,13 +106,13 @@ impl Default for Police {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
         Police { stars: 0, enabled: true, heat: 0.0, seen: false, hidden: 0.0, chase: 0.0, clock: 0.0, look: 0.0, turn: 0, plan: 0.0, wait: 6.0, block: 20.0, frame: 0, ids: 0, dice: Dice::new(seed),
             units: Vec::new(), strays: Vec::new(), trail: Trail::default(), last: Last::default(), prev: None, ticket: None, bust: None, strip: None, stolen: Vec::new(), hint: 0.0, dragged: None, guilty: false, driver: 0,
-            fallen: HashMap::new(), was: HashMap::new(), hit: 9.0, line: None, line_t: 0.0, text: (String::new(), 0.0), pop: 0.0, trial: None }
+            fallen: HashMap::new(), was: HashMap::new(), hit: 9.0, line: None, line_t: 0.0, text: (String::new(), 0.0), pop: 0.0, sealed: false, siege: Vec::new(), gather: false, nab: false, trial: None }
     }
 }
 impl Police {
     /// The player broke a rule. `points` add up to stars; there are at least `least` of them afterwards
     pub fn crime(&mut self, points: f32, least: u8, text: &str) {
-        if !self.enabled || !self.guilty || self.bust.is_some() { return; }
+        if !self.enabled || !self.guilty || self.sealed || self.bust.is_some() { return; }
         let was = self.stars;
         self.heat = (self.heat + points).max(least as f32).min(5.0);
         self.stars = self.stars.max((self.heat + 1e-4) as u8);
@@ -128,6 +133,8 @@ impl Police {
     pub fn say(&mut self, text: &str, seconds: f32) { self.text = (text.into(), seconds); }
     /// The player has been arrested and is not let go yet
     pub fn holds(&self) -> bool { self.bust.is_some() }
+    /// The alarm of the bank: counts although the player is sealed off
+    pub fn alarm(&mut self, least: u8, text: &str) { let was = std::mem::replace(&mut self.sealed, false); self.crime(0.0, least, text); self.sealed = was; }
     /// Somebody in this vehicle or on foot saw it happen
     fn watched(&self) -> bool { self.units.iter().any(|u| u.sight && u.age > 0.2) }
     /// What is told to the user about being chased

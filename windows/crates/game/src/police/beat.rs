@@ -178,11 +178,11 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
     }
     if p.stars > 0 && p.bust.is_none() && p.ticket.is_none() {
         p.chase += dt;
-        if p.seen { p.hidden = 0.0; } else { p.hidden += dt; }
+        if p.seen || p.sealed { p.hidden = 0.0; } else { p.hidden += dt; }
         if p.hidden < 1.5 {
             p.last = Last { at: t.at, heading: if t.speed > 1.0 { t.velocity.x.atan2(t.velocity.z) } else { t.heading }, speed: t.speed };
             p.trail.add(t.at.x, t.at.z);
-            if p.seen && p.chase > 45.0 && p.heat < 3.0 { p.heat = (p.heat + dt / 45.0).min(3.0); let n = p.heat as u8; if n > p.stars { p.crime(0.0, n, "Yordam chaqirildi, politsiya ko‘paydi"); } }
+            if p.seen && !p.sealed && p.chase > 45.0 && p.heat < 3.0 { p.heat = (p.heat + dt / 45.0).min(3.0); let n = p.heat as u8; if n > p.stars { p.crime(0.0, n, "Yordam chaqirildi, politsiya ko‘paydi"); } }
         } else {
             let hide = HIDE[p.stars as usize];
             if p.hidden > hide + 1.5 && (gap(t.at, p.last.at) > 25.0 || p.hidden > hide * 2.0) { p.clear(); info!("police: lost the player"); p.say("Politsiyadan qochib qutuldingiz", 4.0); }
@@ -190,6 +190,7 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
         p.block -= dt;
         if p.block < 0.0 { let had = p.strip.is_some(); p.block = if had { 6.0 } else { 5.0 }; if !had && road_block(p, &t, &mut depot, &all) { p.block = 40.0; } }
     }
+    if std::mem::take(&mut p.gather) { gather(p, &all, &mut depot); }
     manage(p, dt, &t, &all, &mut depot, id, passenger.is_some());
 
     // ---------- every patrol drives
@@ -260,6 +261,19 @@ pub(super) fn patrol(time: Res<Time>, net: Res<Net>, keys: Res<ButtonInput<KeyCo
         depot.chase.behind(h as f32);
     }
     if b.t > 6.2 { me.caught = false; p.wait = 12.0; p.say("Qo‘yib yuborishdi. Endi ehtiyot bo‘ling", 4.0); } else { p.bust = Some(b); }
+}
+
+/// The patrols stand before the door of the bank, as many as there are stars for; the screen is dark
+fn gather(p: &mut Police, all: &[Seen], depot: &mut Depot) {
+    let places = p.siege.clone();
+    for (i, to) in places.iter().enumerate().take(UNITS[p.stars as usize]) {
+        let near = |v: DVec3| (v.x - to[0]).hypot(v.z - to[1]) < 5.5;
+        if all.iter().any(|c| near(c.v.place)) || p.units.iter().any(|u| near(u.at.place)) { continue; }
+        let far = |u: &Unit| u.man.is_none() && u.job != Job::Block && !places.iter().any(|q| (u.at.place.x - q[0]).hypot(u.at.place.z - q[1]) < 5.5);
+        if let Some(k) = p.units.iter().position(far) { let u = p.units.remove(k); depot.drop(u); }
+        depot.car(p, *to, 0.0, Job::Chase);
+        debug!("police: a car waits at the door, {i}");
+    }
 }
 
 /// Patrols come and go out of the player's sight
@@ -342,6 +356,15 @@ fn drive(p: &mut Police, u: &mut Unit, dt: f32, t: &Target, all: &[Seen], folk: 
         let (aim, want) = along(r, l.s, road.width * if road.one_way { 0.22 } else { 0.25 }, v);
         others.extend(folk.iter().filter(|q| gap(q.0, at) < 40.0).map(|q| person(q.0, 0.9)));
         return u.pilot.step(dt as f64, &depot.town.city, own, aim, want.min(13.5) as f64, &others);
+    }
+    // the bank is surrounded: everybody has a place before its door
+    if p.sealed && let Some(to) = (!p.siege.is_empty()).then(|| p.siege[u.slot % p.siege.len()]) {
+        let left = (to[0] - at.x).hypot(to[1] - at.z);
+        if left < 5.0 { return still(u); }
+        plan(p, u, [to[0], to[1]], dt, depot);
+        let (mut aim, mut want) = ([to[0], to[1]], (left * 0.4).clamp(2.5, 12.0) as f32);
+        if let Some(r) = u.route.as_mut().filter(|_| left > 22.0) { let l = r.locate(at.x, at.z); let road = r.at(l.s).road; let (a, w) = along(r, l.s, if road.one_way { 0.0 } else { road.width * 0.16 }, v); (aim, want) = (a, w.min(24.0)); }
+        return u.pilot.step(dt as f64, &depot.town.city, own, aim, want as f64, &others);
     }
     // the chase
     if on_foot { others.push(person(t.at, 1.2)); }
@@ -532,6 +555,7 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         } else { u.grab = (u.grab + dt).min(0.0); }
         true
     });
+    if std::mem::take(&mut p.nab) && t.alive { arrest(p, &t, camera, &mut depot); }
     let blocked = p.units.is_empty();
     if !blocked { units.append(&mut p.units); }
     p.units = units;

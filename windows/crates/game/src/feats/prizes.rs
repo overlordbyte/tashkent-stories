@@ -10,7 +10,7 @@ pub fn story(s: &Save) -> usize { STORY.iter().filter(|m| s.done.get(**m).is_som
 fn times(s: &Save, id: &str) -> f64 { s.done.get(id).map_or(0.0, |d| d.times as f64) }
 
 const fn p(id: &'static str, name: &'static str, text: &'static str, goal: f64, pay: u64, now: fn(&Save) -> f64) -> Prize { Prize { id, name, text, goal, pay, now } }
-pub const PRIZES: [Prize; 34] = [
+pub const PRIZES: [Prize; 35] = [
     p("qadam", "Birinchi qadam", "Bir kilometr piyoda yuring", 1000.0, 20_000, |s| s.feats.walked),
     p("sayyoh", "Sayyoh", "O‘n kilometr piyoda yuring", 10_000.0, 150_000, |s| s.feats.walked),
     p("haydovchi", "Haydovchi", "O‘n kilometr mashina haydang", 10_000.0, 50_000, |s| s.feats.driven),
@@ -40,6 +40,7 @@ pub const PRIZES: [Prize; 34] = [
     p("ogri", "Birovning mashinasi", "Mashina olib qoching", 1.0, 20_000, |s| s.feats.stolen as f64),
     p("ustasi", "Kalit kerak emas", "Yigirma beshta mashina olib qoching", 25.0, 300_000, |s| s.feats.stolen as f64),
     p("kassa", "Kassani oching", "Do‘konni tunang", 1.0, 30_000, |s| s.feats.robbed as f64),
+    p("bank", "Yostiq ostidan", "Bankni tunang va politsiyadan qutuling", 1.0, 500_000, |s| times(s, "bank")),
     p("izquvar", "Diqqat markazida", "Uch yulduzga yeting", 3.0, 50_000, |s| s.feats.stars as f64),
     p("besh", "Butun shahar qidiryapti", "Besh yulduzga yeting", 5.0, 300_000, |s| s.feats.stars as f64),
     p("qochoq", "Tutqich bermas", "Politsiyadan besh marta qochib qutuling", 5.0, 300_000, |s| s.feats.escaped as f64),
