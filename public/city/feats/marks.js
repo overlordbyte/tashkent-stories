@@ -5,6 +5,7 @@ export const ICONS = {
   food: (g) => { g.moveTo(-5, 0.5); g.lineTo(5, 0.5); g.arc(0, 0.5, 5, 0, Math.PI); g.moveTo(-2, -2); g.lineTo(-2, -4.5); g.moveTo(1.5, -2); g.lineTo(1.5, -4.5); }, // a steaming bowl
   home: (g) => { g.moveTo(-5.5, 0); g.lineTo(0, -5); g.lineTo(5.5, 0); g.moveTo(-3.8, -1); g.lineTo(-3.8, 4.5); g.lineTo(3.8, 4.5); g.lineTo(3.8, -1); },
   firm: (g) => { g.rect(-5, -2, 10, 6.5); g.moveTo(-2, -2); g.lineTo(-2, -4.5); g.lineTo(2, -4.5); g.lineTo(2, -2); }, // a case
+  bank: (g) => { g.moveTo(-5.5, -1.5); g.lineTo(0, -5.5); g.lineTo(5.5, -1.5); g.closePath(); for (const x of [-3.5, 0, 3.5]) { g.moveTo(x, -1); g.lineTo(x, 3.2); } g.moveTo(-5.5, 4.4); g.lineTo(5.5, 4.4); }, // columns under a gable
   ramp: (g) => { g.moveTo(-5.5, 4); g.lineTo(5, 4); g.lineTo(5, -3.5); g.closePath(); },
   goal: (g) => { g.moveTo(-5.5, 4); g.lineTo(-5.5, -3.5); g.lineTo(5.5, -3.5); g.lineTo(5.5, 4); g.moveTo(1.9, 2.4); g.arc(0, 2.4, 1.9, 0, 7); }, // balls/: a gate with a ball, a basketball
   hoop: (g) => { g.moveTo(5.3, 0); g.arc(0, 0, 5.3, 0, 7); g.moveTo(-5.3, 0); g.lineTo(5.3, 0); g.moveTo(0, -5.3); g.lineTo(0, 5.3); },
