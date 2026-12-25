@@ -119,22 +119,31 @@ impl City {
     /// Ground, or the surface where there is water
     pub fn top_at(&self, x: f64, z: f64, y: f64) -> f64 { let h = self.height_at(x, z, y); if h < 0.0 && self.water.off(x, z) > 0.0 { 0.0 } else { h } }
 
-    /// How high the houses are that stand over a point, 0 beside them: a line to the east crosses the walls of whatever is around it an odd number of times
+    /// How high the houses are that stand over a point, 0 beside them: a line out of a house crosses its walls an odd number of times.
+    /// Where houses touch, a wall between them is missing, so three of the four ways out have to agree
     pub fn roof_at(&self, x: f64, z: f64) -> f64 {
-        const REACH: i32 = 9; // squares of the grid, 270 m
-        let mut odd: Vec<(u32, bool)> = Vec::new();
+        const REACH: i32 = 6; // squares of the grid, 180 m
+        let mut votes: Vec<(u32, u8, u8)> = Vec::new(); // height, crossings so far as bits, ways that say inside
         let mut seen: Vec<u32> = Vec::new();
-        for i in 0..REACH {
-            for &id in self.wall_grid.at(x + i as f64 * self.wall_grid.size as f64, z) {
-                let w = &self.walls[id as usize];
-                let (a, b) = ([w.a[0] as f64, w.a[1] as f64], [w.b[0] as f64, w.b[1] as f64]);
-                if (a[1] > z) == (b[1] > z) || a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) <= x || seen.contains(&id) { continue; }
-                seen.push(id);
-                let h = w.h.to_bits();
-                match odd.iter_mut().find(|o| o.0 == h) { Some(o) => o.1 = !o.1, None => odd.push((h, true)) }
+        for way in 0..4 {
+            seen.clear();
+            let s = if way % 2 == 0 { 1.0 } else { -1.0 };
+            for i in 0..REACH {
+                let by = i as f64 * self.wall_grid.size as f64 * s;
+                for &id in if way < 2 { self.wall_grid.at(x + by, z) } else { self.wall_grid.at(x, z + by) } {
+                    let w = &self.walls[id as usize];
+                    if w.h < 2.0 { continue; } // a fence
+                    let ([a, b], [p, q]) = if way < 2 { ([w.a, w.b], [x, z]) } else { ([[w.a[1], w.a[0]], [w.b[1], w.b[0]]], [z, x]) };
+                    let (a, b) = ([a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
+                    if (a[1] > q) == (b[1] > q) || (a[0] + (b[0] - a[0]) * (q - a[1]) / (b[1] - a[1]) - p) * s <= 0.0 || seen.contains(&id) { continue; }
+                    seen.push(id);
+                    let h = w.h.to_bits();
+                    match votes.iter_mut().find(|o| o.0 == h) { Some(o) => o.1 ^= 1, None => votes.push((h, 1, 0)) }
+                }
             }
+            for v in &mut votes { v.2 += v.1; v.1 = 0; }
         }
-        odd.iter().filter(|o| o.1).map(|o| f32::from_bits(o.0) as f64).fold(0.0, f64::max)
+        votes.iter().filter(|o| o.2 >= 3).map(|o| f32::from_bits(o.0) as f64).fold(0.0, f64::max)
     }
     /// A wall at any height, for whoever flies
     pub fn wall_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
@@ -156,7 +165,7 @@ impl City {
 impl World for City {
     fn water_at(&self, x: f64, z: f64, y: f64) -> f64 { self.depth_at(x, z, y) }
     fn side_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> { if y > 2.5 { self.wall_at(x, z, r, y) } else { None } }
-    /// Where raised streets overlap their heights are blended: a step would throw the car.
+    /// Roofs count only for somebody close above them: whoever asks from high up means the street. Where raised streets overlap their heights are blended: a step would throw the car.
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64 {
         let mut hits = [(0.0f64, 0.0f64); 12];
         let (mut n, mut top) = (0, 0.0f64);
@@ -168,7 +177,7 @@ impl World for City {
                 top = top.max(h);
             }
         });
-        if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 { top = r; } }
+        if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 && y < r + 6.0 { top = r; } }
         if n == 0 && top == 0.0 && y < 1.0 && !self.water.is_empty() { return -(self.water.depth(x, z) as f64); }
         if n < 2 { return top; }
         let (mut a, mut b) = (0.0, 0.0);

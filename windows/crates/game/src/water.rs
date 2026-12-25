@@ -22,7 +22,7 @@ use std::f32::consts::TAU;
 
 const RINGS: usize = 16;
 #[derive(Clone, Copy, Debug, ShaderType)]
-struct Numbers { sky: Vec4, rings: [Vec4; RINGS] }
+struct Numbers { sky: Vec4, top: Vec4, low: Vec4, rings: [Vec4; RINGS] }
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub struct Wavy { #[uniform(100)] sea: Numbers, #[texture(101)] #[sampler(102)] lamps: Handle<Image> }
 impl MaterialExtension for Wavy {
@@ -57,11 +57,11 @@ impl Plugin for WaterPlugin {
 
 fn setup(mut commands: Commands, mut store: ResMut<Assets<WaterMaterial>>) {
     let base = StandardMaterial { perceptual_roughness: 0.07, reflectance: 0.36, ..default() };
-    commands.insert_resource(Sheet(store.add(WaterMaterial { base, extension: Wavy { sea: Numbers { sky: Vec4::ZERO, rings: [Vec4::ZERO; RINGS] }, lamps: crate::lamps::MAP } })));
+    commands.insert_resource(Sheet(store.add(WaterMaterial { base, extension: Wavy { sea: Numbers { sky: Vec4::ZERO, top: Vec4::ZERO, low: Vec4::ZERO, rings: [Vec4::ZERO; RINGS] }, lamps: crate::lamps::MAP } })));
 }
 
 /// Rings run out on the surface, drops fly, and it is heard
-fn rings(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, sheet: Res<Sheet>, mut splashes: ResMut<Splashes>, mut store: ResMut<Assets<WaterMaterial>>, mut fx: ResMut<Fx>, drops: Res<Drops>, ear: Ear, mut list: Local<Vec<Vec4>>, mut was: Local<(Vec2, usize)>) {
+fn rings(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, sheet: Res<Sheet>, mut splashes: ResMut<Splashes>, mut store: ResMut<Assets<WaterMaterial>>, mut fx: ResMut<Fx>, drops: Res<Drops>, ear: Ear, mut list: Local<Vec<Vec4>>, mut was: Local<(Vec4, usize)>) {
     let dt = time.delta_secs();
     for r in &mut *list { r.z += dt; }
     list.retain(|r| r.z < 4.5);
@@ -75,11 +75,12 @@ fn rings(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, sheet: Res<Sheet>, mut s
         for _ in 0..(k * 46.0) as usize { let v = Vec3::new(fx.r(-2.2, 2.2), 0.0, fx.r(-2.2, 2.2)) * k; fx.shard(at.with_y(0.05) + Vec3::Y * k * 0.3, v + Vec3::Y * 1.5, -0.02); }
         if k > 0.25 { for _ in 0..(k * 9.0) as usize { let v = Vec3::new(fx.r(-1.5, 1.5), k * 2.0, fx.r(-1.5, 1.5)); fx.steam(at.with_y(0.1), v, k * 0.9); } }
     }
-    let sky = Vec2::new(if day.rain > 0.02 { day.rain } else { 0.0 }, day.lamps);
-    if list.is_empty() && was.1 == 0 && sky.distance(was.0) < 0.01 { return; }
+    let sky = Vec4::new(if day.rain > 0.02 { day.rain } else { 0.0 }, day.lamps, day.light.top.element_sum() * day.light.bright, day.light.low.element_sum() * day.light.bright);
+    if list.is_empty() && was.1 == 0 && sky.distance(was.0) < 0.004 { return; }
     *was = (sky, list.len());
     let Some(mut m) = store.get_mut(&sheet.0) else { return };
     m.extension.sea.sky = Vec4::new(sky.x, sky.y, list.len() as f32, 0.0);
+    (m.extension.sea.top, m.extension.sea.low) = (day.light.top.extend(day.light.bright), day.light.low.extend(day.light.night));
     for (a, b) in m.extension.sea.rings.iter_mut().zip(&*list) { *a = *b; }
 }
 
@@ -132,6 +133,7 @@ pub fn cars(time: Res<Time>, town: Res<Town>, mut soaked: ResMut<Soaked>, mut sp
         let speed = m.car.v.iter().map(|v| v * v).sum::<f64>().sqrt() as f32;
         if s.t == 0.0 || speed > 2.5 && s.t - s.was > 0.5 { s.was = s.t; splashes.0.push((r.vehicle.place.as_vec3().with_y(0.0) + r.turn * Vec3::Z * r.vehicle.size.y * 0.4 * speed.min(1.0), (speed / 11.0).clamp(0.15, 1.0))); }
         s.t += dt as f32;
+        if s.t % 2.0 < dt as f32 { debug!("in the water for {:.0} s: at {:.1} m, {speed:.1} m/s, bed {bed:.1}", s.t, o[1]); }
         let bubbling = s.t > FLOATS * 0.6 && s.t < FLOATS * 2.0;
         if bubbling && s.t - s.was > 0.7 { s.was = s.t; splashes.0.push((r.vehicle.place.as_vec3().with_y(0.0), 0.2)); }
         let air = (1.0 - (s.t / FLOATS) as f64).clamp(0.0, 1.0);
@@ -146,6 +148,13 @@ pub fn cars(time: Res<Time>, town: Res<Town>, mut soaked: ResMut<Soaked>, mut sp
         let k = 1.0 - (dt * sunk * if deep { 1.3 } else { 0.8 }).min(0.6);
         (m.car.v[0], m.car.v[2]) = (m.car.v[0] * k, m.car.v[2] * k);
         m.car.w = m.car.w.map(|w| w * k * k);
+        if deep { // floats the right way up, the heavy engine first
+            let (up, ahead) = (m.car.dir([0.0, 1.0, 0.0]), m.car.dir([0.0, 0.0, 1.0]));
+            let nose = 0.22 * air.min(4.0 * (1.0 - air));
+            let to = [ahead[0] * nose, 1.0, ahead[2] * nose];
+            m.car.w[0] += (up[1] * to[2] - up[2] * to[1]) * 5.0 * sunk * dt;
+            m.car.w[2] += (up[0] * to[1] - up[1] * to[0]) * 5.0 * sunk * dt;
+        }
         m.still = 0.0;
         if me.rides != Some(e) { continue; }
         if deep && me.hint.is_none() { me.hint = Some("Mashina cho‘kyapti! F: suzib chiqish"); }
@@ -259,12 +268,13 @@ mod tests {
     fn there_is_always_a_way_out() {
         let (city, ..) = crate::city::ground();
         let w = &city.water;
-        let deep: Vec<_> = w.points(0.0).filter(|p| w.depth(p[0], p[1]) as f64 > SWIM).collect();
+        let mut deep: Vec<_> = w.points(0.0).filter(|p| w.depth(p[0], p[1]) as f64 > SWIM).collect();
         println!("{} m2 of water, {} m2 deep enough to swim", w.area(), deep.len());
         assert!(deep.len() > 100_000);
+        deep.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         let (mut bad, mut all) = (Vec::new(), 0);
-        for p in deep.iter().step_by(97) {
-            if p.iter().any(|v| v.abs() > 2950.0) || city.collide(p[0], p[1], 0.35, 0.0).is_some() { continue; }
+        for p in deep.iter().step_by(23) {
+            if p.iter().any(|v| v.abs() > 2950.0) || city.collide(p[0], p[1], 0.35, 0.0).is_some() || city.roof_at(p[0], p[1]) > 0.0 { continue; } // a house over the pond
             all += 1;
             // eight straight ways and the shortest one; walls push aside as they do in the game
             let ways = w.ashore(p[0], p[1]).into_iter().chain((0..8).map(|a| { let a = a as f64 * std::f64::consts::TAU / 8.0; [a.sin(), a.cos()] }));
@@ -279,12 +289,29 @@ mod tests {
                 if w.depth(x, z) < 0.4 { found = true; break; }
                 for n in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] { if seen.len() < 60_000 && city.collide(p[0] + n.0 as f64 * 0.7, p[1] + n.1 as f64 * 0.7, 0.3, 0.0).is_none() && seen.insert(n) { todo.push_back(n); } }
             }
-            if !found { println!("shut in: {p:?}, {} places", seen.len()); bad.push(*p); }
+            if !found { println!("shut in: {p:?}, {} places, roof {}", seen.len(), city.roof_at(p[0], p[1])); bad.push(*p); }
         }
         println!("{all} places tried, no way out from {:?}", bad);
         assert!(bad.is_empty());
         // no street is under water
         let wet = |x: f64, z: f64| city.water_at(x, z, 0.0);
         assert!(wet(0.0, 0.0) == 0.0);
+    }
+}
+#[cfg(test)]
+mod roofs {
+    use shared::physics::World;
+    #[test]
+    fn streets_have_none() {
+        let (city, ..) = crate::city::ground();
+        let (mut n, mut bad) = (0, Vec::new());
+        for i in -28..=28 { for j in -28..=28 { let Some([x, z, _]) = city.place_on_road(i as f64 * 100.0, j as f64 * 100.0) else { continue }; n += 1; let h = city.roof_at(x, z); if h > 0.0 { bad.push((x as i32, z as i32, h as f32)); } } }
+        println!("{} of {n} streets under a roof: {:?}", bad.len(), &bad[..bad.len().min(12)]);
+        assert!(bad.len() * 100 < n, "{} of {n}", bad.len());
+        // on one side of a wall there is a house, on the other there is not
+        let (mut n, mut one, mut both) = (0, 0, 0);
+        for i in 0..40_000u64 { let (x, z) = ((i * 7919 % 5800) as f64 - 2900.0, (i * 104_729 % 5800) as f64 - 2900.0); let Some(h) = city.wall_at(x, z, 2.0, 2.5) else { continue }; let r = |d: f64| city.roof_at(h.x - h.nx * d, h.z - h.nz * d) > 0.0; n += 1; match (r(1.0), r(3.0)) { (a, b) if a != b => one += 1, (true, true) => both += 1, _ => {} } }
+        println!("of {n} walls {one} have a house on one side, {both} on both");
+        assert!((one + both) * 100 > n * 85);
     }
 }

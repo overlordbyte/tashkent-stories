@@ -7,7 +7,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 
-struct Water { sky: vec4<f32>, rings: array<vec4<f32>, 16> }; // sky.x: rain, sky.y: how far the lamps are on, sky.z: rings in use; a ring: x, z, age, strength
+struct Water { sky: vec4<f32>, top: vec4<f32>, low: vec4<f32>, rings: array<vec4<f32>, 16> }; // sky.x: rain, sky.y: how far the lamps are on, sky.z: rings in use; top and low: the sky as in sky.wesl, top.w: how much brighter it is shown; a ring: x, z, age, strength
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> sea: Water;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var lamps_t: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamps_s: sampler;
@@ -51,16 +51,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     c = mix(c, vec3(0.62, 0.68, 0.66), foam);
     pbr.material.base_color = vec4(c, 1.0);
     pbr.material.perceptual_roughness = mix(0.07 + 0.2 * (1.0 - mid), 0.8, foam);
+    pbr.specular_occlusion = 0.0; // the sky is mirrored here, as it is seen, with the houses and trees of the banks as a dark edge
     pbr.N = n; pbr.world_normal = vec3(0.0, 1.0, 0.0);
+    let r = reflect(-eye, normalize(vec3(-t.x * 0.8, 1.0, -t.y * 0.8)));
+    let up = max(r.y, 0.0);
+    let fresnel = (0.02 + 0.98 * pow(1.0 - max(dot(eye, n), 0.0), 5.0)) * (1.0 - foam);
+    var m = mix(sea.low.rgb, sea.top.rgb, 1.0 - exp(-up * 4.2)); m = mix(m, sea.low.rgb * 1.12, exp(-up * 16.0) * 0.6);
+    m = mix(sea.low.rgb * vec3(0.3, 0.34, 0.27), m, smoothstep(0.015, 0.13, up + 0.05 * smoothstep(60.0, 500.0, dist))) * view.exposure * sea.top.w;
+    m = mix(vec3(dot(m, vec3(0.2126, 0.7152, 0.0722))), m, 0.72); // murky water takes some of the blue
+    var shine = m * (fresnel * 0.82 + 0.07 * sea.low.w);
     if sea.sky.y > 0.02 { // a lamp hangs 9.3 m high: where the mirrored look passes that height, its light is seen
-        let r = reflect(-eye, normalize(vec3(-t.x * 0.8, 1.0, -t.y * 0.8)));
         let far = min(9.3 / max(r.y, 0.03), 120.0);
         let e = textureSampleLevel(lamps_t, lamps_s, (p + r.xz * far) / 2048.0, 0.0).r;
         let under = textureSampleLevel(lamps_t, lamps_s, p / 2048.0, 0.0).r;
-        let fresnel = 0.03 + 0.97 * pow(1.0 - max(eye.y, 0.0), 5.0);
-        let warm = vec3(1.0, 0.597, 0.296);
-        pbr.material.emissive = vec4(warm * (pow(e, 9.0) * fresnel * 2.6 + under * under * 0.95 * (c + 0.004)) * (1.0 - smoothstep(600.0, 860.0, dist)), 1.0);
+        shine += vec3(1.0, 0.597, 0.296) * (pow(e, 9.0) * fresnel * 2.6 + under * under * 0.95 * (c + 0.004)) * sea.sky.y * (1.0 - smoothstep(600.0, 860.0, dist));
     }
+    pbr.material.emissive = vec4(shine, 0.0);
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
     return out;

@@ -122,7 +122,7 @@ fn main() {
     let mut app = App::new();
     // something that is gone already is worth a line in the log, not the end of the game
     app.set_error_handler(bevy::ecs::error::warn);
-    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,toshkent::police=debug,bevy_render::renderer=info,wgpu=error,naga=warn,symphonia_bundle_mp3=error".into(), custom_layer: trouble::journal, ..default() })
+    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,toshkent::police=debug,toshkent::water=debug,bevy_render::renderer=info,wgpu=error,naga=warn,symphonia_bundle_mp3=error".into(), custom_layer: trouble::journal, ..default() })
         .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(trouble::drawing())), ..default() }))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
