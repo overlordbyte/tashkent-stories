@@ -56,6 +56,7 @@ Qoidalari, narxlari va joylari Windows versiyasiniki bilan bir xil (`windows/REA
 - `places/`: kiyim doʻkoni, sartaroshxona, oshxona, uy va biznes. Eshik oldida E. Somsa xaltadan B bilan yeyiladi. Sotuvchiga qurol oʻqtalsangiz, kassani beradi va politsiya chaqiriladi.
 - `craft/`: suzish, qayiq (Anhor va koʻl), vertolyot (uchta maydoncha) va parashyut (havoda boʻsh joy).
 - `feats/`: 50 ta oltin piyola, 12 ta tramplin, 34 ta yutuq va statistika.
+- `car/`: „Chigirtka 28“ velosipedi (modeli `scripts/velosiped.mjs`, joylari `scripts/velo-joylar.mjs` → `car/velo.json`, hovli va bogʻlarda 243 ta). F minish, W pedal (25 km/soat), Shift tez haydash (42 km/soat, kuch tugaydi), boʻsh joy keskin tormoz, H qoʻngʻiroq. Dvigateli, yoqilgʻisi, radiosi yoʻq; missiya, taksi va garaj uni mashina deb olmaydi.
 - `extras/save.js`: shu qismlarning saqlanadigan holati va narxlari. Server uni `lib/progress.js` da tekshiradi, pul `missions/rewards.json` dagidan ortiq boʻla olmaydi.
 
 Xaritadagi joylar roʻyxati endi odamni koʻchirmaydi, belgi qoʻyadi: u yerga haydab yoki taksida boriladi.
