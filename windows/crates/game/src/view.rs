@@ -288,7 +288,8 @@ impl Chase {
         let side = if c.kind == 1 { 0.0 } else { 0.4 };
         let side = right * (side + (0.52 - side) * k) + Vec3::Y * 0.13 * k;
         if c.lens.is_some() { return Transform::from_translation(p + Vec3::Y * (1.62 + focus.y - p.y - 1.46) + Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()) * 0.12).looking_to(forward, Vec3::Y); }
-        if let Some(place) = below { return c.in_metro(place, metro, focus, side, forward, want, ease(5.0)); }
+        if let Some(place) = below { return c.in_room(&|p: Vec3| metro.room(place, p.x as f64, p.y as f64, p.z as f64), matches!(place, Place::Car(..)), focus, side, forward, want, ease(5.0)); }
+        if town.vault.has(b.place.x, b.place.z, b.place.y) { return c.in_room(&|p: Vec3| town.vault.room(p.x as f64, p.y as f64, p.z as f64), false, focus, side, forward, want, ease(5.0)); }
         let focus = focus + side;
         c.room(town, focus, forward, want, 0.25, p.y, ease(5.0));
         let mut at = focus - forward * c.reach;
@@ -299,9 +300,7 @@ impl Chase {
     }
 
     /// Below the ground there is little room: the camera stays between the walls, whichever way the player looks
-    fn in_metro(&mut self, place: Place, metro: &shared::metro::Metro, focus: Vec3, side: Vec3, forward: Vec3, want: f32, k: f32) -> Transform {
-        let free = |p: Vec3| metro.room(place, p.x as f64, p.y as f64, p.z as f64);
-        let car = matches!(place, Place::Car(..));
+    fn in_room(&mut self, free: &dyn Fn(Vec3) -> bool, car: bool, focus: Vec3, side: Vec3, forward: Vec3, want: f32, k: f32) -> Transform {
         // over the shoulder only as far as there is a wall; before the back of a bench no further out than the head
         let side = side * if car { 0.45 } else { 1.0 };
         let over = (0..=8).map(|i| i as f32 / 8.0).take_while(|u| free(focus + side * *u)).last().unwrap_or(0.0);

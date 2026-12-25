@@ -22,16 +22,18 @@ pub struct Save { v: u32, pub money: u64, pub done: BTreeMap<String, Done>, pub 
     #[serde(deserialize_with = "garage")] pub garage: Keep, /// letters, incomes and photos of the telephone
     #[serde(deserialize_with = "phone")] pub phone: crate::phone::Kept, /// clothes, homes and businesses
     #[serde(deserialize_with = "shops")] pub shops: crate::places::keep::Kept, /// what has been found, done and counted
-    #[serde(deserialize_with = "feats")] pub feats: crate::feats::Kept, /// what newer versions keep here
+    #[serde(deserialize_with = "feats")] pub feats: crate::feats::Kept, /// until when the bank is shut
+    #[serde(deserialize_with = "bank")] pub bank: crate::bank::Kept, /// what newer versions keep here
     #[serde(flatten)] rest: serde_json::Map<String, serde_json::Value>, #[serde(skip)] file: Option<PathBuf>, /// what the player must know about it
     #[serde(skip)] pub note: Option<&'static str> }
-impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), phone: default(), shops: default(), feats: default(), rest: default(), file: None, note: None } } }
+impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), phone: default(), shops: default(), feats: default(), bank: default(), rest: default(), file: None, note: None } } }
 
 /// Trouble in the garage must not cost the player their money
 fn garage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Keep, D::Error> { serde_json::Value::deserialize(d).map(Keep::from_json) }
 fn phone<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::phone::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
 fn shops<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::places::keep::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
 fn feats<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::feats::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
+fn bank<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::bank::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
 
 impl Save {
     pub fn read(folder: Option<PathBuf>) -> Save {

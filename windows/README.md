@@ -181,6 +181,17 @@ Shaharda 23 ta joy bor: 4 kiyim doʻkoni, 3 sartaroshxona, 5 oshxona, 6 uy, 5 bi
 - Lokal tarmoqda har kim oʻzi uchun savdo qiladi; kiyim boshqalarga koʻrinmaydi, chunki xabarda boʻsh maydon yoʻq.
 - Sinash: `--place 0..22` (ichida), `--place 0,buy` (oʻzi sotib oladi), `--place 7,rob` (oʻzi talaydi), `--place 0,stand` (eshik oldida). Bunda pul koʻp va hech narsa saqlanmaydi.
 
+## Bank
+
+«Yostiq bank» (toʻqima, bunday bank yoʻq) shaharda bitta, xaritada belgisi bor, doim ochiq. Eshigi oldida `E`: qora parda va zal. Zal shahar ostida, 1500 metr chuqurda, koddan yasalgan.
+
+- Qurolsiz kirsangiz, oddiy mijozsiz: kassirlar `E` bilan gaplashadi. Zalda qurol oʻqtalsangiz yoki otsangiz: signal, 3 yulduz, hamma qoʻlini koʻtaradi, ikki qorovul otadi.
+- Seyf eshigida `E` ni bosib turing: parma 45 soniya teshadi, bir yoki ikki marta tiqiladi (yana `E`). 95 soniyadan keyin ikki politsiyachi kiradi. Javonlarda 16 bogʻlam, har biriga bir soniya `E`; xalta ogʻirlashgani sari yugurish sekinlashadi (koʻpi bilan 20 %).
+- Eshikdan chiqsangiz 4 yulduz va kutib turgan mashinalar. Pul yulduzlar oʻchganda tushadi: 1 bogʻlam 150 000, hammasi 600 000 soʻm. Oʻlim, hibs yoki doʻstlar oʻyiniga kirish: xalta ketdi. Boshlangan talondan keyin bank 30 daqiqa oʻyin vaqti yopiq (`Save.bank`). Xalta saqlanmaydi.
+- Missiya yoki ish vaqtida va yulduz boʻlsa, eshik ochilmaydi. Ichkarida taksi va xarita belgisi ishlamaydi.
+- `bank/`: `spot.rs` joyi va kim qayerda (`tools/bank.py` rasmi), `course.rs` talonning borishi (oʻyinsiz sinaladi), `build.rs` bino, `sound.rs` qoʻngʻiroq va parma, `mod.rs` hammasi birga. Qoidalar saytdagi `public/city/bank/` bilan bir xil. Devorlari serverda ham bor: `shared/src/vault.rs`.
+- Sinash: `--bank stand` (eshik oldida), `look` (zalda), `rob` (oʻzi talaydi), `leave` (oʻzi chiqib ketadi), `die`, `caught`. Bunda hech narsa saqlanmaydi.
+
 ## Shahar ovozlari
 
 `street.rs` shahar ovozini kod bilan yasaydi, fayl yoʻq: soatga qarab mashinalar guvillashi, kunduzi qushlar, kechasi daraxtlar yonida chigirtka, balandda shamol, yomgʻir (koʻchada, tom ostida va mashinada har xil), chaqmoqdan keyin momaqaldiroq (uzoqrogʻi kechroq va boʻgʻiqroq). Yaqin daraxtdagi qushlar `foley.rs` da. Quloqsiz tekshirish: `RADIO_WAV=/tmp cargo test -p toshkent -- --nocapture street::` balandliklar jadvalini chiqaradi va ovozlarni WAV qilib yozadi.

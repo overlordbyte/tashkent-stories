@@ -76,6 +76,12 @@ impl Stage<'_, '_> {
     /// The ground at a place, seen from the street
     pub fn ground(&self, x: f64, z: f64) -> DVec3 { DVec3::new(x, self.town.city.height_at(x, z, 0.5), z) }
 
+    /// Somebody whom another part of the game leads by itself; None while their pictures are still being read
+    pub fn person(&mut self, look: u8, paces: crate::people::body::Paces, seed: u32, place: DVec3, heading: f32) -> Option<Entity> {
+        let model = self.looks.get(look, true)?;
+        Some(spawn(&mut self.commands, &self.moves, model, look, crowd::size(look, seed as u16), paces, seed, place, heading))
+    }
+
     pub fn act(&mut self, a: &mut Actor, dt: f32) {
         let Some(e) = a.body else {
             let Some(model) = self.looks.get(a.look, true) else { return };

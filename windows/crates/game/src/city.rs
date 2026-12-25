@@ -201,7 +201,8 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
 pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps by tile: place, turn, 1 for the tall ones with two arms, height of the street
     pub lamps: HashMap<usize, Vec<[f32; 5]>>, /// where grass grows, by tile: a bit for each of 600 x 600 squares
     lawns: HashMap<(i32, i32), Vec<u8>>, /// what stands in the way of whoever flies
-    pub air: shared::craft::Aloft, tiles: Vec<Site> }
+    pub air: shared::craft::Aloft, tiles: Vec<Site>, /// the hall of the bank
+    pub vault: shared::vault::Vault }
 /// A tile of the city: its name and its corner; `n` of it is its block among `Town::city`
 struct Site { name: String, at: Vec2 }
 impl Site {
@@ -211,9 +212,12 @@ impl Site {
 /// Side of a tile, metres
 const SIZE: f32 = 1500.0;
 impl Town {
-    pub fn new(city: shared::city::City) -> Town { Town { city, names: Vec::new(), metro: default(), lamps: default(), lawns: default(), air: default(), tiles: Vec::new() } }
+    pub fn new(city: shared::city::City) -> Town { Town { city, names: Vec::new(), metro: default(), lamps: default(), lawns: default(), air: default(), tiles: Vec::new(), vault: default() } }
     /// Streets, stairs, halls and trains, as somebody on foot feels them
-    pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
+    pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro, vault: &self.vault } }
+    /// Walls and floors for bullets and what is thrown: of the hall of the bank, or of the streets
+    pub fn wall(&self, x: f64, z: f64, r: f64, y: f64) -> Option<shared::physics::Hit> { use shared::physics::World as _; if self.vault.has(x, z, y) { self.vault.collide(x, z, r, y) } else { self.city.collide(x, z, r, y.min(2.45)) } }
+    pub fn level(&self, x: f64, z: f64, y: f64) -> f64 { use shared::physics::World as _; if self.vault.has(x, z, y) { shared::vault::DEEP } else { self.city.height_at(x, z, y) } }
     /// Call it before anybody is put down far away: streets and walls round there are ready when it comes back
     pub fn need(&mut self, x: f64, z: f64) {
         for i in 0..self.tiles.len() {

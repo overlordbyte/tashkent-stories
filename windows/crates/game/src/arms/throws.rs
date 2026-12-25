@@ -4,7 +4,6 @@ use super::kinds::{Thrown, arm};
 use super::trace::Hull;
 use crate::city::Town;
 use bevy::prelude::*;
-use shared::physics::World as _;
 
 const G: f32 = 9.81;
 const STEP: f32 = 1.0 / 60.0;
@@ -37,7 +36,7 @@ fn advance(p: &mut Vec3, v: &mut Vec3, town: &Town, cars: &[Hull]) -> f32 {
     v.y -= G * STEP;
     *p += *v * STEP;
     let mut hit = 0.0f32;
-    if p.y < 60.0 && let Some(w) = town.city.collide(p.x as f64, p.z as f64, 0.06, p.y.clamp(0.0, 2.45) as f64) {
+    if p.y < 60.0 && let Some(w) = town.wall(p.x as f64, p.z as f64, 0.06, if p.y < -100.0 { p.y } else { p.y.max(0.0) } as f64) {
         let n = Vec3::new(w.nx as f32, 0.0, w.nz as f32);
         let into = v.dot(n);
         (p.x, p.z) = (w.x as f32, w.z as f32);
@@ -57,7 +56,7 @@ fn advance(p: &mut Vec3, v: &mut Vec3, town: &Town, cars: &[Hull]) -> f32 {
             if into < 0.0 { hit = hit.max(-into); *v -= n * 1.35 * into; }
         }
     }
-    let g = town.city.height_at(p.x as f64, p.z as f64, p.y as f64 + 0.4) as f32 + 0.045;
+    let g = town.level(p.x as f64, p.z as f64, p.y as f64 + 0.4) as f32 + 0.045;
     if p.y < g {
         p.y = g;
         if v.y < 0.0 { hit = hit.max(-v.y); v.y = if v.y < -1.0 { -v.y * 0.36 } else { 0.0 }; let k = if v.y > 0.0 { 0.68 } else { 1.0 - 2.4 * STEP }; v.x *= k; v.z *= k; }

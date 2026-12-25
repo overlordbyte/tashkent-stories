@@ -13,4 +13,5 @@ pub mod physics;
 pub mod pursuit;
 pub mod style;
 pub mod traffic;
+pub mod vault;
 pub mod water;

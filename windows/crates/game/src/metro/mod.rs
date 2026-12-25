@@ -267,7 +267,7 @@ mod tests {
     fn every_stairway_leads_to_its_platform() {
         let m = all();
         let city = shared::city::City::new([-7460.0; 2], [7460.0; 2]);
-        let g = shared::metro::Ground { city: &city, metro: &m };
+        let g = shared::metro::Ground { city: &city, metro: &m, vault: &shared::vault::Vault::default() };
         println!("{} stations open", m.stations.iter().filter(|s| s.open).count());
         assert_eq!(m.stations.iter().filter(|s| s.open).count(), 31);
         for (i, s) in m.stations.iter().enumerate().filter(|s| s.1.open) {

@@ -109,6 +109,8 @@ impl Kept {
     /// Where the game begins, if the player wants it to begin at home
     pub fn start(&self) -> Option<[f64; 2]> { self.homes.last().filter(|_| self.begin).and_then(|n| home(*n)).map(|i| ALL[i].pad()) }
     /// So much time was played: the tills fill
+    /// Seconds played
+    pub fn clock(&self) -> f64 { self.clock }
     pub fn pass(&mut self, dt: f64) { self.clock += dt; for f in self.firms.iter_mut().filter(|f| (f.n as usize) < TRADES.len()) { let n = f.n as usize; f.till = (f.till.max(0.0) + income(n) * dt).min(full(n)); } }
     pub fn till(&self, n: usize) -> u64 { self.firms.iter().find(|f| f.n as usize == n).map_or(0, |f| f.till.clamp(0.0, full(n)) as u64) }
     /// Seconds until this shop opens again
