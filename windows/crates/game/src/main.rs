@@ -22,6 +22,7 @@ mod pak;
 mod people;
 mod phone;
 mod rain;
+mod places;
 mod plate;
 mod police;
 mod radio;
