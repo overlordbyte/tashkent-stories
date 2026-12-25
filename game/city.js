@@ -100,11 +100,13 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   // ---------- posts, trees and other thin things a car can knock over. collide() does not know them: the car decides.
   // kind: 0 stands fast, 1 thin tree, 2 traffic light, 3 street lamp, 4 sign, 5 rail, 6 bench or bin
   const down = new Map(), postId = (p) => Math.round(p.x * 10) + ',' + Math.round(p.z * 10);
-  function posts(x, z, r = 3) { const l = []; eachTile(x, z, (t) => { if (t.posts) for (const p of t.posts.get(x, z)) { const d = Math.hypot(p[0] - x, p[1] - z) - p[2]; if (d < r) { const o = { x: p[0], z: p[1], radius: p[2], height: p[3], kind: p[4], d }; if (!down.has(postId(o))) l.push(o); } } }); return l.sort((a, b) => a.d - b.d); }
+  function posts(x, z, r = 3) { const l = []; eachTile(x, z, (t) => { if (t.posts) for (const p of t.posts.get(x, z)) { const d = Math.hypot(p[0] - x, p[1] - z) - p[2]; if (d < r) { const o = { x: p[0], z: p[1], radius: p[2], height: p[3], kind: p[4], d }; if (!down.has(postId(o))) l.push(o); } }
+    for (const s of t.signs || []) { const d = Math.hypot(s[0] + t.X - x, s[1] + t.Z - z); if (d < r) { const o = { x: s[0] + t.X, z: s[1] + t.Z, radius: 0.04, height: 3.2, kind: 4, name: s[2], d }; if (!down.has(postId(o))) l.push(o); } } }); // the street names, see signs.js
+    return l.sort((a, b) => a.d - b.d); }
   /** Hides the drawn piece of a post; stand() brings it back. A tile that is built again stands whole. Returns the piece as meshes around its foot,
    *  for the one who lets it fall (car/posts.js), or null if it lies already. userData.own: the geometry belongs to the piece alone. */
   function fell(p) {
-    const id = postId(p); if (down.has(id)) return null; const undo = [], pieces = []; down.set(id, undo);
+    const id = postId(p); if (down.has(id)) return null; const undo = [], pieces = []; down.set(id, undo); if (p.name) return signs.fell(p);
     const one = (o, i, X, Z) => { const m = new THREE.InstancedMesh(o.geometry, o.material, 1), a = m.instanceMatrix.array; a.set(o.instanceMatrix.array.subarray(i, i + 16)); a[12] -= X; a[14] -= Z; pieces.push(m); };
     const cut = (g, was) => { // the triangles of a merged mesh that belong to the piece
       const to = new Map(was.map((v, i) => [v, i])), at = g.index.array, index = [], n = new THREE.BufferGeometry(); for (let i = 0; i < at.length; i += 3) if (to.has(at[i]) && to.has(at[i + 1]) && to.has(at[i + 2])) index.push(to.get(at[i]), to.get(at[i + 1]), to.get(at[i + 2]));
@@ -170,7 +172,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     while (queue.length && performance.now() - t0 < budget && (budget > 5 || sent < 1.2e6)) { const t = queue[0], s = t.dead ? null : t.gen.next(); if (!s || s.done) { t.gen = null; queue.shift(); } else sent += s.value || 0; }
     if (blockV !== version) { blockV = version; blocks = [...tiles.values()].flatMap((t) => (t.done ? t.trees : [])); }
     lampLight(x, z); const ex = camera ? camera.position.x : x, ez = camera ? camera.position.z : z; if (++beat % 6 === 0 || budget > 5) for (const t of tiles.values()) for (const c of t.cells) c.m.visible = (c.x - ex) ** 2 + (c.z - ez) ** 2 < c.far * c.far * eased;
-    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value); places.update(ex, ez);
+    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value, (x, z) => down.size && down.has(postId({ x, z }))); places.update(ex, ez);
     ground.position.set(x, 0, z); bed.position.set(x, -0.04, z); sky.position.set(x, 0, z);
     uni.time.value = performance.now() / 1000;
     if (camera) camera.getWorldDirection(dirV); else dirV.set(0, 0, 0); dirV.y = 0; if (dirV.lengthSq() > 1e-4) dirV.normalize();
