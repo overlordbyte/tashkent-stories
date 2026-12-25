@@ -1,6 +1,6 @@
 // A worker: other colours for shirt, trousers, shoes and hair, and a beard, painted into the pictures of a person. The same steps as windows/crates/game/src/people/attire.rs.
 // Which point of the picture is cloth and which is skin follows from the bones under it, from the pieces it is cut into, and from its colour. Nothing is drawn by hand for one of the models.
-// in: { type: 'body'|'head'|'opacity', key, w, h, pixels?, shape?: { index, uv, limbs, weights, y }, a: { shirt, trousers, shoes, hair: [r,g,b]|null, beard }, woman } -> { n, pixels }
+// in: { type: 'body'|'head'|'opacity', key, w, h, pixels?, shape?: { index, uv, limbs, weights, y }, a: { shirt, trousers, shoes, hair: [r,g,b]|null, beard }, woman, robe (one long piece from the neck to the knees) } -> { n, pixels }
 import { beard, chance } from './beard.js';
 const HAND = 0, FOOT = 1, THIGH = 2, CALF = 3, HIPS = 4, WAIST = 5, FOREARM = 6, ARM = 7, CHEST = 8;
 const LIGHT = new Float32Array(256); for (let i = 0; i < 256; i++) LIGHT[i] = (i / 255) ** 2.2;
@@ -27,7 +27,7 @@ function spread(s, w, h) {
 }
 
 /** What is cloth on this body, once for every model: 0 nothing, 1 shirt, 2 trousers, 3 shoes */
-function plan(C, s, w, h) {
+function plan(C, s, w, h, robe) {
   const on = spread(s, w, h), N = on.length, T = s.index.length / 3, tris = new Uint8Array(T);
   for (let n = 0; n < T; n++) { const sum = new Float32Array(9); for (let q = 0; q < 3; q++) for (let k = 0, i = s.index[n * 3 + q]; k < 4; k++) sum[s.limbs[i * 4 + k]] += s.weights[i * 4 + k]; let b = 0; for (let k = 1; k < 9; k++) if (sum[k] >= sum[b]) b = k; tris[n] = b; }
   const of = (k) => (on[k] ? tris[on[k] - 1] : -1), col = (k) => [C[k * 3], C[k * 3 + 1], C[k * 3 + 2]], all = (l, keep) => { const r = []; for (let k = 0; k < N; k += 3) if (on[k] && l.includes(tris[on[k] - 1]) && (!keep || keep(k))) r.push(k); return r; };
@@ -40,10 +40,10 @@ function plan(C, s, w, h) {
   const sums = new Float32Array(T * 4); for (let k = 0; k < N; k++) if (on[k]) { const n = (on[k] - 1) * 4; sums[n] += C[k * 3]; sums[n + 1] += C[k * 3 + 1]; sums[n + 2] += C[k * 3 + 2]; sums[n + 3]++; }
   const own = pieces(s), chests = new Map(); for (let n = 0; n < T; n++) { const id = own[s.index[n * 3]], e = chests.get(id) || [0, 0]; chests.set(id, e); const l = tris[n]; if (l === CHEST || l === ARM || l === FOREARM) e[0]++; else if (l === THIGH || l === CALF) e[1]++; }
   const R = mids.map(root), differ = dist(R[0], R[1]) > 0.12, part = new Uint8Array(T);
-  for (let n = 0; n < T; n++) { const q = Math.max(1, sums[n * 4 + 3]), c = root([sums[n * 4] / q, sums[n * 4 + 1] / q, sums[n * 4 + 2] / q]), far = (k) => dist(c, R[k]), [up, down] = chests.get(own[s.index[n * 3]]), l = tris[n]; part[n] = l === THIGH || l === CALF ? 1 : l === HIPS || l === WAIST ? +(up > 0 ? differ && far(1) < far(0) * 0.6 : far(1) < far(0) + 0.05) : l === FOOT ? ((down > 4 && far(1) < far(2) + 0.1) || (far(1) < far(2) * 0.6 && [0, 1, 2].every((i) => s.y[s.index[n * 3 + i]] > 0.07)) ? 1 : 2) : 0; }
+  for (let n = 0; n < T; n++) { const q = Math.max(1, sums[n * 4 + 3]), c = root([sums[n * 4] / q, sums[n * 4 + 1] / q, sums[n * 4 + 2] / q]), far = (k) => dist(c, R[k]), [up, down] = chests.get(own[s.index[n * 3]]), l = tris[n]; part[n] = robe && (l === THIGH || l === CALF || l === HIPS || l === WAIST) ? +(up < 5) : l === THIGH || l === CALF ? 1 : l === HIPS || l === WAIST ? +(up > 0 ? differ && far(1) < far(0) * 0.6 : far(1) < far(0) + 0.05) : l === FOOT ? ((down > 4 && far(1) < far(2) + 0.1) || (far(1) < far(2) * 0.6 && [0, 1, 2].every((i) => s.y[s.index[n * 3 + i]] > 0.07)) ? 1 : 2) : 0; }
   const what = new Uint8Array(N); for (let k = 0; k < N; k++) if (on[k] && !skin(k)) what[k] = part[on[k] - 1] + 1; return { what, mids };
 }
-function body(P, d, a) { const wish = [a.shirt, a.trousers, a.shoes].map(paint), o = [0, 0, 0]; d.plan ||= plan(d.C, d.shape, d.w, d.h); const { what, mids } = d.plan; for (let k = 0; k < what.length; k++) { const c = what[k] && wish[what[k] - 1]; if (!c) continue; shade(o, d.C, k, mids[what[k] - 1], c); for (let j = 0; j < 3; j++) P[k * 4 + j] = byte(o[j]); } }
+function body(P, d, a, robe) { const wish = [a.shirt, a.trousers, a.shoes].map(paint), o = [0, 0, 0]; d.plan ||= plan(d.C, d.shape, d.w, d.h, robe); const { what, mids } = d.plan; for (let k = 0; k < what.length; k++) { const c = what[k] && wish[what[k] - 1]; if (!c) continue; shade(o, d.C, k, mids[what[k] - 1], c); for (let j = 0; j < 3; j++) P[k * 4 + j] = byte(o[j]); } }
 
 // ---------- the head. (0.5, 0.35) of its picture is the middle of the face, for everybody
 function lashes(P, d, a) { if (!a.hair) return; const l = [], o = [0, 0, 0], c = paint(a.hair); for (let k = 0; k < d.w * d.h; k += 3) if (P[k * 4 + 3] > 128 && lum(d.C[k * 3], d.C[k * 3 + 1], d.C[k * 3 + 2]) > 0.0008) l.push(k); const mid = middle(d.C, l); for (let k = 0; k < d.w * d.h; k++) { shade(o, d.C, k, mid, c); for (let j = 0; j < 3; j++) P[k * 4 + j] = byte(o[j]); } }
@@ -71,5 +71,5 @@ function head(P, d, a, woman) {
 const seen = new Map(); // pictures as the models came, so that they are sent only once
 onmessage = ({ data: m }) => {
   let d = seen.get(m.key); if (m.pixels) { if (seen.size > 12) seen.delete(seen.keys().next().value); seen.set(m.key, (d = { w: m.w, h: m.h, P: m.pixels, C: linear(m.pixels), shape: m.shape })); }
-  if (!d) return postMessage({ n: m.n, lost: true }); const P = new Uint8ClampedArray(d.P); if (m.type === 'body') body(P, d, m.a); else if (m.type === 'head') head(P, d, m.a, m.woman); else lashes(P, d, m.a); postMessage({ n: m.n, pixels: P, w: d.w, h: d.h }, [P.buffer]);
+  if (!d) return postMessage({ n: m.n, lost: true }); const P = new Uint8ClampedArray(d.P); if (m.type === 'body') body(P, d, m.a, m.robe); else if (m.type === 'head') head(P, d, m.a, m.woman); else lashes(P, d, m.a); postMessage({ n: m.n, pixels: P, w: d.w, h: d.h }, [P.buffer]);
 };

@@ -86,7 +86,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
       words(`Salomatlik: ${Math.round(game.hero.health)} / 100`);
       MENU.forEach((d, i) => line(d.name, som(dish(i, p.n)), () => {
         if (eat) return; if (game.hero.health >= 99.5) { sound('no'); return note('Qornim toʻq, dedi qorningiz'); } const miss = write(null, dish(i, p.n), 'Ovqat'); if (miss) return poor(miss); if (i === 0) game.feats?.count('eaten', 1); sound('cash'); sound('bite'); eat = { t: 0, good: d.good }; draw(); note(d.line); }, { sub: i === p.n ? 'Shu yerning faxri, arzonroq' : d.about }));
-      line(`Yoʻlga somsa (${X().snacks} / ${BAGFUL})`, som(PACKED), () => { if (X().snacks >= BAGFUL) { sound('no'); return note('Xaltaga boshqa sigʻmaydi'); } const miss = write((x) => { x.snacks = Math.min(BAGFUL, x.snacks + 1); }, PACKED, 'Yoʻlga somsa'); if (miss) return poor(miss); sound('cash'); draw(); note(`Xaltada ${X().snacks} ta somsa. Har biri +${SNACK} salomatlik`); }, { sub: game.touch ? 'Yoʻlda yurak ostidagi tugma bilan yeyiladi' : 'Yoʻlda B tugmasi bilan yeyiladi' });
+      line(`Yoʻlga somsa (${X().snacks} / ${BAGFUL})`, som(PACKED), () => { if (X().snacks >= BAGFUL) { sound('no'); return note('Xaltaga boshqa sigʻmaydi'); } const miss = write((x) => { x.snacks = Math.min(BAGFUL, x.snacks + 1); }, PACKED, 'Yoʻlga somsa'); if (miss) return poor(miss); sound('cash'); draw(); note(`Xaltada ${X().snacks} ta somsa. Har biri +${SNACK} salomatlik`); }, { sub: game.touch ? 'Yoʻlda somsa tugmasi bilan yeyiladi' : 'Yoʻlda B tugmasi bilan yeyiladi' });
     },
     home(p) {
       words(ABOUT_HOUSE[p.n]); if (!owns(X(), p)) return button(`Sotib olish: ${som(HOUSES[p.n])}`, () => settle(p), 'main');
