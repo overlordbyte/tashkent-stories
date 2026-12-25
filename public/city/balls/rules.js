@@ -71,6 +71,8 @@ export function drop(b) {
   if (b.through >= 0 && p[1] > RIM.y - 0.45) { b.through += STEP; const k = 1 - 7 * STEP; b.v[0] *= k; b.v[2] *= k; b.v[1] *= 1 - 3 * STEP; const o = Math.hypot(p[0], p[2] - RIM.a), most = 0.1; if (o > most) { p[0] *= most / o; p[2] = RIM.a + (p[2] - RIM.a) * (most / o); } } // the net holds it for a moment
   const hit = ground(b, HBALL); if (hit > 1.2 && !what) what = 'ground'; if (b.state === 'fly' && (hit || b.t > 4)) b.state = 'out'; b.spin += 9 * STEP; return what;
 }
+/** The bar of a throw fills in so many seconds: quicker with every hit in a row, so the eye has to stay on it */
+export const fills = (run) => HFILL * (1 - 0.07 * Math.min(run, 6));
 /** Points for the hit number `run` in a row: from the third on they count double */
 export const points = (n, run) => FROM[n].pay * (run >= 3 ? 2 : 1);
 export const recordHoop = (level) => 14 + 6 * clamp(level, 0, 6);

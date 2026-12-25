@@ -282,7 +282,7 @@ impl Game {
         }
         self.shown = Some(to);
     }
-    fn bar(&self) -> f32 { self.held.map_or(0.0, |t| rules::power(t as f64, if self.kind() == Kind::Gate { rules::FILL } else { rules::HFILL }) as f32) }
+    fn bar(&self) -> f32 { self.held.map_or(0.0, |t| rules::power(t as f64, if self.kind() == Kind::Gate { rules::FILL } else { rules::fills(self.run) }) as f32) }
     fn paper(&self) -> Paper {
         let k = self.kind();
         let mut small = if self.record > 0 { format!("{}: {}", boy(k), unit(k, self.record)) } else { String::new() };
@@ -603,7 +603,7 @@ fn hoop(g: &mut Game, w: &mut Walk_, input: &Input, held: Option<DVec3>, dt: f32
     if g.phase == Ready && input.down && g.has && g.left > 0.0 && g.play.hold > 0.7 { g.go(Load); g.held = Some(0.0); }
     if g.phase == Load {
         if let Some(t) = &mut g.held { *t += dt; }
-        if input.up && let Some(t) = g.held.take() { if t < 0.09 { g.go(Ready); } else { g.power = if g.power < 0.0 { -g.power } else { rules::power(t as f64, rules::HFILL) }; g.go(Throw); g.play.throws = Some(0.0); } }
+        if input.up && let Some(t) = g.held.take() { if t < 0.09 { g.go(Ready); } else { g.power = if g.power < 0.0 { -g.power } else { rules::power(t as f64, rules::fills(g.run)) }; g.go(Throw); g.play.throws = Some(0.0); } }
     }
     g.play.load += (if g.phase == Load { 1.0 } else { 0.0 } - g.play.load) * (1.0 - (-dt * 9.0).exp());
     g.play.hold = (g.play.hold + if g.has || g.play.throws.is_some() || g.catch.is_some() { dt * 4.0 } else { -dt * 3.0 }).clamp(0.0, 1.0);

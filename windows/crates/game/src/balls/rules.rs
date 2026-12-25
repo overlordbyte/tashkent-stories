@@ -172,6 +172,8 @@ pub const BOARD_HIGH: f64 = 3.72;
 pub const HBALL: f64 = 0.12;
 const HAND_HIGH: f64 = 2.15;
 pub const HFILL: f64 = 1.5;
+/// The bar of a throw fills in so many seconds: quicker with every hit in a row, so the eye has to stay on it
+pub fn fills(run: u32) -> f64 { HFILL * (1.0 - 0.07 * run.min(6) as f64) }
 pub const MINUTE: f64 = 60.0;
 /// Where one throws from: [side, ahead], how steep, points
 pub struct From { pub name: &'static str, pub at: [f64; 2], tilt: f64, pub pay: u32 }
