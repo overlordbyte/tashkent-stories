@@ -96,7 +96,7 @@ class Plates {
 
 /** `reach`: how many tiles from the middle; `fine`: how many of them with balconies and pipes. `share` of `shares`: which of the tiles this page draws; the first one also sends what all tiles need */
 window.pack = async ({ reach, fine, share, shares }) => {
-  const send = (name, bytes) => (share && !/^(tile|land|dress|names)\//.test(name) ? null : post(name, bytes));
+  const send = (name, bytes) => (share && !/^(tile|land|dress|names|wet)\//.test(name) ? null : post(name, bytes));
   const q = { ...QUALITY.high, fac: 1024, tex: 512, radius: 2000 }, meta = await json('meta.json'), models = await json('models.json');
   const canvas = (n, draw) => { const c = document.createElement('canvas'); c.width = c.height = n; draw(c.getContext('2d', { willReadFrequently: true }), n); return c; };
   const noise = await new THREE.TextureLoader().loadAsync(base + 'tex/noise.jpg');
@@ -158,6 +158,16 @@ window.pack = async ({ reach, fine, share, shares }) => {
       put(part(house.geometry, 'tea', 260, at)); put(part(name.geometry, 'plate', 260, at.clone().multiply(new THREE.Matrix4().makeTranslation(...name.position.toArray()))));
       for (const [x, z, a, b, h] of [[0, 0, SORI.half, SORI.half, SORI.top], [0, 0, ...SORI.table], ...milliy.solids]) { const p = [to(x - a, z - b), to(x + a, z - b), to(x + a, z + b), to(x - a, z + b)]; p.forEach((e, n) => walls.push(...e, ...p[(n + 1) % 4], h, 0)); }
     }
+    // points under water, a metre apart, as rows: z, first x, last x (shared/src/water.rs). A street at ground level covers it
+    { const rows = new Map(), flat = []; for (let n = 0; n < r.roads.rec.length; n += 10) { const w = r.roads.rec.subarray(n, n + 10); if (w[2] < 0.3 || w[5] < 0.3) flat.push(w); }
+      for (const o of by('water')) for (const { index } of o.parts) for (let n = 0; n < index.length; n += 3) {
+        const [a, b, c] = [0, 1, 2].map((e) => [o.position[index[n + e] * 3] + X, o.position[index[n + e] * 3 + 2] + Z]), xs = [a[0], b[0], c[0]], zs = [a[1], b[1], c[1]], side = (p, q, x, z) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        for (let z = Math.floor(Math.min(...zs)); z <= Math.ceil(Math.max(...zs)); z++) for (let x = Math.floor(Math.min(...xs)); x <= Math.ceil(Math.max(...xs)); x++) { const s = [side(a, b, x, z), side(b, c, x, z), side(c, a, x, z)]; if (s.every((v) => v >= 0) || s.every((v) => v <= 0)) { let l = rows.get(z); if (!l) rows.set(z, (l = new Set())); l.add(x); } }
+      }
+      for (const w of flat) { const dx = w[3] - w[0], dz = w[4] - w[1], far = w[6] / 2 + (w[7] >= 3 && w[7] < 6 ? 2.8 : 0.4); // paving goes with proper streets
+        for (let z = Math.floor(Math.min(w[1], w[4]) - far); z <= Math.max(w[1], w[4]) + far; z++) { const l = rows.get(z); if (l) for (const x of l) { if (x < Math.min(w[0], w[3]) - far || x > Math.max(w[0], w[3]) + far) continue; const u = Math.min(1, Math.max(0, ((x - w[0]) * dx + (z - w[1]) * dz) / (dx * dx + dz * dz || 1e-6))); if (w[2] + (w[5] - w[2]) * u < 0.3 && Math.hypot(x - w[0] - dx * u, z - w[1] - dz * u) < far) l.delete(x); } } }
+      const wet = []; for (const [z, l] of rows) { let at = null, was; for (const x of [...l].sort((p, q) => p - q)) { if (at === null) at = x; else if (x !== was + 1) { wet.push(z, at, was); at = x; } was = x; } if (at !== null) wet.push(z, at, was); }
+      if (wet.length) await send(`wet/${k}`, box({}, [new Float32Array(wet)])); }
     const lawn = new Uint8Array(r.green.length / 8); r.green.forEach((v, n) => { if (v) lawn[n >> 3] |= 1 << (n & 7); }); // where tufts of grass grow: 600 x 600 squares
     const dress = [], sent = []; if (Math.max(Math.abs(i + 0.5), Math.abs(j + 0.5)) < fine) for (const cell of Object.values(r.near)) { const [w, shop] = make.dress(cell); if (!w && !shop) continue; const both = [w, shop].map((o) => (o ? [...split(o, 2)][0].arrays : [])), b = (w || shop).parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({ walls: !!w, sign: !!shop }, both.flat()))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
     await Promise.all(sent);

@@ -7,7 +7,7 @@ Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa f
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M sxemani istalgan joyda koʻrish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M shahar xaritasi, undan Tab metro sxemasi. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. T telefon, V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -120,6 +120,19 @@ Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bil
 - Tarmoqda har kim oʻz missiyasini oʻynaydi, missiya odamlari va mashinalari faqat uning oʻzida koʻrinadi.
 - Sinash: `--mission issiq-non` shu missiyadan boshlaydi, `--play` missiyalarni oʻzi oʻynaydi va jurnalga yozib boradi: `cargo run -- --alone --window 640x360 --quality 0 --mission ogrini-quv --play`. Nomlar: issiq-non, nahorgi-osh, poyezdga-ulgur, toy-torti, tungi-poyga, ogrini-quv, yashirin-kuzatuv.
 
+## Katta xarita
+
+M (yoki pauzadagi “Xarita” qatori) toʻliq ekran xaritani ochadi: koʻcha, bogʻ, suv, bino, metro, mashhur joylar, garajlar, topshiriq beruvchilar, doʻstlar, oʻz mashinangiz, soat va ob-havo. Sichqoncha bilan yoki W A S D bilan suriladi, gʻildirak kursor turgan joyga yaqinlashtiradi, chap tugma (yoki Enter) nuqta qoʻyadi va oladi, boʻsh joy oʻyinchiga qaytaradi, Tab metro sxemasiga oʻtadi. Yakka oʻyinda xarita ochiqligida vaqt toʻxtaydi, tarmoqda toʻxtamaydi. Garajda, suhbatda va oʻlganda ochilmaydi.
+
+- Kod `crates/game/src/atlas/` ichida: `data.rs` faylni ochadi, `sheet.rs` va `atlas.wesl` chizadi (koʻchalar har kattalikda aniq, chunki rasm emas, chiziq), `names.rs` nomlarga boʻsh joy topadi, `page.rs` yozuv va belgilar, `icons.rs` belgilar, `mod.rs` tugmalar, yoʻl va nuqta.
+- Nuqta `way::Way.mark` da turadi, kichik xarita va yoʻl koʻrsatkich oʻsha yerdan oladi. Shaharda u baland pushti nur, 15 m qolganda oʻzi oʻchadi. `Way.job` xaritada yashil yoʻl bilan koʻrinadi. Nuqta saqlanmaydi.
+- **Belgi qoʻshish:** istalgan entityga `atlas::Pin` qoʻying, entity yoʻqolsa belgi ham yoʻqoladi. `at: None` boʻlsa belgi entityning `Transform`i bilan yuradi:
+  `commands.spawn(Pin { name: "Non doʻkoni".into(), icon: Icon::Food, colour: Icon::Food.colour(), at: Some(Vec2::new(x, z)) })`
+  Yangi tur kerak boʻlsa `icons.rs` dagi `Icon`, `ALL` va `draw` ga qoʻshing, izohlar roʻyxatiga oʻzi tushadi. `blip: true` boʻlgan `marks::Mark` ham oʻzi koʻrinadi. Xaritani koddan ochish: `Atlas.wish = true`.
+- Ekranni yopadigan boshqa sahifa `ui::Cover` ni `tuning::Doors` dan keyin yozsin, aks holda garaj uni oʻchirib qoʻyadi.
+- `atlas/city.bin` ni `node windows/tools/atlas.mjs` yozadi (`three` kerak). Shahar kattalashsa, uni qayta ishga tushiring. Videoxotirada 8 MB atrofida joy oladi.
+- Sinash: `--map X,Z,KATTALIK` xarita ochiq holda boshlaydi (0.14 butun shahar, 6 eng yaqin), `--mark X,Z` nuqta bilan.
+
 ## Garaj
 
 Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida, narx va qoidalar saytdagi `public/city/garage/` bilan bir xil. `places.rs` garajlar joyi, `hall.rs` koʻchadagi bino va ichkari zal, `screen.rs` ekran va xaridlar, `keep.rs` oʻyinchining mashinalari (`missiyalar.json` ichidagi `garage` qismi, pul ham oʻsha faylda), `dress.rs` va `coat.wesl` boʻyoq, disk, oyna va spoyler koʻrinishi, `mod.rs` kirish, chiqish va kamera. Tyuningning tarmoqdan oʻtadigan qisqa yozuvi `shared/src/style.rs` da.
@@ -141,6 +154,46 @@ Qoidalari brauzerdagidek (`public/city/police/`). Har bir oʻyin oʻz oʻyinchis
 - `shared/pursuit.rs`: quvib haydash va iz; `shared/nav.rs`: koʻchalar boʻylab yoʻl; `Car::puncture`: teshilgan balon.
 - Forma, planshet va mashina bezagi brauzer kodidan `tools/pack-police.mjs` bilan olinadi. Politsiya mashinasi `cars.json` da `ppx`, xodim `looks::OFFICER`; tasodifiy odam tanlashda faqat `looks::FOLK` ishlatiladi.
 - Tarmoq: `CarState` da ikki bit (chiroqlar, sirena ovozi), `PersonState.note` (oʻyinchida yulduzlar, xodimda jarima qancha yozilgani). Eski versiya bilan mos emas: `MAGIC` oshirilishi kerak.
+
+## Telefon
+
+`T` ochadi va yopadi (tepa strelka band, u yurgizadi), geympadda koʻchada krestovinaning tepasi. Hammasi `crates/game/src/phone/` ichida: `mod.rs` tugmalar, sahifalar, qoʻldagi telefon va boshqa qismlar uchun API, `screen.rs` koʻrinishi, `apps.rs` taksi, xabarlar, bank va vaqt, `jobs.rs` ish (taksi haydovchisi va kuryer), `camera.rs` kamera va suratlar, `words.rs` hamma gaplar. Kuryerning oshxonalari, mijozlari va haqi saytdagi `public/city/courier/job.js` dan.
+
+- **Yangi ilova:** `phone.add(App { .. })`, keyin oʻz tizimingizni `phone::Apps` toʻplamiga qoʻying. `phone.asks("id")` boʻlsa sahifani toʻldiring (`phone.page(Page { title, note, rows })`), `phone.picked("id")` tanlangan qatorni beradi. `Row::new("..").more()` ichki sahifaga oʻtkazadi, qayerdaligi `phone.path()` da. Toʻliq misol `mod.rs` boshida.
+- **Xabar:** `phone.letter("Kim", "Matn")`. Bannerda chiqadi va saqlanadi. Oʻzi keladigan xabarlar `words.rs` dagi `LETTERS` da: nomi, qachon kelishi, kimdan, matni.
+- **Bank:** puldagi har qanday oʻzgarishni oʻzi yozadi. Nomi ham chiqsin desangiz, toʻlovdan keyin darrov `save.phone.book("Uy ijarasi", -50_000)`.
+- **Taqiq:** `phone.barred = Some("sababi")` turganda taksi kelmaydi va vaqtni oʻtkazib boʻlmaydi (masalan, militsiya quvayotganda). Kim qoʻysa, oʻzi olib tashlaydi.
+- Ish paytida yoʻlni `way::Way.job` koʻrsatadi. Missiya boshlansa yoki oʻyinchi halok boʻlsa, ish oʻzi tugaydi. Yoʻlovchi va mijozlar faqat oʻyinchining oʻzida koʻrinadi, tarmoqqa hech narsa qoʻshilmagan. Haqi 25 000 dan 120 000 soʻmgacha (`fare` va `delivery`).
+- Suratlar oʻyinchining rasmlar papkasida, `Tashkent Stories` ichida, PNG. Oʻlchami shahar chizilayotgan oʻlchamda (sozlamadagi tiniqlikka bogʻliq). Saqlash boshqa oqimda.
+- Hammasi `missiyalar.json` dagi `phone` qismida saqlanadi. U buzilsa, pul va garajga zarar yetmaydi.
+- Sinash: `--job taxi` yoki `--job courier` ishni oʻzi bajaradi, yarim yoʻlda nima boʻlishini vergul bilan ayting, har buyurtmaga bittadan: `taxi,cancel,leave,end` yoki `courier,die`. `courier,foot` piyoda. `--phone "3:t 5:down 6:enter 8:look,1.5,0.1"` tugmalarni oʻzi bosadi (soniya va tugma: t, e, x, f, q, strelkalar, enter, back, esc, click, second, wheel,1, at,X,Z, look, die, note).
+
+## Doʻkonlar, uylar va biznes
+
+Shaharda 23 ta joy bor: 4 kiyim doʻkoni, 3 sartaroshxona, 5 oshxona, 6 uy, 5 biznes. Hammasi bir xil ishlaydi: eshik oldida halqa, `E`, chetda narxlar paneli, kamera qahramonga old tomondan qaraydi. Strelkalar kiydirib koʻradi, `Enter` sotib oladi, `Esc` orqaga. Xaltadagi somsa `G` bilan yoki telefondagi «Xalta»dan yeyiladi. Missiya va ish vaqtida yoki yulduz boʻlsa, eshik yopiq.
+
+- `places/spots.rs`: joylar va ularning boʻsh yerda turishini tekshiradigan test (`find_spots` yangisini qidiradi). `front.rs`: peshtaxtalar (har biri ikkita mesh, bitta rasm `assets/places.webp`, uni `tools/places.py` chizadi). `keep.rs`: narxlar va saqlanadigan narsalar. `screen.rs`: panel. `dress.rs`: kiyimni fonda tayyorlab kiydiradi. `mod.rs`: eshik, sotuvchilar, ovqatlanish, uyqu, talonchilik, telefon ilovalari.
+- `people/attire.rs`: istalgan qahramonning koʻylagi, shimi, poyabzali va sochini boʻyaydi, soqol, bosh kiyim, koʻzoynak va sumka yasaydi. Bosh kiyimi modelning oʻziga yopishgan 8 kishiga bosh kiyim va soch rangi, ayollarga soqol taklif qilinmaydi.
+- Saqlash: `Save.shops` (bitta maydon). Boshqa qismlar uchun: `save.shops.owns(i)`, `homes`, `wear`, `snacks`, `start()` (oʻyin uydan boshlansa, joyi).
+- Biznes narxini 2 soat oʻyinda qoplaydi, kassa bir shahar kunida (43 daqiqa) toʻladi. Uyqu daromad bermaydi.
+- Talonchilik: kiyim yoki ovqat sotuvchisiga qurol 3 soniya qaratilsa, 40 000 dan 150 000 soʻmgacha beradi, 2 yoki 3 yulduz, doʻkon 15 daqiqa yopiq. Sotuvchiga oʻq tegmaydi (`body.spared`), qoʻlini koʻtaradi (`body.yields`).
+- Lokal tarmoqda har kim oʻzi uchun savdo qiladi; kiyim boshqalarga koʻrinmaydi, chunki xabarda boʻsh maydon yoʻq.
+- Sinash: `--place 0..22` (ichida), `--place 0,buy` (oʻzi sotib oladi), `--place 7,rob` (oʻzi talaydi), `--place 0,stand` (eshik oldida). Bunda pul koʻp va hech narsa saqlanmaydi.
+
+## Shahar ovozlari
+
+`street.rs` shahar ovozini kod bilan yasaydi, fayl yoʻq: soatga qarab mashinalar guvillashi, kunduzi qushlar, kechasi daraxtlar yonida chigirtka, balandda shamol, yomgʻir (koʻchada, tom ostida va mashinada har xil), chaqmoqdan keyin momaqaldiroq (uzoqrogʻi kechroq va boʻgʻiqroq). Yaqin daraxtdagi qushlar `foley.rs` da. Quloqsiz tekshirish: `RADIO_WAV=/tmp cargo test -p toshkent -- --nocapture street::` balandliklar jadvalini chiqaradi va ovozlarni WAV qilib yozadi.
+
+## Suv, qayiq va vertolyot
+
+- **Suv qayerda**: xaritaning suv maydonlaridan yuklash paytida 1 metrli to‘r yig‘iladi (`shared/src/water.rs`): qirg‘oqqacha masofa, chuqurlik (qirg‘oqdan pastlab 2,7 m gacha), eng yaqin quruqlik tomoni. So‘rash: `town.city.water.depth(x, z)`, `town.city.water_at(x, z, y)`. 6x6 km ichida 333 ming m² suv bor, 252 ming m² da suzsa bo‘ladi. Eng kattasi: shimoldagi Anhor (taxminan 1,1 km, eni 37 m) va g‘arbdagi ko‘l (15 ming m²). Yer sathidagi ko‘chalar ostida suv yo‘q deb olinadi.
+- **Suv sirti**: `game/src/water.rs`, `water.wesl`: to‘lqin, osmon va chiroqlar aksi, yomg‘ir tomchilari, 16 tagacha halqa. Suvga biror narsa tushsa `Splashes` ga `(joy, kuch 0..1)` qo‘shing: halqa, tomchi va ovoz o‘zi chiqadi.
+- **Suzish**: `people/swim.rs` (`Mode::Swim`). Shift tezroq, nafas 13 soniyaga yetadi; sho‘ng‘ish yo‘q. Suvda qurol yashirinadi. Ko‘chadagi odamlar suvga kirmaydi. Mashina 9 soniyacha suzib turadi, keyin cho‘kadi, F bilan chiqiladi.
+- **Qayiq va vertolyot**: `shared/src/craft.rs` (harakat), `game/src/craft/`: `mod.rs` (o‘tirish, boshqaruv, kamera, tarmoq), `model.rs`, `places.rs`, `sound.rs`. Uchta maydoncha va ikkita ko‘prikcha katta xaritada ko‘rinadi, bepul. Singan vertolyot 50 soniyadan keyin joyiga qaytadi. Yangi joy: `places.rs` ga qator qo‘shing, `there_is_room` sinovi joy bo‘shligini tekshiradi.
+- **Parashyut**: havoda F sakrash, bo‘sh joy ochish (`Mode::Glide`).
+- **Uylar tepasi**: `city.roof_at(x, z)` tom balandligi, `city.wall_at` istalgan balandlikdagi devor. Mashhur binolarning gumbazi va minorasi rasmining uchburchaklaridan olinadi (`Dome`). `height_at` tomni faqat undan 6 metrgacha tepada turganga aytadi.
+- **Tarmoq**: xabarlar o‘zgarmagan. Vertolyot va qayiq `VehicleState` bo‘lib boradi: `model` 200 va 201, `number` 60000 dan; `rpm` parrak, `steer` butunlik, `horn` ichida odam bor, `braking` singan.
+- **Sinab ko‘rish**: `--swim`; `--heli auto`, `land`, `jump`, `crash`; `--boat boat`; o‘z rejangiz: `--heli "0/4:1,0,0,0 12:0,0,1,0 20:use 23:jump"` (nechanchisi / soniya: yuqori, burilish, oldinga, yonga; `view` kamerani almashtiradi).
 
 ## Tez yordam
 Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki ogʻir yaralangan odamga 103 mashinasi keladi. Oʻyinchining oʻzini olib ketmaydi, u xontaxtada qaytadi. Bolalar yaralanmaydi.

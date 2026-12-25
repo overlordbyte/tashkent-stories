@@ -2,6 +2,7 @@
 //! Whoever wants a person to do something fills in `Person::want`, or calls `enter`, `leave`, `hurt` or `knock` of its `body`, before `Move`;
 //! what came of it is told afterwards by `Happened`.
 
+pub mod attire;
 pub mod body;
 pub mod crowd;
 pub mod doors;
@@ -106,6 +107,9 @@ pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8
     commands.entity(person).insert(Person { body, want: default(), look, remote: false, joints, _model: model, late: 0.0 });
     person
 }
+
+/// The same person in other clothes. What was worn until now is given back: it stays for a moment, until the new things are on the graphics card
+pub fn redress(commands: &mut Commands, e: Entity, p: &mut Person, model: Arc<Model>) { looks::wear(commands, e, &model, &p.joints); p._model = model; }
 
 /// Everybody moves; far away or behind the camera less often, but by the same rules
 fn step(time: Res<Time>, town: Res<Town>, eye: Res<Eye>, camera: Query<&Transform, (With<Camera3d>, Without<Person>)>, rides: Query<(Entity, &Ride)>, mut people: Query<(Entity, &mut Person)>, mut told: MessageWriter<Happened>, mut frame: Local<u32>) {

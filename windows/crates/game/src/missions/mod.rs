@@ -2,7 +2,7 @@
 //! They are each player's own, over the network too: the others see the player's car, not the people of the mission.
 //! `play` decides what happens and writes it into `Show`; `hud.rs` puts that on the screen, `marks.rs` into the city, `minimap.rs` on the small map.
 
-mod actors;
+pub mod actors;
 pub mod chime;
 pub mod hud;
 pub mod marks;
@@ -34,7 +34,7 @@ pub struct Trial { pub id: Option<String>, pub play: bool }
 pub struct MissionsPlugin;
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(minimap::MapPlugin).init_resource::<crate::speaker::Speaker>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().insert_resource(Save::read(crate::ui::folder()))
+        app.add_plugins(minimap::MapPlugin).init_resource::<crate::speaker::Speaker>().init_resource::<Show>().init_resource::<Chimes>().init_resource::<Trial>().init_resource::<crate::way::Way>().insert_resource(Save::read(crate::ui::folder()))
             .add_systems(Startup, marks::setup)
             .add_systems(Update, begin.run_if(resource_added::<Town>))
             .add_systems(Update, play.run_if(resource_exists::<Missions>).after(People::Think).before(People::Move).before(crate::arms::Control))
@@ -94,16 +94,17 @@ const LOST: &str = "Mashina yo‘qolib qoldi.";
 
 #[derive(Resource, Default)]
 pub struct Missions {
-    story: Arc<Story>, nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
-    goal: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, /// for how long the key for giving up is held
+    story: Arc<Story>, pub nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
+    goal: Option<[f64; 2]>, /// a place asked for from outside, see way.rs
+    wish: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, /// for how long the key for giving up is held
     quit: Option<f32>, trial: Tester,
 }
 impl Default for Story { fn default() -> Self { Story { places: default(), missions: Vec::new() } } }
 
-fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
+pub fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 pub fn metres(d: f64) -> String { if d > 950.0 { format!("{:.1} km", d / 1000.0).replace('.', ",") } else { format!("{:.0} m", ((d / 10.0).round() * 10.0).max(10.0)) } }
 
-fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, mode: Res<State<Mode>>, mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
+pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way, phone): (Res<State<Mode>>, Res<crate::way::Way>, Res<crate::phone::Phone>), mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
     let m = &mut *m;
     let Some((hero, drives, own, hold)) = s.me.as_ref().map(|me| (me.hero, me.drives, me.own, me.hold)) else { if m.open { m.close(&mut s, &mut show); } return };
     if *mode.get() != Mode::Playing { return; }
@@ -122,12 +123,12 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     m.speak(&mut s, &save, now, &mut show);
     // an arrest ends the mission; the panel waits until they have let go
     if police.holds() { m.lose(&mut s, &mut save, now, &mut show, "Politsiya sizni ushladi"); } else { m.after(&mut s, &save, now, &mut show); }
-    m.waiting(&mut s, now, &mut show);
+    m.waiting(&mut s, now, &mut show, way.job.is_some());
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);
-    m.guide(&s.town, now, &mut show);
+    m.guide(&s.town, now, &way, &mut show);
     if trial.play { m.test(&mut s, now, &show); }
-    let still = s.cover.0 || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
+    let still = s.cover.0 || phone.still || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
     if hold != still && let Some(me) = &mut s.me { me.hold = still; }
 }
 
@@ -141,6 +142,13 @@ fn street(town: &Town, p: shared::nav::Place) -> Option<&str> {
 impl Missions {
     /// Somebody talks, or a mission is on
     pub fn busy(&self) -> bool { self.talk.is_some() || self.retry.is_some() || self.run.is_some() || self.big.is_some() }
+    // for the big map
+    pub fn on(&self) -> bool { self.run.is_some() }
+    pub fn nav(&self) -> &Arc<Nav> { &self.nav }
+    /// Where the mission goes now, or its next giver
+    pub fn goal(&self) -> Option<[f64; 2]> { self.goal }
+    /// Who waits with a task, and where
+    pub fn waiting_at(&self) -> impl Iterator<Item = (&Mission, DVec3)> { self.posts.iter().filter(|_| self.run.is_none()).map(|p| (&*p.mission, p.at())) }
     // ---------- words
 
     fn say(&mut self, s: &mut Stage, show: &mut Show, l: &Said, t: f32) { show.sub = Some((l.0.clone(), l.1.clone())); self.sub = t; s.tune(Tune::Line); }
@@ -262,7 +270,7 @@ impl Missions {
         self.lead(Some(to));
     }
 
-    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show) {
+    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show, job: bool) {
         let free = self.run.is_none() && self.big.is_none() && self.woke.is_none() && self.retry.is_none() && self.talk.is_none();
         let (mut to, mut by_car) = (None, false);
         for p in &mut self.posts {
@@ -287,7 +295,7 @@ impl Missions {
         self.bark = to.is_some() && free;
         let text = to.filter(|_| free).map_or(String::new(), |g| format!("{g} bilan gaplashish"));
         if show.act != text { show.act = text; }
-        if by_car && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
+        if by_car && !job && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
         if free && self.goal.is_some() && let Some(p) = self.posts.iter().find(|p| Some(&p.mission.id) == self.next.as_ref()) && flat(p.at(), now.at) < 14.0 { self.lead(None); }
     }
 
@@ -308,10 +316,12 @@ impl Missions {
 
     fn lead(&mut self, to: Option<[f64; 2]>) { (self.goal, self.way, self.along, self.wait) = (to, None, None, 0.0); }
 
-    fn guide(&mut self, town: &Town, now: Now, show: &mut Show) {
+    fn guide(&mut self, town: &Town, now: Now, way: &crate::way::Way, show: &mut Show) {
         show.guide = None;
         show.route.clear();
-        let Some(goal) = self.goal else { return };
+        let wish = way.wish().filter(|_| self.run.is_none());
+        if wish != self.wish { (self.wish, self.way, self.along, self.wait) = (wish, None, None, 0.0); }
+        let Some(goal) = wish.or(self.goal) else { return };
         self.wait -= now.dt;
         let (at, heading) = match now.car.filter(|_| now.seated) { Some(c) => (c.at, Some(c.heading)), None => (now.at, None) };
         if (self.way.is_none() || self.off > 1.6) && self.wait <= 0.0 { (self.wait, self.off) = (1.5, 0.0); self.way = self.nav.route([at.x, at.z], heading, goal, 2); }
@@ -364,6 +374,7 @@ impl Missions {
         let first = !save.done.contains_key(&m.id);
         let pay = m.pay[!first as usize];
         save.earn(&m.id, pay, Some((t * 10.0).round() / 10.0));
+        save.phone.book(&m.title, pay as i64);
         info!("mission {} done in {t:.1} s, {pay} paid, {} in all", m.id, save.money);
         (show.money, show.plus) = (save.money, Some((pay, 5.0)));
         s.tune(Tune::Win);

@@ -1,5 +1,6 @@
 //! Menus, settings and what is written over the picture while driving.
 
+use crate::atlas::Atlas;
 use crate::garage::Garage;
 use crate::car::{KINDS, Mine, Numbers, Paused, Ride};
 use crate::city::{Loading, Town};
@@ -120,7 +121,7 @@ enum Page { Main, Cars, Settings, Missions, Report, Update, Controls, Credits }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Swear, Bench, Update, Fetch, Stop, Controls, Credits }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Map, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Swear, Bench, Update, Fetch, Stop, Controls, Credits }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool,
@@ -378,13 +379,14 @@ struct Game<'w, 's> {
     store: ResMut<'w, Assets<Solid>>,
     chase: ResMut<'w, Chase>,
     at: Res<'w, At>,
+    atlas: ResMut<'w, Atlas>,
 }
 
 impl Game<'_, '_> {
     fn enter(&mut self, n: usize) {
         // every player gets a street corner of their own around the square
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
-        let [x, z] = self.at.0.unwrap_or([a.sin() * r, a.cos() * r]);
+        let [x, z] = self.at.0.or_else(|| self.save.shops.start()).unwrap_or([a.sin() * r, a.cos() * r]);
         self.town.need(x, z);
         self.clear();
         let look = self.settings.look.min(*FOLK as u8 - 1);
@@ -466,6 +468,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Stop => newer.cancel(),
             Act::Back => { g.menu.go(Page::Main); bench.report = None; }
             Act::Resume => g.menu.wake = true,
+            Act::Map => { g.menu.wake = true; g.atlas.wish = true; }
             Act::Leave => g.leave(""),
             Act::Quit => { g.settings.save(); exit.write(AppExit::Success); }
             Act::Quality => { let q = Level::ALL[turn(g.settings.quality as usize, 4)]; g.settings.quality = q; g.quality.0 = q; g.settings.save(); }
@@ -683,6 +686,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                         small(p, &format!("Do‘stlaringiz o‘yinni ro‘yxatda ko‘radi yoki shu manzilni yozadi: {}", if list.is_empty() { "tarmoq topilmadi".into() } else { list.join(", ") }));
                     }
                     button(p, Act::Resume, "Davom etish", None, true);
+                    button(p, Act::Map, "Xarita", Some("M".into()), false);
                     button(p, Act::Cars, "Mashinalarim", Some(car.clone()), false);
                     button(p, Act::Missions, "Missiyalar", Some(som(missions.money)), false);
                     button(p, Act::Settings, "Sozlamalar", None, false);
@@ -730,12 +734,14 @@ type Group = (&'static str, &'static [(&'static str, &'static str, &'static str)
 const KEYS: [&[Group]; 2] = [&[
     ("Piyoda", &[("W A S D, strelkalar", "Chap stik", "yurish"), ("Sichqoncha", "O‘ng stik", "atrofga qarash"), ("Shift", "L3 yoki RT", "tez yugurish"), ("Alt yoki CapsLock", "", "sekin yurish"), ("Bo‘sh joy", "A", "sakrash"), ("F", "Y", "mashinaga o‘tirish"), ("R", "D-pad past", "mashinani chaqirish (qurol yashirilgan bo‘lsa)")]),
     ("Qurol", &[("1 – 6 yoki g‘ildirak", "LB va RB", "tanlash"), ("Q", "", "olish va yashirish"), ("O‘ng tugma", "LT", "nishonga olish"), ("Chap tugma", "RT", "otish, urish, uloqtirish"), ("R", "X", "o‘qlash"), ("E", "X", "qurolsiz: musht")]),
-    ("Metro", &[("M", "", "metro sxemasi"), ("E", "D-pad o‘ng", "bekat tanlab tez borish"), ("F", "Y", "vagonda o‘tirish va turish")]),
+    ("Metro", &[("M, keyin Tab", "", "metro sxemasi"), ("E", "D-pad o‘ng", "bekat tanlab tez borish"), ("F", "Y", "vagonda o‘tirish va turish")]),
+    ("Vertolyot va qayiq", &[("W va S", "RT va LT", "yuqori va past, qayiqda gaz"), ("A va D", "LB va RB", "burilish"), ("Strelkalar yoki 8 2 4 6", "Chap stik", "oldinga va yonga"), ("Chap tugmani bosib", "", "sichqoncha bilan boshqarish"), ("F", "Y", "o‘tirish, chiqish, havoda sakrash"), ("Bo‘sh joy", "A", "parashyutni ochish")]),
 ], &[
     ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
+    ("Do‘kon, uy, biznes", &[("E", "D-pad o‘ng", "eshigi oldida: kirish"), ("G", "", "xaltadagi somsani yeyish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
-    ("Umumiy", &[("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
+    ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
 ]];
 
 /// The mouse takes the choice along when it moves
@@ -857,7 +863,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut 
 }
 
 /// Names over the heads of the others
-fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
+fn tags(mut commands: Commands, cover: Res<Cover>, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
     let (Some(face), Ok((camera, eye)), Ok(w)) = (face, camera.single(), w.single()) else { return };
     let mut without: Vec<Entity> = guests.iter().filter(|g| !g.1.name.is_empty()).map(|g| g.0).collect();
     for (e, tag, mut node, mut text, mut seen) in &mut tags {
@@ -865,7 +871,7 @@ fn tags(mut commands: Commands, face: Option<Res<Face>>, camera: Query<(&Camera,
         without.retain(|x| *x != tag.0);
         let at = person.body.chest().as_vec3() + Vec3::Y * if person.body.in_car() { 1.1 } else { 1.05 };
         let far = eye.translation().distance(at);
-        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0);
+        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0 && !cover.0);
         *seen = if p.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         let Some(p) = p else { continue };
         node.left = px((p.x * 0.5 + 0.5) * w.width() / scale.0 - 100.0);

@@ -68,6 +68,10 @@ pub trait World {
     fn posts(&self, _x: f64, _z: f64, _r: f64, _f: &mut dyn FnMut(u32, &Post)) {}
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
+    /// How deep the water is around somebody at height `y`; the ground below it is that much under 0
+    fn water_at(&self, _x: f64, _z: f64, _y: f64) -> f64 { 0.0 }
+    /// Walls of houses at any height, for whoever falls or flies past them
+    fn side_at(&self, _x: f64, _z: f64, _r: f64, _y: f64) -> Option<Hit> { None }
     /// Is there a wall between two points close to each other?
     fn crosses(&self, _a: [f64; 2], _b: [f64; 2], _y: f64) -> bool { false }
 }

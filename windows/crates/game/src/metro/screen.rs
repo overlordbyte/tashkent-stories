@@ -18,7 +18,8 @@ use shared::metro::{Part, Place};
 
 /// The plan of the lines is on the screen. `pick`: from here every station can be reached; otherwise it is only shown
 #[derive(Resource, Default)]
-pub struct Chart { pub open: bool, pick: bool, chosen: usize, here: usize }
+pub struct Chart { pub open: bool, /// wished for from outside: the big map has a button for it
+    pub ask: bool, pick: bool, chosen: usize, here: usize }
 
 /// On the way to a picked station behind a dark screen
 #[derive(Resource, Default)]
@@ -92,21 +93,21 @@ fn keys((mut keys, pads, mouse, window): (ResMut<ButtonInput<KeyCode>>, Query<&G
     let able = *mode.get() == Mode::Playing && !paused.0 && !cover.0 && trip.0.is_none() && hero.is_some_and(|p| p.body.alive);
     let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
     let ask = keys.just_pressed(KeyCode::KeyE) || pad(GamepadButton::DPadRight);
-    let look = keys.just_pressed(KeyCode::KeyM);
+    let (look, wish) = (keys.just_pressed(KeyCode::KeyM), std::mem::take(&mut chart.ask));
     let m = &town.metro;
     if !able { chart.open = false; } else if !chart.open {
         let pick = at.is_some_and(|a| a.1) && hero.is_some_and(|p| p.body.mode == Body::Walk);
-        if ask && pick || look {
+        if ask && pick || wish {
             let p = hero.unwrap().body.place;
             let near = m.stations.iter().enumerate().filter(|s| s.1.open).flat_map(|(i, s)| s.exits.iter().map(move |q| (i, q.top))).min_by(|a, b| { let d = |q: [f64; 2]| (q[0] - p.x).hypot(q[1] - p.z); d(a.1).total_cmp(&d(b.1)) });
             let Some((close, top)) = near else { return };
             let i = at.map_or(close, |a| a.0);
             (chart.open, chart.pick, chart.chosen, chart.here) = (true, pick, i, i);
-            let note = if pick { format!("Siz hozir: {}. Tanlash: sichqoncha yoki strelkalar va Enter. Yopish: E", m.stations[i].name) } else if at.is_some() { format!("Siz {} bekatidasiz. Bekat tanlash uchun turniketdan o‘ting", m.stations[i].name) } else {
+            let note = if pick { format!("Siz hozir: {}. Tanlash: sichqoncha yoki strelkalar va Enter. Yopish: E. Shahar xaritasi: Tab", m.stations[i].name) } else if at.is_some() { format!("Siz {} bekatidasiz. Bekat tanlash uchun turniketdan o‘ting. Shahar xaritasi: Tab", m.stations[i].name) } else {
                 let (x, z) = (top[0] - p.x, top[1] - p.z);
                 // z grows to the south
                 let way = ["shimolda", "shimoli-sharqda", "sharqda", "janubi-sharqda", "janubda", "janubi-g‘arbda", "g‘arbda", "shimoli-g‘arbda"][((x.atan2(-z) / std::f64::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize];
-                format!("Eng yaqin kirish: {} bekati, {} m, {way}. Yopish: M", m.stations[i].name, (x.hypot(z) / 10.0).round() * 10.0)
+                format!("Eng yaqin kirish: {} bekati, {} m, {way}. Yopish: M. Shahar xaritasi: Tab", m.stations[i].name, (x.hypot(z) / 10.0).round() * 10.0)
             };
             for (w, mut t) in &mut texts { match w { Word::ChartTitle => t.0 = if pick { "Qaysi bekatga boramiz?".into() } else { "Toshkent metrosi".into() }, Word::ChartNote => t.0 = note.clone(), _ => {} } }
         }
@@ -170,9 +171,9 @@ fn trip(time: Res<Time<Real>>, town: Res<Town>, stage: Res<Stage>, clock: Res<Cl
     if over { trip.0 = None; }
 }
 
-fn strip(town: Res<Town>, here: Res<Here>, mut show: ResMut<Show>, mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<Chart>, me: Option<ResMut<Me>>, loading: Res<Loading>, mut words: Query<(&Word, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut Node>, &mut Visibility)>) {
+fn strip(town: Res<Town>, here: Res<Here>, mut show: ResMut<Show>, mode: Res<State<Mode>>, (paused, cover): (Res<Paused>, Res<ui::Cover>), chart: Res<Chart>, me: Option<ResMut<Me>>, loading: Res<Loading>, mut words: Query<(&Word, Option<&mut Text>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut Node>, &mut Visibility)>) {
     let m = &town.metro;
-    let playing = *mode.get() == Mode::Playing && !paused.0 && !chart.open && loading.done();
+    let playing = *mode.get() == Mode::Playing && !paused.0 && !chart.open && !cover.0 && loading.done();
     let below = here.place.is_some() && here.at.is_some_and(|p| p.y < -1.0);
     if show.below != below { show.below = below; }
     let mut warn = false;

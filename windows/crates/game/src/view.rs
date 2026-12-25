@@ -28,7 +28,7 @@ pub struct ScreenMaterial {
     sharp: Vec4,
     #[texture(1)]
     #[sampler(2)]
-    picture: Handle<Image>,
+    pub picture: Handle<Image>,
 }
 impl UiMaterial for ScreenMaterial {
     fn fragment_shader() -> ShaderRef { "embedded://toshkent/screen.wesl".into() }
@@ -41,7 +41,7 @@ pub struct Pace { pub scale: f32, sum: f32, n: u32, calm: f32, hold: f32, before
 impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0, calm: 0.0, hold: 0.0, before: None, tried: None, wait: 6.0, size: UVec2::ONE } } }
 
 #[derive(Resource)]
-pub struct Screen { material: Handle<ScreenMaterial> }
+pub struct Screen { pub material: Handle<ScreenMaterial> }
 
 #[derive(Resource)]
 pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, /// in a vehicle: from behind, from further behind, on the bonnet, through the driver's eyes
@@ -52,8 +52,9 @@ pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was
     pub lens: Option<f32>, /// how many degrees narrower the picture gets with it
     pub deep: f32, /// set from outside for a talk; afterwards the camera glides back
     pub scene: Option<Transform>, /// goes round the player from this side, as during an arrest
-    pub orbit: Option<f32> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, drive: 0, head: None, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, orbit: None } } }
+    pub orbit: Option<f32>, /// degrees that the picture of a scene is high, 44 if not said
+    pub field: Option<f32> }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, drive: 0, head: None, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, orbit: None, field: None } } }
 impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, drive: self.drive, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
@@ -62,6 +63,10 @@ pub struct Bench { pub on: bool, pub quit: bool, step: usize, t: f32, times: Vec
 const SPOTS: [[f32; 3]; 3] = [[0.0, 90.0, 0.4], [-900.0, -500.0, 2.0], [700.0, 900.0, -1.2]];
 const WARM: f32 = 1.2;
 const MEASURE: f32 = 1.8;
+
+/// The picture and its material are there
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct ViewSetup;
 
 /// The camera stands where it will be for this picture
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
@@ -72,13 +77,17 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
-            .add_systems(PostStartup, setup)
+            .add_systems(PostStartup, setup.in_set(ViewSetup))
             .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain())
             .add_systems(Update, (headless.after(People::After), crate::garage::see_through).after(Chased));
     }
 }
 
-fn picture(size: UVec2) -> Image { Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)) }
+fn picture(size: UVec2) -> Image {
+    let mut i = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb));
+    i.texture_descriptor.usage |= TextureUsages::COPY_SRC; // the telephone takes photos of it
+    i
+}
 
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>, day: Res<crate::day::Day>) {
     let image = images.add(picture(UVec2::new(1280, 720)));
@@ -164,18 +173,18 @@ fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 fn smooth(k: f32) -> f32 { k * k * (3.0 - 2.0 * k) }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set, cover): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>, Res<crate::ui::Cover>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
-    if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(44.0); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
+    if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(c.field.unwrap_or(44.0)); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
     if !paused.0 && (keys.any_just_pressed([KeyCode::KeyV, KeyCode::KeyC]) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select))) {
         if c.in_car { (c.drive, c.glide, c.from, c.still, c.pitch) = ((c.drive + 1) % 4, 0.0, (t.translation, t.rotation), 9.0, 0.1); } else { c.kind = (c.kind + 1) % 3; }
     }
     let (aim, over) = (set.aim as f32 / 100.0, if set.invert { -1.0 } else { 1.0 });
-    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
-    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
+    let mut look = if paused.0 || chart.open || cover.0 { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
+    if !cover.0 { for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
     c.pitch = (c.pitch + look.y * over).clamp(-0.6, 1.2);
@@ -256,15 +265,15 @@ impl Chase {
         let metro = &town.metro;
         let below = metro.place(b.place.x, b.place.y, b.place.z);
         let k = smooth(c.zoom);
-        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * if b.pinned { 1.18 } else { 1.46 } };
+        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * if b.pinned { 1.18 } else if b.swims() { 2.05 } else { 1.46 } };
         let focus = if c.focus.distance(to) > 3.0 || c.glide > 0.99 { to } else { c.focus.lerp(to, ease(if falling { 6.0 } else { 14.0 })) };
         // up and down slower than along, so that kerbs and stairs do not shake the picture
-        let focus = if falling { focus } else { Vec3::new(to.x, focus.y, to.z) };
+        let focus = if falling { focus } else if b.mode == Body::Glide { to } else { Vec3::new(to.x, focus.y, to.z) };
         c.focus = focus;
         if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (b.heading + yaw, pitch); }
         else if c.still > 2.5 && b.speed > 1.0 { let d = turn_to(c.yaw, b.heading); if d.abs() < 2.4 { c.yaw += d * ease(0.9); } }
         let want = [3.8, 6.8, 2.3][c.kind as usize] + (b.speed - 4.0).max(0.0) * 0.12;
-        let want = want + (1.45 - want) * k;
+        let want = want + (1.45 - want) * k + if b.mode == Body::Glide { 1.5 + 3.5 * b.swim.chute } else { 0.0 };
         let forward = c.forward();
         let right = Vec3::new(-c.yaw.cos(), 0.0, c.yaw.sin());
         let side = if c.kind == 1 { 0.0 } else { 0.4 };
@@ -274,7 +283,7 @@ impl Chase {
         let focus = focus + side;
         c.room(town, focus, forward, want, 0.25, p.y, ease(5.0));
         let mut at = focus - forward * c.reach;
-        at.y = at.y.max(town.ground().height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.3);
+        at.y = at.y.max(town.ground().height_at(at.x as f64, at.z as f64, at.y as f64).max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64).min(0.0)) as f32 + 0.3);
         c.bump = 0.0;
         c.was = 0.0;
         Transform::from_translation(at).looking_to(forward, Vec3::Y)
@@ -349,7 +358,7 @@ impl Chase {
         let want = (v.size.y * if c.drive == 1 { 2.3 } else { 1.22 } + 0.6).max(4.1) + c.surge + speed.abs() * 0.012;
         c.room(town, focus, forward, want, 0.4, p.y, ease(4.0));
         let mut at = focus - forward * c.reach;
-        at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
+        at.y = at.y.max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
         Transform::from_translation(at + shake).looking_at(focus + shake, Vec3::Y)
     }
 }

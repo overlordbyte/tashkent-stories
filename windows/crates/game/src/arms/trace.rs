@@ -175,7 +175,7 @@ pub struct Met { pub t: f32, pub what: What, pub point: Vec3, pub normal: Vec3 }
 pub struct Field<'a> { pub town: &'a Town, pub shells: &'a Shells, pub people: Vec<Figure>, pub cars: Vec<Hull> }
 impl<'a> Field<'a> {
     pub fn new<'b>(town: &'a Town, shells: &'a Shells, people: impl Iterator<Item = (Entity, &'b Person)>, cars: impl Iterator<Item = (Entity, &'b Ride)>) -> Field<'a> {
-        Field { town, shells, people: people.filter(|(_, p)| !child(p.look)).map(|(e, p)| Figure::new(e, p)).collect(), cars: cars.map(|(e, r)| Hull::new(e, r)).collect() }
+        Field { town, shells, people: people.filter(|(_, p)| !child(p.look) && !p.body.spared).map(|(e, p)| Figure::new(e, p)).collect(), cars: cars.map(|(e, r)| Hull::new(e, r)).collect() }
     }
     /// The first thing on the way, leaving out one person and the vehicle they sit in
     pub fn trace(&self, o: Vec3, d: Vec3, max: f32, skip: Option<Entity>) -> Option<Met> {

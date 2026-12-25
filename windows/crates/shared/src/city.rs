@@ -14,6 +14,36 @@ pub struct Road {
     pub one_way: bool,
 }
 
+/// How high a famous building is over every square of its ground: its walls are only those at the street, the domes and towers stand on them
+#[derive(Clone, Debug)]
+pub struct Dome { low: [f64; 2], wide: usize, tops: Vec<f32> }
+impl Dome {
+    const CELL: f64 = 1.5;
+    /// From the triangles of its picture, corners x, y, z
+    pub fn new(low: [f32; 2], high: [f32; 2], triangles: impl Iterator<Item = [[f32; 3]; 3]>) -> Dome {
+        let low = low.map(|v| v as f64);
+        let [wide, deep] = [0, 1].map(|i| ((high[i] as f64 - low[i]) / Self::CELL) as usize + 1);
+        let mut d = Dome { low, wide, tops: vec![0.0; wide * deep] };
+        for [a, b, c] in triangles {
+            if a[1].max(b[1]).max(c[1]) < 3.0 { continue; }
+            let len = |p: [f32; 3], q: [f32; 3]| ((p[0] - q[0]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+            let n = (len(a, b).max(len(b, c)).max(len(c, a)) / 0.9).ceil().max(1.0) as usize;
+            for i in 0..=n { for j in 0..=n - i {
+                let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
+                let p: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * v);
+                if let Some(k) = d.cell(p[0] as f64, p[2] as f64) { d.tops[k] = d.tops[k].max(p[1]); }
+            } }
+        }
+        d
+    }
+    fn cell(&self, x: f64, z: f64) -> Option<usize> { let (i, j) = ((x - self.low[0]) / Self::CELL, (z - self.low[1]) / Self::CELL); if i < 0.0 || j < 0.0 || i as usize >= self.wide { return None; } let k = j as usize * self.wide + i as usize; (k < self.tops.len()).then_some(k) }
+    fn at(&self, x: f64, z: f64) -> f64 { self.cell(x, z).map_or(0.0, |k| self.tops[k] as f64) }
+}
+
+/// A jetty: its middle, the way it points, half its length and width, height
+#[derive(Clone, Copy, Debug)]
+pub struct Deck { pub at: [f64; 2], pub along: [f64; 2], pub half: [f64; 2], pub high: f64 }
+
 #[derive(Clone, Copy, Debug)]
 struct Wall { a: [f32; 2], b: [f32; 2], h: f32, /// a wall that hangs in the air begins here: the edge of a bridge, the railing on it. 0: it stands on the ground
     low: f32 }
@@ -86,6 +116,7 @@ pub struct City {
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
+    pub water: crate::water::Water, pub decks: Vec<Deck>, pub domes: Vec<Dome>,
 }
 
 /// Nearest point of a line to a point: share of the way along it, and the distance
@@ -98,7 +129,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { blocks: vec![Some(Block::new(&[], &[], &[]))], low, high }
+        City { blocks: vec![Some(Block::new(&[], &[], &[]))], low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new() }
     }
     fn here(&self) -> impl Iterator<Item = &Block> { self.blocks.iter().flatten() }
     fn stays(&mut self) -> &mut Block { self.blocks[0].as_mut().unwrap() }
@@ -190,13 +221,69 @@ impl City {
         (1..=80).flat_map(|r| (0..24).map(move |a| (r as f64 * 0.75, a as f64 * std::f64::consts::TAU / 24.0))).map(|(r, a)| [x + a.sin() * r, z + a.cos() * r]).filter(|p| self.collide(p[0], p[1], 0.35, 0.9).is_none()).find(|p| !self.inside(p[0], p[1]))
     }
 
+    /// Water below the feet, not that under a bridge: metres
+    pub fn depth_at(&self, x: f64, z: f64, y: f64) -> f64 { if self.water.is_empty() { 0.0 } else { (-self.height_at(x, z, y)).max(0.0) } }
+    /// Ground, or the surface where there is water
+    pub fn top_at(&self, x: f64, z: f64, y: f64) -> f64 { let h = self.height_at(x, z, y); if h < 0.0 && self.water.off(x, z) > 0.0 { 0.0 } else { h } }
+
+    /// How high the houses are that stand over a point, 0 beside them: a line out of a house crosses its walls an odd number of times.
+    /// Where houses touch, a wall between them is missing, so three of the four ways out have to agree
+    pub fn roof_at(&self, x: f64, z: f64) -> f64 {
+        const REACH: i32 = 6; // squares of the grid, 180 m
+        let mut votes: Vec<(u32, u8, u8)> = Vec::new(); // height, crossings so far as bits, ways that say inside
+        let mut seen: Vec<(usize, u32)> = Vec::new();
+        for way in 0..4 {
+            seen.clear();
+            let s = if way % 2 == 0 { 1.0 } else { -1.0 };
+            for i in 0..REACH {
+                let by = i as f64 * 30.0 * s;
+                for (n, b) in self.here().enumerate() { for &id in if way < 2 { b.wall_grid.at(x + by, z) } else { b.wall_grid.at(x, z + by) } {
+                    let (w, id) = (&b.walls[id as usize], (n, id));
+                    if w.h < 2.0 || w.low > 0.0 { continue; } // a fence, or the edge of a bridge
+                    let ([a, b], [p, q]) = if way < 2 { ([w.a, w.b], [x, z]) } else { ([[w.a[1], w.a[0]], [w.b[1], w.b[0]]], [z, x]) };
+                    let (a, b) = ([a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
+                    if (a[1] > q) == (b[1] > q) || (a[0] + (b[0] - a[0]) * (q - a[1]) / (b[1] - a[1]) - p) * s <= 0.0 || seen.contains(&id) { continue; }
+                    seen.push(id);
+                    let h = w.h.to_bits();
+                    match votes.iter_mut().find(|o| o.0 == h) { Some(o) => o.1 ^= 1, None => votes.push((h, 1, 0)) }
+                } }
+            }
+            for v in &mut votes { v.2 += v.1; v.1 = 0; }
+        }
+        votes.iter().filter(|o| o.2 >= 3).map(|o| f32::from_bits(o.0) as f64).fold(self.dome(x, z), f64::max)
+    }
+    fn dome(&self, x: f64, z: f64) -> f64 { self.domes.iter().map(|d| d.at(x, z)).fold(0.0, f64::max) }
+    /// A wall at any height, for whoever flies
+    pub fn wall_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
+        let mut best: Option<(f64, Hit)> = None;
+        for w in self.here().flat_map(|b| b.wall_grid.at(x, z).iter().map(|i| &b.walls[*i as usize])) {
+            if (w.h as f64) < y || w.low as f64 > y + 2.0 { continue; }
+            let (_, nx, nz) = nearest(x, z, w.a, w.b);
+            let d = nx.hypot(nz);
+            if d >= r || d < 1e-6 || best.is_some_and(|b| b.0 <= d) { continue; }
+            best = Some((d, Hit { x: x + nx / d * (r - d), z: z + nz / d * (r - d), nx: nx / d, nz: nz / d }));
+        }
+        if best.is_none() && y > 2.0 && !self.domes.is_empty() { // the side of a dome: away from where it is higher than this
+            let (mut gx, mut gz, mut n) = (0.0, 0.0, 0);
+            for k in 0..12 { let (s, c) = (k as f64 * 0.5236).sin_cos(); if self.dome(x + s * r, z + c * r) > y { (gx, gz, n) = (gx - s, gz - c, n + 1); } }
+            let l = f64::hypot(gx, gz);
+            if n > 0 && l > 0.1 { let (nx, nz) = (gx / l, gz / l); return Some(Hit { x: x + nx * 0.12, z: z + nz * 0.12, nx, nz }); }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Planks over the water: height, if there are some
+    fn deck(&self, x: f64, z: f64) -> Option<f64> { self.decks.iter().find(|d| { let (dx, dz) = (x - d.at[0], z - d.at[1]); (dx * d.along[0] + dz * d.along[1]).abs() < d.half[0] && (dx * d.along[1] - dz * d.along[0]).abs() < d.half[1] }).map(|d| d.high) }
+
     pub fn counts(&self) -> (usize, usize) { self.here().fold((0, 0), |(w, r), b| (w + b.walls.len(), r + b.roads.len())) }
     /// A trunk or another thick post that hides what is behind it stands here, up to the height `y` above the ground at its foot
     pub fn trunk(&self, x: f64, z: f64, r: f64, y: f64) -> bool { let mut yes = false; self.posts(x, z, r, &mut |_, p| yes |= matches!(p.kind, 0 | 1) && p.r > 0.09 && p.h > y); yes }
 }
 
 impl World for City {
-    /// Where raised streets overlap their heights are blended: a step would throw the car.
+    fn water_at(&self, x: f64, z: f64, y: f64) -> f64 { self.depth_at(x, z, y) }
+    fn side_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> { if y > 2.5 { self.wall_at(x, z, r, y) } else { None } }
+    /// Roofs count only for somebody close above them: whoever asks from high up means the street. Where raised streets overlap their heights are blended: a step would throw the car.
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64 {
         let mut hits = [(0.0f64, 0.0f64); 12];
         let (mut n, mut top) = (0, 0.0f64);
@@ -208,6 +295,9 @@ impl World for City {
                 top = top.max(h);
             }
         });
+        if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 && y < r + 6.0 { top = r; } }
+        if n == 0 && top == 0.0 && !self.decks.is_empty() && let Some(h) = self.deck(x, z) { return h; }
+        if n == 0 && top == 0.0 && y < 1.0 && !self.water.is_empty() { return -(self.water.depth(x, z) as f64); }
         if n < 2 { return top; }
         let (mut a, mut b) = (0.0, 0.0);
         for &(h, w) in &hits[..n] {

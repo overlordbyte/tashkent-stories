@@ -11,6 +11,7 @@ use bevy::mesh::{MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use serde::Deserialize;
+use shared::water::Water;
 use shared::city::Block;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
@@ -147,7 +148,8 @@ struct Opened {
     /// the names of its streets
     names: Option<Image>,
     street: Vec<((Mesh, Aabb), Row)>,
-    wires: Option<(Mesh, Aabb)>,
+    wires: Option<(Mesh, Aabb)>, /// wires as lines, for whoever flies
+    lines: Vec<[f32; 3]>,
     groves: Vec<(Grove, u32)>,
     dress: Vec<(String, Vec3, f32)>,
 }
@@ -178,6 +180,7 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
         (o.mesh(), Row { kind: *kind, first: *first, items: items.clone() })
     }).collect();
     let w: Vec<[f32; 3]> = p.floats(t.wires).as_chunks().0.to_vec();
+    let lines = w.iter().map(|q| [q[0] + at.x, q[1], q[2] + at.z]).collect();
     let wires = (!w.is_empty()).then(|| {
         let b = pak::bounds(&w);
         (Mesh::new(PrimitiveTopology::LineList, bevy::asset::RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, w), b)
@@ -188,7 +191,7 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
         (Grove { far: far.mesh(), trees: cell.iter().map(Tree::of).collect() }, *first)
     }).collect();
     let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(at.x + d[0], 0.0, at.z + d[1]), d[2])).collect();
-    Opened { land: Some(land), at, parts, names, street, wires, groves, dress }
+    Opened { land: Some(land), at, parts, names, street, wires, lines, groves, dress }
 }
 
 // ---------- on the stage
@@ -197,7 +200,8 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
 #[derive(Resource)]
 pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps by tile: place, turn, 1 for the tall ones with two arms, height of the street
     pub lamps: HashMap<usize, Vec<[f32; 5]>>, /// where grass grows, by tile: a bit for each of 600 x 600 squares
-    lawns: HashMap<(i32, i32), Vec<u8>>, tiles: Vec<Site> }
+    lawns: HashMap<(i32, i32), Vec<u8>>, /// what stands in the way of whoever flies
+    pub air: shared::craft::Aloft, tiles: Vec<Site> }
 /// A tile of the city: its name and its corner; `n` of it is its block among `Town::city`
 struct Site { name: String, at: Vec2 }
 impl Site {
@@ -207,7 +211,7 @@ impl Site {
 /// Side of a tile, metres
 const SIZE: f32 = 1500.0;
 impl Town {
-    pub fn new(city: shared::city::City) -> Town { Town { city, names: Vec::new(), metro: default(), lamps: default(), lawns: default(), tiles: Vec::new() } }
+    pub fn new(city: shared::city::City) -> Town { Town { city, names: Vec::new(), metro: default(), lamps: default(), lawns: default(), air: default(), tiles: Vec::new() } }
     /// Streets, stairs, halls and trains, as somebody on foot feels them
     pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
     /// Call it before anybody is put down far away: streets and walls round there are ready when it comes back
@@ -220,6 +224,7 @@ impl Town {
     fn settle(&mut self, i: usize, l: Land) {
         if self.city.has(i + 1) { return; }
         self.city.put(i + 1, l.block);
+        self.air.add(&l.lamps, &[], l.trees.iter().flat_map(|t| &t.1).map(|t| [t[0] + l.at.x, t[1] + l.at.z, t[3] * t[9], t[4] * t[10]]));
         self.lamps.insert(i, l.lamps);
         self.lawns.insert(((l.at.x / SIZE).round() as i32, (l.at.z / SIZE).round() as i32), l.lawn);
     }
@@ -229,7 +234,8 @@ impl Town {
 enum State { #[default] Away, Opening(Task<Opened>), Here { all: Vec<Entity>, waits: usize } }
 
 #[derive(Resource)]
-pub struct Loading { states: Vec<State>, queue: VecDeque<Waiting>, holes: Arc<Holes>, molds: Arc<Molds>, /// the place where the game begins, until the player is there
+pub struct Loading { states: Vec<State>, queue: VecDeque<Waiting>, holes: Arc<Holes>, molds: Arc<Molds>, /// the water of the whole city, while it is worked out
+    bed: Option<Task<Water>>, /// the place where the game begins, until the player is there
     begin: Option<Vec2>, share: f32, begun: bool }
 impl Loading {
     /// 0 to 1
@@ -290,9 +296,10 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
     // open ground under everything
     commands.spawn((Mesh3d(meshes.add(holes.ground(36000.0, 72))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
     let molds = Arc::new(Molds { rows: ROWS.map(|r| Model::open(r.0)), card: Model::open("model/tree_far") });
-    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false });
+    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, bed: Some(AsyncComputeTaskPool::get().spawn(async { water() })), begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false });
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
+        city.domes.extend(dome(&mesh, &aabb));
         commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
     }
     for a in &meta.alone {
@@ -312,6 +319,8 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
     let boxes = [0, 1].map(|l| [0, 1, 2, 3].map(|k| trees[l][k].1));
     commands.insert_resource(TreeModels(trees.map(|l| l.map(|(m, _)| meshes.add(m))), boxes));
 }
+/// All water of the city. It is kept whole: canals go on from tile to tile
+fn water() -> Water { Water::new(pak::names("wet/").into_iter().flat_map(|n| Parts::<()>::open(n).floats(0).as_chunks::<3>().0.to_vec())) }
 /// Beyond this nobody can go
 fn edge(tiles: &[Site]) -> [[f64; 2]; 2] {
     let (low, high) = tiles.iter().fold((Vec2::MAX, Vec2::MIN), |(a, b), t| (a.min(t.at), b.max(t.at + SIZE)));
@@ -340,7 +349,7 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
             _ => {}
         }
     }
-    if !l.begun { l.share = ready as f32 / all.max(1) as f32; l.begun = all > 0 && ready == all && l.queue.is_empty(); if l.begun { crate::bc::calm(); } }
+    if !l.begun { l.share = ready as f32 / all.max(1) as f32; l.begun = all > 0 && ready == all && l.queue.is_empty() && l.bed.is_none(); if l.begun { crate::bc::calm(); } }
     // two at a time while the game goes on, more if they should be there already
     want.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (d, i) in want {
@@ -363,7 +372,9 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
         if town.city.has(i + 1) {
             let b = town.city.take(i + 1);
             town.lamps.remove(&i);
-            let at = town.tiles[i].at / SIZE;
+            let at = town.tiles[i].at;
+            town.air.clear(at.x as f64, at.y as f64, SIZE as f64);
+            let at = at / SIZE;
             let lawn = town.lawns.remove(&(at.x.round() as i32, at.y.round() as i32));
             AsyncComputeTaskPool::get().spawn(async move { drop((b, lawn)); }).detach(); // so many small lists take a while
         }
@@ -371,11 +382,13 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
 }
 
 fn receive(mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, look: Res<Look>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
-    let Loading { states, queue, begun, .. } = &mut *loading;
+    let Loading { states, queue, begun, bed, .. } = &mut *loading;
+    if let Some(t) = bed && let Some(w) = block_on(poll_once(t)) { info!("water: {} m2", w.area()); town.city.water = w; *bed = None; }
     for (tile, state) in states.iter_mut().enumerate() {
         let State::Opening(t) = state else { continue };
         let Some(mut o) = block_on(poll_once(t)) else { continue };
         town.settle(tile, o.land.take().expect("land"));
+        town.air.add(&[], &o.lines, std::iter::empty());
         let (at, before) = (o.at, queue.len());
         let names = o.names.map(|i| { let mut m = store.get(&look.plate).expect("plate").clone(); m.base.base_color_texture = Some(images.add(i)); store.add(m) });
         for (mat, far, mesh, aabb) in o.parts {
@@ -398,7 +411,7 @@ fn range(far: f32, aabb: &Aabb, quality: Quality) -> VisibilityRange {
     VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, (end / 50.0).ceil() * 50.0) }
 }
 
-fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
+fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, sea: Res<crate::water::Sheet>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
     let Loading { states, queue, begun, .. } = &mut *loading;
     let (mut count, mut points) = (0, 0);
     // while the game goes on only as much as nobody notices; behind the loading screen much more
@@ -413,6 +426,7 @@ fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, 
             What::Names(m) => { e.insert((MeshMaterial3d(m), NotShadowCaster, Furniture { names: true })); }
             What::Part(mat, _) => match mat.as_str() {
                 "walls" => { e.insert(MeshMaterial3d::<CityMaterial>(look.walls.clone())); }
+                "water" => { e.insert((MeshMaterial3d(sea.0.clone()), NotShadowCaster)); }
                 "plate" => { e.insert((MeshMaterial3d(look.plate.clone()), NotShadowCaster)); }
                 "tea" => { e.insert(MeshMaterial3d(look.tea.clone())); }
                 "street" => { e.insert((MeshMaterial3d(look.street.clone()), Furniture { names: false })); }
@@ -548,8 +562,21 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
         things.extend(l.rows.iter().flat_map(|r| &r.2).map(|p| [p[0], p[1]]).chain(l.trees.iter().flat_map(|t| &t.1).map(|t| [t[0], t[1]])).map(|p| [(p[0] + l.at.x) as f64, (p[1] + l.at.z) as f64]));
         city.put(i + 1, l.block);
     }
+    city.water = water();
+    for i in 0..meta.landmarks { let (m, b) = Parts::<()>::open_plain(&format!("landmark/{i}")).model(); city.domes.extend(dome(&m, &b)); }
     (city, things, meta.names)
 }
+/// Heights of a famous building over its ground
+fn dome(mesh: &Mesh, b: &Aabb) -> Option<shared::city::Dome> {
+    let (Some(bevy::mesh::VertexAttributeValues::Float32x3(p)), Some(i)) = (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.indices()) else { return None };
+    let i: Vec<usize> = i.iter().collect();
+    let (c, h) = (b.center, b.half_extents);
+    Some(shared::city::Dome::new([c.x - h.x, c.z - h.z], [c.x + h.x, c.z + h.z], i.chunks_exact(3).map(|t| [p[t[0]], p[t[1]], p[t[2]]])))
+}
+
+/// For tests: middle and half size of a famous building
+#[cfg(test)]
+pub fn landmark(i: usize) -> (Vec3, Vec3) { let b = Parts::<()>::open_plain(&format!("landmark/{i}")).model().1; (b.center.into(), b.half_extents.into()) }
 
 #[cfg(test)]
 mod tests {

@@ -17,11 +17,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
 #[derive(Deserialize, Debug)]
-pub struct Who { pub id: String, pub name: String, pub sex: String, pub age: u32, pub about: String, #[serde(default)] hat: bool, #[serde(default)] police: bool, #[serde(default)] medic: bool }
+pub struct Who { pub id: String, pub name: String, pub sex: String, pub age: u32, pub about: String, #[serde(default)] pub hat: bool, #[serde(default)] pub police: bool, #[serde(default)] pub medic: bool }
 impl Who {
     pub fn woman(&self) -> bool { self.sex == "f" }
     /// Everybody with this look wears the same thing on the head: the hero always, others now and then
-    fn cap(&self, n: usize) -> bool { !self.hat && (n == 0 || (n * 37 + 11) % 100 < if self.woman() { 5 } else if self.age > 40 { 40 } else { 20 }) }
+    pub(super) fn cap(&self, n: usize) -> bool { !self.hat && (n == 0 || (n * 37 + 11) % 100 < if self.woman() { 5 } else if self.age > 40 { 40 } else { 20 }) }
 }
 /// Everybody there is; 0 is the main character. The place in this list is what other computers are told.
 pub static WHO: LazyLock<Vec<Who>> = LazyLock::new(|| serde_json::from_slice(&pak::read("person/list.json")).expect("the list of people"));
@@ -36,8 +36,8 @@ pub fn medic(look: u8) -> bool { MEDICS.contains(&look) }
 
 const HEIGHT: f32 = 1.78;
 const TANGENT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Tangent", 4, VertexFormat::Snorm8x4);
-const WEIGHT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_JointWeight", 6, VertexFormat::Unorm8x4);
-const JOINT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_JointIndex", 7, VertexFormat::Uint8x4);
+pub(super) const WEIGHT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_JointWeight", 6, VertexFormat::Unorm8x4);
+pub(super) const JOINT: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_JointIndex", 7, VertexFormat::Uint8x4);
 
 struct Part { mesh: Handle<Mesh>, material: Handle<Solid>, seen: VisibilityRange, shadow: bool }
 /// One look, ready to be put on the stage
@@ -45,8 +45,8 @@ pub struct Model { /// Joints at 1.78 m, feet on the ground
     pub joints: [Vec3; N], bind: Handle<SkinnedMeshInverseBindposes>, parts: Vec<Part> }
 
 /// The same before the graphics card has it
-struct Raw { joints: [Vec3; N], lods: Vec<Vec<RawPart>> }
-struct RawPart { mesh: Mesh, base: Image, normal: Option<Image>, rough: f32, cut: bool }
+pub struct Raw { pub(super) joints: [Vec3; N], pub(super) lods: Vec<Vec<RawPart>> }
+pub(super) struct RawPart { pub mesh: Mesh, pub base: Image, pub normal: Option<Image>, pub rough: f32, pub cut: bool }
 
 /// A look, and whether with its finest level
 type Name = (u8, bool);
@@ -84,7 +84,7 @@ pub fn arrive(time: Res<Time>, mut looks: ResMut<Looks>, mut meshes: ResMut<Asse
     looks.ready.retain(|name, (m, unused)| { if Arc::strong_count(m) > 1 { *unused = 0.0; } else { *unused += dt; } *unused < 40.0 || *name == (0, true) });
 }
 
-fn finish(raw: Raw, fine: bool, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, store: &mut Assets<Solid>, binds: &mut Assets<SkinnedMeshInverseBindposes>) -> Model {
+pub fn finish(raw: Raw, fine: bool, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, store: &mut Assets<Solid>, binds: &mut Assets<SkinnedMeshInverseBindposes>) -> Model {
     let from: &[f32] = if fine { &[0.0, 14.0, 45.0] } else { &[0.0, 16.0] };
     let mut parts = Vec::new();
     for (i, lod) in raw.lods.into_iter().enumerate() {
@@ -98,13 +98,16 @@ fn finish(raw: Raw, fine: bool, meshes: &mut Assets<Mesh>, images: &mut Assets<I
     Model { joints: raw.joints, bind: binds.add(raw.joints.map(|p| Mat4::from_translation(-p)).to_vec()), parts }
 }
 
+/// A piece of somebody's look
+#[derive(Component)]
+pub struct Worn;
 /// Puts the meshes under a person whose bones are `joints`
 pub fn wear(commands: &mut Commands, person: Entity, model: &Model, joints: &[Entity]) {
     let skin = SkinnedMesh { inverse_bindposes: model.bind.clone(), joints: joints.to_vec() };
     // arms and legs may be anywhere around the person, also while lying on the ground
     let room = Aabb::from_min_max(Vec3::new(-1.5, -0.8, -1.5), Vec3::new(1.5, 2.3, 1.5));
     for p in &model.parts {
-        let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(p.material.clone()), Transform::IDENTITY, skin.clone(), room, NoAutoAabb, p.seen.clone(), ChildOf(person)));
+        let mut e = commands.spawn((Worn, Mesh3d(p.mesh.clone()), MeshMaterial3d(p.material.clone()), Transform::IDENTITY, skin.clone(), (room, NoAutoAabb), p.seen.clone(), ChildOf(person)));
         if !p.shadow { e.insert(NotShadowCaster); }
     }
 }
@@ -112,16 +115,17 @@ pub fn wear(commands: &mut Commands, person: Entity, model: &Model, joints: &[En
 // ---------- reading
 
 #[derive(Default)]
-struct Shape { places: Vec<Vec3>, normals: Vec<Vec3>, uv: Vec<Vec2>, joints: Vec<[u8; 4]>, weights: Vec<[u8; 4]>, index: Vec<u32> }
+pub(super) struct Shape { pub places: Vec<Vec3>, pub normals: Vec<Vec3>, pub uv: Vec<Vec2>, pub joints: Vec<[u8; 4]>, pub weights: Vec<[u8; 4]>, pub index: Vec<u32> }
+/// Changes a material's points and its picture on the way: name of the material, see attire.rs
+pub(super) type Change<'a> = &'a mut dyn FnMut(&str, &mut Shape, &mut image::RgbaImage);
 
 fn read((look, fine): Name) -> Raw {
     let who = &WHO[look as usize];
-    let rest = &*REST;
     let cap = who.cap(look as usize).then(|| pak::Parts::<CapHead>::open(&format!("person/{}.cap", who.id)));
     let mut joints = [Vec3::ZERO; N];
     let lods = (if fine { 0 } else { 1 }..3).map(|lod| {
-        let mut parts = glb(&pak::read(&format!("person/{}.{lod}.glb", who.id)), rest, &mut joints, cap.as_ref().map(|c| Vec4::from_array(c.head.plane)));
-        if let Some(c) = &cap { parts.push(cap_part(c)); }
+        let mut parts = glb(&pak::read(&format!("person/{}.{lod}.glb", who.id)), &mut joints, cap.as_ref().map(|c| Vec4::from_array(c.head.plane)), None);
+        if let Some(c) = &cap { parts.push(cap_part(c, &c.head.kind)); }
         if who.police || who.medic { parts.push(gear(&format!("person/{}.gear", who.id))); }
         parts
     }).collect();
@@ -129,9 +133,9 @@ fn read((look, fine): Name) -> Raw {
 }
 
 #[derive(Deserialize)]
-struct CapHead { kind: String, plane: [f32; 4] }
+pub(super) struct CapHead { pub kind: String, pub plane: [f32; 4] }
 
-fn cap_part(c: &pak::Parts<CapHead>) -> RawPart {
+pub(super) fn cap_part(c: &pak::Parts<CapHead>, kind: &str) -> RawPart {
     let n = c.floats(0).len() / 3;
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, c.floats(0).as_chunks::<3>().0.to_vec())
@@ -140,13 +144,13 @@ fn cap_part(c: &pak::Parts<CapHead>) -> RawPart {
         .with_inserted_attribute(JOINT, VertexAttributeValues::Uint8x4(vec![[HEAD as u8, 0, 0, 0]; n]))
         .with_inserted_attribute(WEIGHT, VertexAttributeValues::Unorm8x4(vec![[255, 0, 0, 0]; n]))
         .with_inserted_indices(Indices::U16(bytemuck::pod_collect_to_vec(c.bytes(3))));
-    RawPart { mesh, base: picture(&pak::read(&format!("person/cap.{}.webp", c.head.kind)), true), normal: None, rough: 0.85, cut: false }
+    RawPart { mesh, base: picture(&pak::read(&format!("person/cap.{kind}.webp")), true), normal: None, rough: 0.85, cut: false }
 }
 
 #[derive(Deserialize)]
 struct GearHead { bones: Vec<String>, colours: Vec<[f32; 5]> }
 /// What somebody wears over a uniform, cap, radio, badge and the like, each point fast to one bone. Its colours are a row of small squares
-fn gear(name: &str) -> RawPart {
+pub(super) fn gear(name: &str) -> RawPart {
     let g = pak::Parts::<GearHead>::open(name);
     let bones: Vec<u8> = g.head.bones.iter().map(|b| match b.as_str() { "head" => HEAD, "spine2" => SPINE2, _ => HIPS } as u8).collect();
     let n = g.floats(0).len() / 3;
@@ -173,10 +177,13 @@ pub fn thing(name: &str, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, 
 }
 
 pub(super) fn picture(file: &[u8], gamma: bool) -> Image {
-    let p = image::load_from_memory(file).expect("a picture of a person").into_rgba8();
+    mapped(&image::load_from_memory(file).expect("a picture of a person").into_rgba8(), gamma)
+}
+/// With all its smaller copies
+pub(super) fn mapped(p: &image::RgbaImage, gamma: bool) -> Image {
     let (w, h) = p.dimensions();
     let mut data = Vec::with_capacity((w * h * 16 / 3) as usize);
-    let mips = with_mips(&p, w, h, gamma, &mut data);
+    let mips = with_mips(p, w, h, gamma, &mut data);
     let mut im = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, if gamma { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm }, RenderAssetUsages::RENDER_WORLD);
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
@@ -211,7 +218,8 @@ fn bone(name: &str) -> Option<usize> {
 }
 
 /// One level of detail, brought to 1.78 m, one mesh per material. What is above `under` lies under the cap and is cut off.
-fn glb(file: &[u8], rest: &Rest, joints: &mut [Vec3; N], under: Option<Vec4>) -> Vec<RawPart> {
+pub(super) fn glb(file: &[u8], joints: &mut [Vec3; N], under: Option<Vec4>, mut change: Option<Change>) -> Vec<RawPart> {
+    let rest = &*REST;
     use serde_json::Value;
     let len = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
     let j: Value = serde_json::from_slice(&file[20..20 + len]).expect("description of a person");
@@ -268,16 +276,18 @@ fn glb(file: &[u8], rest: &Rest, joints: &mut [Vec3; N], under: Option<Vec4>) ->
             o.index.push(n);
         }
     }
-    let image = |t: &Value, gamma: bool| -> Option<Image> {
+    let file = |t: &Value| -> Option<&[u8]> {
         let t = &j["textures"][t.get("index")?.as_u64()? as usize];
         let source = int(t["extensions"]["EXT_texture_webp"].get("source").unwrap_or(&t["source"]));
-        Some(picture(view(int(&j["images"][source]["bufferView"])).0, gamma))
+        Some(view(int(&j["images"][source]["bufferView"])).0)
     };
     shapes.into_iter().map(|(i, mut s)| {
         let m = &j["materials"][i];
+        let base = file(&m["pbrMetallicRoughness"]["baseColorTexture"]).expect("a picture of a person");
+        let base = match &mut change { Some(c) => { let mut p = image::load_from_memory(base).expect("a picture of a person").into_rgba8(); c(m["name"].as_str().unwrap_or(""), &mut s, &mut p); mapped(&p, true) } None => picture(base, true) };
         if let Some(plane) = under { s.cut(plane); }
-        let normal = image(&m["normalTexture"], false);
-        RawPart { mesh: s.mesh(normal.is_some()), base: image(&m["pbrMetallicRoughness"]["baseColorTexture"], true).expect("a picture of a person"), normal, rough: m["pbrMetallicRoughness"]["roughnessFactor"].as_f64().unwrap_or(0.8) as f32, cut: m["alphaMode"] == "MASK" }
+        let normal = file(&m["normalTexture"]).map(|f| picture(f, false));
+        RawPart { mesh: s.mesh(normal.is_some()), base, normal, rough: m["pbrMetallicRoughness"]["roughnessFactor"].as_f64().unwrap_or(0.8) as f32, cut: m["alphaMode"] == "MASK" }
     }).collect()
 }
 

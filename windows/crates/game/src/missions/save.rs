@@ -19,13 +19,17 @@ pub struct Done { pub times: u32, /// seconds
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Save { v: u32, pub money: u64, pub done: BTreeMap<String, Done>, pub failed: BTreeMap<String, u32>, /// the player's cars
-    #[serde(deserialize_with = "garage")] pub garage: Keep, /// what newer versions keep here
+    #[serde(deserialize_with = "garage")] pub garage: Keep, /// letters, incomes and photos of the telephone
+    #[serde(deserialize_with = "phone")] pub phone: crate::phone::Kept, /// clothes, homes and businesses
+    #[serde(deserialize_with = "shops")] pub shops: crate::places::keep::Kept, /// what newer versions keep here
     #[serde(flatten)] rest: serde_json::Map<String, serde_json::Value>, #[serde(skip)] file: Option<PathBuf>, /// what the player must know about it
     #[serde(skip)] pub note: Option<&'static str> }
-impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), rest: default(), file: None, note: None } } }
+impl Default for Save { fn default() -> Self { Save { v: 1, money: 0, done: default(), failed: default(), garage: default(), phone: default(), shops: default(), rest: default(), file: None, note: None } } }
 
 /// Trouble in the garage must not cost the player their money
 fn garage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Keep, D::Error> { serde_json::Value::deserialize(d).map(Keep::from_json) }
+fn phone<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::phone::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
+fn shops<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::places::keep::Kept, D::Error> { serde_json::Value::deserialize(d).map(|v| serde_json::from_value(v).unwrap_or_default()) }
 
 impl Save {
     pub fn read(folder: Option<PathBuf>) -> Save {
@@ -66,6 +70,8 @@ impl Save {
             Err(e) => { warn!("missions were not saved: {e}"); self.note = Some("O‘yin saqlanmadi. Diskda joy borligini tekshiring"); }
         }
     }
+    /// For trying the game out: so much money, and from now on nothing is written
+    pub fn trial(&mut self, money: u64) { self.file = None; self.money = self.money.max(money); }
     pub fn earn(&mut self, id: &str, pay: u64, best: Option<f32>) {
         self.money = self.money.saturating_add(pay);
         let d = self.done.entry(id.into()).or_default();

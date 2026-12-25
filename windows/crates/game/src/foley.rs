@@ -293,7 +293,7 @@ fn cabin(time: Res<Time>, me: Res<Me>, paused: Res<Paused>, mut ears: ResMut<Lit
 fn shutter(visit: Res<crate::tuning::Visit>, mut ears: ResMut<Little>, mut was: Local<bool>) { let now = visit.moves(); if now && !*was { ears.close(Small::Shutter, 0.8, 0.0); } *was = now; }
 
 /// Wind and birds where it is green, far traffic near big streets. Nothing of it below the ground
-fn air(time: Res<Time>, town: Res<Town>, me: Res<Me>, mut ears: ResMut<Little>, rides: Query<&Ride>, mut next: Local<(f32, f32, f32)>) {
+fn air(time: Res<Time>, day: Res<crate::day::Day>, town: Res<Town>, me: Res<Me>, mut ears: ResMut<Little>, rides: Query<&Ride>, mut next: Local<(f32, f32, f32)>) {
     let at = ears.eye;
     let out = at.y > -2.0;
     let (green, street, since) = &mut *next;
@@ -309,7 +309,7 @@ fn air(time: Res<Time>, town: Res<Town>, me: Res<Me>, mut ears: ResMut<Little>, 
     { let mut o = ears.orders.lock().unwrap_or_else(|e| e.into_inner()); (o.wind, o.hum) = ((0.05 + 0.09 * green.min(1.0)) * quiet, (0.07 + 0.12 * *street) * quiet); }
     if *since > 0.0 { return; }
     *since = ears.dice.between(0.5, 5.5) / (0.35 + *green);
-    if !out || speed > 14.0 { return; }
+    if !out || speed > 14.0 || day.light.night > 0.4 || day.rain > 0.2 { return; }
     let (a, d, h) = (ears.dice.between(0.0, TAU), ears.dice.between(9.0, 34.0), ears.dice.between(3.0, 8.0));
     let fast = ears.dice.between(0.9, 1.12);
     ears.later(Small::Bird, at + Vec3::new(a.sin() * d, h, a.cos() * d), 0.9, fast, 0.0);

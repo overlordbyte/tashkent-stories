@@ -58,6 +58,8 @@ pub struct Visit { stage: Stage, dark: f32, wait: f32, door: Option<usize>, say:
 impl Visit {
     /// The shutter goes up or down
     pub fn moves(&self) -> bool { matches!(self.stage, Stage::Closing(_) | Stage::Leaving(_)) }
+    /// Nobody is inside or on the way in
+    pub fn shut(&self) -> bool { self.stage == Stage::Street }
     /// Garages for the small map: the nearest one always, the others when they are not far
     pub fn map(&self, at: Vec2) -> impl Iterator<Item = (Vec2, bool)> {
         let d = move |p: &Place| Vec2::new(p.x as f32, p.z as f32).distance(at);
@@ -65,6 +67,10 @@ impl Visit {
         ALL.iter().map(move |p| (Vec2::new(p.x as f32, p.z as f32), d(p) <= least || d(p) < 900.0))
     }
 }
+
+/// The doors of the garages are looked after, and `Cover` is as they want it: who covers the screen as well comes before or after this
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Doors;
 
 pub struct TuningPlugin;
 impl Plugin for TuningPlugin {
@@ -74,7 +80,7 @@ impl Plugin for TuningPlugin {
             .add_systems(Startup, (curtain, hall::begin))
             .add_systems(Update, hall::made.run_if(resource_exists::<hall::Making>))
             .add_systems(Update, houses.run_if(resource_added::<Town>))
-            .add_systems(PreUpdate, step.after(InputSystems).run_if(resource_exists::<Town>).run_if(resource_exists::<Garage>))
+            .add_systems(PreUpdate, step.in_set(Doors).after(InputSystems).run_if(resource_exists::<Town>).run_if(resource_exists::<Garage>))
             .add_systems(Update, hint.after(People::Think).before(People::Move).run_if(resource_exists::<Me>))
             .add_systems(Update, ring.run_if(resource_exists::<Town>).before(Driving))
             .add_systems(Update, (show, screen::draw).chain().after(People::After));

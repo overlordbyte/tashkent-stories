@@ -182,7 +182,7 @@ fn fight(time: Res<Time>, town: Res<Town>, settings: Res<crate::ui::Settings>, m
     // blood of falls, crashes and cars; that of shots is drawn where they land
     for (who, k) in hurt {
         let Ok((_, p, ..)) = s.people.get(who) else { continue };
-        if k < 9.0 || trace::child(p.look) || p.body.in_car() { continue; }
+        if k < 9.0 || trace::child(p.look) || p.body.spared || p.body.in_car() { continue; }
         let (at, d, dead) = (p.body.chest().as_vec3() + Vec3::Y * if p.body.lying().is_some() { 0.0 } else { 0.3 }, p.body.blow, !p.body.alive);
         s.blood.hit(&mut s.fx, &town, at, d.normalize_or(Vec3::Y), (k / 32.0).min(2.0));
         if k > 22.0 { s.blood.drip(who, at, k.min(100.0)); }
