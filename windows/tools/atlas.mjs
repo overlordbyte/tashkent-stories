@@ -1,11 +1,11 @@
 // Writes what the big map (M) needs beside the game's own data: ground, water, buildings, streets with names and the known places, as one small file: crates/game/src/atlas/city.bin
 // Run it again when the tiles or the names of the browser game change, or when pack.mjs is given more tiles.
-// usage: npm install (in the repository), then: node windows/tools/atlas.mjs [tiles from the centre, default 2]
+// usage: npm install (in the repository), then: node windows/tools/atlas.mjs [tiles from the centre, default 7]
 import { readFile, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { ShapeUtils, Vector2 } from 'three';
 
-const reach = +(process.argv[2] || 2), from = new URL('../../public/city/', import.meta.url), json = async (f) => JSON.parse(await readFile(new URL(f, from), 'utf8'));
+const reach = +(process.argv[2] || 7), from = new URL('../../public/city/', import.meta.url), json = async (f) => JSON.parse(await readFile(new URL(f, from), 'utf8'));
 const meta = await json('meta.json'), names = await json('names.json'), have = new Set(meta.tiles.map((t) => t.join('_'))), far = reach * meta.ts;
 
 // ---------- shapes, in decimetres from the corner of their tile

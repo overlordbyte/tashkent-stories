@@ -51,7 +51,7 @@ mod tests {
             let mut found = Vec::new();
             for i in -70..=70 { for j in -70..=70 {
                 let (x, z) = (tx + i as f64 * 4.0, tz + j as f64 * 4.0);
-                if x.abs() > 2900.0 || z.abs() > 2900.0 || city.wall_at(x, z, 13.0, 0.5).is_some() || (0..8).any(|k| { let a = k as f64 * 0.785; city.water.off(x + a.sin() * 9.0, z + a.cos() * 9.0) > 0.0 }) || city.roof_at(x, z) > 0.0 { continue; }
+                if x.abs() > 9000.0 || z.abs() > 9000.0 || city.wall_at(x, z, 13.0, 0.5).is_some() || (0..8).any(|k| { let a = k as f64 * 0.785; city.water.off(x + a.sin() * 9.0, z + a.cos() * 9.0) > 0.0 }) || city.roof_at(x, z) > 0.0 { continue; }
                 if crate::tuning::places::ALL.iter().any(|p| (p.x - x).hypot(p.z - z) < 45.0) { continue; }
                 if things.iter().any(|t| (t[0] - x).hypot(t[1] - z) < 10.0) { continue; }
                 let d = city.road_at(x, z, 0.0).map_or(99.0, |(r, d)| d - r.width as f64 / 2.0);

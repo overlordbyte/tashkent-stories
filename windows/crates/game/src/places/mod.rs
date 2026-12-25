@@ -174,6 +174,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
     // the drill goes to its door
     if let Some(i) = trial.place.take() {
         let (at, face) = if trial.what == Drill::Rob { (ALL[i].point(if ALL[i].kind.free() { -0.6 } else { 1.5 }, 5.0), ALL[i].heading as f32 + std::f32::consts::PI) } else { (ALL[i].pad(), ALL[i].heading as f32) };
+        s.town.need(at[0], at[1]);
         let to = s.ground(at[0], at[1]);
         if let Ok(mut p) = s.people.get_mut(hero) { p.body.stand(to, face); p.body.health = 40.0; }
         s.chase.behind(face);

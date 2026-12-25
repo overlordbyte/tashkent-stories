@@ -52,8 +52,6 @@ mod tests {
     use super::*;
     use shared::physics::World;
 
-    #[derive(serde::Deserialize)]
-    struct Tile { walls: usize }
     /// The highest wall that this point leans on
     struct Tall(std::collections::HashMap<(i32, i32), Vec<[f32; 5]>>);
     impl Tall {
@@ -63,8 +61,8 @@ mod tests {
             let meta: Meta = serde_json::from_slice(&crate::pak::read("meta")).unwrap();
             let mut m = Tall(Default::default());
             for t in &meta.tiles {
-                let p = crate::pak::Parts::<Tile>::open(&format!("tile/{t}"));
-                for w in p.floats(p.head.walls).as_chunks::<5>().0 { let n = ((w[2] - w[0]).hypot(w[3] - w[1]) / 8.0).ceil() as i32; for i in 0..=n { let u = i as f32 / n.max(1) as f32; let k = (((w[0] + (w[2] - w[0]) * u) / 20.0).floor() as i32, ((w[1] + (w[3] - w[1]) * u) / 20.0).floor() as i32); let l = m.0.entry(k).or_default(); if l.last() != Some(w) { l.push(*w); } } }
+                let p = crate::pak::Parts::<()>::open(&format!("land/{t}"));
+                for w in p.floats(0).as_chunks::<6>().0.iter().filter(|w| w[5] == 0.0).map(|w| w.first_chunk::<5>().unwrap()) { let n = ((w[2] - w[0]).hypot(w[3] - w[1]) / 8.0).ceil() as i32; for i in 0..=n { let u = i as f32 / n.max(1) as f32; let k = (((w[0] + (w[2] - w[0]) * u) / 20.0).floor() as i32, ((w[1] + (w[3] - w[1]) * u) / 20.0).floor() as i32); let l = m.0.entry(k).or_default(); if l.last() != Some(w) { l.push(*w); } } }
             }
             m
         }

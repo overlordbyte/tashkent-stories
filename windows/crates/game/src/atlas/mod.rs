@@ -59,7 +59,7 @@ struct Names { streets: Vec<Street>, places: Vec<data::Known> }
 #[derive(Resource)]
 struct Opening(Task<Opened>);
 
-const NEAR: f32 = 6.0;
+const NEAR: f32 = 4.0;
 /// The mark is reached
 const THERE: f64 = 15.0;
 
@@ -317,7 +317,7 @@ fn draw(mut a: ResMut<Atlas>, (names, sheet, town, day, show, way, scale): (Res<
     let heading = me.rides.and_then(|e| rides.get(e).ok()).map_or(b.heading, |r| r.vehicle.heading);
     page.lay(&v, k, &a.put, &a.spots, std::f32::consts::PI - heading, &mut bits, &mut pictures);
 
-    let street = |p: Vec2, most: f64| town.city.road_at(p.x as f64, p.y as f64, 0.0).filter(|r| r.1 < most).and_then(|r| town.names.get(usize::try_from(r.0.name).ok()?)).map_or("", |s| s.as_str());
+    let street = |p: Vec2, most: f64| town.city.road_at(p.x as f64, p.y as f64, 0.0).filter(|r| r.1 < most).and_then(|r| town.names.get(usize::try_from(r.0.name).ok()?)).map_or_else(|| named(&names.streets, p, most as f32), |s| s.as_str());
     let here = b.place.as_vec3().xz();
     for (s, mut t, mut n) in &mut says {
         let to = match s {
@@ -332,6 +332,16 @@ fn draw(mut a: ResMut<Atlas>, (names, sheet, town, day, show, way, scale): (Res<
         if n.display != d { n.display = d; }
         if t.0 != to { t.0 = to; }
     }
+}
+
+/// The street of the map at a point, also where the ground is not loaded
+fn named(streets: &[data::Street], p: Vec2, most: f32) -> &str {
+    let (mut best, mut low) = ("", most.min(40.0));
+    for s in streets { for l in s.lines.iter().filter(|l| p.cmpgt(l.low - 40.0).all() && p.cmplt(l.high + 40.0).all()) { for w in l.p.windows(2) {
+        let d = p.distance(w[0].lerp(w[1], ((p - w[0]).dot(w[1] - w[0]) / w[0].distance_squared(w[1]).max(1e-4)).clamp(0.0, 1.0)));
+        if d < low { (best, low) = (&s.name, d); }
+    } } }
+    best
 }
 
 fn weather(d: &Day) -> &'static str { if d.rain > 0.55 { "jala" } else if d.rain > 0.08 { "yomg‘ir" } else if d.wet > 0.35 { "yomg‘ir tindi" } else if d.light.night > 0.5 { "tun, osmon ochiq" } else { "havo ochiq" } }

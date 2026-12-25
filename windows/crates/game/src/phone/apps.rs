@@ -142,6 +142,7 @@ fn trip(mut s: Stage, mut trip: ResMut<Trip>, mut phone: ResMut<Phone>, mut show
             if !save.spend(g.price) { trip.0 = None; (phone.still, show.fade) = (false, false); return; }
             save.phone.book("Taksi", -(g.price as i64));
             show.money = save.money;
+            s.town.need(to[0], to[1]);
             let (at, heading) = kerb(&s, &missions.nav, to);
             if let Ok(mut p) = s.people.get_mut(hero) { let health = p.body.health; p.body.stand(at, heading); p.body.health = health; }
             s.chase.behind(heading);

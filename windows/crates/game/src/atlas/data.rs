@@ -33,7 +33,7 @@ pub struct Ground { pub places: Vec<[i16; 2]>, pub kinds: Vec<[u8; 4]>, pub inde
 pub struct Lines { pub ends: Vec<[i16; 4]>, pub kinds: Vec<[u8; 4]>, pub index: Vec<u32> }
 
 /// Metres at the full range of the packed numbers
-pub const RANGE: f32 = 3750.0;
+pub const RANGE: f32 = 11250.0;
 /// Colours of the sheet: green, wood, squares, water, houses, land; then streets from rank -1 (railway) on, metro lines, ways
 pub const WATER: u8 = 3;
 pub const LAND: u8 = 5;
@@ -131,7 +131,7 @@ mod tests {
     #[test]
     fn it_is_the_same_city() {
         let (o, (city, _, _)) = (open(), crate::city::ground());
-        let named: Vec<_> = o.streets.iter().filter(|s| s.rank >= 4).flat_map(|s| &s.lines).flat_map(|l| &l.p).filter(|p| p.abs().max_element() < 2900.0).collect();
+        let named: Vec<_> = o.streets.iter().filter(|s| s.rank >= 4).flat_map(|s| &s.lines).flat_map(|l| &l.p).collect();
         let on = named.iter().filter(|p| city.road_at(p.x as f64, p.y as f64, 0.0).is_some_and(|r| r.1 < 6.0)).count();
         assert!(on * 100 > named.len() * 95, "{on} of {}", named.len());
     }

@@ -252,7 +252,6 @@ impl Boat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::water::Wet;
 
     /// A field with one house of 20 m between x 30 and 60
     struct Field;
@@ -328,8 +327,7 @@ mod tests {
     }
     #[test]
     fn a_boat_stays_in_the_water() {
-        let p = [[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 0.0, 600.0], [0.0, 0.0, 600.0]];
-        let w = Water::new([Wet::of(&p, &[0, 1, 2, 0, 2, 3], [0.0; 2], |_, _| false)]);
+        let w = Water::new((0..=600).map(|z| [z as f32, 0.0, 40.0]));
         let mut b = Boat::new([20.0, 0.0, 30.0], 0.0);
         let mut top = 0.0f64;
         for _ in 0..60 * 18 { b.step(&w, DT, 1.0, 0.0); top = top.max(b.speed()); }
