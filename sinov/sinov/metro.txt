@@ -1,0 +1,29 @@
+Tashkent Stories 0.1.9 on macos aarch64, drawing: metal
+2026-12-25T22:34:15.639898Z  INFO bevy_render::renderer: AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+2026-12-25T22:34:16.198104Z  INFO toshkent::bc: pictures are pressed: true
+2026-12-25T22:34:16.373431Z  INFO toshkent::speaker: sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+2026-12-25T22:34:16.466562Z  INFO toshkent::update: could not ask for new versions: http status: 403
+2026-12-25T22:34:17.350704Z  INFO toshkent::boot: the loading screen is seen after 0.9 s and 6 pictures
+2026-12-25T22:34:18.623898Z  INFO toshkent::boot: everything is read after 2.2 s
+2026-12-25T22:34:18.627942Z  WARN bevy_time: time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+2026-12-25T22:34:26.788298Z  INFO toshkent::city: water: 4993244 m2
+2026-12-25T22:34:34.785923Z  INFO toshkent::trouble: the city is shown
+2026-12-25T22:34:34.786624Z  INFO toshkent::ui: pictures so far: 528 MB, 132 MB as they are kept
+2026-12-25T22:34:34.850424Z  INFO toshkent::people::hero: starts at 9.1, 128.7, heading 1.34
+2026-12-25T22:34:34.879469Z  INFO toshkent::metro::tour: tour 0: 9.1 0.0 128.7, None, health 100
+2026-12-25T22:34:35.509885Z  INFO toshkent::ui: the street is shown after 0.6 s
+2026-12-25T22:34:37.114794Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:39.140951Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:41.138341Z DEBUG toshkent::police::beat: police: Patrol 1 comes from -2121, -828
+2026-12-25T22:34:41.191070Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:43.255460Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:45.260592Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:47.082365Z DEBUG toshkent::police::beat: police: 1 is gone
+2026-12-25T22:34:47.082688Z DEBUG toshkent::police::beat: police: Patrol 2 comes from -2134, -622
+2026-12-25T22:34:47.272021Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:49.295288Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:51.306952Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:53.338743Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:55.353004Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:57.413638Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+2026-12-25T22:34:59.447520Z  INFO toshkent::metro::tour: tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100

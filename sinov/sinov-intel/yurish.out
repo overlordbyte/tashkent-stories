@@ -1,0 +1,27 @@
+[2m2026-12-25T22:36:51.822403Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+[2m2026-12-25T22:36:53.312702Z[0m [32m INFO[0m [2mtoshkent::bc[0m[2m:[0m pictures are pressed: true
+[2m2026-12-25T22:36:53.799147Z[0m [32m INFO[0m [2mtoshkent::update[0m[2m:[0m could not ask for new versions: http status: 403
+[2m2026-12-25T22:36:56.001242Z[0m [32m INFO[0m [2mtoshkent::speaker[0m[2m:[0m sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+[2m2026-12-25T22:37:04.470608Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m the loading screen is seen after 7.6 s and 4 pictures
+[2m2026-12-25T22:37:06.505279Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m everything is read after 9.6 s
+[2m2026-12-25T22:37:06.869700Z[0m [33m WARN[0m [2mbevy_time[0m[2m:[0m time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+[2m2026-12-25T22:37:20.684749Z[0m [32m INFO[0m [2mtoshkent::city[0m[2m:[0m water: 4993244 m2
+[2m2026-12-25T22:37:36.166121Z[0m [32m INFO[0m [2mtoshkent::trouble[0m[2m:[0m the city is shown
+[2m2026-12-25T22:37:36.166442Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m pictures so far: 528 MB, 132 MB as they are kept
+[2m2026-12-25T22:37:36.313656Z[0m [32m INFO[0m [2mtoshkent::people::hero[0m[2m:[0m starts at 9.1, 128.7, heading 1.34
+[2m2026-12-25T22:37:41.235724Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m the street is shown after 4.0 s
+[2m2026-12-25T22:37:51.815665Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: Patrol 1 comes from -54, 112
+
+thread 'Compute Task Pool (0)' (85769) panicked at /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/view/visibility/range.rs:163:20:
+index out of bounds: the len is 58 but the index is 58
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+[2m2026-12-25T22:37:59.657929Z[0m [31mERROR[0m [2mtoshkent::trouble[0m[2m:[0m panicked at /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/view/visibility/range.rs:163:20:
+index out of bounds: the len is 58 but the index is 58
+O‘yin to‘xtab qoldi.
+
+1. macOS tizimini yangilang va qayta oching.
+2. Yordam bermasa, shu papkadagi jurnal.txt faylini yuboring:
+~/Library/Application Support/Tashkent Stories
+
+panicked at /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/view/visibility/range.rs:163:20:
+index out of bounds: the len is 58 but the index is 58

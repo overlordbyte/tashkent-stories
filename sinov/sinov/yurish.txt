@@ -1,0 +1,14 @@
+Tashkent Stories 0.1.9 on macos aarch64, drawing: metal
+2026-12-25T22:30:57.515796Z  INFO bevy_render::renderer: AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+2026-12-25T22:30:59.019434Z  INFO toshkent::bc: pictures are pressed: true
+2026-12-25T22:30:59.702056Z  INFO toshkent::update: this is the newest version
+2026-12-25T22:31:00.202652Z  INFO toshkent::speaker: sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+2026-12-25T22:31:12.632795Z  INFO toshkent::boot: the loading screen is seen after 12.3 s and 4 pictures
+2026-12-25T22:31:14.107934Z  INFO toshkent::boot: everything is read after 13.8 s
+2026-12-25T22:31:14.118418Z  WARN bevy_time: time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+2026-12-25T22:31:27.031044Z  INFO toshkent::city: water: 4993244 m2
+2026-12-25T22:31:44.525788Z  INFO toshkent::trouble: the city is shown
+2026-12-25T22:31:44.526701Z  INFO toshkent::ui: pictures so far: 528 MB, 132 MB as they are kept
+2026-12-25T22:31:44.657169Z  INFO toshkent::people::hero: starts at 9.1, 128.7, heading 1.34
+2026-12-25T22:31:50.730813Z  INFO toshkent::ui: the street is shown after 5.4 s
+2026-12-25T22:32:06.503353Z DEBUG toshkent::police::beat: police: Patrol 1 comes from -28, 154

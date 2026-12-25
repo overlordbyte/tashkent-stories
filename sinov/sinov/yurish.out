@@ -1,0 +1,13 @@
+[2m2026-12-25T22:30:57.517441Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+[2m2026-12-25T22:30:59.019510Z[0m [32m INFO[0m [2mtoshkent::bc[0m[2m:[0m pictures are pressed: true
+[2m2026-12-25T22:30:59.702169Z[0m [32m INFO[0m [2mtoshkent::update[0m[2m:[0m this is the newest version
+[2m2026-12-25T22:31:00.202885Z[0m [32m INFO[0m [2mtoshkent::speaker[0m[2m:[0m sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+[2m2026-12-25T22:31:12.632939Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m the loading screen is seen after 12.3 s and 4 pictures
+[2m2026-12-25T22:31:14.108034Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m everything is read after 13.8 s
+[2m2026-12-25T22:31:14.118471Z[0m [33m WARN[0m [2mbevy_time[0m[2m:[0m time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+[2m2026-12-25T22:31:27.031100Z[0m [32m INFO[0m [2mtoshkent::city[0m[2m:[0m water: 4993244 m2
+[2m2026-12-25T22:31:44.525898Z[0m [32m INFO[0m [2mtoshkent::trouble[0m[2m:[0m the city is shown
+[2m2026-12-25T22:31:44.526727Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m pictures so far: 528 MB, 132 MB as they are kept
+[2m2026-12-25T22:31:44.657329Z[0m [32m INFO[0m [2mtoshkent::people::hero[0m[2m:[0m starts at 9.1, 128.7, heading 1.34
+[2m2026-12-25T22:31:50.730888Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m the street is shown after 5.4 s
+[2m2026-12-25T22:32:06.503603Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: Patrol 1 comes from -28, 154

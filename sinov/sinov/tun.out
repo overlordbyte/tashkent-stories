@@ -1,0 +1,14 @@
+[2m2026-12-25T22:33:27.797568Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+[2m2026-12-25T22:33:28.906955Z[0m [32m INFO[0m [2mtoshkent::bc[0m[2m:[0m pictures are pressed: true
+[2m2026-12-25T22:33:29.266978Z[0m [32m INFO[0m [2mtoshkent::speaker[0m[2m:[0m sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+[2m2026-12-25T22:33:29.402298Z[0m [32m INFO[0m [2mtoshkent::update[0m[2m:[0m this is the newest version
+[2m2026-12-25T22:33:31.127608Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m the loading screen is seen after 1.6 s and 6 pictures
+[2m2026-12-25T22:33:32.637800Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m everything is read after 3.1 s
+[2m2026-12-25T22:33:32.966768Z[0m [33m WARN[0m [2mbevy_time[0m[2m:[0m time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+[2m2026-12-25T22:33:42.781652Z[0m [32m INFO[0m [2mtoshkent::city[0m[2m:[0m water: 4993244 m2
+[2m2026-12-25T22:33:50.039925Z[0m [32m INFO[0m [2mtoshkent::trouble[0m[2m:[0m the city is shown
+[2m2026-12-25T22:33:50.045943Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m pictures so far: 528 MB, 132 MB as they are kept
+[2m2026-12-25T22:33:50.135216Z[0m [32m INFO[0m [2mtoshkent::people::hero[0m[2m:[0m starts at 9.1, 128.7, heading 1.34
+[2m2026-12-25T22:33:52.941705Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m the street is shown after 2.8 s
+[2m2026-12-25T22:33:57.356719Z[0m [32m INFO[0m [2mtoshkent::police[0m[2m:[0m police: 1 stars, O‘q ovozi eshitildi, politsiya yo‘lda
+[2m2026-12-25T22:33:57.386685Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: Chase 1 comes from -83, 103

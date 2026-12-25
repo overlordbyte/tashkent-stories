@@ -1,0 +1,28 @@
+[2m2026-12-25T22:34:15.639965Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+[2m2026-12-25T22:34:16.198143Z[0m [32m INFO[0m [2mtoshkent::bc[0m[2m:[0m pictures are pressed: true
+[2m2026-12-25T22:34:16.373488Z[0m [32m INFO[0m [2mtoshkent::speaker[0m[2m:[0m sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+[2m2026-12-25T22:34:16.466611Z[0m [32m INFO[0m [2mtoshkent::update[0m[2m:[0m could not ask for new versions: http status: 403
+[2m2026-12-25T22:34:17.350750Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m the loading screen is seen after 0.9 s and 6 pictures
+[2m2026-12-25T22:34:18.623969Z[0m [32m INFO[0m [2mtoshkent::boot[0m[2m:[0m everything is read after 2.2 s
+[2m2026-12-25T22:34:18.627981Z[0m [33m WARN[0m [2mbevy_time[0m[2m:[0m time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+[2m2026-12-25T22:34:26.788500Z[0m [32m INFO[0m [2mtoshkent::city[0m[2m:[0m water: 4993244 m2
+[2m2026-12-25T22:34:34.786047Z[0m [32m INFO[0m [2mtoshkent::trouble[0m[2m:[0m the city is shown
+[2m2026-12-25T22:34:34.786672Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m pictures so far: 528 MB, 132 MB as they are kept
+[2m2026-12-25T22:34:34.850488Z[0m [32m INFO[0m [2mtoshkent::people::hero[0m[2m:[0m starts at 9.1, 128.7, heading 1.34
+[2m2026-12-25T22:34:34.879586Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 0: 9.1 0.0 128.7, None, health 100
+[2m2026-12-25T22:34:35.509934Z[0m [32m INFO[0m [2mtoshkent::ui[0m[2m:[0m the street is shown after 0.6 s
+[2m2026-12-25T22:34:37.114857Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:39.141001Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:41.138407Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: Patrol 1 comes from -2121, -828
+[2m2026-12-25T22:34:41.191190Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:43.255581Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:45.260645Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:47.082431Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: 1 is gone
+[2m2026-12-25T22:34:47.082720Z[0m [34mDEBUG[0m [2mtoshkent::police::beat[0m[2m:[0m police: Patrol 2 comes from -2134, -622
+[2m2026-12-25T22:34:47.272103Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:49.295340Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:51.307029Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:53.338796Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:55.353322Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:57.414071Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100
+[2m2026-12-25T22:34:59.447569Z[0m [32m INFO[0m [2mtoshkent::metro::tour[0m[2m:[0m tour 7: -2059.7 -11.0 -727.9, Some(Floor(5, 0, [1.5999999999999899, -2.228009443605572e-13])), health 100

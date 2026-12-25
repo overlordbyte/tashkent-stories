@@ -1,0 +1,11 @@
+Tashkent Stories 0.1.9 on macos aarch64, drawing: metal
+2026-12-25T22:35:39.890896Z  INFO bevy_render::renderer: AdapterInfo { name: "Apple Paravirtual device", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+2026-12-25T22:35:40.392587Z  INFO toshkent::bc: pictures are pressed: true
+2026-12-25T22:35:40.597782Z  INFO toshkent::speaker: sound goes to Some(DeviceId(CoreAudio, "AVIODevice 2"))
+2026-12-25T22:35:40.710414Z  INFO toshkent::update: could not ask for new versions: http status: 403
+2026-12-25T22:35:41.642980Z  INFO toshkent::boot: the loading screen is seen after 0.9 s and 7 pictures
+2026-12-25T22:35:42.634458Z  INFO toshkent::boot: everything is read after 1.9 s
+2026-12-25T22:35:42.641607Z  WARN bevy_time: time_system did not receive the time from the render world! Calculations depending on the time may be incorrect.
+2026-12-25T22:35:50.003360Z  INFO toshkent::city: water: 4993244 m2
+2026-12-25T22:35:55.327183Z  INFO toshkent::trouble: the city is shown
+2026-12-25T22:35:55.327294Z  INFO toshkent::ui: pictures so far: 528 MB, 132 MB as they are kept

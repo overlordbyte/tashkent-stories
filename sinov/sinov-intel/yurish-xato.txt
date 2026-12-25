@@ -1,0 +1,4 @@
+Tashkent Stories 0.1.9, metal
+panicked at /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_render-0.20.1/src/view/visibility/range.rs:163:20:
+index out of bounds: the len is 58 but the index is 58
+disabled backtrace
