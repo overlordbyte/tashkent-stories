@@ -130,7 +130,7 @@ export class BikePhysics extends CarPhysics {
       const CX = nx * load + hx * Fx + gx * Fy, CY = ny * load + hy * Fx + gy * Fy, CZ = nz * load + hz * Fx + gz * Fy, along = CX * ux + CY * uy + CZ * uz;
       const x = w.y, damp = w.vy > 0 ? s.bump[a] : s.rebound[a]; let f = w.preload + s.spring[a] * x + damp * w.vy; if (x > s.travel[1]) { const b = x - s.travel[1]; f += 30000 * b + 1.2e6 * b * b + (w.vy > 0 ? 900 * w.vy : 0); } f = Math.max(f, x < s.travel[0] + .015 ? 0 : -400);
       w.vy += ((along - f) / s.wheel.mass - G * uy) * h; w.y += w.vy * h; if (w.y < s.travel[0]) { w.y = s.travel[0]; if (w.vy < 0) w.vy = 0; } else if (w.y > .11) { w.y = .11; if (w.vy > 0) w.vy = 0; }
-      if (load > s.burstLoad * .97 && w.flat === 0 && !w.leak && this.landed > 1 && !(this.airTime >= .25 && this.airTime < 2.6) && av > 9) this.events.push({ type: 'pinch', wheel: i, load });
+      if (load > s.burstLoad * .97 && w.flat === 0 && !w.leak && this.landed > 1 && Math.abs(w.gx) + Math.abs(w.gz) < .03 && !(this.airTime >= .25 && this.airTime < 4) && av > 9) this.events.push({ type: 'pinch', wheel: i, load });
       w.hit = Math.max(w.hit * .996, load > 3200 ? (load - 3200) / 5000 : 0); w.load += (load - w.load) * .35;
       const fs = f + s.wheel.mass * G * uy; add(ux * fs + CX - ux * along, uy * fs + CY - uy * along, uz * fs + CZ - uz * along, ax, ay, az);
       w.ride = rad; w.px = qx; w.py = qy; w.pz = qz; w.nx = nx; w.ny = ny; w.nz = nz;
@@ -139,7 +139,7 @@ export class BikePhysics extends CarPhysics {
       let tb = this.brake * Math.min(share * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront), on ? bite(i, i ? .5 : .7) : 1e4) * w.abs + (i ? this.handbrake * share * share * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * sf.rolling + soft * .05) * load * re + w.drag * 40;
       const stop = tb / I * h; w.omega = Math.abs(w.omega) <= stop ? 0 : w.omega - Math.sign(w.omega) * stop; w.angle = (w.angle + w.omega * h) % (Math.PI * 2);
     }
-    this.absActive = false; this.grounded = grounded * 2; this.landed = grounded && this.airTime >= .25 && this.airTime < 2.6 ? 0 : this.landed + h; this.airTime = grounded ? 0 : this.airTime + h;
+    this.absActive = false; this.grounded = grounded * 2; this.landed = grounded && this.airTime >= .25 && this.airTime < 4 ? 0 : this.landed + h; this.airTime = grounded ? 0 : this.airTime + h;
 
     // ---- feet, side stand and body weight: a couple about the length of the bike, never more than a person can give
     let hold = 0; if (on && grounded) { const g = 1 - quick, lean0 = Math.atan(v2 * k / G) * g; hold = clamp(-(2600 * (phi - lean0) + 420 * roll), -760, 760) * g - 26 * roll * quick; }

@@ -262,7 +262,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   }
   /** Height of the kerb under a wheel: 13 cm beside every proper street on the ground, open where another street joins. */
   function kerbAt(x, z, y = 0) {
-    if (y > 1.6) return 0; let edge = 1e9, rank = 0; near(x, z, (r, d, h) => { const e = d - r[6] / 2; if (r[7] > 0 && h < 0.1 && (e < edge - 1e-6 || e < edge + 1e-6 && r[7] > rank)) { edge = e; rank = r[7]; } });
+    if (y > 1.6 || (decks.length && deckAt(x, z))) return 0; let edge = 1e9, rank = 0; near(x, z, (r, d, h) => { const e = d - r[6] / 2; if (r[7] > 0 && h < 0.1 && (e < edge - 1e-6 || e < edge + 1e-6 && r[7] > rank)) { edge = e; rank = r[7]; } });
     return rank < 2 ? 0 : 0.13 * Math.min(1, Math.max(0, (0.36 - Math.abs(edge - 0.13)) / 0.2));
   }
   function roadAt(x, z, y = 0) { let b = null, s = 1e9; near(x, z, (r, d, h) => { const v = Math.max(0, d - r[6] / 2) - r[7] * 0.01 + Math.abs(h - y) * 0.5; if (r[7] > 0 && v < s) { s = v; b = { name: r[8] >= 0 ? meta.names[r[8]] : '', rank: r[7], width: r[6], dist: d }; } }); return b; }
@@ -321,7 +321,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     quality: q, uni, look, trees, detail, sun,
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
-    addModel(m) { models.push(m); }, decks,
+    addModel(m) { models.push(m); }, decks, deckAt,
     dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); mStreet.map.dispose(); mStreet.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }
