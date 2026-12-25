@@ -48,6 +48,10 @@ export const REWARDS = {
     "first": 150000,
     "repeat": 150000
   },
+  "bank": {
+    "first": 600000,
+    "repeat": 600000
+  },
   "piyola": {
     "first": 25000,
     "repeat": 25000

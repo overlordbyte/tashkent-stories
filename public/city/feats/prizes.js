@@ -35,6 +35,7 @@ export const PRIZES = [
   ['ogri', 'Birovning mashinasi', 'Mashina olib qoching', 1, 20_000, (s) => s.of('stolen')],
   ['ustasi', 'Kalit kerak emas', 'Yigirma beshta mashina olib qoching', 25, 300_000, (s) => s.of('stolen')],
   ['kassa', 'Kassani oching', 'Doʻkonni tunang', 1, 30_000, (s) => s.of('robbed')],
+  ['bank', 'Yostiq ostidan', 'Bankni tunang va politsiyadan qutuling', 1, 500_000, (s) => s.times('bank')],
   ['izquvar', 'Diqqat markazida', 'Uch yulduzga yeting', 3, 50_000, (s) => s.of('stars')],
   ['besh', 'Butun shahar qidiryapti', 'Besh yulduzga yeting', 5, 300_000, (s) => s.of('stars')],
   ['qochoq', 'Tutqich bermas', 'Politsiyadan besh marta qochib qutuling', 5, 300_000, (s) => s.of('escaped')],

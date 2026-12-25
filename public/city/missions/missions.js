@@ -14,7 +14,7 @@ const HTML = `<div class="ms-money" id="ms-money"></div>
 <div class="ms-nav" id="ms-nav" hidden><svg viewBox="0 0 34 34" fill="none" stroke="#ffd27a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg><div><b></b><span></span></div></div>
 <p class="ms-sub" id="ms-sub" hidden></p><div class="ms-act"><button id="ms-act" hidden></button></div>
 <div class="ms-num" id="ms-num" hidden></div><div class="ms-big" id="ms-big" role="alertdialog" hidden></div><div class="ms-talk" id="ms-talk" role="dialog" hidden><div><b></b><p></p><small></small></div></div><div class="ms-fade" id="ms-fade"></div><div class="ms-flash" id="ms-flash"></div>`;
-const EARNED = { taksi: 'Taksi haydovchisi', kuryer: 'Kuryer', 'dostlar-oyini': 'Doʻstlar oʻyini', biznes: 'Biznes daromadi', tunash: 'Topib oldim', piyola: 'Piyola topildi', piyolalar: 'Hamma piyola topildi', tramplin: 'Tramplin', yutuq: 'Yutuq' };
+const EARNED = { taksi: 'Taksi haydovchisi', kuryer: 'Kuryer', 'dostlar-oyini': 'Doʻstlar oʻyini', biznes: 'Biznes daromadi', tunash: 'Topib oldim', bank: 'Bankdan yechildi', piyola: 'Piyola topildi', piyolalar: 'Hamma piyola topildi', tramplin: 'Tramplin', yutuq: 'Yutuq' };
 const ARROW = { left: 'M24 30V16a4 4 0 0 0-4-4H7M13 5l-7 7 7 7', right: 'M10 30V16a4 4 0 0 1 4-4h13M21 5l7 7-7 7', back: 'M25 30V14a8 8 0 0 0-16 0v13M3 21l6 7 6-7', on: 'M17 30V5M9 13l8-8 8 8', end: 'M9 31V4h17l-5 6 5 6H9' };
 
 export async function create({ THREE, GLTFLoader, clone, game, base }) {
@@ -61,7 +61,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   // The player's own mark on the big map. The mission or job that is on leads first, then this mark, then the way to the next giver.
   let spot = null, aimed = null; const aim = () => (run || inMatch ? goal : spot || goal), find = (g) => { const p = game.player.position; return nav.route({ x: p.x, z: p.z, heading: seated() ? game.car.heading : undefined }, g); };
   me.setMark = (p) => { spot?.pin.off(); spot = p ? { x: p.x, z: p.z, pin: mark({ x: p.x, z: p.z, r: 1.1, h: 60, color: PINK, blip: 'Belgi' }) } : null; const g = aimed = aim(); way = g ? find(g) : null; offT = 0; }; // the way is there at once: the map is looked at while the game stands still
-  me.mapClick = (x, z, reach = 0) => { if (!inMatch) me.setMark(spot && Math.hypot(spot.x - x, spot.z - z) < reach ? null : { x, z }); };
+  me.mapClick = (x, z, reach = 0) => { if (game.bank?.inside) return void game.bank.canTravel(); if (!inMatch) me.setMark(spot && Math.hypot(spot.x - x, spot.z - z) < reach ? null : { x, z }); };
   Object.defineProperty(me, 'mark', { get: () => spot && { x: spot.x, z: spot.z } });
   function stepGuide(dt) {
     if (spot && !inMatch && (near(spot, 15) || (aimed === spot && way?.pos?.left < 12 && near(spot, 80)))) { /* also at the end of the street, when the mark lies in a park */ sound.point(); me.setMark(null); } const goal = aim(); if (goal !== aimed) { aimed = goal; way = null; wayT = 0; }
