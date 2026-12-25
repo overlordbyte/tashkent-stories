@@ -154,7 +154,7 @@ export class CarPhysics {
     this.enginePower = 1; this.engineOn = true;
     this.rpm = s.electric ? 0 : s.engine.idle; this.we = this.rpm * Math.PI / 30; this.gear = 1; this.ratio = s.gears[0]; this.shift = 0; this.sinceShift = 9;
     this.throttle = 0; this.brake = 0; this.handbrake = 0; this.steer = 0; this.air = 0; this.lock = 0; this.hold = true;
-    this.engineLoad = 0; this.scrape = 0; this.acc = 0; this.tick = 0; this.airTime = 0; this.G = [0, 0, 0]; this.events.length = 0; this.cutTc = 1; this.drift = 0; this.tail0 = 0; this.wish = 0; this.eager = 0; this.pushed = false; this.ease = 1; this.drifting = false; this.felled = new WeakSet();
+    this.engineLoad = 0; this.scrape = 0; this.acc = 0; this.tick = 0; this.airTime = 0; this.landed = 9; this.G = [0, 0, 0]; this.events.length = 0; this.cutTc = 1; this.drift = 0; this.tail0 = 0; this.wish = 0; this.eager = 0; this.pushed = false; this.ease = 1; this.drifting = false; this.felled = new WeakSet();
     this.toMatrix(); this.sample();
     this.settle(h); this.tow?.reset(this);
   }
@@ -409,7 +409,7 @@ export class CarPhysics {
       if (x <= s.travel[0] && f < 0) f = 0; f = Math.max(f, x < s.travel[0] + .02 ? 0 : -1500 * lk);
       w.vy += ((load * up - f) / s.wheel.mass - G * uy) * h; w.y += w.vy * h;
       if (w.y < s.travel[0]) { w.y = s.travel[0]; if (w.vy < 0) w.vy = 0; } else if (w.y > .13) { w.y = .13; if (w.vy > 0) w.vy = 0; }
-      if (load > s.burstLoad && w.flat === 0 && !w.leak && Math.abs(v) > (w.kerb ? 25 : 7)) this.events.push({ type: 'pinch', wheel: i, load });
+      if (load > s.burstLoad && w.flat === 0 && !w.leak && (w.kerb || (this.landed > 1 && Math.abs(w.gx) + Math.abs(w.gz) < .03)) && !(this.airTime >= .25 && this.airTime < 2.6) /* a jump from a ramp does not burst a tyre, nor the slope that leads up to it */ && Math.abs(v) > (w.kerb ? 25 : 7)) this.events.push({ type: 'pinch', wheel: i, load });
       w.hit = Math.max(w.hit * .996, load > 9000 * lk ? (load - 9000 * lk) / (14000 * lk) : 0); w.load += (load - w.load) * .35;
       // a wheel at the end of its travel hangs on the body: nothing pushes off from the air
       const hangs = f + Math.min(s.wheel.mass * G * uy, load), fsup = w.y <= s.travel[0] ? Math.min(hangs, load) : hangs; add(ux * fsup, uy * fsup, uz * fsup, rx, ry, rz);
@@ -454,6 +454,7 @@ export class CarPhysics {
       w.angle = (w.angle + w.omega * h) % (Math.PI * 2);
     }
     this.absActive = W.some((w) => w.abs < .95);
+    this.landed = grounded && this.airTime >= .25 && this.airTime < 2.6 ? 0 : this.landed + h; // seconds since the last jump ended
     this.grounded = grounded; this.airTime = grounded ? 0 : this.airTime + h;
 
     // ---- bodywork touching the ground
