@@ -4,8 +4,12 @@
 /** Prices in so'm, the same as in the Windows game (windows/crates/game/src/places/keep.rs). */
 export const HOUSES = [1_800_000, 3_500_000, 6_000_000, 10_000_000, 16_000_000, 28_000_000];
 export const TRADES = [3_000_000, 1_800_000, 4_000_000, 900_000, 6_000_000];
-/** Clothes that are bought once and stay: id -> price. Ids look like "hat-3". */
-export const CLOTHES = {};
+/** Clothes that are bought once and stay: id -> price. Ids look like "hat-3", the number is the place in the lists of places/keep.js; 0 is what the model has itself, hat-1 is bareheaded, both free. */
+export const CLOTHES = {
+  'hat-2': 45_000, 'hat-3': 55_000, 'hat-4': 70_000, 'hat-5': 60_000, 'hat-6': 45_000, 'hat-7': 150_000, 'hat-8': 180_000, 'hat-9': 75_000,
+  'glasses-1': 60_000, 'glasses-2': 120_000, 'glasses-3': 90_000, 'glasses-4': 75_000, 'bag-1': 140_000, 'bag-2': 90_000,
+};
+for (const [slot, price] of [['shirt', 40_000], ['trousers', 45_000], ['shoes', 60_000]]) for (let i = 1; i <= 10; i++) CLOTHES[`${slot}-${i}`] = price; // ten colours of each
 /** A business pays its price back in two hours of play; its till holds what comes in during one day of the city. */
 export const income = (n) => TRADES[n] / 7200, full = (n) => Math.round(income(n) * 2592);
 

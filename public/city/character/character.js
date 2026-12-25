@@ -206,7 +206,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     else if (belly > 0.01) { const s = inj.armR > 0.3 ? 'L' : 'R', k = s === 'L' ? 1 : -1; hand(s, chest(V(k * 0.045, -0.2, 0.185)), belly * st.hold * 0.95, V(k, -0.4, -0.35)); }
   }
   const chest = (v) => v.applyQuaternion(rig.D[I.spine1]).add(rig.P[I.spine2]);
-  function finish(dt, plain = false) { if (!plain) { overlay(dt); feet(dt); hands(dt); } else rig.fk(); }
+  function finish(dt, plain = false) { if (!plain) { overlay(dt); feet(dt); hands(dt); c.gesture?.(hand, V, rig.P[I.head]); /* what another module does with the arms (places/) */ } else rig.fk(); }
 
   // ---------- being hurt
   const wound = (region, dirWorld, size) => { // find the skin point facing the blow

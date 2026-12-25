@@ -113,7 +113,7 @@ export async function create({ THREE: T, game, base }) {
   const me = {
     count, of, page, tell, whither, credits: [],
     step(dt) {
-      clock += dt; if (!told && game.phone?.add) { told = true; game.phone.add({ id: 'yutuqlar', name: 'Yutuqlar', colour: '#c08a1e', lines: [[[10, 6], [24, 6], [23, 15], [17, 19], [11, 15], [10, 6]], [[10, 8], [5.5, 8], [6.5, 13], [11, 14.5]], [[24, 8], [28.5, 8], [27.5, 13], [23, 14.5]], [[17, 19], [17, 25]], [[11, 27], [23, 27]]], rounds: [], page }); }
+      clock += dt; if (!told && game.phone?.add) { told = true; game.phone.add({ id: 'yutuqlar', name: 'Yutuqlar', colour: 0xc08a1e, lines: [[[10, 6], [24, 6], [23, 15], [17, 19], [11, 15], [10, 6]], [[10, 8], [5.5, 8], [6.5, 13], [11, 14.5]], [[24, 8], [28.5, 8], [27.5, 13], [23, 14.5]], [[17, 19], [17, 25]], [[11, 27], [23, 27]]], rounds: [], page }); }
       if (!game.started) return; const p = game.player.position, match = !!game.modes?.match; if (match) { last.on = leap.on = down.on = false; piyola.visible = false; near = -1; } else { float(p); jumps(dt); measure(dt); }
       if ((beat -= dt) > 0) return; const d = 0.25 - beat; beat = 0.25; for (let i = 0; i < ramps.length; i++) ramps[i].visible = Math.hypot(ramps[i].position.x - p.x, ramps[i].position.z - p.z) < 500; toast(d); if (match) return;
       seek(p); police(d); if ((keepT += d) > 20) flush(); if ((seenAt += d) > 2) { seenAt = 0; look(); give(); }
