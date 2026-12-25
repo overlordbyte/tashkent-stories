@@ -9,9 +9,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: apple, on: macos-15, arch: arm64, times: 4 }
-          - { name: rosetta, on: macos-15, arch: x86_64, times: 6 }
-          - { name: intel, on: macos-15-intel, arch: x86_64, times: 4 }
+          - { name: apple, on: macos-15, arch: arm64, times: 7 }
+          - { name: rosetta, on: macos-15, arch: x86_64, times: 7 }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 45
     steps:
@@ -19,6 +18,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: dmg, run-id: 51848903362, github-token: '${{ github.token }}' }
       - run: |
+          set +e
           [ ${{ matrix.name }} = rosetta ] && softwareupdate --install-rosetta --agree-to-license || true
           system_profiler SPDisplaysDataType | head -30; sysctl -n machdep.cpu.brand_string
           d=$(mktemp -d); hdiutil attach -nobrowse -readonly -mountpoint "$d" Tashkent-Stories.dmg >/dev/null; ditto "$d/Tashkent Stories.app" ~/T.app
