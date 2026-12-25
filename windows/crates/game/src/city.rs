@@ -337,11 +337,10 @@ fn edge(tiles: &[Site]) -> [[f64; 2]; 2] {
 
 /// So much earlier than it can be seen a tile is opened, and so much later it goes: one can turn back without opening it again
 const AHEAD: f32 = 350.0;
-const BEHIND: f32 = 800.0;
 
 /// Which tiles come and which go
 fn stream(mut commands: Commands, time: Res<Time<Real>>, eye: Res<Eye>, quality: Res<Quality>, me: Option<Res<crate::people::hero::Me>>, people: Query<&crate::people::Person>, groves: Query<&GroveHere>, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>) {
-    let (view, l) = (quality.0.values().view, &mut *loading);
+    let (view, l) = (quality.0.values().view * crate::memory::sight(), &mut *loading);
     if me.is_some() { l.begin = None; }
     // the camera can be somewhere else than the player, and what is under the player's feet stays in any case
     let here = eye.0.xz();
@@ -376,7 +375,7 @@ fn stream(mut commands: Commands, time: Res<Time<Real>>, eye: Res<Eye>, quality:
         l.states[i] = State::Opening(AsyncComputeTaskPool::get().spawn(async move { open(&name, i + 1, &holes, &molds) }));
     }
     for i in 0..town.tiles.len() {
-        let gone = away(&town.tiles[i]) > view + BEHIND;
+        let gone = away(&town.tiles[i]) > view + crate::memory::behind();
         if !gone { continue; }
         if let State::Here { all, .. } = std::mem::take(&mut l.states[i]) {
             for e in all {

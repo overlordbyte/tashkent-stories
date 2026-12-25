@@ -17,6 +17,8 @@ mod feats;
 mod foley;
 mod games;
 mod day;
+#[cfg(windows)]
+mod install;
 mod lamps;
 mod garage;
 mod tracks;
@@ -24,6 +26,7 @@ mod traffic;
 mod lan;
 mod look;
 mod medics;
+mod memory;
 mod metro;
 mod minds;
 mod missions;
@@ -77,9 +80,13 @@ use std::num::NonZero;
 /// --velo (gets on a bicycle and rides it by itself),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --plane fly, land, jump, crash, stall, tour or an own plan (1/fly: the one at Tuzel), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    if install::begin() { return; }
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
+    memory::begin();
     let mut settings = ui::Settings::read();
+    let (mut card, mut lighter, mut full) = (None, false, None);
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise, mut help) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None, None);
     let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
     let mut trick = medics::Trick::None;
@@ -135,6 +142,10 @@ fn main() {
             "--job" => ring.job = Some(value()),
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
+            "--lighter" => lighter = true,
+            "--full" => full = value().parse().ok(),
+            "--saving" => memory::set(value().parse().unwrap_or(0)),
+            "--memory" => card = value().parse().ok(),
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
             "--medics" => { let v = value(); let (t, what) = v.split_once(',').unwrap_or((&v, "")); help = t.parse().ok(); trick = match what { "steal" => medics::Trick::Steal, "shoot" => medics::Trick::Shoot, "ambush" => medics::Trick::Ambush, _ => medics::Trick::None }; }
             "--cruise" => cruise = value().parse().ok(),
@@ -173,10 +184,13 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, (arms::ArmsPlugin, bank::BankPlugin), metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin, feats::FeatsPlugin)));
+        .add_plugins(((memory::MemoryPlugin, warm::WarmPlugin), (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, (arms::ArmsPlugin, bank::BankPlugin), metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin, feats::FeatsPlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
+    app.insert_resource(memory::Pretend(card));
+    if let Some(s) = full { app.insert_resource(memory::Full(s)); }
+    if lighter { app.insert_resource(memory::Lighter); }
     if let Some(s) = start { app.insert_resource(s); }
     app.insert_resource(ui::Stats(stats));
     if let Some(f) = fleet { app.insert_resource(f); }

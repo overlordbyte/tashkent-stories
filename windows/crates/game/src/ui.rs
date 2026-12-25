@@ -473,7 +473,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Map => { g.menu.wake = true; g.atlas.wish = true; }
             Act::Leave => g.leave(""),
             Act::Quit => { g.settings.save(); exit.write(AppExit::Success); }
-            Act::Quality => { let q = Level::ALL[turn(g.settings.quality as usize, 4)]; g.settings.quality = q; g.quality.0 = q; g.settings.save(); }
+            Act::Quality => { let q = Level::ALL[turn(g.settings.quality as usize, 4)]; g.settings.quality = q; g.quality.0 = q; g.settings.save(); crate::memory::forget(); }
             Act::Scale => { const S: [u32; 6] = [0, 100, 85, 75, 65, 50]; let i = S.iter().position(|s| *s == g.settings.scale).unwrap_or(0); g.settings.scale = S[turn(i, S.len())]; g.settings.save(); }
             Act::Full => { g.settings.full_screen = !g.settings.full_screen; g.settings.save(); }
             Act::Sync => { g.settings.sync = !g.settings.sync; g.settings.save(); }
@@ -489,9 +489,11 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
 }
 
 /// Tells of a new version once, in the menu and never while driving
-fn news(mode: Res<State<Mode>>, bench: Res<Bench>, newer: Res<Newer>, mut menu: ResMut<Menu>, settings: Res<Settings>, mut exit: MessageWriter<AppExit>) {
-    if *mode.get() != Mode::Menu || bench.on { return; }
+fn news(mode: Res<State<Mode>>, bench: Res<Bench>, newer: Res<Newer>, mut menu: ResMut<Menu>, settings: Res<Settings>, mut save: ResMut<Save>, mut exit: MessageWriter<AppExit>, mut said: Local<bool>, mut word: Local<&'static str>) {
     let now = newer.state();
+    if *mode.get() == Mode::Playing && now == News::Found && !menu.told && !*said && save.note.is_none() { *said = true; save.note = Some("O‘yinning yangi versiyasi chiqdi. Bosh menyuda yangilash mumkin"); }
+    if *mode.get() != Mode::Menu || bench.on { return; }
+    if *word != newer.word() { *word = newer.word(); menu.fresh |= menu.page == Page::Main && menu.edit.is_none(); }
     if now == News::Found && !menu.told && menu.page == Page::Main && menu.edit.is_none() { menu.told = true; menu.go(Page::Update); }
     if now == News::Ready {
         settings.save();
@@ -713,7 +715,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                         pair(p, [(Act::Credits, "Mualliflar"), (Act::Quit, "Chiqish")]);
                     }
                     if !menu.note.is_empty() && menu.note != "done" { p.spawn((Text::new(menu.note.clone()), font(&face, 16.0), TextColor(ACCENT))); }
-                    p.spawn((Text::new(concat!("Versiya ", env!("CARGO_PKG_VERSION"), ". Xarita: © OpenStreetMap hissadorlari")), font(&face, 13.0), TextColor(DIM)));
+                    p.spawn((Text::new(format!("Versiya {}, {}. Xarita: © OpenStreetMap hissadorlari", env!("CARGO_PKG_VERSION"), newer.word())), font(&face, 13.0), TextColor(DIM)));
                 }
             }
         });

@@ -4548,7 +4548,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "if-addrs",
  "serde",
@@ -4929,7 +4929,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "toshkent"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "bevy",
  "bytemuck",
@@ -4944,6 +4944,7 @@ dependencies = [
  "sha2",
  "shared",
  "ureq",
+ "windows",
  "winresource",
 ]
 

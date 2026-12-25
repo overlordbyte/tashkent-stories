@@ -160,7 +160,7 @@ fn resize(mut commands: Commands, window: Query<&Window, With<PrimaryWindow>>, m
             Level::Ultra => { commands.entity(e).insert(shade(ScreenSpaceAmbientOcclusionQualityLevel::High, 1.8)); }
         }
     }
-    let want = bench.size(full).unwrap_or_else(|| ((full.as_vec2() * p.scale / 2.0).round() * 2.0).as_uvec2().max(UVec2::splat(16)));
+    let want = bench.size(full).unwrap_or_else(|| ((full.as_vec2() * p.scale.min(crate::memory::picture()) / 2.0).round() * 2.0).as_uvec2().max(UVec2::splat(16)));
     if want == p.size { return; }
     p.size = want;
     let image = images.add(picture(want));

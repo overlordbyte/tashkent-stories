@@ -2,7 +2,7 @@
 
 use bevy::log::{BoxedLayer, tracing_subscriber::{self, Layer}};
 use bevy::prelude::*;
-use bevy::render::error_handler::RenderErrorHandler;
+use bevy::render::error_handler::{ErrorType, RenderErrorHandler};
 use bevy::render::settings::{Backends, WgpuSettings};
 use std::fs;
 use std::io::Write;
@@ -17,8 +17,9 @@ static WAY: AtomicUsize = AtomicUsize::new(0);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// This is already the last way: do not start again
 static LAST: AtomicBool = AtomicBool::new(false);
+static TRIES: AtomicUsize = AtomicUsize::new(0);
 
-fn file(name: &str) -> Option<PathBuf> { super::ui::folder().map(|d| d.join(name)) }
+pub fn file(name: &str) -> Option<PathBuf> { super::ui::folder().map(|d| d.join(name)) }
 fn way_file() -> Option<PathBuf> { file("grafika.txt") }
 
 /// "1 trying" is left behind by a start that ended before the first picture, also when the driver took the whole program down
@@ -33,6 +34,7 @@ fn note(way: usize, trying: bool) { if let Some(f) = way_file() { let _ = fs::wr
 pub fn begin(tries: usize) {
     let way = next_way(&way_file().and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default());
     WAY.store(way, Ordering::Relaxed);
+    TRIES.store(tries, Ordering::Relaxed);
     LAST.store(tries + 1 >= WAYS.len(), Ordering::Relaxed);
     note(way, true);
     let usual = std::panic::take_hook();
@@ -48,21 +50,57 @@ pub fn begin(tries: usize) {
         tell(&format!("O‘yin to‘xtab qoldi.\n\n1. Videokarta drayverini yangilang va qayta oching.\n2. Yordam bermasa, shu papkadagi jurnal.txt faylini yuboring:\n%APPDATA%\\Tashkent Stories\n\n{short}"));
     }));
 }
-fn again(tries: usize) -> bool {
+fn again(tries: usize) -> bool { start(tries, &[]) }
+fn start(tries: usize, more: &[String]) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
-    let mut a: Vec<_> = std::env::args_os().skip(1).collect();
-    if let Some(i) = a.iter().position(|x| x == "--tries") { a.drain(i..(i + 2).min(a.len())); }
-    std::process::Command::new(exe).args(a).arg("--tries").arg(tries.to_string()).spawn().is_ok()
+    std::process::Command::new(exe).args(choices(std::env::args().skip(1).collect(), more)).arg("--tries").arg(tries.to_string()).spawn().is_ok()
+}
+/// The choices this start was given, without those that `more` says anew
+fn choices(mut a: Vec<String>, more: &[String]) -> Vec<String> {
+    for (name, n) in [("--tries", 2), ("--full", 2), ("--at", 2), ("--alone", 1), ("--lighter", 1)] {
+        if name != "--tries" && more.is_empty() { continue; }
+        while let Some(i) = a.iter().position(|x| x == name) { a.drain(i..(i + n).min(a.len())); }
+    }
+    a.extend_from_slice(more);
+    a
 }
 
 pub fn drawing() -> WgpuSettings {
-    let mut s = WgpuSettings::default();
+    let mut s = WgpuSettings { memory_hints: crate::memory::hints(), ..default() };
     if std::env::var_os("WGPU_BACKEND").is_none() { s.backends = Some(WAYS[WAY.load(Ordering::Relaxed)].1); }
     s
 }
 
 /// The usual answer to a drawing error is to close without a word
-pub fn drawing_errors() -> RenderErrorHandler { RenderErrorHandler(|e, _, _| panic!("{:?}: {}", e.ty, e.description)) }
+pub fn drawing_errors() -> RenderErrorHandler {
+    RenderErrorHandler(|e, main, _| {
+        if matches!(e.ty, ErrorType::OutOfMemory | ErrorType::DeviceLost) && lighter(main) { std::process::exit(1); }
+        panic!("{:?}: {}", e.ty, e.description)
+    })
+}
+
+/// The card is full, or does not answer any more: nothing that lies on it can be used again. The game starts anew where the player
+/// was, and asks for less. False when it already asked for the least and came to this once more within two minutes.
+fn lighter(main: &mut World) -> bool {
+    let (was, shown) = (crate::memory::thrift(), SHOWN.load(Ordering::Relaxed));
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+    let last = file("yengil.txt");
+    let soon = last.as_ref().and_then(|f| fs::read_to_string(f).ok()).and_then(|t| t.trim().parse::<u64>().ok()).is_some_and(|t| now().saturating_sub(t) < 120);
+    if was == crate::memory::MOST && soon || !shown && LAST.load(Ordering::Relaxed) { return false; }
+    if let Some(f) = last { let _ = fs::write(f, now().to_string()); }
+    let way = WAY.load(Ordering::Relaxed);
+    // less did not help: perhaps the other way of drawing does
+    note(if was == crate::memory::MOST { (way + 1) % WAYS.len() } else { way }, false);
+    crate::memory::keep(was + 1);
+    if let Some(mut s) = main.get_resource_mut::<crate::missions::save::Save>() { s.write(); }
+    let hero = main.get_resource::<crate::people::hero::Me>().map(|m| m.hero);
+    let place = hero.and_then(|h| main.get::<crate::people::Person>(h)).map(|p| p.body.place).filter(|p| p.y > crate::metro::DEEP as f64);
+    let mut more = vec!["--lighter".to_string()];
+    if hero.is_some() { more.push("--alone".into()); }
+    if let Some(p) = place { more.extend(["--at".into(), format!("{:.1},{:.1}", p.x, p.z)]); }
+    warn!("starts again in a lighter way: {more:?}");
+    start(if shown { 0 } else { TRIES.load(Ordering::Relaxed) + 1 }, &more)
+}
 
 /// The city is on the screen: this way of drawing works here
 pub fn shown() {
@@ -96,6 +134,12 @@ pub fn tell(text: &str) { eprintln!("{text}"); }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_lighter_start_forgets_where_the_last_one_began() {
+        let v = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert_eq!(super::choices(v("--quality 1 --at 1,2 --tries 1 --alone"), &v("--lighter --alone --at 5,6")), v("--quality 1 --lighter --alone --at 5,6"));
+        assert_eq!(super::choices(v("--at 1,2 --tries 2 --alone"), &[]), v("--at 1,2 --alone"));
+    }
     #[test]
     fn a_failed_start_tries_another_way() {
         for (left, n) in [("", 0), ("0", 0), ("0 trying", 1), ("1", 1), ("1 trying", 2), ("2 trying", 0), ("rubbish", 0), ("9", 0)] { assert_eq!(super::next_way(left), n, "{left}"); }
