@@ -12,7 +12,7 @@ const BUSY = [0, 0, 0.3, 1.3, 2.2, 3, 3.2]; // how much of the traffic a road of
 const STEP = 2.5; // spacing of the points a driver looks at along the path
 
 export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, cars: catalog = {}, base, carBase, count = 34, shadows = true, reach = 230, types, onHit = null }) {
-  const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, onThrow: null, pilot: null, release: (v) => loosen(v), pullIn: (v, s, shift) => pullIn(v, s, shift), pullOut: (v) => pullOut(v), topple: (v, dv = 3) => { loosen(v); topple(v, dv); }, at, horn: (v, t) => horn(v, t), skip: null, guest, show, claim, share: null, stats: { crashes: 0, runs: 0 } };
+  const V3 = THREE.Vector3, list = [], solids = [], me = { vehicles: list, count, step, reset, take, give, dispose, contact: true, onRedLight: null, onHit: null, onHonk: null, onThrow: null, pilot: null, release: (v) => loosen(v), pullIn: (v, s, shift) => pullIn(v, s, shift), pullOut: (v) => pullOut(v), topple: (v, dv = 3) => { loosen(v); topple(v, dv); }, at, horn: (v, t) => horn(v, t), skip: null, guest, show, claim, share: null, stats: { crashes: 0, runs: 0 }, trouble: new Map(), avoid };
   const SOOT = new THREE.Color('#0b0a09');
   let clock = (Date.now() / 1000) % 86400, frame = 0, spawnT = 0, fresh = 0, ids = 0, nearby = [], nearbyT = 0, centre = { x: 1e9, z: 1e9 }, sirens = []; const lines = new WeakMap();
   const net = createNetwork({ base, now: () => clock }), fleet = createFleet({ THREE, GLTFLoader, scene, carBase, specs, cars: catalog, shadows, types }), lights = createLights({ THREE, scene, net, shadows }), sound = createTrafficSound(); const bend = fleet.dent; fleet.dent = (v, p, d, sev) => { bend(v, p, d, sev); if (!v.guest) me.share?.dented(v, p, d, sev); };
@@ -22,9 +22,11 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
   const mapLane = (from, e, ang, bus) => { const m = net.laneCount(e); return bus || (ang > 0.6 && Math.abs(ang) < 2.4) ? m - 1 : ang < -0.6 ? 0 : from.n === 1 ? (m > 1 ? (Math.random() * m) | 0 : 0) : Math.round((from.i / (from.n - 1)) * (m - 1)); };
   const need = (l, ang) => (ang > 0.6 ? l.n - 1 : ang < -0.6 ? 0 : -1); // lane a turn has to be made from
   function choose(v, l) {
-    const o = net.options(l); let sum = 0; const w = o.map(([e, , a]) => { const want = need(l, a); let k = BUSY[e.rank] * (Math.abs(a) < 0.5 ? 2.4 : Math.abs(a) > 2.4 ? 1e-5 : a > 0 ? 1 : 0.7); if (want >= 0 && want !== l.i && l.L < 40 + 30 * Math.abs(want - l.i)) k *= 0.03; if (v.big && e.rank < 3) k *= 1e-4; sum += k; return k; });
+    const o = net.options(l); let sum = 0; const w = o.map(([e, , a]) => { const want = need(l, a); let k = BUSY[e.rank] * (Math.abs(a) < 0.5 ? 2.4 : Math.abs(a) > 2.4 ? 1e-5 : a > 0 ? 1 : 0.7); if (want >= 0 && want !== l.i && l.L < 40 + 30 * Math.abs(want - l.i)) k *= 0.03; if (v.big && e.rank < 3) k *= 1e-4; k /= Math.min(10, 1 + 1.5 * (me.trouble.get(e.id) || 0)); sum += k; return k; });
     let r = Math.random() * sum; for (let i = 0; i < o.length; i++) if ((r -= w[i]) <= 0) return o[i]; return o[o.length - 1] || null;
   }
+  /** Drivers were stuck or hit in this street not long ago: whoever can, takes another one, until it is forgotten (half of it in about 3.5 minutes). */
+  function avoid(v, much) { const e = v.guest || v.wasParked ? null : v.path[0]?.lane && v.path[0].e; if (e) me.trouble.set(e.id, Math.min(8, (me.trouble.get(e.id) || 0) + much)); }
   function extend(v) {
     let ahead = -v.s; for (const p of v.path) ahead += p.L;
     while (ahead < 100 && v.path.length < 14) { const l = v.path[v.path.length - 1], n = (v.path.length === 1 && v.next) || choose(v, l); if (!n) { v.end = true; return; } if (v.path.length === 1) v.next = n; const b = net.lane(n[0], n[1], mapLane(l, n[0], n[2], v.bus)), t = net.turn(l, b); t.want = need(l, n[2]); v.path.push(t, b); ahead += t.L + b.L; } v.end = false;
@@ -144,8 +146,9 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
   function think(v, dt) {
     extend(v); const D = clamp((v.speed * v.speed) / 4.4 + v.speed * 1.6 + 14, 18, 92); look(v, D, v.ahead); v.lead = scan(v, v.ahead); v.stop = 1e9; v.hold = ''; v.ignoreT -= dt; v.blinkT = Math.max(0, (v.blinkT || 0) - dt); if (!v.blinkT) v.blink = 0;
     // speed the road allows, looking ahead to bends
-    let base = -v.s, lim = v.path[0].lane ? v.path[0].e.speed * v.temper : Math.min(v.path[0].from.e.speed, v.path[0].next.e.speed) * v.temper;
-    for (const p of v.path) { if (base > D) break; if (p.lane && base > 0) lim = Math.min(lim, Math.sqrt((p.e.speed * v.temper) ** 2 + 3.4 * base)); for (let i = 0; i < p.cap.length; i++) { if (p.cap[i] > 40) continue; const d = base + p.s[i]; if (d < -1.5) continue; if (d > D) break; const c = Math.max(2.6, p.cap[i] * (v.van ? 0.65 : v.big ? 0.8 : 1)); lim = Math.min(lim, Math.sqrt(c * c + 3.4 * Math.max(0, d - 1))); } base += p.L; } v.limit = lim;
+    const temper = v.temper * (v.panic > 0 ? (v.big || v.van ? 1.1 : 1.45) : 1); // in fear for their life: faster than allowed, but bends and brakes stay what they are
+    let base = -v.s, lim = v.path[0].lane ? v.path[0].e.speed * temper : Math.min(v.path[0].from.e.speed, v.path[0].next.e.speed) * temper;
+    for (const p of v.path) { if (base > D) break; if (p.lane && base > 0) lim = Math.min(lim, Math.sqrt((p.e.speed * temper) ** 2 + 3.4 * base)); for (let i = 0; i < p.cap.length; i++) { if (p.cap[i] > 40) continue; const d = base + p.s[i]; if (d < -1.5) continue; if (d > D) break; const c = Math.max(2.6, p.cap[i] * (v.van ? 0.65 : v.big ? 0.8 : 1)); lim = Math.min(lim, Math.sqrt(c * c + 3.4 * Math.max(0, d - 1))); } base += p.L; } v.limit = lim;
     // lights, junctions, bus stops
     let d = -v.s, inTurn = v.path[0].turn;
     for (let i = 0; i < v.path.length && d < D; i++) { const p = v.path[i];
@@ -156,6 +159,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
         const g = d - v.nose - 0.5; if (g > -0.8 && g < v.stop) { const u = mustYield(v, p, d), full = v.wait < 18 && v.lead && v.lead.speed < 0.8 && v.lead.gap > g + 1 && v.lead.gap < g + p.L + v.size.length + 1.5 && p.from.e.rank >= 3; if (u || full) { v.stop = g; v.hold = 'yield'; } }
         if (Math.abs(p.ang) > 0.5) { v.blink = p.ang > 0 ? 1 : -1; v.blinkT = 0.5; } break;
       } d += p.L; }
+    const wish = letsCross(v); if (wish < v.stop) { v.stop = wish; v.hold = 'yield'; }
     if (inTurn && Math.abs(inTurn.ang) > 0.5) { v.blink = inTurn.ang > 0 ? 1 : -1; v.blinkT = 0.5; }
     if (v.errand) { const q = v.errand, g = q.s - v.s; if (v.path[0] !== q.lane || g < -4) v.errand = null; else { if (q.at) v.dwell = 1; else if (g < 0.7 && v.speed < 0.4) { q.at = true; v.dwell = 1; } else if (g < v.stop) { v.stop = Math.max(0.05, g); v.hold = 'stop'; } v.blink = 1; v.blinkT = 0.5; } }
     v.wait = v.hold === 'yield' && v.speed < 0.6 ? v.wait + dt : v.speed > 1.5 ? 0 : v.wait;
@@ -166,13 +170,34 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
     if (siren && l.lane && !inTurn) { if (l.i < l.n - 1) changeLane(v, l.i + 1); else if (!v.aside && off(v, 0) < 0.3 && l.L - v.s > 25) { v.aside = true; swerve(v, off(v, 0), Math.min(1, l.e.w * 0.08 + 0.3), 9, 60); } v.limit = Math.min(v.limit, 5); v.blink = 1; v.blinkT = 0.5; } else if (!siren) v.aside = false;
     // stuck behind something
     const b = v.lead; if (b && b.gap < 7 && v.speed < 0.6 && v.hold !== 'red' && v.dwell <= 0) {
-      v.stuck += dt; const c = b.ref; v.honkT -= dt;
+      v.stuck += dt; const c = b.ref; v.honkT -= dt; if (v.stuck > 12 && !v.counted) { v.counted = true; let q = c; for (let i = 0; i < 12 && q?.lead && q.hold !== 'red' && q.lead.gap < 9; i++) q = q.lead.ref; if (q?.hold !== 'red') avoid(v, 1); } /* a queue before a red light is no trouble */
       if (still(c)) { if (c.traffic !== true && v.honkT < 0) { horn(v); v.honkT = rnd(3, 8); } if (v.stuck > (c.size ? 2.2 : 5) && Math.random() < 0.25) goRound(v, b.solid); if (c.traffic && c.stalled && v.stuck > 40 && !v.seen) remove(v); }
       else if (c.traffic && ((c.lead?.ref === v && v.stuck > 2 && v.id < c.id) || (v.stuck > 12 && Math.cos(c.heading - v.heading) < 0.75))) { v.ignore = c; v.ignoreT = 3.5; v.stuck = 0; }
-    } else { v.stuck = Math.max(0, v.stuck - dt * 2); }
+    } else { v.stuck = Math.max(0, v.stuck - dt * 2); if (!v.stuck) v.counted = false; }
     if (v.stuck > 25 && !v.seen && v.eyeDist > 60) remove(v);
     // sudden danger: a short horn
     if (b && !b.ref.traffic && b.gap < v.speed * 0.7 && v.speed > 5 && b.speed < v.speed * 0.5 && !(v.alarm > clock)) { v.alarm = clock + 4; horn(v, 0.7); }
+    if (v.who) { watchOut(v); if (v.side.to > 0.8 && v.side.hold !== null && v.wary > clock) v.limit = Math.min(v.limit, 5); }
+  }
+  // a kind driver (v.who comes from minds/) lets somebody cross who waits at the kerb (character.waits), but not for ever. Metres to where to stop
+  function letsCross(v) {
+    const w = v.who; if (!w?.traits || w.traits.kind + w.traits.care * 0.5 < 0.75 || w.mood.fear > 0.5 || v.panic > 0 || !v.path[0].lane) return 1e9;
+    const s = Math.sin(v.heading), k = Math.cos(v.heading), l = v.path[0], q = net.span(l.e), lo = net.laneOffset(l.e, l.i), right = q.r - lo + 1.8, left = lo + (l.e.ow ? q.W - q.r : q.r) + 1.8; let far = 1e9;
+    for (const o of solids) { if (o.car || !o.ref.waits || Math.abs(o.y - v.position.y) > 1.5) continue; const dx = o.x - v.front[0], dz = o.z - v.front[1], along = dx * s + dz * k - v.nose; if (along > (v.speed * v.speed) / (v.letOn ? 10 : 5) + (v.letOn ? 0 : 1) && along < 75 && dz * s - dx * k < right && dx * k - dz * s < left) far = Math.min(far, along - 2.6); } v.letOn = far < 1e8; // near enough to matter, far enough to stop gently
+    if (far > 1e8) { v.letT = Math.max(0, (v.letT || 0) - 0.05); return 1e9; } if (v.speed < 0.6) { if (!v.letT) me.stats.let = (me.stats.let || 0) + 1; v.letT = (v.letT || 0) + 0.1; } return (v.letT || 0) < 6 ? Math.max(0.1, far) : 1e9;
+  }
+  // somebody who is not of the traffic will hit us within two seconds: horn, brakes, and to the right if there is room. Traffic keeps to its lanes and is left out
+  function watchOut(v) {
+    const spots = [v.nose - v.size.width / 2, -v.wb / 2, v.nose - v.size.length + v.size.width / 2], s = Math.sin(v.heading), k = Math.cos(v.heading); let when = 9, ahead = false;
+    for (const o of solids) {
+      const c = o.ref, sp = Math.hypot(o.vx, o.vz); if (!o.car || c === v || c.traffic || sp < 3 || Math.abs(o.y - v.position.y) > 2) continue; const dx = o.x - v.front[0], dz = o.z - v.front[1]; if (Math.hypot(dx, dz) > 12 + (sp + v.speed) * 2.2 || dx * o.vx + dz * o.vz > 0) continue; // far, or going away
+      const same = (o.vx * s + o.vz * k) / sp; if (same > 0.8) continue; const near = (v.size.width / 2 + o.r + 0.1) ** 2; // our way: keeping the distance is enough
+      for (let t = 0.2; t < Math.min(when, 2.3); t += 0.2) if (spots.some((q) => { pathAt(v, v.speed * t + q, o5); return o.d.some((d) => (o.x + o.s * d + o.vx * t - o5[0]) ** 2 + (o.z + o.k * d + o.vz * t - o5[1]) ** 2 < near); })) { when = t; ahead = same < -0.6; break; }
+    }
+    if (when > 8) return; const aside = v.side.to > 0.8 && v.side.hold !== null; v.brace = aside ? 0 : 0.5; if (!(v.alarm > clock)) { v.alarm = clock + 3; horn(v, 0.9); me.stats.dodges = (me.stats.dodges || 0) + 1; }
+    const l = v.path[0], now = off(v, 0); if (!ahead || v.big || v.two || v.speed < 2.5 || !l.lane || now > 0.6 || l.i + 1 !== l.n || net.parking(l.e, l.dir) || l.L - v.s < 16) return;
+    const keep = v.side, A = []; swerve(v, now, now + 1.5, clamp(v.speed * 0.9, 5, 12), v.speed * 2 + 8); look(v, Math.max(10, v.speed * 2), A); const hit = scan(v, A); let bad = !!hit && Math.hypot(hit.solid.vx, hit.solid.vz) < 1 && hit.gap < v.speed * 1.5 + 4; // not into somebody who stands there, nor into a wall
+    for (let i = 0; i < A.length && !bad; i += 2) bad = !!city.collide(A[i], A[i + 1], v.size.width / 2, v.position.y); if (bad) v.side = keep; else { v.brace = 0; v.wary = clock + 3; }
   }
   // a courier stops at the kerb: s = place on the present lane, shift = metres to the right of the lane's middle
   function pullIn(v, s, shift) { const l = v.path[0]; if (!v.onRails || !l.lane || s - v.s < 8 || s > l.L - 6) return false; v.errand = { lane: l, s, at: false }; swerve(v, off(v, 0), shift - v.hug, clamp(s - v.s - 2, 7, 16)); return true; }
@@ -186,7 +211,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
     let a = v.pull * (1 - (v.speed / Math.max(1, v.limit)) ** 4); if (v.speed > v.limit) a = Math.max(-3.4, (v.limit - v.speed) * 2.2);
     if (v.lead) { v.lead.gap -= (v.speed - v.lead.speed) * dt; a = Math.min(a, v.lead.gap < 0.5 ? -8 : follow(v, v.lead.gap, Math.max(0, v.lead.speed), 1.9, v.headway)); }
     if (v.stop < 1e8) { v.stop -= v.speed * dt; a = Math.min(a, v.stop < 0.15 ? -5 : v.stop < 2.5 && v.speed < 2.4 ? (Math.min(2.2, v.stop * 0.9) - v.speed) * 3 : follow(v, v.stop + 0.6, 0, 0.6, 0.55)); }
-    if (v.dwell > 0 || (v.end && v.path[0].L - v.s < 12)) a = -3; if (me.pilot) a = me.pilot(v, a, dt); a = clamp(a, -8.2, v.pull); v.accel += (a - v.accel) * Math.min(1, dt * (a < -3 ? 14 : 6)); if (v.accel > 0 && a < 0) v.accel = 0; v.speed = Math.max(0, v.speed + v.accel * dt); if (v.speed < 0.04 && a <= 0) v.speed = 0;
+    if (v.dwell > 0 || (v.end && v.path[0].L - v.s < 12)) a = -3; if (me.pilot) a = me.pilot(v, a, dt); if (v.brace > 0) { v.brace -= dt; a = Math.min(a, -6.5); } if (v.panic > 0) v.panic -= dt; a = clamp(a, -8.2, v.pull); v.accel += (a - v.accel) * Math.min(1, dt * (a < -3 ? 14 : 6)); if (v.accel > 0 && a < 0) v.accel = 0; v.speed = Math.max(0, v.speed + v.accel * dt); if (v.speed < 0.04 && a <= 0) v.speed = 0;
     const ds = v.speed * dt; if (ds > 0) {
       v.s += ds; v.side.done += ds; const q = v.side; if (q.hold !== null ? q.done > q.hold + q.len : q.done > q.len) { const e = q.hold !== null ? 0 : q.to; v.side = { from: e, to: e, len: 1, hold: null, done: 0 }; v.passing = null; }
       while (v.path.length > 1 && v.s > v.path[0].L) { v.s -= v.path[0].L; const was = v.path.shift(); if (was.turn) v.next = null; if (v.path.length > 2 && v.path[0].lane) v.next = [v.path[2].e, v.path[2].dir, v.path[1].ang]; }
@@ -257,7 +282,7 @@ export function createTraffic({ THREE, GLTFLoader, scene, city, camera, specs, c
     sirens = cars.filter((c) => c.siren === true);
     dt = Math.min(dt, 0.05); clock = me.share ? (me.share.now() / 1000) % 86400 : clock + dt; frame++; if (Math.hypot(center.x - centre.x, center.z - centre.z) > 260) { for (const v of [...list]) remove(v); fresh = 0; nearbyT = 0; } centre = { x: center.x, z: center.z }; net.update(center.x, center.z);
     recast(dt);
-    if ((nearbyT -= dt) <= 0) { nearbyT = 0.8; nearby = net.around(center.x, center.z, reach).filter((e) => e.L > 18 && e.P.some((p, i) => Math.hypot(p[0] - center.x, p[1] - center.z) < reach + 60)).map((e) => ({ e, w: BUSY[e.rank] * Math.min(e.L, 300) * net.laneCount(e) * (e.ow ? 1 : 2) })); nearby.sum = nearby.reduce((a, q) => a + q.w, 0); }
+    if ((nearbyT -= dt) <= 0) { nearbyT = 0.8; for (const [id, n] of me.trouble) if (n < 0.05) me.trouble.delete(id); else me.trouble.set(id, n * Math.exp(-0.8 / 300)); nearby = net.around(center.x, center.z, reach).filter((e) => e.L > 18 && e.P.some((p, i) => Math.hypot(p[0] - center.x, p[1] - center.z) < reach + 60)).map((e) => ({ e, w: BUSY[e.rank] * Math.min(e.L, 300) * net.laneCount(e) * (e.ow ? 1 : 2) })); nearby.sum = nearby.reduce((a, q) => a + q.w, 0); }
     solids.length = 0; for (const v of list) addSolid(v); for (const c of cars) if (Math.hypot(c.position.x - center.x, c.position.z - center.z) < 320) addSolid(c); for (const p of people) if (p.position) addPerson(p); if (hero) addPerson(hero, true);
     const target = Math.min(me.count, Math.ceil(nearby.sum / 85)); if (nearby.length && fresh < 1.5) { fresh += dt; for (let i = 0; i < 6 && list.length < target; i++) spawn(center, true); } else if ((spawnT -= dt) <= 0) { spawnT = 0.12; if (list.length < target) spawn(center, false); }
     for (const v of [...list]) {
