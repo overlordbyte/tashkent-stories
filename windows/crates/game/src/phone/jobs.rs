@@ -24,7 +24,7 @@ enum Leg { /// nothing yet
 
 /// One order. `who`: number in FARES or SHOPS; `to_who`: in CLIENTS
 struct Order { who: usize, to_who: usize, from: Kerb, to: Kerb, name: String, /// metres and seconds from the one to the other
-    far: f64, par: f32 }
+    far: f64, par: f32, foot: bool }
 
 #[derive(Resource)]
 pub struct Jobs {
@@ -160,6 +160,7 @@ impl Jobs {
         self.dice = Dice::new((now.at.x * 31.0 + now.clock as f64 * 977.0) as i64 as u32);
         (self.kind, self.streak, self.count, self.sum, self.idle, self.old, self.goal) = (Some(k), 0, 0, 0, 0.0, o.show.goal.take(), None);
         self.to(Leg::Seek);
+        if !o.save.phone.sent.iter().any(|l| l == "ish") { o.save.phone.sent.push("ish".into()); } // no need to be told of it any more
         s.tune(Tune::Start);
         let line = if k == Kind::Taxi { "Xush kelibsiz! Qoida bitta: yo‘lovchi doim haq. Ikkinchisi: siyosat haqida gaplashmang." } else { "Xush kelibsiz! Qoida bitta: taomni yemang. Ikkinchisi: hidlasa bo‘ladi." };
         o.voice.say(o.show, "Dispetcher", line, 6.0);
@@ -237,7 +238,7 @@ impl Jobs {
             let food = SHOPS[who % SHOPS.len()].cargo == "Taom";
             let to_who = loop { let i = self.dice.below(CLIENTS.len()); if food || !CLIENTS[i].food { break i; } };
             let par = match (kind, foot) { (Kind::Taxi, _) => w.seconds * 1.3 + 15.0, (_, false) => w.seconds * 1.55 + 12.0, _ => far / 3.4 * 1.3 + 20.0 } as f32;
-            return Some(Order { who, to_who, from: k, to, name, far, par });
+            return Some(Order { who, to_who, from: k, to, name, far, par, foot });
         }
         None
     }
@@ -334,7 +335,7 @@ impl Jobs {
                 if self.leg != Leg::Carry { return true; }
                 if taxi {
                     let Some(c) = now.car.filter(|_| now.seated) else { return true };
-                    if flat(c.at, d.to.at()) < 6.0 {
+                    if flat(c.at, d.to.at()) < 7.0 {
                         if c.speed.abs() >= 1.0 { return true; }
                         let (pay, tip) = fare(d.far, self.mood, self.left / whole, self.streak);
                         let good = self.mood > 0.45;
@@ -352,10 +353,10 @@ impl Jobs {
                     if !a.alive || !matches!(a.mode, Moving::Walk) { self.lose(s, o, "Dispetcher", "Mijozni yiqitibsiz. Taom unga endi kerak emas.", ""); return false; }
                     a.facing = Some(near);
                     if self.meet(s, now, d.to) {
-                        let (pay, tip) = delivery(d.far, self.mood, self.left, self.late, self.streak);
+                        let (pay, tip) = delivery(d.far, self.mood, self.left * if d.foot { 0.4 } else { 1.0 }, self.late, self.streak);
                         self.paid(s, o, "Kuryer", pay);
                         o.voice.say(o.show, client.name, client.line, 5.0);
-                        let t = if tip > 15000 { format!("{}, choychaqasi zo‘r! Mijoz besh yulduz qo‘ydi, oltinchisini topolmadi.", som(pay)) } else if tip > 6000 { format!("{} hisobingizda.", som(pay)) } else { format!("{}. Mijoz «{}» deb yozdi, lekin hammasini oldi.", som(pay), if self.late { "kech keldi" } else { "sal ezilgan ekan" }) };
+                        let t = if tip > 15000 && self.mood > 0.6 { format!("{}, choychaqasi zo‘r! Mijoz besh yulduz qo‘ydi, oltinchisini topolmadi.", som(pay)) } else if tip > 6000 && self.mood > 0.4 { format!("{} hisobingizda.", som(pay)) } else { format!("{}. Mijoz «{}» deb yozdi, lekin hammasini oldi.", som(pay), if self.late { "kech keldi" } else { "sal ezilgan ekan" }) };
                         o.voice.tip(o.show, &t, 6.0);
                         self.drop(s, o);
                         self.to(Leg::Seek);
@@ -416,8 +417,8 @@ impl Jobs {
             let a = if self.speed.is_nan() { 0.0 } else { ((c.v - self.speed) / now.dt.max(1e-3)).with_y(0.0).length() };
             self.speed = c.v;
             if a < 60.0 { self.push += (a - self.push) * (now.dt * 7.0).min(1.0); }
-            let over = self.push - if taxi { 6.0 } else { 6.5 };
-            if over > 0.0 { self.mood -= over * now.dt * 0.03; }
+            let over = self.push - if taxi { 7.0 } else { 6.5 };
+            if over > 0.0 { self.mood -= over * now.dt * if taxi { 0.022 } else { 0.03 }; }
             let time = s.time.elapsed_secs_f64();
             let mut hit = 0.0;
             if let Ok((_, _, Some(m))) = s.rides.get(c.e) { for dv in &m.crash { hit += self.blow.hit(*dv as f64, time) as f32 * 0.018; } }
@@ -427,7 +428,7 @@ impl Jobs {
                 if taxi { let l = if hit > 0.03 { CRASHES[self.dice.below(CRASHES.len())] } else { JOLTS[self.dice.below(JOLTS.len())] }; o.voice.say(o.show, f.name, l, 3.5); }
                 else { s.tune(Tune::Warn); o.voice.tip(o.show, shop.spill, 2.5); }
             }
-        } else { self.speed = Vec3::splat(f32::NAN); if !taxi && now.mode == Moving::Fall { self.mood = (self.mood - now.dt * 0.4).max(0.0); } }
+        } else { self.speed = Vec3::splat(f32::NAN); if !taxi && now.mode == Moving::Fall { self.mood = (self.mood - now.dt * 0.2).max(0.0); } }
         o.show.bar = Some(Bar { label: if taxi { "Kayfiyat" } else { shop.cargo }.into(), value: self.mood, colour: if self.mood < 0.35 { RED } else { AMBER } });
         if !taxi && self.mood <= 0.0 { let l = format!("{} Keyingi buyurtmaga ehtiyot bo‘ling.", shop.lost); self.lose(s, o, "Dispetcher", &l, ""); return false; }
         // a little talk, when there was no reason to complain
@@ -454,7 +455,7 @@ impl Jobs {
 // ---------- works by itself, for trying the jobs out
 
 #[derive(Default)]
-struct Tester { pilot: Option<(Pilot, [f64; 2])>, t: f32, told: f32, yes: bool, no: bool, wrong: bool, begun: bool, half: f64 }
+struct Tester { pilot: Option<(Pilot, [f64; 2])>, t: f32, told: f32, yes: bool, no: bool, wrong: bool, nth: usize, begun: bool, half: f64 }
 
 impl Jobs {
     fn test(&mut self, s: &mut Stage, now: Now, nav: &Nav, how: &str) {
@@ -465,16 +466,18 @@ impl Jobs {
         self.test = t;
     }
     fn tester(&mut self, s: &mut Stage, now: Now, nav: &Nav, how: &str, t: &mut Tester) {
-        let (kind, wrong) = how.split_once(',').unwrap_or((how, ""));
-        let foot = wrong == "foot";
+        // what goes wrong half way with the first order, the second and so on
+        let kind = how.split(',').next().unwrap_or("");
+        let foot = how.ends_with(",foot");
+        let wrong = how.split(',').nth(1 + t.nth).unwrap_or("");
         let Some(c) = now.car else { return };
         if t.t < 1.0 && self.kind.is_none() || !now.alive { return; }
-        if !now.seated && !foot && !(t.wrong && wrong == "leave") {
+        if !now.seated && !foot && !(t.wrong && self.order.is_some()) {
             if now.mode == Moving::Walk && t.t > 0.7 { t.t = 0.0; let Stage { rides, people, .. } = s; if let (Ok((_, r, _)), Ok(mut h)) = (rides.get(c.e), people.get_mut(now.hero)) { let d = r.cabin.door(0); if h.body.place.distance(r.vehicle.outside(d)) > 2.0 { let at = r.vehicle.outside(d * Vec3::new(1.3, 0.0, 1.0)); h.body.stand(at, 0.0); } else { h.body.enter(Seat { car: c.e, n: 0 }, r); } } }
             return;
         }
         if self.kind.is_none() { if !t.begun { t.begun = true; self.wish = Some(Wish::Begin(if kind == "taxi" { Kind::Taxi } else { Kind::Courier })); } return; }
-        let Some(d) = &self.order else { t.half = 0.0; if t.pilot.take().is_some() { s.steer(None); } return };
+        let Some(d) = &self.order else { if std::mem::take(&mut t.wrong) { t.nth += 1; } t.half = 0.0; if t.pilot.take().is_some() { s.steer(None); } return };
         if self.leg == Leg::Offer { if self.t > 2.5 { t.yes = true; } return; }
         let to = if self.leg == Leg::Carry { d.to } else { d.from };
         let far = flat(to.at(), now.at);

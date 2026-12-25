@@ -15,7 +15,7 @@ const SIZE: Vec2 = Vec2::new(308.0, 590.0);
 const INK: Color = Color::srgb(0.95, 0.96, 0.97);
 
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Bit { Case, Clock, Sky, Body, List, Said, SaidText, Hint, Toast, ToastWho, ToastText }
+enum Bit { Case, Clock, Big, Sky, Body, List, Said, SaidText, Hint, Toast, ToastWho, ToastText }
 /// A row or an app by its number
 #[derive(Component)]
 struct Choice(usize);
@@ -111,7 +111,7 @@ fn draw(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, (
         }
         let Some(mut t) = text else { continue };
         match bit {
-            Bit::Clock if shown => write(&mut t, &now), Bit::Sky if shown => write(&mut t, sky),
+            Bit::Clock | Bit::Big if shown => write(&mut t, &now), Bit::Sky if shown => write(&mut t, sky),
             Bit::SaidText => if let Some((s, _)) = &phone.said { write(&mut t, s) },
             Bit::Hint if shown => write(&mut t, if phone.app.is_some() { "Enter: tanlash    Backspace: orqaga" } else { "Strelkalar, Enter    T: yopish" }),
             Bit::ToastWho => if let Some((w, ..)) = toast { write(&mut t, w) }, Bit::ToastText => if let Some((_, s, _)) = toast { write(&mut t, s) },
@@ -126,7 +126,7 @@ fn draw(mut commands: Commands, time: Res<Time<Real>>, mode: Res<State<Mode>>, (
     *last = phone.page.clone();
     commands.entity(body).despawn_related::<Children>();
     commands.entity(body).with_children(|p| if phone.app.is_none() {
-        p.spawn((Text::new(day.clock()), font(&face, 54.0), TextLayout::justify(Justify::Center), Node { width: percent(100), margin: UiRect::top(px(14)), ..default() }));
+        p.spawn((Bit::Big, Text::new(day.clock()), font(&face, 54.0), TextLayout::justify(Justify::Center), Node { width: percent(100), margin: UiRect::top(px(14)), ..default() }));
         p.spawn((Text::new(match day.hour { h if h < 5.0 => "Yarim tun. Shahar ham uxlasin", h if h < 10.0 => "Xayrli tong, Toshkent", h if h < 17.0 => "Kun ishga yarasha", h if h < 21.0 => "Choy vaqti bo‘ldi", _ => "Kech bo‘ldi, uyga qo‘ng‘iroq qiling" }), font(&face, 14.0), TextColor(DIM), TextLayout::justify(Justify::Center), Node { width: percent(100), margin: UiRect::bottom(px(20)), ..default() }));
         for (r, line) in phone.apps.chunks(COLUMNS as usize).enumerate() {
             p.spawn(Node { justify_content: JustifyContent::Start, padding: UiRect::horizontal(px(10)), margin: UiRect::bottom(px(8)), ..default() }).with_children(|p| for (c, a) in line.iter().enumerate() {
@@ -159,7 +159,7 @@ fn row(p: &mut ChildSpawnerCommands, face: &Face, i: usize, r: &Row) {
             let right = if r.more && r.right.is_empty() { ">".into() } else { r.right.clone() };
             if !right.is_empty() { p.spawn((Text::new(right), font(face, 14.0), TextColor(ACCENT), TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() })); }
         });
-        if !r.small.is_empty() { p.spawn((Text::new(r.small.clone()), font(face, 13.0), TextColor(Color::srgb(0.62, 0.67, 0.71)))); }
+        if !r.small.is_empty() { p.spawn((Text::new(r.small.clone()), font(face, 13.0), TextColor(Color::srgb(0.74, 0.79, 0.82)))); }
     });
 }
 
@@ -169,7 +169,7 @@ fn choose(phone: Res<Phone>, mut rows: Query<(&Choice, &mut BackgroundColor, &Co
     let home = phone.app.is_none();
     let mut at = None;
     for (c, mut b, node, place) in &mut rows {
-        let to = if c.0 == phone.at { at = Some((place.translation.y, node.size.y)); Color::srgba(1.0, 1.0, 1.0, if home { 0.2 } else { 0.17 }) } else if home { Color::NONE } else { Color::srgba(0.0, 0.0, 0.0, 0.42) };
+        let to = if c.0 == phone.at { at = Some((place.translation.y, node.size.y)); if home { Color::srgba(1.0, 1.0, 1.0, 0.16) } else { Color::srgba(0.02, 0.36, 0.36, 0.95) } } else if home { Color::NONE } else { Color::srgba(0.0, 0.0, 0.0, 0.42) };
         if b.0 != to { b.0 = to; }
     }
     let (Some((y, h)), Some((_, node, place, mut scroll))) = (at, list.iter_mut().find(|l| *l.0 == Bit::List)) else { return };

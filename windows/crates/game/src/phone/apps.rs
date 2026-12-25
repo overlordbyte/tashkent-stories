@@ -167,10 +167,10 @@ fn due(l: &[&str; 4], save: &Save, day: &Day) -> bool {
 /// Those with a reason come before those that come anyway
 fn next(save: &Save, day: &Day) -> Option<&'static [&'static str; 4]> { LETTERS.iter().filter(|l| due(l, save, day)).min_by_key(|l| l[1].is_empty() && !matches!(l[0], "salom" | "ish")) }
 
-fn letters(time: Res<Time>, mode: Res<State<Mode>>, (day, missions, show): (Res<Day>, Res<Missions>, Res<Show>), mut save: ResMut<Save>, mut phone: ResMut<Phone>, mut chimes: ResMut<Chimes>, mut wait: Local<Option<f32>>, mut wrote: Local<bool>) {
+fn letters(time: Res<Time>, mode: Res<State<Mode>>, (day, missions, show, me): (Res<Day>, Res<Missions>, Res<Show>, Res<Me>), mut save: ResMut<Save>, mut phone: ResMut<Phone>, mut chimes: ResMut<Chimes>, mut wait: Local<Option<f32>>, mut wrote: Local<bool>) {
     const ID: &str = "xabarlar";
     if *mode.get() != Mode::Playing { return; }
-    let quiet = !missions.busy() && !phone.still && !show.fade;
+    let quiet = me.dead == 0.0 && !missions.busy() && !phone.still && !show.fade;
     let left = wait.get_or_insert(35.0);
     *left -= time.delta_secs();
     if *left < 0.0 && quiet { *left = 170.0; if let Some(l) = next(&save, &day) { save.phone.sent.push(l[0].into()); phone.letter(l[2], l[3]); } }

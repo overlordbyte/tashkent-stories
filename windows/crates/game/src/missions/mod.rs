@@ -113,7 +113,7 @@ pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut s
     m.input(&mut s, &mut save, now, &mut show, trial.play);
     m.speak(&mut s, &save, now, &mut show);
     m.after(&mut s, &save, now, &mut show);
-    m.waiting(&mut s, now, &mut show);
+    m.waiting(&mut s, now, &mut show, way.job.is_some());
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);
     m.guide(now, &way, &mut show);
@@ -235,7 +235,7 @@ impl Missions {
         self.lead(Some(to));
     }
 
-    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show) {
+    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show, job: bool) {
         let free = self.run.is_none() && self.big.is_none() && self.woke.is_none() && self.retry.is_none() && self.talk.is_none();
         let (mut to, mut by_car) = (None, false);
         for p in &mut self.posts {
@@ -260,7 +260,7 @@ impl Missions {
         self.bark = to.is_some() && free;
         let text = to.filter(|_| free).map_or(String::new(), |g| format!("{g} bilan gaplashish"));
         if show.act != text { show.act = text; }
-        if by_car && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
+        if by_car && !job && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
         if free && self.goal.is_some() && let Some(p) = self.posts.iter().find(|p| Some(&p.mission.id) == self.next.as_ref()) && flat(p.at(), now.at) < 14.0 { self.lead(None); }
     }
 
