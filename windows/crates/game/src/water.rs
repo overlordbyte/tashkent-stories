@@ -51,13 +51,19 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "water.wesl");
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default()).init_resource::<Splashes>().init_resource::<Trial>().init_resource::<Soaked>().insert_resource(Drops::new())
             .add_systems(Startup, setup.after(crate::look::setup).before(crate::city::start))
-            .add_systems(Update, (trial.after(crate::people::hero::command).in_set(People::Think), (swimmers, rings).chain().in_set(People::After)).run_if(resource_exists::<Me>));
+            .add_systems(Update, warm).add_systems(Update, (trial.after(crate::people::hero::command).in_set(People::Think), (swimmers, rings).chain().in_set(People::After)).run_if(resource_exists::<Me>));
     }
 }
 
 fn setup(mut commands: Commands, mut store: ResMut<Assets<WaterMaterial>>) {
     let base = StandardMaterial { perceptual_roughness: 0.07, reflectance: 0.36, ..default() };
     commands.insert_resource(Sheet(store.add(WaterMaterial { base, extension: Wavy { sea: Numbers { sky: Vec4::ZERO, top: Vec4::ZERO, low: Vec4::ZERO, rings: [Vec4::ZERO; RINGS] }, lamps: crate::lamps::MAP } })));
+}
+
+/// Behind the loading screen a little water stands before the camera: its shader is ready when the first canal comes into view
+fn warm(mut commands: Commands, mode: Res<State<Mode>>, camera: Query<&Transform, With<Camera3d>>, water: Query<&Mesh3d, With<MeshMaterial3d<WaterMaterial>>>, sheet: Res<Sheet>, mut shown: Local<Option<Entity>>) {
+    if *mode.get() != Mode::Loading { if let Some(e) = shown.take() { commands.entity(e).despawn(); } return; }
+    if shown.is_none() && let (Ok(c), Some(m)) = (camera.single(), water.iter().next()) { *shown = Some(commands.spawn((m.clone(), MeshMaterial3d(sheet.0.clone()), Transform::from_translation(c.translation + c.forward() * 2.0).with_scale(Vec3::splat(1e-4)), bevy::camera::visibility::VisibilityRange::abrupt(0.0, 9e3), bevy::camera::visibility::NoFrustumCulling, bevy::light::NotShadowCaster)).id()); }
 }
 
 /// Rings run out on the surface, drops fly, and it is heard

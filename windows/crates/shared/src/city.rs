@@ -14,6 +14,10 @@ pub struct Road {
     pub one_way: bool,
 }
 
+/// A jetty: its middle, the way it points, half its length and width, height
+#[derive(Clone, Copy, Debug)]
+pub struct Deck { pub at: [f64; 2], pub along: [f64; 2], pub half: [f64; 2], pub high: f64 }
+
 #[derive(Clone, Copy, Debug)]
 struct Wall { a: [f32; 2], b: [f32; 2], h: f32 }
 
@@ -42,7 +46,7 @@ pub struct City {
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
-    pub water: crate::water::Water,
+    pub water: crate::water::Water, pub decks: Vec<Deck>,
 }
 
 /// Nearest point of a line to a point: share of the way along it, and the distance
@@ -55,7 +59,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default() }
+        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default(), decks: Vec::new() }
     }
 
     /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
@@ -159,6 +163,9 @@ impl City {
         best.map(|b| b.1)
     }
 
+    /// Planks over the water: height, if there are some
+    fn deck(&self, x: f64, z: f64) -> Option<f64> { self.decks.iter().find(|d| { let (dx, dz) = (x - d.at[0], z - d.at[1]); (dx * d.along[0] + dz * d.along[1]).abs() < d.half[0] && (dx * d.along[1] - dz * d.along[0]).abs() < d.half[1] }).map(|d| d.high) }
+
     pub fn counts(&self) -> (usize, usize) { (self.walls.len(), self.roads.len()) }
 }
 
@@ -178,6 +185,7 @@ impl World for City {
             }
         });
         if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 && y < r + 6.0 { top = r; } }
+        if n == 0 && top == 0.0 && !self.decks.is_empty() && let Some(h) = self.deck(x, z) { return h; }
         if n == 0 && top == 0.0 && y < 1.0 && !self.water.is_empty() { return -(self.water.depth(x, z) as f64); }
         if n < 2 { return top; }
         let (mut a, mut b) = (0.0, 0.0);

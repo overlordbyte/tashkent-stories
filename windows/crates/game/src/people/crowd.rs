@@ -88,7 +88,7 @@ fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Opt
     today(&mut s, 12);
     let first = s.since < 4.0;
     s.wait = if first { 0.03 } else { 0.35 };
-    let free = |town: &Town, at: DVec3| people.iter().map(|p| p.2).chain(&guests).all(|p| p.body.place.distance(at) > 1.5) && town.city.collide(at.x, at.z, 0.5, at.y + 0.9).is_none() && town.city.water.off(at.x, at.z) < 0.0;
+    let free = |town: &Town, at: DVec3| people.iter().map(|p| p.2).chain(&guests).all(|p| p.body.place.distance(at) > 1.5) && town.city.collide(at.x, at.z, 0.5, at.y + 0.9).is_none() && town.city.water.off(at.x, at.z) <= 0.0;
     for _ in 0..14 {
         let s = &mut *s;
         let (a, d) = (s.dice.roll() as f64 * TAU, if first { s.dice.between(7.0, FAR as f32 * 0.8) } else { s.dice.between(NEAR as f32, FAR as f32 * 0.9) } as f64);

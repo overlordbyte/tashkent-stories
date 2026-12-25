@@ -16,8 +16,8 @@ pub struct Swim { /// depth of the water around the legs, whether it is deep or 
     pub pack: bool, /// how far it is open, 0 to 1
     pub chute: f32, /// a hand has just gone in, or somebody fell in: how hard, 0 to 1
     pub splash: Option<f32>, /// moved by another game
-    pub told: bool, phase: f32, lying: f32, tired: bool, bank: f32, turn_v: f32 }
-impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, phase: 0.0, lying: 0.0, tired: false, bank: 0.0, turn_v: 0.0 } } }
+    pub told: bool, phase: f32, lying: f32, tired: bool, bank: f32 }
+impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, phase: 0.0, lying: 0.0, tired: false, bank: 0.0 } } }
 
 /// A hand or a foot: where it is from its shoulder or hip, and which way the elbow or knee points, both in the body's own directions (left, head, chest)
 type Limb = (Vec3, Vec3);
