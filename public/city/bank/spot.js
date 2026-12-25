@@ -19,4 +19,4 @@ export const GUESTS = [['m2', -7.5, -9.7, Math.PI], ['f1', -3.4, -9.75, Math.PI]
 /** Two officers come in by the door */
 export const ENTRY = [[-0.7, -1.2], [0.7, -1.2]];
 /** Somebody who walks from one part to another goes through these, in the order of `ahead` */
-export const WAY = [[2.4, -9.6], [6.6, -11.2], [7, -14.6], [7, -18.6], [7, -20.4]];
+export const WAY = [[4.6, -9.6], [6.6, -11.2], [7, -14.6], [7, -18.6], [7, -20.4]];
