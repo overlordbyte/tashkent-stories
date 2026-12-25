@@ -24,7 +24,7 @@ const YARD: f64 = 5.2;
 const fn at(kind: Kind, n: usize, name: &'static str, x: f64, z: f64, heading: f64) -> Spot { Spot { kind, n, name, x, z, heading } }
 /// In the order of the signs in tools/places.py
 pub const ALL: [Spot; 23] = [
-    at(Kind::Clothes, 0, "Kiyinib ol", 133.77, 209.42, 2.225), at(Kind::Clothes, 1, "Bozordan arzon", -1291.02, -1007.94, 3.058), at(Kind::Clothes, 2, "Kelinposhsha didi", 268.90, -1464.78, -2.081), at(Kind::Clothes, 3, "Katta o‘lcham ham bor", -607.59, 1788.56, -0.050),
+    at(Kind::Clothes, 0, "Kiyinib ol", 133.77, 209.42, 2.225), at(Kind::Clothes, 1, "Bozordan arzon", -1294.28, -1008.22, 3.058), at(Kind::Clothes, 2, "Kelinposhsha didi", 268.90, -1464.78, -2.081), at(Kind::Clothes, 3, "Katta o‘lcham ham bor", -607.59, 1788.56, -0.050),
     at(Kind::Barber, 0, "Qaychi aka", -331.77, 272.73, -1.889), at(Kind::Barber, 1, "Kal bo‘lmaysiz", 1107.17, -886.64, 1.204), at(Kind::Barber, 2, "Boshingiz bizda", -684.02, 1526.79, -2.418),
     at(Kind::Food, 0, "Kuyib qolgan somsa", 136.55, -45.57, 1.808), at(Kind::Food, 1, "Osh damda", -598.90, 805.44, -0.300), at(Kind::Food, 2, "Cho‘zma lag‘mon", 313.20, -992.38, 3.000), at(Kind::Food, 3, "Choy tekin emas", 881.02, 1879.39, -2.397), at(Kind::Food, 4, "Tutuni bizdan", -2171.73, 287.35, 2.176),
     at(Kind::Home, 0, "Panel uydagi kvartira", 751.84, 738.71, 0.938), at(Kind::Home, 1, "Qo‘shnisi jim kvartira", -1775.21, 943.34, 1.969), at(Kind::Home, 2, "Balkonli kvartira", -944.25, 2442.68, 0.605), at(Kind::Home, 3, "Yevroremontli kvartira", 634.23, -446.09, 2.285), at(Kind::Home, 4, "Tandirli hovli", -2383.57, 1500.31, 1.796), at(Kind::Home, 5, "Dala hovli", 1699.28, -1322.36, 2.970),

@@ -2,6 +2,7 @@ Shahar 12 barobar kattalashdi: 21 × 21 km, mashhur binolar suratlar boʻyicha q
 Kecha va kunduz, yomgʻir va chaqmoq, koʻcha chiroqlari, suvda toʻlqin va osmon aksi. Tasvir tiniqroq va yengilroq
 Katta xarita (M), telefon (T), taksi va kuryer ishlari
 Doʻkon, sartaroshxona, ovqat, uy va biznes sotib olish; suzish, qayiq, vertolyot va parashyut
+50 ta yashirin oltin piyola, 12 ta tramplin, 34 ta yutuq va statistika sahifasi
 Politsiya: qidiruv yulduzlari, quvish, hibs. Politsiya mashinasini ham olib qochsa boʻladi
 Mashina oʻgʻirlash: qahramon eshikni oʻzi ochib, haydovchini tortib tushiradi. Oʻtirish va tushish 1,5 soniya
 Mashina zarbaga qarab eziladi, tutaydi, yonadi, balon teshiladi. Ustun va daraxtlar zarbani sezdiradi

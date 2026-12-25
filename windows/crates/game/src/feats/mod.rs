@@ -204,7 +204,7 @@ fn give(time: Res<Time>, mut save: ResMut<Save>, mut f: ResMut<Feats>, mut show:
 
 fn panel(mut commands: Commands, face: Res<Face>) {
     commands.spawn((Bit::Box, GlobalZIndex(7), BackgroundColor(Color::srgba(0.03, 0.035, 0.05, 0.86)), BorderColor::all(Color::srgb(0.93, 0.68, 0.2)),
-        Node { display: Display::None, position_type: PositionType::Absolute, right: px(28), top: px(170), max_width: px(430), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::axes(px(18), px(12)), border: UiRect::right(px(4)), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| {
+        Node { display: Display::None, position_type: PositionType::Absolute, right: px(28), top: px(170), width: px(430), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::axes(px(18), px(12)), border: UiRect::right(px(4)), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| {
         p.spawn((Bit::Title, Text::new(""), font(&face, 19.0), TextColor(Color::srgb(1.0, 0.78, 0.3))));
         p.spawn((Bit::Text, Text::new(""), font(&face, 16.0)));
     });
