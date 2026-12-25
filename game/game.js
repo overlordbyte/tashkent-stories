@@ -252,7 +252,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     for (const p of plugins) p.step?.(dt);
     if (!hero) return;
     let x = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + stick.x, y = (keys.up ? 1 : 0) - (keys.down ? 1 : 0) - stick.y; const l = Math.max(1, Math.hypot(x, y)), s = Math.sin(yaw), c = Math.cos(yaw); x /= l; y /= l; if (hold) x = y = 0;
-    hero.step(dt, { x: s * y - c * x, z: c * y + s * x, gait: keys.run ? 'sprint' : 'run', jump: !!keys.hand && !hero.car && !hold });
+    const lead = hold ? plugins.find((p) => p.lead)?.lead : null; // a plugin that holds the player may walk them itself: { x, z, gait, face }
+    hero.step(dt, lead || { x: s * y - c * x, z: c * y + s * x, gait: keys.run ? 'sprint' : 'run', jump: !!keys.hand && !hero.car && !hold });
     if (!api.below) crowd?.step(dt, { center: me().position, camera: cam, cars, hero });
     hurt = Math.max(0, hurt - dt * 0.55); if (msgT > 0 && (msgT -= dt) <= 0) $('#tg-msg').textContent = '';
   }

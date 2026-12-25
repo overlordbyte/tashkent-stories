@@ -6,6 +6,8 @@ export const ICONS = {
   home: (g) => { g.moveTo(-5.5, 0); g.lineTo(0, -5); g.lineTo(5.5, 0); g.moveTo(-3.8, -1); g.lineTo(-3.8, 4.5); g.lineTo(3.8, 4.5); g.lineTo(3.8, -1); },
   firm: (g) => { g.rect(-5, -2, 10, 6.5); g.moveTo(-2, -2); g.lineTo(-2, -4.5); g.lineTo(2, -4.5); g.lineTo(2, -2); }, // a case
   ramp: (g) => { g.moveTo(-5.5, 4); g.lineTo(5, 4); g.lineTo(5, -3.5); g.closePath(); },
+  goal: (g) => { g.moveTo(-5.5, 4); g.lineTo(-5.5, -3.5); g.lineTo(5.5, -3.5); g.lineTo(5.5, 4); g.moveTo(1.9, 2.4); g.arc(0, 2.4, 1.9, 0, 7); }, // balls/: a gate with a ball, a basketball
+  hoop: (g) => { g.moveTo(5.3, 0); g.arc(0, 0, 5.3, 0, 7); g.moveTo(-5.3, 0); g.lineTo(5.3, 0); g.moveTo(0, -5.3); g.lineTo(0, 5.3); },
 };
 export function pin(g, x, y, r, colour, icon) {
   g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = colour; g.fill(); g.lineWidth = r * 0.18; g.strokeStyle = '#fff'; g.stroke();
