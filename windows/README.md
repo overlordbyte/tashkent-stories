@@ -138,5 +138,5 @@ Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki 
 - `medics/mod.rs`: chaqiruv, mashinani tanlash va haydash, bemor yonida toʻxtash. `medics/crew.rs`: feldsher va shifokor nima qiladi (`Step`). `medics/props.rs`: jomadon va zambil. `people/body/care.rs`: tiz choʻkish, koʻkrakni bosish, zambilni itarish, unda yotish (`Care`, `Bed`), hushiga kelish (`Body::revive`).
 - `Claimed`: tez yordam yoʻlda ekan, yotganlarni `crowd.rs` va `police/beat.rs` koʻchadan olib tashlamaydi. `Body::waits`: ogʻir yaralangan odam yordamsiz turmaydi.
 - Mashinani F bilan olib ketsa boʻladi (bitta yulduz), H sirenani yoqadi va oʻchiradi. Garajdan olingan tez yordamda ham shunday.
-- Har bir oʻyin oʻz oʻyinchisi atrofidagi bitta mashinani yuritadi, boshqalar uni tarmoqdan koʻradi. Tarmoq xabari oʻzgarmagan, lekin odamlar roʻyxati uzaygan: `MAGIC` oshirilishi kerak.
-- Forma `tools/pack-medics.mjs` bilan olinadi (`assets/medics.pak`, 1,5 MB). Sinash: `--medics 2` oʻyinchi yoniga ikki kishini yiqitadi va kamera tez yordamni koʻrsatadi.
+- Har bir oʻyin oʻz oʻyinchisi atrofidagi bitta mashinani yuritadi, boshqalar uni tarmoqdan koʻradi. Tarmoq xabari oʻzgarmagan, lekin odamlar roʻyxati uzaygan.
+- Forma `tools/pack-medics.mjs` bilan olinadi (`assets/medics.pak`, 1,5 MB). Sinash: `--medics 2` oʻyinchi yoniga ikki kishini yiqitadi va kamera tez yordamni koʻrsatadi; `--medics 2,steal` mashinani olib ketadi, `2,shoot` shifokorga, `2,ambush` yoʻldagi haydovchiga oʻq uzadi.
