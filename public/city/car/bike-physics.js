@@ -114,7 +114,7 @@ export class BikePhysics extends CarPhysics {
       const ax = rx + dx * (rad - cr) - nx * cr, ay = ry + dy * (rad - cr) - ny * cr, az = rz + dz * (rad - cr) - nz * cr, qx = p[0] + ax, qy = p[1] + ay, qz = p[2] + az;
       const ground = w.h + w.gx * (qx - w.sx) + w.gz * (qz - w.sz) + sf.rough * .7 * (noise(qx / sf.wave, qz / sf.wave) + .45 * noise(qx * 3.1 / sf.wave, qz * 3.1 / sf.wave)), pen = (ground - qy) * ny + .008;
       const V = this.v, O = this.w, px = V[0] + O[1] * az - O[2] * ay, py = V[1] + O[2] * ax - O[0] * az, pz = V[2] + O[0] * ay - O[1] * ax, up = nx * ux + ny * uy + nz * uz;
-      let load = 0; if (pen > 0) load = clamp(s.wheel.stiffness * pen - s.wheel.damping * (px * nx + py * ny + pz * nz + w.vy * up), 0, 9000);
+      const rise = px * nx + py * ny + pz * nz + w.vy * up; let load = 0; if (pen > 0) load = clamp(s.wheel.stiffness * (rise > .3 && this.landed < .6 ? Math.min(pen, .015) : pen) - s.wheel.damping * rise, 0, 9000); // a tyre pressed deep by a landing does not give all of it back
       let hx = ly * nz - lz * ny, hy = lz * nx - lx * nz, hz = lx * ny - ly * nx; const hl = 1 / (Math.hypot(hx, hy, hz) || 1); hx *= hl; hy *= hl; hz *= hl; // rolling direction
       const gx = ny * hz - nz * hy, gy = nz * hx - nx * hz, gz = nx * hy - ny * hx, vx = px * hx + py * hy + pz * hz, vy = px * gx + py * gy + pz * gz, T = s.tyre, ang = T.peakAngle * (1 + 1.4 * soft), avx = Math.abs(vx), re = rad - cr * (1 - Math.sqrt(Math.max(0, 1 - nl2 * nl2)));
       const sx = w.omega * re - vx, sy = -vy; let Fx = 0, Fy = 0; w.contact = load > 0;
