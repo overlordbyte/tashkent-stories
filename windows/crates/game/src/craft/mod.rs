@@ -1,14 +1,13 @@
-//! Boats and helicopters: three pads with a helicopter each, two jetties with a motor boat. F gets in and out, anybody may take them.
+//! Boats, helicopters and planes: three pads with a helicopter each, two jetties with a motor boat, two runways with a propeller plane. F gets in and out, anybody may take them.
 //!
 //! How they move is `shared/src/craft.rs`, how they look `model.rs`, where they wait `places.rs`, what is heard `sound.rs`. The pilot's body is in `Mode::Craft` (`people/swim.rs`) and gets its seat
-//! from here every picture. A helicopter that is left in the air falls; one that is broken stands at its pad again after a while.
+//! from here every picture. What is left in the air falls; what is broken stands at its place again after a while, and a plane that was left far away too.
 //!
 //! Between computers a craft travels as a vehicle of a `model` that no car has (from `MODEL` on), so that the messages stay as they are: `told` and `hear`.
 
 pub mod model;
 pub mod places;
 mod sound;
-
 
 use crate::arms::fx::Fx;
 use crate::arms::trace::child;
@@ -27,13 +26,13 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::light::NotShadowCaster;
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use shared::craft::{Boat, Heli, Knock, Snag, Stick};
+use shared::craft::{Boat, Heli, Knock, Plane, Snag, Stick};
 use shared::net::{CarState, VehicleState};
 use shared::physics::World as _;
 use std::f32::consts::{PI, TAU};
 use std::time::Instant;
 
-/// The first number that is no car: a helicopter, and after it a boat
+/// The first number that is no car: a helicopter, and after it a boat and a plane
 pub const MODEL: u8 = 200;
 /// Their numbers begin here
 const NUMBER: u16 = 60_000;
@@ -41,29 +40,41 @@ const NUMBER: u16 = 60_000;
 const FAR: f32 = 1300.0;
 /// A broken one is back after so many seconds
 const BACK: f32 = 50.0;
+/// So long nobody sits in a plane or sees it, and it is back too
+const LEFT: f32 = 90.0;
 
-enum Ship { Heli(Heli), Boat(Boat) }
+enum Ship { Heli(Heli), Boat(Boat), Plane(Plane) }
+impl Ship {
+    /// 0 a helicopter, 1 a boat, 2 a plane
+    fn new(sort: u8, p: [f64; 3], yaw: f64) -> Ship { match sort { 0 => Ship::Heli(Heli::new(p, yaw)), 1 => Ship::Boat(Boat::new(p, yaw)), _ => Ship::Plane(Plane::new(p, yaw)) } }
+    fn sort(&self) -> u8 { match self { Ship::Heli(_) => 0, Ship::Boat(_) => 1, Ship::Plane(_) => 2 } }
+}
 struct Craft { ship: Ship, home: (DVec3, f64), /// this player flew it last and tells the others
     own: bool, /// another player sits in it: their number, and when that was heard
     guest: Option<(u8, Instant)>, news: Option<(CarState, Instant)>, /// seconds since it broke, how deep it has sunk
-    broken: f32, sunk: f32, seen: bool, burnt: bool, turn: [f32; 2], smoke: f32, wake: f32, root: Entity, parts: Parts }
+    broken: f32, sunk: f32, seen: bool, burnt: bool, turn: [f32; 2], smoke: f32, wake: f32, /// how long a plane has stood somewhere unseen
+    idle: f32, root: Entity, parts: Parts }
 /// The things that change: rotors and what blurs, lamps, glass and everything that burns black
 struct Parts { spin: Option<[Entity; 4]>, lamps: Entity, blink: Entity, glass: Entity, body: [Entity; 2] }
+struct Shape { wet: bool, wreck: bool, health: f64, above: f64, flat: f64 }
 impl Craft {
-    fn place(&self) -> DVec3 { DVec3::from_array(match &self.ship { Ship::Heli(h) => h.p, Ship::Boat(b) => b.p }) - DVec3::Y * self.sunk as f64 }
-    fn turn(&self) -> Quat { let (y, p, r) = match &self.ship { Ship::Heli(h) => (h.yaw, h.pitch, h.roll), Ship::Boat(b) => (b.yaw, b.pitch, b.roll) }; Quat::from_rotation_y(y as f32) * Quat::from_rotation_x(p as f32) * Quat::from_rotation_z(r as f32) }
-    fn speed(&self) -> Vec3 { match &self.ship { Ship::Heli(h) => DVec3::from_array(h.v).as_vec3(), Ship::Boat(b) => Vec3::new(b.v[0] as f32, 0.0, b.v[1] as f32) } }
-    fn wreck(&self) -> bool { matches!(&self.ship, Ship::Heli(h) if h.wreck) }
+    fn place(&self) -> DVec3 { DVec3::from_array(match &self.ship { Ship::Heli(h) => h.p, Ship::Boat(b) => b.p, Ship::Plane(a) => a.p }) - DVec3::Y * self.sunk as f64 }
+    fn turn(&self) -> Quat { let (y, p, r) = match &self.ship { Ship::Heli(h) => (h.yaw, h.pitch, h.roll), Ship::Boat(b) => (b.yaw, b.pitch, b.roll), Ship::Plane(a) => (a.yaw, a.pitch, a.roll) }; Quat::from_rotation_y(y as f32) * Quat::from_rotation_x(p as f32) * Quat::from_rotation_z(r as f32) }
+    fn speed(&self) -> Vec3 { match &self.ship { Ship::Heli(h) => DVec3::from_array(h.v).as_vec3(), Ship::Boat(b) => Vec3::new(b.v[0] as f32, 0.0, b.v[1] as f32), Ship::Plane(a) => DVec3::from_array(a.v).as_vec3() } }
+    fn wreck(&self) -> bool { self.state().is_some_and(|s| s.wreck) }
+    /// Of what flies
+    fn state(&self) -> Option<Shape> { match &self.ship { Ship::Heli(h) => Some(Shape { wet: h.wet, wreck: h.wreck, health: h.health, above: h.above, flat: h.flat() }), Ship::Plane(a) => Some(Shape { wet: a.wet, wreck: a.wreck, health: a.health, above: a.above, flat: a.flat() }), Ship::Boat(_) => None } }
     fn flown(&self) -> bool { self.guest.is_some_and(|g| g.1.elapsed().as_secs_f32() < 1.0) }
     fn reset(&mut self) {
         let (p, yaw) = self.home;
-        match &mut self.ship { Ship::Heli(h) => *h = Heli::new(p.to_array(), yaw), Ship::Boat(b) => *b = Boat::new(p.to_array(), yaw) }
-        (self.broken, self.sunk, self.own, self.guest, self.news, self.smoke) = (0.0, 0.0, false, None, None, 0.0);
+        self.ship = Ship::new(self.ship.sort(), p.to_array(), yaw);
+        (self.broken, self.sunk, self.own, self.guest, self.news, self.smoke, self.idle) = (0.0, 0.0, false, None, None, 0.0, 0.0);
     }
     /// The seat of the pilot: floor under it and the way it looks, and what the hands hold
     fn seat(&self) -> ((DVec3, Quat), [Vec3; 2]) {
         let (p, q) = (self.place(), self.turn());
-        let (s, hands) = match &self.ship { Ship::Heli(h) => (model::SEAT, [model::LEVER + Vec3::Y * h.v[1].clamp(-4.0, 4.0) as f32 * 0.02, model::STICK + Vec3::new(-h.roll as f32 * 0.25, 0.0, h.pitch as f32 * 0.25)]), Ship::Boat(b) => (model::HELM, [1.0f32, -1.0].map(|s| { let (sn, cs) = (-b.steer as f32 * 0.9).sin_cos(); model::WHEEL + Vec3::new(s * cs, s * sn, s * sn * 0.4) * 0.17 })) };
+        let (s, hands) = match &self.ship { Ship::Heli(h) => (model::SEAT, [model::LEVER + Vec3::Y * h.v[1].clamp(-4.0, 4.0) as f32 * 0.02, model::STICK + Vec3::new(-h.roll as f32 * 0.25, 0.0, h.pitch as f32 * 0.25)]), Ship::Boat(b) => (model::HELM, [1.0f32, -1.0].map(|s| { let (sn, cs) = (-b.steer as f32 * 0.9).sin_cos(); model::WHEEL + Vec3::new(s * cs, s * sn, s * sn * 0.4) * 0.17 })),
+            Ship::Plane(a) => { let (sn, cs) = (a.roll as f32 * 0.7).sin_cos(); (model::CHAIR, [model::YOKE + Vec3::new(0.155 * cs + 0.06 * sn, 0.06 * cs - 0.155 * sn, 0.0), model::GAS + Vec3::Z * a.gas as f32 * 0.05]) } };
         ((p + (q * s).as_dvec3(), q), hands.map(|h| p.as_vec3() + q * h))
     }
 }
@@ -78,11 +89,12 @@ struct View { yaw: f32, pitch: f32, still: f32, kind: u8, away: f32, head: Optio
 impl Crafts {
     /// The player sits in a boat, not in a helicopter
     pub fn sails(&self) -> bool { self.mine.is_some_and(|n| matches!(self.list[n].ship, Ship::Boat(_))) }
+    pub fn planes(&self) -> bool { self.mine.is_some_and(|n| matches!(self.list[n].ship, Ship::Plane(_))) }
     /// What the others have to know: of the one that is flown, and of those that this player left somewhere
     pub fn told(&self) -> impl Iterator<Item = VehicleState> + '_ {
         self.list.iter().enumerate().filter(|(n, c)| c.own || self.mine == Some(*n)).map(|(n, c)| {
             let q = c.turn();
-            let (kind, health, rotor, load, spin) = match &c.ship { Ship::Heli(h) => (0, h.health, h.rotor, h.load, h.spin()), Ship::Boat(b) => (1, 100.0, b.gas, b.steer, b.spin) };
+            let (kind, health, rotor, load, spin) = match &c.ship { Ship::Heli(h) => (0, h.health, h.rotor, h.load, h.spin()), Ship::Boat(b) => (1, 100.0, b.gas, b.steer, b.spin), Ship::Plane(a) => (2, a.health, a.rotor, a.load, a.spin()) };
             VehicleState { number: NUMBER + n as u16, model: MODEL + kind, colour: 0, plate: 0, was: None, style: None, car: CarState { place: c.place().as_vec3().to_array(), turn: q.to_array(), speed: c.speed().to_array(), spin: [0.0, spin as f32, 0.0],
                 steer: health as f32 / 100.0, load: load as f32, rpm: rotor as f32 * 1000.0, braking: c.wreck(), horn: self.mine == Some(n), blink: 0, siren: false, wail: false } }
         })
@@ -99,17 +111,28 @@ pub struct Trial { on: Option<usize>, plan: Vec<(f32, Step)>, t: f32, next: usiz
 enum Step { Fly(Stick), Use, Jump, View }
 impl Trial {
     /// "auto", "land", "jump", "crash", "boat" or an own plan "1:1,0,0,0 9:0,0,1,0 20:use"; `n`: which one
-    pub fn read(s: &str) -> Trial {
+    pub fn read(s: &str) -> Trial { Trial::plan(s, None) }
+    /// The same for the plane at the airport, or 1/ the one at Tuzel: "fly", "land", "jump", "crash", "stall", "tour" or an own plan
+    pub fn plane(s: &str) -> Trial { Trial::plan(s, Some(places::PADS.len() + places::PIERS.len())) }
+    fn plan(s: &str, first: Option<usize>) -> Trial {
         let (n, s) = s.split_once('/').map_or((None, s), |(n, s)| (n.parse().ok(), s));
-        let plan = match s {
+        let plan = if first.is_some() { match s {
+            "fly" => "0:1,0,0,0 16:1,0,-0.5,0 28:0,0,0,0 34:0,1,0,0 42:0,0,0,0 46:view 50:view 58:view",
+            "land" => "0:1,0,0,0 16:-1,0,0,0 18:0,0,0,0 40:-1,0,0,0 58:0,0,0,0 60:use",
+            "jump" => "0:1,0,0,0 14:1,0,-0.6,0 34:0,0,0,0 36:use 38:jump",
+            "crash" => "0:1,0,0,0 14:1,0,-0.5,0 26:1,0,1,0",
+            "stall" => "0:1,0,0,0 14:1,0,-0.6,0 34:-1,0,-1,0 50:1,0,0,0",
+            "tour" => "0:1,0,0,0 14:1,0,-0.6,0 24:0,0,0,0 26:0,1,0,0 31:0,0,0,0",
+            s => s,
+        } } else { match s {
             "auto" => "0:0,0,0,0 4:1,0,0,0 18:0.6,0,1,0 34:0,0.5,0.8,0 42:0,0,1,-0.6 50:0,0,0,0 58:view 62:0,0,1,0",
             "land" => "0:0,0,0,0 4:1,0,0,0 10:0,0,0,0 14:-1,0,0,0 26:use",
             "jump" => "0:0,0,0,0 4:1,0,0,0 22:0,0,1,0 28:use 31:jump",
             "crash" => "0:0,0,0,0 4:1,0,0,0 9:0,0,1,0 24:-1,0,1,0",
             "boat" => "0:0,0,0,0 2:0.5,0,0,0 6:1,0.6,0,0 9:1,0,0,0 20:1,-0.5,0,0 23:1,0,0,0 30:0,0,0,0 36:use",
             s => s,
-        };
-        Trial { on: Some(n.unwrap_or(if s == "boat" { places::PADS.len() } else { 1 })), plan: plan.split_whitespace().filter_map(|p| {
+        } };
+        Trial { on: Some(first.map_or(n, |f| Some(f + n.unwrap_or(0))).unwrap_or(if s == "boat" { places::PADS.len() } else { 1 })), plan: plan.split_whitespace().filter_map(|p| {
             let (t, k) = p.split_once(':')?;
             let v: Vec<f64> = k.split(',').filter_map(|v| v.parse().ok()).collect();
             Some((t.parse().ok()?, match k { "use" => Step::Use, "jump" => Step::Jump, "view" => Step::View, _ => Step::Fly(Stick { up: *v.first()?, yaw: *v.get(1)?, ahead: *v.get(2)?, side: *v.get(3)? }) }))
@@ -153,17 +176,18 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: Re
     let burnt = store.add(open(StandardMaterial { base_color: Color::linear_rgb(0.05, 0.045, 0.04), perceptual_roughness: 0.95, ..default() }));
     let ground = store.add(solid(StandardMaterial { perceptual_roughness: 0.9, reflectance: 0.3, ..default() }));
     // the same shapes for all of a kind
-    let kinds = [model::heli(), model::boat()].map(|p| [p.paint, p.dull, p.glass, p.lamps, p.blink, p.spin, p.tail, p.disc, p.blur].map(|c| (c.triangles() > 0).then(|| meshes.add(c.mesh()))));
+    let kinds = [model::heli(), model::boat(), model::plane()].map(|p| [p.paint, p.dull, p.glass, p.lamps, p.blink, p.spin, p.tail, p.disc, p.blur].map(|c| (c.triangles() > 0).then(|| meshes.add(c.mesh()))));
     let mut list = Vec::new();
-    let homes: Vec<(bool, DVec3, f64)> = places::PADS.iter().map(|p| (true, DVec3::new(p.x, 0.0, p.z), p.heading)).chain(places::PIERS.iter().map(|p| { let ([x, z], h) = p.berth(); (false, DVec3::new(x, 0.0, z), h) })).collect();
-    for (heli, at, yaw) in homes {
-        let m = &kinds[!heli as usize];
+    let homes: Vec<(u8, DVec3, f64)> = places::PADS.iter().map(|p| (0, DVec3::new(p.x, 0.0, p.z), p.heading)).chain(places::PIERS.iter().map(|p| { let ([x, z], h) = p.berth(); (1, DVec3::new(x, 0.0, z), h) }))
+        .chain(places::FIELDS.iter().map(|f| { let [x, z] = f.at(f.stand, 0.0); (2, DVec3::new(x, 0.0, z), f.heading) })).collect(); // the others know them by their numbers: new ones at the end
+    for (sort, at, yaw) in homes {
+        let m = &kinds[sort as usize];
         let root = commands.spawn((Transform::from_translation(at.as_vec3()).with_rotation(Quat::from_rotation_y(yaw as f32)), Visibility::Inherited)).id();
         let mut part = |k: usize, what: &Handle<Solid>, at: Vec3| { let mut e = commands.spawn((ChildOf(root), Transform::from_translation(at), Visibility::Inherited)); if let Some(m) = &m[k] { e.insert((Mesh3d(m.clone()), MeshMaterial3d(what.clone()))); } if k > 1 && k < 5 || k > 6 { e.insert(NotShadowCaster); } e.id() };
         let parts = Parts { body: [part(0, &paint, Vec3::ZERO), part(1, &dull, Vec3::ZERO)], glass: part(2, &clear, Vec3::ZERO), lamps: part(3, &glow, Vec3::ZERO), blink: part(4, &glow, Vec3::ZERO),
-            spin: heli.then(|| [part(5, &dull, model::ROTOR.1), part(6, &dull, model::TAIL.1), part(7, &blur, model::ROTOR.1), part(8, &blur, model::TAIL.1)]) };
-        let ship = if heli { Ship::Heli(Heli::new(at.to_array(), yaw)) } else { Ship::Boat(Boat::new(at.to_array(), yaw)) };
-        list.push(Craft { ship, home: (at, yaw), own: false, guest: None, news: None, broken: 0.0, sunk: 0.0, seen: true, burnt: false, turn: [0.0; 2], smoke: 0.0, wake: 0.0, root, parts });
+            spin: (sort != 1).then(|| { let tail = if sort == 2 { model::PROP.1 } else { model::TAIL.1 }; [part(5, &dull, model::ROTOR.1), part(6, &dull, tail), part(7, &blur, model::ROTOR.1), part(8, &blur, tail)] }) };
+        let ship = Ship::new(sort, at.to_array(), yaw);
+        list.push(Craft { ship, home: (at, yaw), own: false, guest: None, news: None, broken: 0.0, sunk: 0.0, seen: true, burnt: false, turn: [0.0; 2], smoke: 0.0, wake: 0.0, idle: 0.0, root, parts });
     }
     let (pad, ring) = model::pad();
     let (pad, ring) = (meshes.add(pad.mesh()), meshes.add(ring.mesh()));
@@ -172,6 +196,15 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: Re
         let at = Transform::from_xyz(p.x as f32, 0.0, p.z as f32).with_rotation(Quat::from_rotation_y(p.heading as f32));
         commands.spawn((Mesh3d(pad.clone()), MeshMaterial3d(ground.clone()), at, NotShadowCaster, near.clone(), Pin { name: p.name.into(), icon: Icon::Star, colour: 0x2f8fd0, at: None }));
         commands.spawn((Mesh3d(ring.clone()), MeshMaterial3d(glow.clone()), at, NotShadowCaster, near.clone(), Ring));
+    }
+    for (f, n) in places::FIELDS.iter().zip([["08", "26"]; 2]) {
+        let (tar, lamps) = model::runway(places::RUN[0] as f32, places::RUN[1] as f32, n);
+        let at = Transform::from_xyz(f.x as f32, 0.0, f.z as f32).with_rotation(Quat::from_rotation_y(f.heading as f32));
+        let near = bevy::camera::visibility::VisibilityRange::abrupt(0.0, 2600.0);
+        commands.spawn((Mesh3d(meshes.add(tar.mesh())), MeshMaterial3d(ground.clone()), at, NotShadowCaster, near.clone()));
+        commands.spawn((Mesh3d(meshes.add(lamps.mesh())), MeshMaterial3d(glow.clone()), at, NotShadowCaster, near, Ring));
+        let [x, z] = f.at(f.stand, 0.0);
+        commands.spawn((Transform::from_xyz(x as f32, 0.0, z as f32), Pin { name: f.name.into(), icon: Icon::Star, colour: 0xe08a1e, at: None }));
     }
     for p in places::PIERS {
         let d = p.deck();
@@ -233,7 +266,7 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
         if c.mine.is_some() || trial.t > 0.0 { trial.t += time.delta_secs(); }
         while let Some((_, s)) = trial.plan.get(trial.next).copied().filter(|s| s.0 < trial.t) { trial.next += 1; match s { Step::Fly(s) => trial.now = s, Step::Use => act = true, Step::Jump => p.want.jump = true, Step::View => c.view.kind = (c.view.kind + 1) % 3 } }
         let b = &p.body;
-        if trial.t > trial.said { trial.said += 2.0; info!("{:.0} s: {:?} at {:.0}, {:.1}, {:.0}, {:.1} m/s, up {:.1}, health {:.0}, {}", trial.t, b.mode, b.place.x, b.place.y, b.place.z, c.mine.map_or(b.speed, |n| c.list[n].speed().with_y(0.0).length()), c.mine.map_or(b.up_speed, |n| c.list[n].speed().y), b.health, match &c.list[n].ship { Ship::Heli(h) => format!("helicopter {:.0} %, rotor {:.2}, wreck {}, {:.1} m up", h.health, h.rotor, h.wreck, h.above), Ship::Boat(b) => format!("boat {:.1} m/s", b.speed()) }); }
+        if trial.t > trial.said { trial.said += 2.0; info!("{:.0} s: {:?} at {:.0}, {:.1}, {:.0}, {:.1} m/s, up {:.1}, health {:.0}, {}", trial.t, b.mode, b.place.x, b.place.y, b.place.z, c.mine.map_or(b.speed, |n| c.list[n].speed().with_y(0.0).length()), c.mine.map_or(b.up_speed, |n| c.list[n].speed().y), b.health, match &c.list[n].ship { Ship::Heli(h) => format!("helicopter {:.0} %, rotor {:.2}, wreck {}, {:.1} m up", h.health, h.rotor, h.wreck, h.above), Ship::Boat(b) => format!("boat {:.1} m/s", b.speed()), Ship::Plane(a) => format!("plane {:.0} %, gas {:.1}, wreck {}, {:.1} m up, nose {:.2}, bank {:.2}{}{}", a.health, a.gas, a.wreck, a.above, -a.pitch, a.roll, if a.stall { ", STALL" } else { "" }, if a.turns { ", turns back" } else { "" }) }); }
     }
     let b = &mut p.body;
     // somebody else moved them: arrested, brought elsewhere by a mission, dead
@@ -246,9 +279,9 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
         if !matches!(b.mode, Does::Walk | Does::Swim) || !b.alive || me.hold || me.caught || b.pinned || paused.0 { return; }
         let Some((n, k)) = c.list.iter().enumerate().filter(|(_, k)| !k.wreck() && k.broken == 0.0 && !k.flown() && k.speed().length() < 2.0).map(|(n, k)| {
             let to = k.turn().inverse() * (b.place - k.place()).as_vec3();
-            (n, k, match k.ship { Ship::Heli(_) => Vec3::new((to.x.abs() - 0.9).max(0.0), (to.y.abs() - 1.0).max(0.0), (to.z.abs() - 1.6).max(0.0)), Ship::Boat(_) => Vec3::new((to.x.abs() - 0.9).max(0.0), (to.y.abs() - 1.6).max(0.0), (to.z.abs() - 2.4).max(0.0)) }.length())
+            (n, k, match k.ship { Ship::Heli(_) | Ship::Plane(_) => Vec3::new((to.x.abs() - 0.9).max(0.0), (to.y.abs() - 1.0).max(0.0), (to.z.abs() - 1.6).max(0.0)), Ship::Boat(_) => Vec3::new((to.x.abs() - 0.9).max(0.0), (to.y.abs() - 1.6).max(0.0), (to.z.abs() - 2.4).max(0.0)) }.length())
         }).filter(|k| k.2 < 1.9).min_by(|a, b| a.2.total_cmp(&b.2)).map(|k| (k.0, k.1)) else { return };
-        if me.hint.is_none() || b.swims() { me.hint = Some(match k.ship { Ship::Heli(_) => "F: vertolyotga o‘tirish", Ship::Boat(_) => "F: qayiqqa o‘tirish" }); }
+        if me.hint.is_none() || b.swims() { me.hint = Some(match k.ship { Ship::Heli(_) => "F: vertolyotga o‘tirish", Ship::Boat(_) => "F: qayiqqa o‘tirish", Ship::Plane(_) => "F: samolyotga o‘tirish" }); }
         if !act { return; }
         me.act = false;
         b.board_craft();
@@ -258,25 +291,30 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
         (b.carry, b.grips) = (Some((at, q)), Some(hands));
         let heading = (q * Vec3::Z).x.atan2((q * Vec3::Z).z);
         c.view = View { yaw: (chase.yaw() - heading + PI).rem_euclid(TAU) - PI, pitch: 0.2, still: 9.0, kind: c.view.kind.min(1), away: 3.0, head: None, high: at.y as f32 + 1.5, wide: 0.0 };
-        (c.mine, c.hint, c.stick) = (Some(n), 9.0, Vec2::ZERO);
+        (c.mine, c.hint, c.stick) = (Some(n), if matches!(c.list[n].ship, Ship::Plane(_)) { 22.0 } else { 9.0 }, Vec2::ZERO);
         return;
     };
     if !paused.0 && (keys.any_just_pressed([KeyCode::KeyV, KeyCode::KeyC]) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select))) { c.view.kind = (c.view.kind + 1) % 3; }
     let k = &c.list[n];
+    let air = k.state();
     if me.hint.is_none() { me.hint = match &k.ship {
-        Ship::Heli(h) if h.wet => Some("Suvga tushdik! F: suzib chiqish"),
-        Ship::Heli(h) if h.health < 20.0 => Some("Yonyapti! Tezroq qo‘ning yoki F: sakrash"),
+        _ if air.as_ref().is_some_and(|s| s.wet) => Some("Suvga tushdik! F: suzib chiqish"),
+        _ if air.as_ref().is_some_and(|s| s.health < 20.0) => Some("Yonyapti! Tezroq qo‘ning yoki F: sakrash"),
         Ship::Heli(_) if c.hint > 0.0 => Some("W / S: yuqori, past    A / D: burilish    Strelkalar yoki 8\u{a0}2\u{a0}4\u{a0}6: oldinga, yonga    F: chiqish"),
+        Ship::Plane(a) if a.stall => Some("Tezlik yetmayapti! W: gaz, tumshuqni tushiring"),
+        Ship::Plane(a) if a.turns => Some("Shahar chegarasi: samolyot ortga burilyapti"),
+        Ship::Plane(a) if c.hint > 0.0 && a.ground => Some("W / S: gaz, tormoz    A / D: burilish    90 km/soatda pastga strelka: ko‘tarilish    F: chiqish"),
+        Ship::Plane(_) if c.hint > 0.0 => Some("Pastga, yuqoriga strelka: tumshuq    A / D: burilish    Qo‘nish: S bilan gazni kamaytiring    F: sakrash"),
         Ship::Boat(_) if c.hint > 0.0 => Some("W / S: gaz, orqaga    A / D: rul    F: chiqish"),
         _ => None,
     }; }
     if !act { return; }
     me.act = false;
     let (p, v, q) = (k.place(), k.speed(), k.turn());
-    let (at, v, pack) = match &k.ship {
-        Ship::Heli(h) if h.above < 0.8 && h.flat() < 3.0 && !h.wet => (ashore(&town, p, 1.9, 4.5).unwrap_or(p + (q * Vec3::new(-1.7, 0.0, 0.5)).as_dvec3()), Vec3::ZERO, false),
-        Ship::Heli(h) => (p + (q * Vec3::new(-1.7, if h.wet { 0.0 } else { -0.6 }, 0.6)).as_dvec3(), v + q * Vec3::NEG_X * 2.0, !h.wet),
-        Ship::Boat(_) => (ashore(&town, p, 1.4, 4.6).unwrap_or(p + (q * Vec3::new(-1.6, -0.9, -0.3)).as_dvec3()), Vec3::ZERO, false),
+    let (at, v, pack) = match &air {
+        Some(s) if s.above < 0.8 && s.flat < 3.0 && !s.wet => (ashore(&town, p, 1.9, 4.5).unwrap_or(p + (q * Vec3::new(-1.7, 0.0, 0.5)).as_dvec3()), Vec3::ZERO, false),
+        Some(s) => (p + (q * Vec3::new(-1.7, if s.wet { 0.0 } else { -0.6 }, 0.6)).as_dvec3(), v + q * Vec3::NEG_X * 2.0, !s.wet),
+        None => (ashore(&town, p, 1.4, 4.6).unwrap_or(p + (q * Vec3::new(-1.6, -0.9, -0.3)).as_dvec3()), Vec3::ZERO, false),
     };
     b.quit_craft(at, v);
     b.swim.pack = pack;
@@ -324,18 +362,22 @@ fn fly(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, button
         if told { follow(k, dt); }
         let was = k.wreck();
         let (at, v) = (k.place().as_vec3(), k.speed());
+        let knocks = match &mut k.ship {
+            Ship::Heli(h) => { if manned { h.step(&sky, dt as f64, Some(stick)); } else if !told && (!h.ground || h.rotor > 0.0 || h.wet && !h.wreck) { h.step(&sky, dt as f64, None); } std::mem::take(&mut h.knocks) }
+            Ship::Plane(a) => { if manned { a.step(&sky, dt as f64, Some(stick)); } else if !told && (!a.ground || a.rotor > 0.02 || a.flat() > 0.01 || a.wet && !a.wreck) { a.step(&sky, dt as f64, None); } std::mem::take(&mut a.knocks) }
+            Ship::Boat(_) => Vec::new(),
+        };
+        let wet = k.state().is_some_and(|s| s.wet);
         match &mut k.ship {
-            Ship::Heli(h) => {
-                if manned { h.step(&sky, dt as f64, Some(stick)); }
-                else if !told && (!h.ground || h.rotor > 0.0 || h.wet && !h.wreck) { h.step(&sky, dt as f64, None); }
-                for Knock { at: p, power, snag } in std::mem::take(&mut h.knocks) {
+            Ship::Heli(Heli { wreck, .. }) | Ship::Plane(Plane { wreck, .. }) => {
+                for Knock { at: p, power, snag } in knocks {
                     let (p, power) = (DVec3::from_array(p).as_vec3(), power as f32);
                     if power < 0.5 { noises.0.push((Bang::Thump, p, 0.4, 1.4)); continue; }
-                    if h.wet { splashes.0.push((p, (power / 8.0).clamp(0.3, 1.0))); continue; }
+                    if wet { splashes.0.push((p, (power / 8.0).clamp(0.3, 1.0))); continue; }
                     noises.0.push((Bang::Crash((power / 14.0).min(1.0)), p, 0.35 + (power / 20.0).min(0.7), if matches!(snag, Some(Snag::Tree)) { 1.5 } else { 1.0 }));
                     if p.distance(eye.0) < 200.0 { let away = (p - at).with_y(0.0).normalize_or_zero() * -1.0; for i in 0..(power * 3.0).clamp(4.0, 30.0) as usize { fx.spark(p, v, away); if i % 3 == 0 { fx.chip(p, v, if matches!(snag, Some(Snag::Tree)) { 0.1 } else { 0.3 }, at.y); } } }
                 }
-                if h.wet { k.sunk = (k.sunk + dt * if k.sunk > 0.9 { 0.35 } else { 0.15 }).min(2.6); if k.sunk > 1.6 && !h.wreck { h.wreck = true; k.burnt = true; } } // drowned, without a fire
+                if wet { k.sunk = (k.sunk + dt * if k.sunk > 0.9 { 0.35 } else { 0.15 }).min(2.6); if k.sunk > 1.6 && !*wreck { *wreck = true; k.burnt = true; } } // drowned, without a fire
             }
             Ship::Boat(b) => {
                 if manned { b.step(&town.city.water, dt as f64, stick.up, stick.yaw); } else if !told && (b.speed().abs() > 0.02 || at.distance(eye.0) < 150.0) { b.step(&town.city.water, dt as f64, 0.0, 0.0); }
@@ -368,16 +410,20 @@ fn fly(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, button
                 p.body.hurt(if sits { 1000.0 } else { 130.0 * (1.0 - d / 9.0) }, dir);
             }
         }
+        if let Ship::Plane(a) = &k.ship {
+            let home = k.home.0.as_vec3();
+            if manned || told || a.wreck || !a.ground || home.distance(at) < 30.0 || at.distance(eye.0) < 300.0 { k.idle = 0.0; } else { k.idle += dt; if k.idle > LEFT && home.distance(eye.0) > 25.0 { k.reset(); } }
+        }
         if k.wreck() || k.sunk > 0.0 {
             k.broken += dt;
             if k.broken > BACK && !manned && (k.place().as_vec3().distance(eye.0) > 60.0 || k.broken > BACK * 2.0) && k.home.0.as_vec3().distance(eye.0) > 25.0 { k.reset(); }
         }
         // left somewhere: smoke
-        if let Ship::Heli(h) = &k.ship && h.health < 45.0 && k.sunk < 0.5 && k.broken < 40.0 && at.distance(eye.0) < 700.0 {
+        if let Some(h) = k.state() && h.health < 45.0 && k.sunk < 0.5 && k.broken < 40.0 && at.distance(eye.0) < 700.0 {
             k.smoke -= dt;
             if k.smoke < 0.0 {
                 k.smoke = if h.health < 20.0 { 0.035 } else { 0.09 };
-                let p = at + k.turn() * Vec3::new(0.0, 2.3, -1.2);
+                let p = at + k.turn() * if matches!(k.ship, Ship::Plane(_)) { Vec3::new(0.0, 1.6, 1.9) } else { Vec3::new(0.0, 2.3, -1.2) };
                 let dark = if h.health < 20.0 { 1.0 } else { 0.5 };
                 fx.fume(p, v * 0.6 + Vec3::Y, dark);
                 if h.health < 20.0 || h.wreck { let w = v * 0.8 + Vec3::Y * 1.5; fx.flame(p, w, 1.2); fx.glow(p, 6.0); }
@@ -385,7 +431,7 @@ fn fly(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, button
         }
     }
     // the pilot was thrown around: a hard landing is felt
-    if let Some(n) = c.mine && let Ship::Heli(h) = &c.list[n].ship && h.wet && h.wreck && let Ok((_, mut p)) = people.get_mut(me.hero) { p.body.hurt(12.0 * dt, Vec3::Y); }
+    if let Some(n) = c.mine && let Some(h) = c.list[n].state() && h.wet && h.wreck && let Ok((_, mut p)) = people.get_mut(me.hero) { p.body.hurt(12.0 * dt, Vec3::Y); }
 }
 
 /// The body of the pilot, of this player and of the others, is where the seat is
@@ -394,9 +440,9 @@ fn seats(crafts: Res<Crafts>, me: Res<Me>, mut people: Query<(Entity, &mut Perso
     if crafts.mine.is_none() && let Ok((_, mut p)) = people.get_mut(me.hero) && p.body.mode == Does::Walk {
         for k in &crafts.list {
             let d = (p.body.place - k.place()).as_vec3();
-            if d.xz().length() > 4.0 || d.y.abs() > 1.5 { continue; }
+            if d.xz().length() > 5.5 || d.y.abs() > 1.5 { continue; }
             let to = k.turn().inverse() * d;
-            let (w, a, b) = if matches!(k.ship, Ship::Heli(_)) { (1.15, -1.6, 2.5) } else { (1.15, -2.7, 2.5) };
+            let (w, a, b) = match k.ship { Ship::Heli(_) => (1.15, -1.6, 2.5), Ship::Boat(_) => (1.15, -2.7, 2.5), Ship::Plane(_) => (0.95, -4.9, 3.0) };
             if to.x.abs() >= w || to.z <= a || to.z >= b { continue; }
             let out = [Vec3::X * (to.x.signum() * w - to.x), Vec3::Z * (a - to.z), Vec3::Z * (b - to.z)].into_iter().min_by(|a, b| a.length().total_cmp(&b.length())).unwrap();
             let by = (k.turn() * out).with_y(0.0).as_dvec3();
@@ -424,7 +470,7 @@ fn hear(net: Res<Net>, mut told: ResMut<Told>, mut crafts: ResMut<Crafts>, mut c
     for (who, v, at) in told.0.drain(..) {
         let n = v.number.wrapping_sub(NUMBER) as usize;
         let Some(k) = c.list.get_mut(n) else { continue };
-        if matches!(k.ship, Ship::Heli(_)) != (v.model == MODEL) { continue; }
+        if MODEL + k.ship.sort() != v.model { continue; }
         let manned = v.car.horn;
         if c.mine == Some(n) {
             // both got in at the same moment: the lower number keeps it
@@ -459,6 +505,12 @@ fn follow(k: &mut Craft, dt: f32) {
             (h.v, h.rotor, h.load, h.health, h.wreck) = (v.as_dvec3().to_array(), s.rpm as f64 / 1000.0, s.load as f64, s.steer as f64 * 100.0, s.braking);
             h.ground = v.length() < 0.1;
         }
+        Ship::Plane(a) => {
+            blend(&mut a.p, v);
+            for (a, b) in [(&mut a.yaw, yaw), (&mut a.pitch, pitch), (&mut a.roll, roll)] { turn(a, b); }
+            (a.v, a.rotor, a.load, a.gas, a.health, a.wreck) = (v.as_dvec3().to_array(), s.rpm as f64 / 1000.0, s.load as f64, s.load as f64, s.steer as f64 * 100.0, s.braking);
+            a.ground = v.length() < 0.1;
+        }
         Ship::Boat(b) => {
             blend(&mut b.p, v);
             for (a, c) in [(&mut b.yaw, yaw), (&mut b.pitch, pitch), (&mut b.roll, roll)] { turn(a, c); }
@@ -491,7 +543,7 @@ fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<
     let nose = q * Vec3::Z;
     let heading = nose.x.atan2(nose.z);
     let turn = |a: f32| (a + PI).rem_euclid(TAU) - PI;
-    let heli = matches!(k.ship, Ship::Heli(_));
+    let (heli, plane) = (!matches!(k.ship, Ship::Boat(_)), matches!(k.ship, Ship::Plane(_))); // `heli`: it flies
     let rest = if heli { 0.22 } else { 0.16 };
     w.yaw -= by.x;
     w.pitch = (w.pitch + by.y * if settings.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.3);
@@ -506,7 +558,7 @@ fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<
     w.wide += ((speed * 0.2).min(11.0) - w.wide) * ease(2.0);
     chase.field = Some(settings.fov.clamp(50, 75) as f32 + w.wide * if far { 1.0 } else { 0.4 });
     if !far { // the eyes of the pilot; the horizon tilts with the machine
-        let eye = if heli { model::SEAT + Vec3::new(0.0, 1.22, 0.12) } else { model::HELM + Vec3::new(0.0, 1.3, 0.1) };
+        let eye = if plane { model::CHAIR + Vec3::new(0.0, 1.12, 0.12) } else if heli { model::SEAT + Vec3::new(0.0, 1.22, 0.12) } else { model::HELM + Vec3::new(0.0, 1.3, 0.1) };
         let (y, a) = (w.yaw.clamp(-2.2, 2.2), w.pitch - rest);
         chase.scene = Some(Transform::from_translation(p + q * eye).looking_to(q * (Quat::from_rotation_y(y) * Quat::from_rotation_x(a) * Vec3::Z), q * Vec3::Y));
         w.high = p.y + 2.0;
@@ -518,7 +570,7 @@ fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<
     let focus = Vec3::new(p.x, w.high, p.z);
     let yaw = head + w.yaw;
     let back = -Vec3::new(yaw.sin() * w.pitch.cos(), -w.pitch.sin(), yaw.cos() * w.pitch.cos());
-    let want = [if heli { 11.5 } else { 7.2 }, if heli { 19.0 } else { 12.0 }][w.kind.min(1) as usize] + speed * 0.05;
+    let want = if plane { [12.5, 21.0] } else if heli { [11.5, 19.0] } else { [7.2, 12.0] }[w.kind.min(1) as usize] + speed * 0.05;
     let mut free = want;
     let mut d = 3.0;
     while d < want { let a = focus + back * d; if a.y < 60.0 && (a.y < 16.0 && heli && town.air.touches(a.as_dvec3().to_array(), 2.6).is_some_and(|s| s.0 == Snag::Tree) || town.city.roof_at(a.x as f64, a.z as f64) as f32 + 0.3 > a.y || town.city.wall_at(a.x as f64, a.z as f64, 0.35, a.y as f64).is_some()) { free = (d - 0.6).max(2.5); break; } d += 0.8; }
@@ -538,7 +590,7 @@ fn stage(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, voice: Res<Voice>, ear: 
     let c = &mut *crafts;
     let dark = day.lamps > 0.3 || day.rain > 0.6;
     for mut v in &mut rings { v.set_if_neq(if day.lamps > 0.05 { Visibility::Inherited } else { Visibility::Hidden }); }
-    let (mut best, mut near) = ([0.0f32; 2], sound::Say::default());
+    let (mut best, mut near) = ([0.0f32; 3], sound::Say::default());
     let first = c.view.kind == 2;
     for n in 0..c.list.len() {
         let mine = c.mine == Some(n);
@@ -549,7 +601,7 @@ fn stage(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, voice: Res<Voice>, ear: 
         if seen || k.seen { if let Ok((mut t, mut v)) = all.get_mut(k.root) { let to = Transform::from_translation(p).with_rotation(q); if *t != to { *t = to; } v.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden }); } }
         k.seen = seen;
         let volume = ear.volume();
-        let (gain, pan) = if volume > 0.0 { ear.of(p + Vec3::Y, if matches!(k.ship, Ship::Heli(_)) { 26.0 } else { 12.0 }) } else { (0.0, 0.0) };
+        let (gain, pan) = if volume > 0.0 { ear.of(p + Vec3::Y, if matches!(k.ship, Ship::Boat(_)) { 12.0 } else { 26.0 }) } else { (0.0, 0.0) };
         let sides = |g: f32| { let g = g * volume; if mine { [g; 2] } else { [g * (1.0 - pan.max(0.0) * 0.6), g * (1.0 + pan.min(0.0) * 0.6)] } };
         let show = |v: bool| if v { Visibility::Inherited } else { Visibility::Hidden };
         let mut set = |e: Entity, on: bool| if let Ok((_, mut v)) = all.get_mut(e) { v.set_if_neq(show(on)); };
@@ -573,6 +625,22 @@ fn stage(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, voice: Res<Voice>, ear: 
                     }
                 }
             }
+            Ship::Plane(a) => {
+                let r = a.rotor as f32;
+                if r > 0.02 && gain * r > best[2] { best[2] = gain * r; (near.plane, near.far, near.prop, near.work) = (sides(if mine && first { 0.4 } else { 0.55 } * gain * (r * 5.0).min(1.0)), (d / 320.0).min(1.0), r, a.load as f32); }
+                if seen {
+                    let [_, tail, _, blur] = k.parts.spin.unwrap();
+                    set(k.parts.lamps, lit(a.rotor) && !a.wreck);
+                    set(k.parts.blink, r > 0.05 && !a.wreck && (now * 1.1 + n as f32 * 0.37).fract() < 0.09);
+                    set(k.parts.glass, !a.wreck || k.sunk > 0.0);
+                    set(blur, r > 0.2 && !a.wreck);
+                    set(tail, r < 0.6 || a.wreck);
+                    if r > 0.001 {
+                        k.turn[1] = (k.turn[1] + dt * r * 60.0).rem_euclid(TAU);
+                        for (e, a) in [(tail, k.turn[1]), (blur, (now * 2.7).rem_euclid(TAU))] { if let Ok((mut t, _)) = all.get_mut(e) { t.rotation = Quat::from_rotation_z(a); } }
+                    }
+                }
+            }
             Ship::Boat(b) => {
                 let on = mine || k.flown();
                 if on && gain > best[1] { best[1] = gain; (near.boat, near.gas, near.fast) = (sides(0.5 * gain), b.gas.abs() as f32, (b.speed().abs() / 14.0).min(1.0) as f32); }
@@ -586,6 +654,7 @@ fn stage(time: Res<Time>, day: Res<Day>, eye: Res<Eye>, voice: Res<Voice>, ear: 
     }
     // the last one keeps its tone while it fades
     if best[0] == 0.0 { (near.rotor, near.load, near.dull) = (say.rotor, say.load, say.dull); }
+    if best[2] == 0.0 { (near.prop, near.work, near.far) = (say.prop, say.work, say.far); }
     if best[1] == 0.0 { (near.gas, near.fast) = (say.gas, say.fast); }
     if let Ok(p) = people.get(me.hero) && p.body.mode == Does::Glide { near.wind = ear.volume() * ((p.body.up_speed.powi(2) + p.body.speed.powi(2)).sqrt() / 45.0).clamp(0.05, 1.0) * 0.8; }
     else if let Some(n) = c.mine { near.wind = ear.volume() * (c.list[n].speed().length() / 50.0 - 0.15).clamp(0.0, 1.0) * 0.35; }
@@ -623,11 +692,11 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
     });
 }
 
-fn hud(crafts: Res<Crafts>, mut me: ResMut<Me>, people: Query<&Person>, mode: Res<State<Mode>>, (cover, bench): (Res<crate::ui::Cover>, Res<crate::view::Bench>), mut signs: Query<(&Sign, &mut Visibility, Option<&mut Text>, &mut Node, &mut BackgroundColor)>, mut was: Local<(i32, i32, i32)>) {
+fn hud(crafts: Res<Crafts>, mut me: ResMut<Me>, people: Query<&Person>, mode: Res<State<Mode>>, (cover, bench): (Res<crate::ui::Cover>, Res<crate::view::Bench>), mut signs: Query<(&Sign, &mut Visibility, Option<&mut Text>, &mut Node, &mut BackgroundColor)>, mut was: Local<(i32, i32, i32, i32)>) {
     let ship = crafts.mine.map(|n| &crafts.list[n].ship);
     let show = ship.is_some() && *mode.get() == Mode::Playing && !cover.0 && !bench.on;
     if let Ok(p) = people.get(me.hero) && p.body.mode == Does::Glide && p.body.alive && me.hint.is_none() { me.hint = if p.body.swim.pack { Some("Bo‘sh joy: parashyutni ochish!") } else if p.body.swim.chute > 0.0 && crafts.hint > 0.0 { Some("W A S D: uchish. Endi shoshmang, manzara bepul") } else { None }; }
-    let now = match ship { Some(Ship::Heli(h)) => (h.above.round() as i32, (h.flat() * 3.6).round() as i32, h.health.ceil() as i32), Some(Ship::Boat(b)) => (-1, (b.speed().abs() * 3.6).round() as i32, 100), None => *was };
+    let now = match ship { Some(Ship::Heli(h)) => (h.above.round() as i32, (h.flat() * 3.6).round() as i32, h.health.ceil() as i32, -1), Some(Ship::Plane(a)) => (a.above.max(0.0).round() as i32, (a.flat() * 3.6).round() as i32, a.health.ceil() as i32, (a.gas * 20.0).round() as i32 * 5), Some(Ship::Boat(b)) => (-1, (b.speed().abs() * 3.6).round() as i32, 100, -1), None => *was };
     let change = now != *was;
     *was = now;
     for (s, mut v, text, mut node, mut back) in &mut signs {
@@ -636,7 +705,7 @@ fn hud(crafts: Res<Crafts>, mut me: ResMut<Me>, people: Query<&Person>, mode: Re
         match (s, text) {
             (Sign::High, Some(mut t)) => t.0 = if now.0 < 0 { now.1.to_string() } else { now.0.to_string() },
             (Sign::Unit, Some(mut t)) => t.0 = if now.0 < 0 { "km/soat".into() } else { "m balandlik".into() },
-            (Sign::Fast, Some(mut t)) => t.0 = if now.0 < 0 { "Motorli qayiq".into() } else { format!("{} km/soat", now.1) },
+            (Sign::Fast, Some(mut t)) => t.0 = if now.0 < 0 { "Motorli qayiq".into() } else if now.3 < 0 { format!("{} km/soat", now.1) } else { format!("{} km/soat, gaz {} %", now.1, now.3) },
             (Sign::Whole, _) => { node.width = percent(now.2.clamp(0, 100)); back.0 = if now.2 < 20 { Color::srgb(0.9, 0.2, 0.15) } else if now.2 < 45 { Color::srgb(0.95, 0.65, 0.15) } else { Color::srgb(0.35, 0.8, 0.5) }; }
             _ => {}
         }

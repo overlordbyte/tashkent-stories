@@ -67,7 +67,7 @@ use std::num::NonZero;
 /// --feat cup,N or ramp,N or show (beside this golden piyola; before this ramp in a car; a prize is shown),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --plane fly, land, jump, crash, stall, tour or an own plan (1/fly: the one at Tuzel), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
@@ -124,6 +124,7 @@ fn main() {
             "--cruise" => cruise = value().parse().ok(),
             "--swim" => swim = true,
             "--heli" | "--boat" => air = craft::Trial::read(&value()),
+            "--plane" => air = craft::Trial::plane(&value()),
             "--stats" => stats = true,
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {

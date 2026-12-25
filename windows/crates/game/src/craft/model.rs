@@ -1,5 +1,5 @@
-//! The helicopter and the boat, made of a few bent sheets, tubes and boxes; colours are in the corners of the triangles, so that each needs few materials.
-//! x to the left, y up, z ahead; the helicopter's origin is on the ground between its skids, the boat's on the water in the middle.
+//! The helicopter, the propeller plane and the boat, made of a few bent sheets, tubes and boxes; colours are in the corners of the triangles, so that each needs few materials.
+//! x to the left, y up, z ahead; the origin of the helicopter and the plane is on the ground between their skids or wheels, the boat's on the water in the middle.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -15,6 +15,8 @@ const GREY: C = [0.2, 0.21, 0.22];
 const STEEL: C = [0.45, 0.46, 0.47];
 const LEATHER: C = [0.16, 0.075, 0.035];
 const WOOD: C = [0.23, 0.13, 0.065];
+const PANEL: C = [0.05, 0.053, 0.058];
+const TEAL: C = [0.01, 0.2, 0.19];
 
 /// Rotor blades reach so far, and turn at this height; the small one behind
 pub const ROTOR: (f32, Vec3) = (4.4, Vec3::new(0.0, 2.86, 0.0));
@@ -25,6 +27,11 @@ pub const STICK: Vec3 = Vec3::new(-0.4, 1.32, 1.08);
 pub const LEVER: Vec3 = Vec3::new(-0.06, 1.2, 0.78);
 pub const HELM: Vec3 = Vec3::new(-0.36, 0.22, -0.35);
 pub const WHEEL: Vec3 = Vec3::new(-0.36, 0.98, 0.18);
+/// The plane: its propeller, floor under the pilot, who sits on the left, the wheel in the hands and the throttle
+pub const PROP: (f32, Vec3) = (0.96, Vec3::new(0.0, 1.26, 2.84));
+pub const CHAIR: Vec3 = Vec3::new(0.29, 0.76, 0.18);
+pub const YOKE: Vec3 = Vec3::new(0.29, 1.42, 0.86);
+pub const GAS: Vec3 = Vec3::new(0.0, 1.3, 0.98);
 /// Where the outboard engine meets the water
 pub const SCREW: Vec3 = Vec3::new(0.0, 0.0, -2.75);
 
@@ -69,6 +76,19 @@ impl Clay {
         }
         for k in 0..N { let o = first + k * 2; self.i.extend([o, o + 1, o + 2, o + 1, o + 3, o + 2]); }
     }
+    /// An instrument on a panel whose face looks back along -z of `turn`: a light ring, a dark face, a hand
+    fn dial(&mut self, m: Vec3, turn: Quat, r: f32, a: f32) {
+        let at = |x: f32, y: f32, z: f32| m + turn * Vec3::new(x, y, z);
+        for (r, z, c) in [(r, -0.004, STEEL), (r * 0.86, -0.006, DARK)] {
+            let k = self.corner(at(0.0, 0.0, z), turn * Vec3::NEG_Z, c, 1.0);
+            for i in 0..=14 { let (sn, cs) = (i as f32 / 14.0 * TAU).sin_cos(); self.corner(at(cs * r, sn * r, z), turn * Vec3::NEG_Z, c, 1.0); }
+            for i in 1..=14 { self.i.extend([k, k + i + 1, k + i]); }
+        }
+        let w = r * 0.09;
+        let mut bar = |a: f32, from: f32, to: f32, w: f32, z: f32, c: C| { let (s, k) = a.sin_cos(); let p = |u: f32, v: f32| at(s * u + k * v, k * u - s * v, z); self.quad([p(from, -w), p(from, w), p(to, w), p(to, -w)], c); };
+        bar(a, -r * 0.2, r * 0.75, w, -0.009, AMBER);
+        for i in 0..6 { bar(i as f32 * 0.9 - 2.25, r * 0.62, r * 0.8, w * 0.7, -0.008, WHITE); }
+    }
     pub fn triangles(&self) -> usize { self.i.len() / 3 }
     pub fn mesh(self) -> Mesh {
         let uv = vec![[0.0f32; 2]; self.p.len()];
@@ -85,10 +105,11 @@ impl Parts { pub fn triangles(&self) -> usize { [&self.paint, &self.dull, &self.
 
 /// Sections of the hull from the tail to the nose: z, height of the middle, half width, half height above and below it
 const SKIN: [[f32; 5]; 12] = [[-4.75, 1.98, 0.09, 0.1, 0.1], [-3.6, 1.88, 0.13, 0.14, 0.14], [-2.4, 1.76, 0.2, 0.21, 0.22], [-1.75, 1.66, 0.36, 0.36, 0.42], [-1.15, 1.54, 0.64, 0.6, 0.72], [-0.5, 1.46, 0.82, 0.8, 0.86], [0.2, 1.42, 0.87, 0.88, 0.88], [0.85, 1.36, 0.86, 0.88, 0.84], [1.4, 1.26, 0.78, 0.76, 0.74], [1.85, 1.14, 0.62, 0.55, 0.58], [2.2, 1.03, 0.38, 0.32, 0.38], [2.42, 0.98, 0.04, 0.04, 0.05]];
-fn skin(z: f32) -> [f32; 4] {
-    let i = SKIN.iter().rposition(|s| s[0] <= z).unwrap_or(0).min(SKIN.len() - 2);
-    let u = ((z - SKIN[i][0]) / (SKIN[i + 1][0] - SKIN[i][0])).clamp(0.0, 1.0);
-    let at = |k: isize| SKIN[(i as isize + k).clamp(0, SKIN.len() as isize - 1) as usize];
+fn skin(z: f32) -> [f32; 4] { form(&SKIN, z) }
+fn form(all: &[[f32; 5]], z: f32) -> [f32; 4] {
+    let i = all.iter().rposition(|s| s[0] <= z).unwrap_or(0).min(all.len() - 2);
+    let u = ((z - all[i][0]) / (all[i + 1][0] - all[i][0])).clamp(0.0, 1.0);
+    let at = |k: isize| all[(i as isize + k).clamp(0, all.len() as isize - 1) as usize];
     let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
     std::array::from_fn(|k| {
         let k = k + 1;
@@ -99,10 +120,12 @@ fn skin(z: f32) -> [f32; 4] {
     })
 }
 /// `t`: 0 on the top, half a turn at the bottom, over the left side
-fn on_skin(z: f32, t: f32) -> Vec3 {
-    let [y, w, up, down] = skin(z);
+fn on_skin(z: f32, t: f32) -> Vec3 { on_form(&SKIN, 0.82, z, t) }
+/// `square`: smaller is squarer
+fn on_form(all: &[[f32; 5]], square: f32, z: f32, t: f32) -> Vec3 {
+    let [y, w, up, down] = form(all, z);
     let (s, c) = t.sin_cos();
-    let soft = |v: f32| v.signum() * v.abs().powf(0.82); // a little squarer than an egg
+    let soft = |v: f32| v.signum() * v.abs().powf(square); // a little squarer than an egg
     Vec3::new(soft(s) * w, y + soft(c) * if c > 0.0 { up } else { down }, z)
 }
 
@@ -169,9 +192,12 @@ pub fn heli() -> Parts {
         o.dull.slab(Vec3::new(x, 1.15, z), q, Vec3::new(0.24, 0.045, 0.25), LEATHER);
         o.dull.slab(Vec3::new(x, 1.5, z - 0.29), Quat::from_rotation_x(-0.13), Vec3::new(0.22, 0.36, 0.045), LEATHER);
     }
-    o.dull.slab(Vec3::new(0.0, 1.14, 1.55), Quat::from_rotation_x(0.35), Vec3::new(0.46, 0.17, 0.09), DARK);
-    o.dull.slab(Vec3::new(0.0, 0.9, 1.45), q, Vec3::new(0.11, 0.2, 0.14), DARK);
-    for k in 0..6 { o.lamps.slab(Vec3::new(-0.34 + k as f32 * 0.136, 1.17, 1.455), Quat::from_rotation_x(0.35), Vec3::new(0.045, 0.045, 0.006), [0.08, 0.22, 0.2]); }
+    let (face, foot) = (Quat::from_rotation_x(0.35), Vec3::new(-0.12, 1.46, 1.56));
+    o.dull.slab(foot, face, Vec3::new(0.34, 0.19, 0.07), PANEL);
+    o.dull.slab(Vec3::new(-0.12, 1.655, 1.6), Quat::from_rotation_x(0.2), Vec3::new(0.36, 0.014, 0.11), DARK);
+    o.dull.slab(Vec3::new(-0.08, 1.06, 1.6), q, Vec3::new(0.14, 0.32, 0.14), DARK);
+    for k in 0..6 { o.dull.dial(foot + face * Vec3::new((k % 3) as f32 * 0.2 - 0.2, 0.085 - (k / 3) as f32 * 0.17, -0.072), face, 0.074, 0.7 + k as f32 * 1.3); }
+    for k in 0..6 { o.lamps.slab(foot + face * Vec3::new(-0.26 + k as f32 * 0.104, -0.002, -0.072), face, Vec3::new(0.034, 0.008, 0.006), [0.08, 0.22, 0.2]); }
     for s in [0.4, -0.4] { o.dull.tube(&[Vec3::new(s, 0.72, 1.16), Vec3::new(s, 1.1, 1.13), Vec3::new(s, 1.34, 1.08)], 0.014, STEEL, 6); }
     o.dull.tube(&[Vec3::new(-0.06, 0.95, 0.5), LEVER], 0.016, STEEL, 6);
     // ---- lamps: red on the left, green on the right, white behind, and the one that blinks
@@ -197,6 +223,140 @@ pub fn heli() -> Parts {
     for k in 0..2 { o.tail.slab(Vec3::ZERO, Quat::from_rotation_x(k as f32 * PI / 2.0), Vec3::new(0.012, TAIL.0, 0.05), DARK); }
     o.blur.ring(Vec3::ZERO, Vec3::X, [0.06, TAIL.0], [0.22, 0.24], DARK, 2);
     o
+}
+
+/// Sections of the plane's body, as above
+const BODY: [[f32; 5]; 11] = [[-5.0, 1.64, 0.05, 0.1, 0.1], [-3.6, 1.54, 0.17, 0.2, 0.22], [-2.2, 1.43, 0.36, 0.38, 0.42], [-1.2, 1.36, 0.56, 0.68, 0.6], [-0.4, 1.34, 0.62, 0.86, 0.64], [0.6, 1.34, 0.62, 0.87, 0.64], [1.1, 1.32, 0.59, 0.56, 0.62], [1.5, 1.28, 0.54, 0.34, 0.56], [2.2, 1.26, 0.45, 0.31, 0.44], [2.6, 1.26, 0.31, 0.24, 0.3], [2.72, 1.26, 0.12, 0.1, 0.12]];
+/// A plane for four with its wing on top
+pub fn plane() -> Parts {
+    const ROUND: usize = 32;
+    let mut o = Parts::default();
+    let q = Quat::IDENTITY;
+    let on = |z: f32, t: f32| on_form(&BODY, 0.66, z, t);
+    let mid_of = |z: f32| Vec3::new(0.0, form(&BODY, z)[0], z);
+    let zs = [-5.0f32, -4.6, -4.2, -3.8, -3.4, -3.0, -2.6, -2.2, -1.9, -1.6, -1.35, -1.12, -0.9, -0.6, -0.32, -0.2, 0.1, 0.4, 0.66, 0.74, 0.86, 1.0, 1.14, 1.28, 1.42, 1.5, 1.7, 1.9, 2.1, 2.3, 2.45, 2.6, 2.67, 2.72];
+    for z in zs.windows(2) { for r in 0..ROUND {
+        let t = [r, r + 1].map(|r| r as f32 / ROUND as f32 * TAU);
+        let (mid, m) = ((z[0] + z[1]) / 2.0, (t[0] + t[1]) / 2.0);
+        let off = m.min(TAU - m).to_degrees();
+        let glass = (22.0..84.0).contains(&off) && ((-1.12..-0.32).contains(&mid) || (-0.2..0.66).contains(&mid)) || off < 72.0 && (0.74..1.42).contains(&mid);
+        let (y, line) = (on(mid, m).y, 1.24 + (-mid).max(0.0) * 0.05);
+        let c = if (y - line).abs() < 0.055 { AMBER } else if y < line || mid < -4.2 { TEAL } else { WHITE };
+        let ends = [(z[0], t[0]), (z[1], t[0]), (z[1], t[1]), (z[0], t[1])];
+        let to = if glass { &mut o.glass } else { &mut o.paint };
+        let k = ends.map(|(z, t)| {
+            let n = (on((z + 0.02).min(2.72), t) - on((z - 0.02).max(-5.0), t)).cross(on(z, t + 0.03) - on(z, t - 0.03));
+            let p = on(z, t);
+            to.corner(p, if n.dot(p - mid_of(z)) < 0.0 { -n } else { n }, if glass { [0.03, 0.045, 0.05] } else { c }, if glass { 0.26 } else { 1.0 })
+        });
+        to.i.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
+        if !glass && (-1.6..1.5).contains(&mid) { // the lining
+            let w = ends.map(|(z, t)| mid_of(z) + (on(z, t) - mid_of(z)) * 0.97);
+            let n = (w[2] - w[0]).cross(w[3] - w[1]);
+            o.dull.quad(if n.dot(w[0] - mid_of(mid)) > 0.0 { [w[3], w[2], w[1], w[0]] } else { w }, [0.16, 0.155, 0.145]);
+        }
+    } }
+    // ---- wings, tail and fin: one outline of a wing, drawn out over rows of front edge and chord
+    const FOIL: [[f32; 2]; 7] = [[0.0, 0.0], [0.08, 0.055], [0.3, 0.085], [0.65, 0.055], [1.0, 0.0], [0.6, -0.022], [0.1, -0.03]];
+    let mut wing = |rows: &[(Vec3, f32)], up: Vec3, colours: &[C]| {
+        let p = |s: (Vec3, f32), i: usize| s.0 + up * FOIL[i % 7][1] * s.1 - Vec3::Z * FOIL[i % 7][0] * s.1;
+        for (k, r) in rows.windows(2).enumerate() { for j in 0..7 {
+            let w = [p(r[0], j), p(r[1], j), p(r[1], j + 1), p(r[0], j + 1)];
+            let away = (w[0] + w[2]) / 2.0 - (r[0].0 + r[1].0) / 2.0 + Vec3::Z * (r[0].1 + r[1].1) * 0.2;
+            o.paint.quad(if (w[2] - w[0]).cross(w[3] - w[1]).dot(away) > 0.0 { w } else { [w[3], w[2], w[1], w[0]] }, colours[k]);
+        } }
+        let e = rows[rows.len() - 1];
+        let c = e.0 - Vec3::Z * e.1 * 0.4;
+        for j in 0..7 { o.paint.quad([c, p(e, j), p(e, j + 1), c], colours[colours.len() - 1]); }
+    };
+    let v = Vec3::new;
+    for s in [1.0f32, -1.0] {
+        wing(&[(v(0.0, 2.17, 1.0), 1.46), (v(s * 2.7, 2.2, 1.0), 1.46), (v(s * 4.6, 2.25, 0.9), 1.16), (v(s * 5.2, 2.28, 0.76), 0.86)], Vec3::Y, &[WHITE, WHITE, AMBER]);
+        wing(&[(v(0.0, 1.66, -4.12), 0.8), (v(s * 1.35, 1.66, -4.22), 0.66), (v(s * 1.66, 1.66, -4.32), 0.5)], Vec3::Y, &[WHITE, AMBER]);
+    }
+    wing(&[(v(0.0, 1.7, -3.5), 1.5), (v(0.0, 2.2, -4.05), 1.02), (v(0.0, 2.86, -4.42), 0.68)], Vec3::X, &[TEAL, AMBER]);
+    for s in [1.0f32, -1.0] {
+        o.paint.tube(&[v(s * 0.58, 0.98, 0.42), v(s * 2.8, 2.16, 0.46)], 0.036, WHITE, 8); // strut
+        o.dull.slab(v(s * 2.0, 2.165, -0.42), q, v(1.1, 0.012, 0.012), GREY);
+    }
+    // ---- wheels on springy legs, a fork ahead
+    let mut wheel = |x: f32, y: f32, z: f32, r: f32, w: f32| { o.dull.tube(&[v(x - w, y, z), v(x + w, y, z)], r, DARK, 18); o.dull.tube(&[v(x - w - 0.012, y, z), v(x + w + 0.012, y, z)], r * 0.52, STEEL, 12); };
+    for s in [1.0, -1.0] { wheel(s * 1.14, 0.23, -0.12, 0.23, 0.075); }
+    wheel(0.0, 0.2, 1.92, 0.2, 0.06);
+    for s in [1.0f32, -1.0] {
+        o.paint.tube(&[v(s * 0.4, 0.82, 0.02), v(s * 0.8, 0.55, -0.06), v(s * 1.05, 0.25, -0.12)], 0.04, WHITE, 8);
+        o.paint.slab(v(s * 1.14, 0.44, -0.16), q, v(0.1, 0.03, 0.26), TEAL);
+        o.dull.tube(&[v(s * 0.085, 0.2, 1.92), v(s * 0.085, 0.5, 1.92), v(0.0, 0.56, 1.92)], 0.02, STEEL, 6);
+        // mouth of the engine, step
+        o.dull.slab(v(s * 0.2, 1.3, 2.62), Quat::from_rotation_y(s * 0.5), v(0.1, 0.07, 0.03), DARK);
+        o.dull.slab(v(s * 0.66, 0.62, 0.3), q, v(0.08, 0.012, 0.13), DARK);
+        o.dull.tube(&[v(s * 0.6, 0.62, 0.3), v(s * 0.5, 0.8, 0.3)], 0.014, STEEL, 6);
+    }
+    o.dull.tube(&[v(0.0, 0.54, 1.92), v(0.0, 0.95, 1.86)], 0.035, STEEL, 8);
+    o.paint.slab(v(0.0, 0.43, 1.88), q, v(0.075, 0.03, 0.22), TEAL);
+    o.dull.tube(&[v(-0.22, 0.86, 1.75), v(-0.25, 0.7, 1.6), v(-0.26, 0.68, 1.4)], 0.035, GREY, 8);
+    o.dull.tube(&[v(0.0, 2.2, -0.75), v(0.0, 2.52, -0.95)], 0.008, STEEL, 5);
+    // ---- inside: floor, the wall before the engine, seats, panel with its hood, two wheels, throttle
+    o.dull.slab(v(0.0, 0.74, 0.0), q, v(0.5, 0.02, 1.3), GREY);
+    o.dull.slab(v(0.0, 1.2, 1.36), q, v(0.52, 0.41, 0.012), GREY);
+    o.dull.slab(v(0.0, 1.61, 1.38), q, v(0.33, 0.065, 0.012), GREY);
+    for (x, z) in [(0.29, 0.02), (-0.29, 0.02), (0.29, -0.82), (-0.29, -0.82)] {
+        o.dull.slab(v(x, 0.92, z), q, v(0.2, 0.15, 0.2), DARK);
+        o.dull.slab(v(x, 1.12, z), q, v(0.22, 0.05, 0.24), LEATHER);
+        o.dull.slab(v(x, 1.44, z - 0.27), Quat::from_rotation_x(-0.15), v(0.2, 0.32, 0.045), LEATHER);
+    }
+    let tilt = Quat::from_rotation_x(0.12);
+    o.dull.slab(v(0.0, 1.42, 1.14), tilt, v(0.55, 0.19, 0.03), PANEL);
+    o.dull.slab(v(0.0, 1.62, 1.12), Quat::from_rotation_x(0.1), v(0.56, 0.014, 0.1), DARK);
+    for k in 0..6 { let low = (k / 3) as f32; o.dull.dial(v(0.16 + (k % 3) as f32 * 0.135, 1.5 - low * 0.14, 1.106 - low * 0.017), tilt, 0.058, 0.4 + k as f32 * 1.1); }
+    for k in 0..4 { let low = (k / 2) as f32; o.dull.dial(v(-0.2 - (k % 2) as f32 * 0.13, 1.49 - low * 0.13, 1.105 - low * 0.015), tilt, 0.05, 1.0 + k as f32 * 0.9); }
+    o.dull.slab(v(-0.02, 1.47, 1.105), tilt, v(0.075, 0.1, 0.012), [0.03, 0.07, 0.09]);
+    for k in 0..3 { let k = k as f32; o.lamps.slab(v(-0.02, 1.53 - k * 0.05, 1.105 - k * 0.006), tilt, v(0.055, 0.008, 0.016), [0.08, 0.3, 0.26]); }
+    for x in [0.29f32, -0.29] {
+        let (y, z) = (YOKE.y, YOKE.z);
+        o.dull.tube(&[v(x, 1.4, 1.12), v(x, y - 0.02, z + 0.02)], 0.014, STEEL, 6);
+        o.dull.tube(&[v(x + 0.16, y + 0.09, z), v(x + 0.15, y - 0.03, z + 0.01), v(x, y - 0.05, z + 0.02), v(x - 0.15, y - 0.03, z + 0.01), v(x - 0.16, y + 0.09, z)], 0.015, DARK, 6);
+    }
+    o.dull.tube(&[v(0.0, 1.28, 1.12), GAS], 0.01, STEEL, 6);
+    o.dull.slab(GAS, q, Vec3::splat(0.02), DARK);
+    // ---- lamps: red on the left wing, green on the right one, white ahead and behind; on the fin the one that blinks
+    o.lamps.slab(v(5.2, 2.29, 0.5), q, v(0.05, 0.035, 0.07), [1.0, 0.05, 0.03]);
+    o.lamps.slab(v(-5.2, 2.29, 0.5), q, v(0.05, 0.035, 0.07), [0.04, 0.9, 0.25]);
+    o.lamps.slab(v(0.0, 1.64, -5.03), q, Vec3::splat(0.03), [1.0, 0.95, 0.85]);
+    o.lamps.slab(v(0.0, 1.0, 2.52), Quat::from_rotation_x(0.3), v(0.09, 0.05, 0.05), [1.0, 0.95, 0.85]);
+    o.blink.slab(v(0.0, 2.9, -4.72), q, Vec3::splat(0.05), [1.0, 0.08, 0.05]);
+    o.blink.slab(v(0.0, 0.7, 0.0), q, v(0.06, 0.03, 0.06), [1.0, 0.08, 0.05]);
+    // ---- the propeller, around its own middle
+    const NOSE: [[f32; 2]; 5] = [[0.17, -0.12], [0.165, 0.0], [0.13, 0.12], [0.07, 0.2], [0.01, 0.24]];
+    for k in 0..4 { for s in 0..14 { let p = |i: usize, a: usize| { let (sn, cs) = (a as f32 / 14.0 * TAU).sin_cos(); PROP.1 + v(sn * NOSE[i][0], cs * NOSE[i][0], NOSE[i][1]) }; o.paint.quad([p(k, s + 1), p(k, s), p(k + 1, s), p(k + 1, s + 1)], AMBER); } }
+    for s in [1.0f32, -1.0] { for (a, b, w, turn, c) in [(0.1, 0.45, 0.07, 0.6, DARK), (0.45, 0.82, 0.075, 0.38, DARK), (0.82, PROP.0, 0.06, 0.3, AMBER)] { o.tail.slab(v(0.0, s * (a + b) / 2.0, 0.0), Quat::from_rotation_y(turn * s), v(w, (b - a) / 2.0, 0.012), c); } }
+    o.blur.ring(Vec3::ZERO, Vec3::Z, [0.16, 0.84], [0.2, 0.13], DARK, 2);
+    o.blur.ring(Vec3::ZERO, Vec3::Z, [0.84, PROP.0], [0.16, 0.2], AMBER, 0);
+    o
+}
+
+/// A runway along z, its middle in the origin: tar, edges, dashes, bars and the numbers at both ends; and its lamps
+pub fn runway(long: f32, wide: f32, names: [&str; 2]) -> (Clay, Clay) {
+    let (mut o, mut l) = (Clay::default(), Clay::default());
+    const LINE: C = [0.62, 0.62, 0.6];
+    let (h, w) = (long / 2.0, wide / 2.0);
+    let mut flat = |x: f32, z: f32, w: f32, d: f32, y: f32, c: C| { let p = |a: f32, b: f32| Vec3::new(x + a * w, y, z + b * d); o.quad([p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)], c); };
+    for k in 0..(long / 100.0) as usize { let t = (k * 7 % 5) as f32 * 0.002; flat(0.0, -h + (k as f32 + 0.5) * 100.0, w, 50.0, 0.03, [0.072 + t, 0.074 + t, 0.078]); }
+    for s in [1.0f32, -1.0] {
+        flat(s * (w - 0.8), 0.0, 0.25, h, 0.045, LINE);
+        for e in [1.0f32, -1.0] { for k in 0..4 { flat(s * (2.2 + k as f32 * 2.6), e * (h - 22.0), 0.85, 14.0, 0.045, LINE); } flat(s * 5.0, e * (h - 150.0), 1.5, 18.0, 0.045, LINE); }
+    }
+    let mut z = -h + 96.0;
+    while z < h - 90.0 { flat(0.0, z + 12.0, 0.25, 12.0, 0.045, LINE); z += 50.0; }
+    for (i, n) in names.iter().enumerate() { let e = if i == 0 { 1.0 } else { -1.0 }; for (k, c) in n.chars().enumerate() { // read by whoever lands
+        for b in match c { '0' => "abcdef", '2' => "abged", '6' => "afgedc", _ => "abcdefg" }.chars() {
+            let [x, y, w, d] = match b { 'a' => [0.0f32, 4.0f32, 1.5, 0.4], 'b' => [1.3, 2.0, 0.4, 2.2], 'c' => [1.3, -2.0, 0.4, 2.2], 'd' => [0.0, -4.0, 1.5, 0.4], 'e' => [-1.3, -2.0, 0.4, 2.2], 'f' => [-1.3, 2.0, 0.4, 2.2], _ => [0.0, 0.0, 1.5, 0.4] };
+            flat(-e * (x + if k > 0 { 2.4 } else { -2.4 }), e * (-h + 54.0 + y), w, d, 0.046, LINE);
+        }
+    } }
+    let n = (long / 60.0) as usize;
+    for k in 0..=n { for s in [1.0f32, -1.0] { l.slab(Vec3::new(s * (w + 0.5), 0.15, -h + k as f32 * 60.0), Quat::IDENTITY, Vec3::new(0.16, 0.13, 0.16), if k == 0 || k == n { [1.0, 0.12, 0.06] } else { [1.0, 0.85, 0.55] }); } }
+    (o, l)
 }
 
 /// An open motor boat for four
@@ -346,7 +506,11 @@ mod tests {
 
     #[test]
     fn models_are_whole() {
-        let (h, b, c) = (heli(), boat(), canopy());
+        let (h, b, c, k) = (heli(), boat(), canopy(), plane());
+        println!("plane {} triangles", k.triangles());
+        assert!((3000..8000).contains(&k.triangles()));
+        for p in [&k, &h] { let low = [&p.paint, &p.dull].iter().flat_map(|m| &m.p).fold(9.0f32, |a, p| a.min(p[1])); assert!(low.abs() < 0.02, "{low}"); }
+        assert!(runway(2400.0, 40.0, ["08", "26"]).0.p.iter().flatten().all(|v| v.is_finite()));
         println!("helicopter {} triangles, boat {}, canopy {}", h.triangles(), b.triangles(), c.triangles());
         assert!((3000..8000).contains(&h.triangles()) && b.triangles() < 3000 && c.triangles() < 3000);
         let (r, k) = (ramp(10.0, 4.6, 1.9, 1.8), cup());

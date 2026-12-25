@@ -34,6 +34,8 @@ const JUMP: u64 = 100_000;
 pub struct Kept {
     pub cups: Vec<u8>, /// the best jump from each ramp
     pub ramps: Vec<f32>, pub prizes: Vec<String>, pub time: f64, pub walked: f64, pub driven: f64, pub flown: f64, pub sailed: f64, pub swum: f64, pub glided: f64, pub metro: f64,
+    /// how often got into a plane
+    pub planes: u32,
     pub speed: f32, /// the longest jump in a car, the highest place
     pub leap: f32, pub height: f32, pub stolen: u32, pub robbed: u32, pub eaten: u32, pub died: u32, pub caught: u32, pub escaped: u32, pub stars: u8, pub earned: u64,
 }
@@ -51,7 +53,7 @@ impl Trial {
 struct Leap { from: DVec3, ramp: Option<usize>, t: f32 }
 #[derive(Resource, Default)]
 struct Feats { last: Option<DVec3>, leap: Option<Leap>, /// a jump that only counts when the car stays on its wheels
-    landed: Option<(f32, Option<usize>, f32)>, was: (bool, bool, u8, u64), save: f32, check: f32, news: Vec<(String, String)>, shown: Option<(String, String, f32)>, dirty: bool }
+    landed: Option<(f32, Option<usize>, f32)>, was: (bool, bool, u8, u64, bool), save: f32, check: f32, news: Vec<(String, String)>, shown: Option<(String, String, f32)>, dirty: bool }
 impl Feats { fn tell(&mut self, title: &str, text: String) { self.news.push((title.into(), text)); } }
 
 #[derive(Component)]
@@ -161,17 +163,19 @@ fn count(time: Res<Time>, paused: Res<Paused>, me: Res<Me>, people: Query<&Perso
     let at = p.body.place;
     let step = f.last.replace(at).map_or(0.0, |l| l.distance(at));
     let (held, stars, money) = (police.holds(), police.stars, save.money);
-    let (began, was_held, was_stars, was_money) = std::mem::replace(&mut f.was, (true, held, stars, money));
+    let (sails, plane) = crafts.map_or((false, false), |c| (c.sails(), c.planes()));
+    let (began, was_held, was_stars, was_money, was_plane) = std::mem::replace(&mut f.was, (true, held, stars, money, plane));
     let k = &mut save.feats;
     k.time += dt as f64;
     k.died += died as u32;
+    k.planes += (plane && !was_plane) as u32;
     k.stolen += took as u32;
     // whoever is taken somewhere has not walked there
     if step < 130.0 * dt as f64 + 0.5 {
         match p.body.mode {
             Moving::Walk if at.y < -2.0 && step > 8.0 * dt as f64 => k.metro += step,
             Moving::Walk => k.walked += step, Moving::Seat if me.drives.is_some() => k.driven += step, Moving::Swim => k.swum += step, Moving::Glide => k.glided += step,
-            Moving::Craft => if crafts.is_some_and(|c| c.sails()) { k.sailed += step } else { k.flown += step }, _ => {}
+            Moving::Craft => if sails { k.sailed += step } else { k.flown += step }, _ => {}
         }
         if at.y < 1000.0 { k.height = k.height.max(at.y as f32); }
     }
@@ -253,7 +257,7 @@ fn book(mut phone: ResMut<Phone>, save: Res<Save>, me: Option<Res<Me>>, people: 
             let minutes = (k.time / 60.0) as u64;
             let done = prizes::story(&save);
             Page { title: "Statistika".into(), note: "Shu kompyuterdagi o‘yiningiz".into(), rows: vec![
-                row("O‘yin vaqti", format!("{} soat {} daqiqa", minutes / 60, minutes % 60)), row("Topilgan pul", som(k.earned)), row("Topshiriqlar", done.to_string()), row("Piyoda", long(k.walked)), row("Mashinada", long(k.driven)), row("Metroda", long(k.metro)), row("Vertolyotda", long(k.flown)), row("Qayiqda", long(k.sailed)), row("Suzib", long(k.swum)),
+                row("O‘yin vaqti", format!("{} soat {} daqiqa", minutes / 60, minutes % 60)), row("Topilgan pul", som(k.earned)), row("Topshiriqlar", done.to_string()), row("Piyoda", long(k.walked)), row("Mashinada", long(k.driven)), row("Metroda", long(k.metro)), row("Vertolyot va samolyotda", long(k.flown)), row("Samolyotda uchildi", times(k.planes)), row("Qayiqda", long(k.sailed)), row("Suzib", long(k.swum)),
                 row("Eng katta tezlik", format!("{:.0} km/soat", k.speed)), row("Eng uzun sakrash", format!("{:.0} m", k.leap)), row("Eng baland joy", format!("{:.0} m", k.height)), row("Olib qochilgan mashina", k.stolen.to_string()), row("Tunalgan do‘kon", k.robbed.to_string()),
                 row("Eng ko‘p yulduz", k.stars.to_string()), row("Politsiyadan qochildi", times(k.escaped)), row("Qo‘lga tushildi", times(k.caught)), row("Hushdan ketildi", times(k.died)), row("Yeyilgan somsa", format!("{} ta", k.eaten))] }
         }

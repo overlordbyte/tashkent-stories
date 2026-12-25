@@ -17,7 +17,7 @@ pub const PRIZES: [Prize; 34] = [
     p("yol", "Yo‘l ustasi", "Yuz kilometr mashina haydang", 100_000.0, 500_000, |s| s.feats.driven),
     p("tez", "Shamoldek", "Soatiga 200 kilometrga yeting", 200.0, 200_000, |s| s.feats.speed as f64),
     p("metro", "Yer osti yo‘lovchisi", "Metroda besh kilometr yuring", 5000.0, 50_000, |s| s.feats.metro),
-    p("osmon", "Osmon ustasi", "Vertolyotda o‘n kilometr uching", 10_000.0, 300_000, |s| s.feats.flown),
+    p("osmon", "Osmon ustasi", "Vertolyot yoki samolyotda o‘n kilometr uching", 10_000.0, 300_000, |s| s.feats.flown),
     p("baland", "Bulutlarga yaqin", "Uch yuz metr balandga chiqing", 300.0, 150_000, |s| s.feats.height as f64),
     p("desant", "Desantchi", "Parashyutda uch yuz metr tushing", 300.0, 150_000, |s| s.feats.glided),
     p("qayiq", "Kapitan", "Qayiqda ikki kilometr suzing", 2000.0, 100_000, |s| s.feats.sailed),

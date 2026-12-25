@@ -7,6 +7,14 @@ use shared::city::Deck;
 pub struct Pad { pub name: &'static str, pub x: f64, pub z: f64, pub heading: f64 }
 pub const PADS: [Pad; 3] = [Pad { name: "Vertolyot: markaz", x: -12.0, z: 92.0, heading: 0.4 }, Pad { name: "Vertolyot: Anhor bo‘yi", x: -460.0, z: -2612.0, heading: 2.2 }, Pad { name: "Vertolyot: G‘arb", x: -2377.0, z: -528.0, heading: -1.2 }];
 
+/// A runway of one of the two airfields of the city, where its map has nothing but open ground: middle, the way it points, and so far along from there a plane waits
+#[derive(Clone, Copy, Debug)]
+pub struct Field { pub name: &'static str, pub x: f64, pub z: f64, pub heading: f64, pub stand: f64 }
+pub const FIELDS: [Field; 2] = [Field { name: "Samolyot: aeroport", x: -151.0, z: 6109.0, heading: 1.7148, stand: -900.0 }, Field { name: "Samolyot: Tuzel", x: 9691.0, z: -207.0, heading: 1.7148, stand: -600.0 }];
+/// Length and width of a runway
+pub const RUN: [f64; 2] = [2400.0, 40.0];
+impl Field { pub fn at(&self, far: f64, side: f64) -> [f64; 2] { let (s, c) = self.heading.sin_cos(); [self.x + s * far + c * side, self.z + c * far - s * side] } }
+
 /// A jetty: a point just off the bank, and the way to the land
 #[derive(Clone, Copy, Debug)]
 pub struct Pier { pub name: &'static str, pub at: [f64; 2], pub land: [f64; 2] }
@@ -33,6 +41,16 @@ mod tests {
             assert!(city.road_at(p.x, p.z, 0.0).is_none_or(|(r, d)| d > r.width as f64 / 2.0 + 7.0), "{p:?}");
             assert!((0..8).all(|k| { let a = k as f64 * 0.785; city.water.off(p.x + a.sin() * 8.0, p.z + a.cos() * 8.0) == 0.0 }), "{p:?}");
             assert!(crate::tuning::places::ALL.iter().all(|g| (g.x - p.x).hypot(g.z - p.z) > 25.0), "{p:?}");
+        }
+        for f in FIELDS { // 1100 m to take off, and as much as that behind the plane too
+            let (low, high) = (f.stand - 250.0, f.stand + 1100.0);
+            for t in &things { let (dx, dz) = (t[0] - f.x, t[1] - f.z); let (s, c) = f.heading.sin_cos(); let (u, v) = (dx * s + dz * c, dx * c - dz * s); assert!(!(low..high).contains(&u) || v.abs() > 16.0, "{f:?} {u:.0} {v:.0}"); }
+            let mut u = low;
+            while u < high { for side in [-14.0, -7.0, 0.0, 7.0, 14.0] {
+                let [x, z] = f.at(u, side);
+                assert!(city.wall_at(x, z, 6.0, 0.5).is_none() && city.roof_at(x, z) == 0.0 && city.height_at(x, z, 1.0) == 0.0 && city.water.off(x, z) == 0.0, "{f:?} {u}");
+                assert!(city.road_at(x, z, 0.0).is_none_or(|(r, d)| d > r.width as f64 / 2.0 + 2.0), "a street: {f:?} {u}");
+            } u += 6.0; }
         }
         for p in PIERS {
             let ([x, z], h) = p.berth();
