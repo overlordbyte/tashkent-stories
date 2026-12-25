@@ -209,7 +209,7 @@ fn panel(mut commands: Commands, face: Res<Face>) {
         p.spawn((Bit::Text, Text::new(""), font(&face, 16.0)));
     });
 }
-fn toast(time: Res<Time<Real>>, (paused, cover, show): (Res<Paused>, Res<Cover>, Res<Show>), mut f: ResMut<Feats>, mut bits: Query<(&Bit, &mut Node, Option<&mut Text>)>) {
+fn toast(time: Res<Time<Real>>, (paused, cover, show, phone): (Res<Paused>, Res<Cover>, Res<Show>, Res<Phone>), mut f: ResMut<Feats>, mut bits: Query<(&Bit, &mut Node, Option<&mut Text>)>) {
     if f.shown.is_none() && f.news.is_empty() { return; }
     let quiet = paused.0 || cover.0 || show.big.is_some() || show.talk.is_some();
     if !quiet {
@@ -217,7 +217,10 @@ fn toast(time: Res<Time<Real>>, (paused, cover, show): (Res<Paused>, Res<Cover>,
         if f.shown.is_none() && !f.news.is_empty() { let (a, b) = f.news.remove(0); f.shown = Some((a, b, 5.0)); }
     }
     for (b, mut n, t) in &mut bits {
-        if *b == Bit::Box { let d = if f.shown.is_some() && !quiet { Display::Flex } else { Display::None }; if n.display != d { n.display = d; } }
+        if *b == Bit::Box { let d = if f.shown.is_some() && !quiet { Display::Flex } else { Display::None }; if n.display != d { n.display = d; }
+            // beside the telephone, not behind it
+            let right = px(if phone.is_open() { 440 } else { 28 });
+            if n.right != right { n.right = right; } }
         if let (Some(mut t), Some(s)) = (t, &f.shown) { let w = if *b == Bit::Title { &s.0 } else { &s.1 }; if t.0 != *w { t.0.clone_from(w); } }
     }
 }

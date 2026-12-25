@@ -186,7 +186,7 @@ Shaharda 23 ta joy bor: 4 kiyim doʻkoni, 3 sartaroshxona, 5 oshxona, 6 uy, 5 bi
 
 ## Suv, qayiq va vertolyot
 
-- **Suv qayerda**: xaritaning suv maydonlaridan yuklash paytida 1 metrli to‘r yig‘iladi (`shared/src/water.rs`): qirg‘oqqacha masofa, chuqurlik (qirg‘oqdan pastlab 2,7 m gacha), eng yaqin quruqlik tomoni. So‘rash: `town.city.water.depth(x, z)`, `town.city.water_at(x, z, y)`. 6x6 km ichida 333 ming m² suv bor, 252 ming m² da suzsa bo‘ladi. Eng kattasi: shimoldagi Anhor (taxminan 1,1 km, eni 37 m) va g‘arbdagi ko‘l (15 ming m²). Yer sathidagi ko‘chalar ostida suv yo‘q deb olinadi.
+- **Suv qayerda**: `tools/pack-city.mjs` har plitka uchun suv nuqtalarini `wet/<plitka>` ga qatorlar qilib yozadi (yerdagi yo‘l ostida suv yo‘q), oʻyin butun 21 km shaharnikini orqa fonda oʻqib, 1 metrli toʻr yigʻadi (`shared/src/water.rs`): qirg‘oqqacha masofa, chuqurlik (qirg‘oqdan pastlab 2,7 m gacha), eng yaqin quruqlik tomoni. Soʻrash: `town.city.water.depth(x, z)`, `town.city.water_at(x, z, y)`.
 - **Suv sirti**: `game/src/water.rs`, `water.wesl`: to‘lqin, osmon va chiroqlar aksi, yomg‘ir tomchilari, 16 tagacha halqa. Suvga biror narsa tushsa `Splashes` ga `(joy, kuch 0..1)` qo‘shing: halqa, tomchi va ovoz o‘zi chiqadi.
 - **Suzish**: `people/swim.rs` (`Mode::Swim`). Shift tezroq, nafas 13 soniyaga yetadi; sho‘ng‘ish yo‘q. Suvda qurol yashirinadi. Ko‘chadagi odamlar suvga kirmaydi. Mashina 9 soniyacha suzib turadi, keyin cho‘kadi, F bilan chiqiladi.
 - **Qayiq va vertolyot**: `shared/src/craft.rs` (harakat), `game/src/craft/`: `mod.rs` (o‘tirish, boshqaruv, kamera, tarmoq), `model.rs`, `places.rs`, `sound.rs`. Uchta maydoncha va ikkita ko‘prikcha katta xaritada ko‘rinadi, bepul. Singan vertolyot 50 soniyadan keyin joyiga qaytadi. Yangi joy: `places.rs` ga qator qo‘shing, `there_is_room` sinovi joy bo‘shligini tekshiradi.
@@ -211,3 +211,11 @@ Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki 
 - Gaplar odam ustida matn boʻlib chiqadi (koʻpi bilan toʻrtta, 32 m gacha), soʻkinishni sozlamalardagi “Soʻkinish” oʻchiradi. Yangi gap avval oʻyin muallifiga koʻrsatiladi. Gaplar tarmoqda yuborilmaydi, paket oʻzgarmagan.
 - Bolalar soʻkinmaydi, ular bilan mushtlashilmaydi va janjallashilmaydi.
 - Qayta oʻrgatish: `cargo run --release -p shared --example train walker 300`. Sinash: `--folk box|ram|hunt|tail|gun` (oʻyinchi oʻzi janjal qidiradi), jurnal uchun `RUST_LOG=toshkent=debug`.
+
+## Yutuqlar, oltin piyolalar, tramplinlar (`feats/`)
+
+- **Oltin piyola**: 50 ta, 42 tasi uylar orasida, 8 tasi baland tomlarda (vertolyot kerak). Har biri 25 000 soʻm, hammasi uchun yana 10 000 000. **Tramplin**: 12 ta, xaritada yulduzcha bilan; belgilangan metrga uchib, gʻildirakda qoʻnsa 100 000 soʻm. **Yutuq**: 34 ta (`prizes.rs`), har biri pul beradi. Hammasi telefondagi «Yutuqlar» ilovasida, statistika ham shu yerda.
+- Joylar `spots.rs` da. Shahar oʻzgarsa `cargo test feats` joy band boʻlganini aytadi, yangi joylarni `cargo test -p toshkent feats::spots::tests::find -- --ignored --nocapture` chiqaradi.
+- Tramplin fizikada `Deck` (`shared/src/city.rs`): `low` dan `high` gacha koʻtariladi, `bend` uning egriligi. Yonlari past devor, pastdan kirib boʻlmaydi. 0,25 dan 2,6 soniyagacha uchib tushganda balon yorilmaydi.
+- Saqlanishi: `missiyalar.json` ichida `feats`. Yangi yutuq uchun `PRIZES` ga qator qoʻshing: `now` qayerga yetganini, `goal` qancha kerakligini aytadi.
+- Sinash: `--feat cup,N` (piyola yonida), `--feat ramp,N` (mashina tramplinga oʻzi haydaydi), `--feat show` (yozuv qanday chiqadi).
