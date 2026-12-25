@@ -177,7 +177,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === view; root.classList.toggle('tg-lock', l); if (!l && !let_ && mode === 'drive' && !menu.open) menu.show(); let_ = false; if (l) turn = null; });
   on(window, 'resize', () => { if (menu.current === 'map') paintBig(); });
   on(view, 'click', grab); on($('#tg-more'), 'click', () => menu.show()); on($('#tg-mini'), 'click', () => menu.show('map')); on($('#tg-close'), 'click', () => menu.close());
-  PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => go(...city.lonLat(lo, la))); $('#tg-places').append(b); });
+  // a mark, not a leap: one drives there or takes a taxi (phone)
+  PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => { const [x, z] = city.lonLat(lo, la), m = marker(); if (!m) return go(x, z); m.setMark({ x, z }); v.x = x; v.z = z; paintBig(); }); $('#tg-places').append(b); });
   function begin() { mode = 'drive'; if (gpu.soft) say('Brauzer videokartadan foydalanmayapti. Yechimi menyuda: Sozlamalar', 10); set.append($('#tg-by')); fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); }
   on($('#tg-go'), 'click', begin);
   on(view, 'webglcontextlost', () => { say('Videokarta oʻyinni toʻxtatdi. Sahifani yangilang.', 60); });
