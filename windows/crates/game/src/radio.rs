@@ -142,7 +142,7 @@ fn listen(speaker: Res<Speaker>, time: Res<Time<Real>>, keys: Res<ButtonInput<Ke
     let now = time.elapsed_secs_f64();
     if radio.zero == 0.0 { radio.zero = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1.0, |d| (d.as_secs() % 86_400) as f64) + 1.0; }
     let here = *mode.get() == Mode::Playing && !cover.0;
-    let seated = here && me.as_ref().is_some_and(|m| m.rides.is_some_and(|e| rides.contains(e)) && people.get(m.hero).is_ok_and(|p| p.body.mode == body::Mode::Seat && p.body.alive));
+    let seated = here && me.as_ref().is_some_and(|m| m.rides.is_some_and(|e| rides.get(e).is_ok_and(|r| r.cabin.bike.is_none())) && people.get(m.hero).is_ok_and(|p| p.body.mode == body::Mode::Seat && p.body.alive));
 
     let mut turned = seated && !radio.seated;
     radio.seated = seated;

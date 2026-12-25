@@ -142,7 +142,7 @@ impl Wear {
         let old = self.blow;
         self.blow = old.hypot(dv);
         self.since = 0.0;
-        let tough = (e.tough as f32).max(1.0);
+        let tough = if e.spec.bike.is_some() { 1.0 / 1.5 } else { (e.tough as f32).max(1.0) };
         self.lose((crash_loss(self.blow) - crash_loss(old)) * bay / tough, 1.0);
         // fire takes one very hard blow, or a hard one on a car that is already finished
         let hard = self.blow * bay.sqrt();
@@ -203,7 +203,7 @@ impl Wear {
     pub fn step(&mut self, e: &Entry, car: &mut Car, dt: f32) -> Vec<Pop> {
         self.since += dt;
         self.quiet += dt;
-        let tough = (e.tough as f32).max(1.0);
+        let tough = if e.spec.bike.is_some() { 1.0 / 1.5 } else { (e.tough as f32).max(1.0) };
         if self.burning {
             self.burn += dt * if self.wrecked { 1.0 } else { (0.4 + self.fierce * 0.6) / tough.sqrt() };
             self.fire = if self.wrecked { (1.0 - (self.burn - FUSE) / (EMBERS - FUSE)).clamp(0.0, 1.0) } else { (0.12 + self.burn / 14.0).clamp(0.12, 1.0) };

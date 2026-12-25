@@ -2,7 +2,7 @@
 //! The city is drawn into a picture of its own size and shown on the window; the text above it always has full sharpness.
 
 use crate::car::{KINDS, Mine, Paused, Ride};
-use crate::people::{People, Person, body::Mode as Body, hero::Me, motion::bone::HEAD};
+use crate::people::{People, Person, body::Mode as Body, hero::Me, motion::bone::{CLAVICLE, FOREARM, HEAD, HIPS, SPINE, UPPER_ARM, side}};
 use crate::city::{Eye, Loading, Town};
 use crate::look::{self, Level, Quality, SkyLight};
 use crate::ui::{Mode, Settings};
@@ -224,9 +224,18 @@ fn hide(c: Res<Chase>, me: Option<Res<Me>>, bench: Res<Bench>, eye: Res<Eye>, mu
 }
 
 /// Whoever looks through their own eyes does not see their own head; hands on the wheel stay
-fn headless(c: Res<Chase>, me: Option<Res<Me>>, people: Query<&Person>, mut joints: Query<&mut GlobalTransform, Without<Person>>) {
+fn headless(c: Res<Chase>, me: Option<Res<Me>>, people: Query<&Person>, rides: Query<&Ride>, mut joints: Query<&mut GlobalTransform, Without<Person>>) {
     if !c.inside() { return; }
     let Some(p) = me.and_then(|m| people.get(m.hero).ok()) else { return };
+    if p.body.seat.and_then(|s| rides.get(s.car).ok()).is_some_and(|r| r.cabin.bike.is_some()) {
+        // bent over the tank the eyes are where the chest is: only the legs, the forearms and the hands are left, the rest shrinks to points at the hips and elbows
+        let at = |k: usize, joints: &Query<&mut GlobalTransform, Without<Person>>| p.joints.get(k).and_then(|e| joints.get(*e).ok()).map(|t| t.translation());
+        let (hips, elbows) = (at(HIPS, &joints), [0, 1].map(|s| at(side(FOREARM, s), &joints)));
+        for (k, to) in (SPINE..=HEAD).map(|k| (k, hips)).chain([0, 1].into_iter().flat_map(|s| [CLAVICLE, UPPER_ARM].map(|k| (side(k, s), elbows[s])))) {
+            if let Some(to) = to && let Some(mut j) = p.joints.get(k).and_then(|e| joints.get_mut(*e).ok()) { *j = GlobalTransform::from(Transform { scale: Vec3::splat(1e-4), ..Transform::from_translation(to) }); }
+        }
+        return;
+    }
     if let Some(mut j) = p.joints.get(HEAD).and_then(|e| joints.get_mut(*e).ok()) { let t = j.compute_transform(); *j = GlobalTransform::from(Transform { scale: Vec3::splat(1e-4), ..t }); }
 }
 
@@ -343,7 +352,7 @@ impl Chase {
             // the head turns as far as a neck allows; the vehicle's own pitch and roll carry the view along
             let side = turn_to(heading, c.yaw).clamp(-2.2, 2.2);
             c.yaw = heading + side;
-            let look = Quat::from_rotation_y(side) * Quat::from_rotation_x(c.pitch) * Vec3::Z;
+            let look = Quat::from_rotation_y(side) * Quat::from_rotation_x(c.pitch + if kind.cabin.bike.is_some() && c.drive == 3 { 0.2 } else { 0.0 }) * Vec3::Z; // a rider sees their own hands
             let at = if c.drive == 2 { of(kind.entry.hood) } else {
                 let own = kind.cabin.seats.get(seat).copied().unwrap_or(kind.cabin.seats[0]) - kind.cabin.seats[0];
                 // whoever looks back leans to the middle, past the headrest

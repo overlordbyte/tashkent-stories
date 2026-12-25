@@ -60,7 +60,9 @@ fn press(time: Res<Time>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut tracks: ResMut<
         if o.distance_squared(eye.0) > FAR * FAR || (mine.is_none() && ride.vehicle.speed.length_squared() < 9.0) { continue; }
         let mut tyres = seen.remove(&e).unwrap_or_default();
         let (s, side) = (ride.spec(), ride.turn * Vec3::X);
-        for (i, t) in tyres.iter_mut().enumerate() {
+        let bike = s.bike.is_some();
+        let width = if bike { 0.045 } else { 0.4 * s.width as f32 / 7.0 };
+        for (i, t) in tyres.iter_mut().enumerate().filter(|t| !bike || t.0 % 2 == 0) {
             let (p, a, wide, dirt);
             if let Some(m) = mine {
                 let w = &m.car.wheels[i];
@@ -68,7 +70,7 @@ fn press(time: Res<Time>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut tracks: ResMut<
                 dirt = matches!(w.surface, Surface::Dirt | Surface::Grass);
                 let speed = ride.vehicle.speed.length();
                 a = if !w.contact { 0.0 } else if w.rim { if speed > 1.0 { 0.7 } else { 0.0 } } else if dirt { (speed * 0.04).min(0.32) } else { skid(w.slip, w.slip_speed, w.load) * 0.72 };
-                wide = if w.rim { 0.05 } else { 0.4 * s.width as f32 / 7.0 };
+                wide = if w.rim { 0.05 } else { width };
             } else {
                 // only the picture of this car is here: its rear tyres slide when they move sideways
                 if i < 2 { continue; }
@@ -79,7 +81,7 @@ fn press(time: Res<Time>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut tracks: ResMut<
                 let now = if v.length_squared() < 90.0 * 90.0 { ((v.dot(side).abs() - 1.2) / 4.0).clamp(0.0, 1.0) } else { 0.0 };
                 t.slip += (now - t.slip) * (dt * 9.0).min(1.0);
                 if t.slip > 0.25 { let k = t.slip; for _ in 0..(k * 30.0 * dt + fx.dice.roll()) as usize { fx.rubber(p, v, k); } }
-                (a, wide, dirt) = (t.slip * 0.72, 0.4 * s.width as f32 / 7.0, false);
+                (a, wide, dirt) = (t.slip * 0.72, width, false);
             }
             let edge = Edge { p: p + Vec3::Y * 0.012, side: side.with_y(0.0).normalize_or(Vec3::X) * wide, a, dirt };
             if a < 0.03 { t.last = None; continue; }

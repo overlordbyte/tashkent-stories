@@ -280,10 +280,10 @@ fn scorch(time: Res<Time>, me: Res<Me>, mut spared: Local<f32>, mut tick: Local<
 }
 
 /// What the driver should know, unless there is something else to say
-fn warn(mut me: ResMut<Me>, cars: Query<&Damage>) {
-    let Some(w) = me.drives.and_then(|e| cars.get(e).ok()).map(|d| &d.wear) else { return };
+fn warn(mut me: ResMut<Me>, cars: Query<(&Damage, &Ride)>) {
+    let Some((w, ride)) = me.drives.and_then(|e| cars.get(e).ok()).map(|(d, r)| (&d.wear, r)) else { return };
     if me.hint.is_some() && !(w.burning || w.wrecked) { return; }
-    if w.wrecked { me.hint = Some("Mashina yonib bo‘ldi. R: yo‘lga qaytarish"); }
+    if w.wrecked { me.hint = Some(if ride.cabin.bike.is_some() { "Mototsikl yonib bo‘ldi. F: tushish" } else { "Mashina yonib bo‘ldi. R: yo‘lga qaytarish" }); }
     else if w.burning { me.hint = Some("Dvigatel yonyapti, to‘xtab uzoqlashing"); }
     else if w.flat.iter().any(|f| *f > 0.5) { me.hint = Some("Balon teshilgan. R: tuzatib, yo‘lga qaytarish"); }
 }

@@ -256,7 +256,11 @@ fn folk(town: Res<Town>, me: Res<Me>, mut ears: ResMut<Little>, people: Query<(E
         let ride = seat.and_then(|s| rides.get(s.car).ok());
         let k = ride.map_or(1.0, |r| pitch(r.0.spec().mass));
         let own = e == me.hero;
+        let bike = ride.is_some_and(|r| r.0.cabin.bike.is_some());
         match (before, now) {
+            (Does::ToCar | Does::Walk, Does::Enter) if bike => for (w, t) in [(Small::Clothes, 0.25), (Small::Cloth, 0.9)] { ears.later(w, at, 0.8, 0.95, t); }, // no door, no belt
+            (Does::Enter, Does::Seat) if bike => {}
+            (Does::Seat, Does::Exit) if bike => ears.later(Small::Clothes, at, 0.8, 1.0, 0.3),
             (Does::ToCar | Does::Walk, Does::Enter | Does::Pull) => { ears.later(Small::Handle, at, 0.9, k, 0.06); if now == Does::Enter { sits(&mut ears, at); } else { ears.later(Small::Clothes, at, 1.0, 1.0, 0.45); } }
             (Does::Pull, Does::Enter) => sits(&mut ears, at),
             (Does::Seat, Does::Pulled) => { ears.say(Small::Unbelt, at, 0.7); ears.later(Small::Clothes, at, 1.0, 1.05, 0.05); }
