@@ -722,9 +722,11 @@ impl Body {
             if new || to.take != now.take || (to.f - now.f).abs() > 4.0 {
                 let (mut a, mut b) = (Pose::default(), Pose::default());
                 let t = book.at(sex, &to);
-                self.stretched(t, to.f, 1.0, &mut a);
-                self.stretched(t, to.f + 0.5, 1.0, &mut b);
-                self.glide.cut(&self.shown[0], &self.shown[1], self.shown_dt, &a, &b, 0.5 / 30.0 / t.rate, if self.speed > 3.0 { 0.075 } else { 0.1 });
+                // with the strides and at the pace in which it is going to be played
+                let (k, l) = (self.hurry(t, to.f), self.hurry(t, to.f + 0.5));
+                self.stretched(t, to.f, k / k.sqrt(), &mut a);
+                self.stretched(t, to.f + 0.5, l / l.sqrt(), &mut b);
+                self.glide.cut(&self.shown[0], &self.shown[1], self.shown_dt, &a, &b, 0.5 / 30.0 / t.rate / k.sqrt(), if self.speed > 3.0 { 0.075 } else { 0.1 });
                 self.walker.spot = to;
                 self.walker.found += 1;
             }
@@ -732,7 +734,7 @@ impl Body {
         let t = *book.at(sex, &self.walker.spot);
         let (v, w) = book.drift(&t, self.walker.spot.f);
         let (v, s) = (v * scale, self.speed);
-        let ratio = if v.length() > 0.5 && s > 0.5 { (s / v.length()).clamp(0.72, 1.4) } else { 1.0 };
+        let ratio = self.hurry(&t, self.walker.spot.f);
         let rate = ratio.sqrt();
         let f = (self.walker.spot.f + dt * 30.0 * t.rate * rate).min(book.frames(&t));
         self.walker.spot.f = f;
@@ -756,6 +758,11 @@ impl Body {
         self.settle = if calm && (v.length() < 0.15 && w.abs() < 0.4 || self.settle > 0.0) { self.settle + dt } else { 0.0 };
     }
 
+    /// How much faster than recorded a moment is played: half of it in the number of the steps, half in their length
+    fn hurry(&self, t: &Take, f: f32) -> f32 {
+        let v = self.lib.book.drift(t, f).0.length() * self.rig.scale;
+        if v > 0.5 && self.speed > 0.5 { (self.speed / v).clamp(0.72, 1.4) } else { 1.0 }
+    }
     /// A recorded moment with its strides made longer or shorter
     fn stretched(&self, t: &Take, f: f32, k: f32, p: &mut Pose) {
         let (book, k) = (&self.lib.book, k * t.stretch);
