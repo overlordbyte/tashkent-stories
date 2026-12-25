@@ -455,7 +455,9 @@ impl Car {
             // off a ramp the nose follows the way of flight, so that it comes down on its wheels
             let nose = -r[5].clamp(-1.0, 1.0).asin();
             let path = -(self.v[1] * 0.6).atan2(self.v[0].hypot(self.v[2]).max(3.0)).clamp(-0.35, 0.35);
-            let m = if grounded > 0 { lift * 130.0 - pitch * 30.0 } else { (-(900.0 * (nose - path) + 260.0 * pitch)).clamp(-420.0, 420.0) };
+            let slope = ((self.wheels[2].h - self.wheels[0].h) / s.wheelbase).atan();
+            let m = if grounded > 0 && self.landed < 0.6 { (-(3200.0 * (nose - slope) + 700.0 * pitch)).clamp(-2600.0, 2600.0) } // arms and legs take the landing, with gas or without
+                else if grounded > 0 { lift * 130.0 - pitch * 30.0 } else { (-(900.0 * (nose - path) + 260.0 * pitch)).clamp(-420.0, 420.0) };
             for i in 0..3 { t[i] += [r[0], r[3], r[6]][i] * m; }
             if lift > 0.0 && r[5] > 0.22 { self.throttle = (self.throttle - h * 9.0).max(0.0); }
             if lift < 0.0 && r[5] < -0.10 { self.brake = (self.brake - h * 9.0).max(0.25); }

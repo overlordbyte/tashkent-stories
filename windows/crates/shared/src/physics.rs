@@ -1486,6 +1486,24 @@ mod tests {
             assert!(b.ridden() && !b.lies(), "{kmh}");
         }
     }
+    /// The ramps of the city are short and steep, and many let go of the gas in the air
+    #[test]
+    fn a_motorcycle_lands_off_the_ramps_of_the_city() {
+        struct Short(Surface);
+        impl World for Short {
+            fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { if (30.0..40.0).contains(&z) { 1.9 * ((z - 30.0) / 10.0).powf(1.8) } else { 0.0 } }
+            fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { self.0 }
+            fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        }
+        let mut fell = Vec::new();
+        for ground in [Surface::Asphalt, Surface::Grass] { for gas in [1.0, 0.0] { for v in [8.0, 12.0, 15.0, 20.0, 25.0, 30.0] {
+            let w = Short(ground);
+            let mut b = jawa(&w, 25.0, v * 3.6);
+            for _ in 0..540 { let throttle = if b.p[2] < 40.0 { 1.0 } else { gas }; b.step(&w, 1.0 / 60.0, &Controls { throttle, ..Default::default() }); }
+            if !b.ridden() || b.lies() { fell.push((gas, v)); }
+        } } }
+        assert!(fell.is_empty(), "gas, m/s: {fell:?}");
+    }
     #[test]
     fn a_kerb_does_not_drop_a_motorcycle() {
         struct Edge;
