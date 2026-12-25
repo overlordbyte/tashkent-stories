@@ -25,13 +25,15 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
 
   // ---------- progress: one plain object, see README
   const fresh = () => ({ v: 1, money: 0, done: {}, failed: {}, active: null }), earned = (p) => Object.values(p?.done || {}).reduce((s, d) => s + (d.paid || 0), 0);
-  const valid = (p) => (p && typeof p === 'object' && p.v === 1 ? { ...fresh(), money: Math.max(0, Math.round(+p.money || 0)), done: { ...p.done }, failed: { ...p.failed }, ...(p.garage && typeof p.garage === 'object' && { garage: p.garage }) } : null);
+  const valid = (p) => (p && typeof p === 'object' && p.v === 1 ? { ...fresh(), money: Math.max(0, Math.round(+p.money || 0)), done: { ...p.done }, failed: { ...p.failed }, ...(p.garage && typeof p.garage === 'object' && { garage: p.garage }), ...(p.extras && typeof p.extras === 'object' && { extras: p.extras }) } : null);
   let save = fresh(), pending = null; try { save = valid(JSON.parse(localStorage.getItem(KEY))) || save; } catch { /* private window: progress lives until the page closes */ }
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } me.onChange?.(me.progress()); };
   me.progress = () => JSON.parse(JSON.stringify(save));
   me.restore = (data) => { const p = valid(data); if (!p) return false; if (run) { pending = p; return true; } save = p; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } money(); givers(); return true; };
   // the cars of the player (garage/) are kept beside the money, so that both change in one save; cost below 0 is money back
   Object.defineProperty(me, 'garage', { get: () => save.garage }); me.setGarage = (g, cost = 0) => { save.garage = JSON.parse(JSON.stringify(g)); save.money = Math.max(0, save.money - Math.round(cost)); keep(); money(); };
+  // homes, businesses, clothes, finds and counts (extras/save.js), in the same way. `quiet`: only counts have changed, the server hears of them with the next round
+  Object.defineProperty(me, 'extras', { get: () => save.extras }); me.setExtras = (x, cost = 0, quiet = false) => { save.extras = JSON.parse(JSON.stringify(x)); if (quiet) { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } return; } save.extras.n = (save.extras.n || 0) + 1; save.money = Math.max(0, save.money - Math.round(cost)); keep(); money(); };
   function money(plus = 0) { $('money').innerHTML = som(save.money) + (plus ? `<em>+${som(plus)}</em>` : ''); if (plus) setTimeout(() => money(), 5000); }
 
   // ---------- places

@@ -35,5 +35,33 @@ export const REWARDS = {
   "dostlar-oyini": {
     "first": 100000,
     "repeat": 100000
+  },
+  "taksi": {
+    "first": 150000,
+    "repeat": 150000
+  },
+  "biznes": {
+    "first": 2160000,
+    "repeat": 2160000
+  },
+  "tunash": {
+    "first": 150000,
+    "repeat": 150000
+  },
+  "piyola": {
+    "first": 25000,
+    "repeat": 25000
+  },
+  "piyolalar": {
+    "first": 10000000,
+    "repeat": 0
+  },
+  "tramplin": {
+    "first": 100000,
+    "repeat": 100000
+  },
+  "yutuq": {
+    "first": 5000000,
+    "repeat": 5000000
   }
 };
