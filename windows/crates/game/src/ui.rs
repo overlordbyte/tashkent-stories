@@ -857,7 +857,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut 
             (Hud::HoldBar, _, Some(mut n)) => { let to = percent(if holding.age < 0.1 { (holding.share * 100.0).min(100.0).round() } else { 0.0 }); if n.width != to { n.width = to; } }
             (Hud::StreetBox, _, Some(mut n)) => if let Some(r) = &at_street { flex(r.is_some_and(|r| usize::try_from(r.0.name).is_ok_and(|i| town.names.get(i).is_some_and(|n| !n.is_empty()))), &mut n); },
             (Hud::Speed, Some(mut t), _) => if let Some((r, _)) = &car { let s = format!("{:.0}", (r.vehicle.speed.length() * 3.6).floor()); if t.0 != s { t.0 = s; } },
-            (Hud::Gear, Some(mut t), _) => if car.is_some() { let s = mine.map_or(String::new(), |c| if c.gear < 0 { "R".into() } else { c.gear.to_string() }); if t.0 != s { t.0 = s; } },
+            (Hud::Gear, Some(mut t), _) => if car.is_some() { let s = mine.map_or(String::new(), |c| if c.spec.bike.as_ref().is_some_and(|b| b.legs.is_some()) { String::new() } else if c.gear < 0 { "R".into() } else { c.gear.to_string() }); if t.0 != s { t.0 = s; } },
             (Hud::Rpm, _, Some(mut n)) => if let Some((r, _)) = &car { n.width = percent((r.rpm / r.spec().cut as f32 * 100.0).clamp(0.0, 100.0)); },
             (Hud::Street, Some(mut t), _) => if let Some(r) = &at_street { let s = r.and_then(|r| town.names.get(usize::try_from(r.0.name).ok()?)).cloned().unwrap_or_default(); if t.0 != s { t.0 = s; } },
             _ => {}

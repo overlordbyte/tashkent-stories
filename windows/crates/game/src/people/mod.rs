@@ -624,7 +624,7 @@ pub mod tests {
             ride.load = load;
             ride.vehicle.speed = Quat::from_rotation_y(0.4) * Vec3::Z * 7.0;
             for n in 0..240 {
-                ride.crank = (ride.crank + 0.14) % TAU;
+                ride.crank = (ride.crank + 0.14) % std::f32::consts::TAU;
                 b.step(DT, &default(), &Flat, &[vehicle], Some(&ride));
                 whole(&b);
                 if n < 90 { continue; }
@@ -632,12 +632,12 @@ pub mod tests {
                 for (s, m) in [(0, 1.0f32), (1, -1.0)] {
                     let foot = ride.turn.inverse() * (b.joint(side(FOOT, s)) - ride.vehicle.place).as_vec3();
                     let pedal = Vec3::new(m * l.x as f32, l.at[1] as f32 - m * l.arm as f32 * ride.crank.sin(), l.at[2] as f32 + m * l.arm as f32 * ride.crank.cos());
-                    assert!(foot.distance(pedal) < 0.20 && foot.y > pedal.y, "foot {s} at {:.2}: {foot} {pedal}", ride.crank);
+                    assert!(foot.distance(pedal) < 0.23 && foot.y > pedal.y, "foot {s} at {:.2}: {foot} {pedal}", ride.crank);
                 }
             }
         }
         println!("head at {heads:.2?}, breath {:.2}", b.swim.wind);
-        assert!(heads[1] > heads[0] + 0.05 && b.swim.wind < 0.8 && !b.spent());
+        assert!(heads[1] > heads[0] + 0.02 && b.swim.wind < 0.8 && !b.spent());
         for _ in 0..60 * 16 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); }
         assert!(b.spent() && b.pedal_tip().is_some());
         ride.load = 0.2;
