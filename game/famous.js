@@ -10,7 +10,7 @@ const PL = 20 + SURF.plaster, CO = 20 + SURF.concrete, RO = 20 + SURF.roof, BI =
 
 // ---------- letters: seven free fonts in one picture (letters.js); the ink takes the colour of the points, everything else is a hole
 const LIKE = { 'ʼ': '’', "'": '’', '‘': 'ʻ', '`': 'ʻ', '–': '-', '—': '-', '“': '«', '”': '»', '"': '»' }; // marks the letter sheet has under another code
-const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || (c === 'ʻ' && FONTS[1][c]) || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
 /** Width of a line, capitals one high */
 export const textWidth = (s, font = 0) => { let w = 0; for (const c of s) w += c === ' ' ? 9 : spot(font, c)[4]; return w / SHEET.cap; };
 
@@ -60,7 +60,7 @@ export function createFamous({ rgb, cap }) {
         const p = r[i], q = r[(i + 1) % r.length], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz); if (L < 0.05) continue; const nx = dz / L, nz = -dx / L, bays = Math.round(L / 3.2), k = bays ? l : lay === 18 ? 18 : PL, u0 = (seed * 3 + i * 5) % 8, u1 = u0 + Math.max(bays, 1) / 4;
         const strip = (a, e, v0, v1, m, col) => { const s = [[p, a, u0, v0], [p, e, u0, v1], [q, e, u1, v1], [q, a, u1, v0]].map(([t, y, u, v]) => b.add(t[0], y, t[1], nx, 0, nz, col, u, v, m)); b.i.push(s[0], s[1], s[2], s[0], s[2], s[3]); };
         if (ground && bays) { const row = seed % 4; strip(y0, y0 + g0, row / 4, (row + 1) / 4, ground, ground === 8 ? rgb('#b5afa3') : c); if (n > 1) strip(y0 + g0, y1, 0.25, n / 4, k, c); } else strip(y0, y1, 0, n / 4, k, c);
-        if (note && bays && i < 60 && [2, 3, 9].includes(l)) rec({ x: p[0], z: p[1], tx: dx / L, tz: dz / L, nx, nz, L, H: y1, s: seed, lay: l, floors: n, bays, ground: ground || 0 });
+        if (note && !M && bays && i < 60 && [2, 3, 9].includes(l)) rec({ x: p[0], z: p[1], tx: dx / L, tz: dz / L, nx, nz, L, H: y1, s: seed, lay: l, floors: n, bays, ground: ground || 0 });
       }
     };
     const column = (u, v, y0, y1, r, c, seg = 8) => { const [x, , z] = at(u, 0, v); box(u - r * 1.35, u + r * 1.35, y0, y0 + r * 0.9, v - r * 1.35, v + r * 1.35, c, PL, null, 'k'); lathe(b, x, z, [[r, y0 + r * 0.9], [r * 0.86, y1 - r * 1.6], [r * 1.05, y1 - r * 1.1], [r * 1.5, y1]], seg, c); };
