@@ -164,13 +164,14 @@ fn watch(time: Res<Time>, me: Option<Res<Me>>, mut m: ResMut<Medics>, mut base: 
 /// For trying it out: what the player does while the crew is at work
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Trick { #[default] None, /// takes the van
-    Steal, /// shoots the doctor, and later the driver in the moving van
-    Shoot }
+    Steal, /// shoots the doctor at work
+    Shoot, /// shoots the driver on the way
+    Ambush }
 
 fn play(mut m: ResMut<Medics>, me: Option<Res<Me>>, rides: Query<&Ride>, mut people: Folk, mut keys: ResMut<ButtonInput<KeyCode>>, mut fights: MessageWriter<Violence>) {
     let (Some(me), m) = (me, &mut *m) else { return };
     let Some(u) = &m.unit else { return };
-    let (working, away) = (u.job == Job::Work && u.step == Step::Treat && u.t > 2.0, u.job == Job::Leave && u.age > 4.0);
+    let (working, coming) = (u.job == Job::Work && u.step == Step::Treat && u.t > 2.0, u.job == Job::Come && u.age > 5.0);
     match m.trick {
         Trick::Steal if working && let Ok(r) = rides.get(u.car) && let Ok(mut q) = people.get_mut(me.hero) => {
             info!("medics: trial, the player takes the van");
@@ -178,12 +179,12 @@ fn play(mut m: ResMut<Medics>, me: Option<Res<Me>>, rides: Query<&Ride>, mut peo
             keys.press(KeyCode::KeyF);
             (m.trick, m.film) = (Trick::None, false);
         }
-        Trick::Shoot if working || away => {
+        Trick::Shoot | Trick::Ambush if if m.trick == Trick::Shoot { working } else { coming } => {
             let Some(e) = u.crew[working as usize] else { return };
             info!("medics: trial, {} is shot", if working { "the doctor" } else { "the driver" });
             if let Ok(mut q) = people.get_mut(e) { q.1.body.wound(200.0, Vec3::X); }
             fights.write(Violence { by: me.hero, to: Some(e), dead: true });
-            if away { m.trick = Trick::None; }
+            m.trick = Trick::None;
         }
         _ => {}
     }

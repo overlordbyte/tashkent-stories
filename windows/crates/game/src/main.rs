@@ -48,7 +48,7 @@ use std::num::NonZero;
 /// --hour 21.5 (the clock stands still there), --rain 0..1,
 /// --radio 8,20 (turns the car radio on to the next station at these seconds),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal and 5,shoot: the player takes the van or shoots the crew), --cruise 70 (the car drives round the city by itself, up to so many km/h)
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
@@ -88,7 +88,7 @@ fn main() {
             "--radio" => dial.0 = value().split(',').filter_map(|t| t.parse().ok()).collect(),
             "--tries" => { value(); }
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
-            "--medics" => { let v = value(); let (t, what) = v.split_once(',').unwrap_or((&v, "")); help = t.parse().ok(); trick = match what { "steal" => medics::Trick::Steal, "shoot" => medics::Trick::Shoot, _ => medics::Trick::None }; }
+            "--medics" => { let v = value(); let (t, what) = v.split_once(',').unwrap_or((&v, "")); help = t.parse().ok(); trick = match what { "steal" => medics::Trick::Steal, "shoot" => medics::Trick::Shoot, "ambush" => medics::Trick::Ambush, _ => medics::Trick::None }; }
             "--cruise" => cruise = value().parse().ok(),
             "--stats" => stats = true,
             "--bench" => bench = true,
