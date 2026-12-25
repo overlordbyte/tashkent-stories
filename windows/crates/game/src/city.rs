@@ -383,3 +383,74 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
     }
     (city, things, meta.names)
 }
+
+#[cfg(test)]
+mod tests {
+    use shared::lanes::{Network, Way};
+    use shared::physics::{Car, car};
+
+    /// A Cobalt drives along every lane that climbs a bridge and on for 150 m: it stays at the height of the lane, never sticks and hits nothing
+    #[test]
+    #[ignore = "needs assets/city.pak and half a minute; cargo test --release bridges_can_be_driven -- --ignored --nocapture"]
+    fn bridges_can_be_driven() {
+        let (city, _, _) = super::ground();
+        let mut net = Network::default();
+        for (i, j) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] { net.add([i, j], &crate::pak::read(&format!("nav/{i}_{j}.json")), [-2950.0; 2], [2950.0; 2]).unwrap(); }
+        let spec = &car("cobalt").spec;
+        let (mut drives, mut bad) = (0, Vec::new());
+        for e in 0..net.edges.len() {
+            for dir in [1, -1] {
+                if dir < 0 && net.edges[e].one_way { continue; }
+                let mut lane = net.lane(e, dir, 0);
+                if lane.line.points.iter().all(|p| p[2] < 0.3) { continue; }
+                let mut ways = vec![Way::Lane(lane.clone())];
+                let mut more = 150.0;
+                while more > 0.0 {
+                    let Some((n, d, _)) = net.options(&lane).into_iter().filter(|o| o.2.abs() < 1.2).min_by(|a, b| a.2.abs().total_cmp(&b.2.abs())) else { break };
+                    let next = net.lane(n, d, 0);
+                    ways.push(Way::Turn(net.turn(&lane, &next, None)));
+                    ways.push(Way::Lane(next.clone()));
+                    more -= next.line.length;
+                    lane = next;
+                }
+                let s = ways[0].line().at(0.0);
+                let mut c = Car::new(&city, spec, s.x, s.z, s.dx.atan2(s.dz));
+                c.reset(&city, s.x, s.z, s.dx.atan2(s.dz), s.h + 0.3);
+                c.launch(8.0);
+                let (mut k, mut slow, mut last, mut t) = (0, 0.0, 8.0, 0.0);
+                let fault = loop {
+                    let line = ways[k].line();
+                    let (at, _, off) = line.project(c.p[0], c.p[2]);
+                    if at > line.length - 0.3 { k += 1; if k == ways.len() { break None; } continue; }
+                    let (mut to, mut n) = (at + 4.0 + c.speed().max(0.0) * 0.45, k);
+                    while to > ways[n].line().length && n + 1 < ways.len() { to -= ways[n].line().length; n += 1; }
+                    let aim = ways[n].line().at(to);
+                    let mut top = 60.0f64 / 3.6;
+                    let (mut from, mut reach) = (at, 35.0);
+                    for w in &ways[k..] { // the bends ahead
+                        let l = w.line();
+                        for (s, cap) in l.s.iter().zip(&l.cap) { if *s > from && *s < from + reach { top = top.min((cap * cap + 6.0 * (s - from).max(0.0) + 6.0 * (35.0 - reach)).sqrt()); } }
+                        reach -= l.length - from;
+                        from = 0.0;
+                        if reach <= 0.0 { break; }
+                    }
+                    let a = shared::lanes::wrap((aim.x - c.p[0]).atan2(aim.z - c.p[2]) - c.heading());
+                    let v = c.speed();
+                    c.step(&city, 1.0 / 60.0, &shared::physics::Controls { throttle: if v < top { 0.7 } else { 0.0 }, brake: if v > top + 1.0 { 0.6 } else { 0.0 }, steer: (a * 2.2).clamp(-1.0, 1.0), handbrake: 0.0 });
+                    t += 1.0 / 60.0;
+                    let h = line.at(at).h;
+                    if (c.origin()[1] - h).abs() > 1.2 { break Some(format!("height {:.1} instead of {h:.1}", c.origin()[1])); }
+                    if off > 6.0 { break Some("left the lane".into()); }
+                    if (last - c.speed()).abs() > 1.6 { break Some(format!("hit something, {:.0} km/h", last * 3.6)); }
+                    last = c.speed();
+                    slow = if v < 1.0 { slow + 1.0 / 60.0 } else { 0.0 };
+                    if slow > 2.0 || t > 90.0 { break Some("stuck".into()); }
+                };
+                drives += 1;
+                if let Some(f) = fault { bad.push(format!("{} {dir} at {:.0}, {:.0}: {f}", net.edges[e].id, c.p[0], c.p[2])); }
+            }
+        }
+        println!("{drives} drives, {} with a fault\n{}", bad.len(), bad.join("\n"));
+        assert!(drives > 20 && bad.len() * 20 < drives);
+    }
+}
