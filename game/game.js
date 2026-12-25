@@ -86,7 +86,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
   const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish'], ['B', 'xaltadagi somsani yeyish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;

@@ -188,7 +188,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
       if (eat && h) chew(dt); if (sayT > 0) sayT -= dt; if (ring.visible) ring.material.opacity = 0.24 + 0.1 * Math.sin(clock * 3);
       for (const [i, a] of sellers) { const here = open?.p.i === i, threat = rob?.i === i; if (!a.ok) { a.step(dt, { camera: cam, cars: game.cars }); continue; } if (gap(a, m) > 40 && !threat) { a.c.updateDetail(cam); if ((a.slow = (a.slow || 0) + dt) < 0.1) continue; a.step(a.slow, { camera: cam, cars: game.cars }); a.slow = 0; continue; } a.facing = here || threat || gap(a.position, m) < 6 ? m : null; a.c.health = 100; a.up = clamp(a.up + (threat ? dt / 0.35 : -dt / 0.8), 0, 1); a.step(dt, { camera: cam, cars: game.cars }); }
       robbing(dt); attire.step(dt);
-      const was = near; near = close && !open && !rob && gap(pad(close), m) < REACH && standing() && Math.abs(m.y - (ring.position.y - 0.175)) < 2 ? close : null; if (near && (!was || M()?.offer?.owner !== 'places')) offer(near); else if (!near && was) offer(null);
+      const was = near; near = close && !open && !rob && !M()?.active && !game.modes?.match && gap(pad(close), m) < REACH && standing() && Math.abs(m.y - (ring.position.y - 0.175)) < 2 ? close : null; if (near && (!was || M()?.offer?.owner !== 'places')) offer(near); else if (!near && was) offer(null);
       if ((beat -= dt) <= 0) { beat = 0.25; around(); if (!open) { const w = JSON.stringify(X().wear); if (w !== worn) { worn = w; attire.wear(X().wear); } } }
     },
     onReset() { if (open) leave(); }, drawMini(g, x, y, k) { if (!game.modes?.match) minis(g, x, y, k, marks); }, drawMap(g, x, y) { if (!game.modes?.match) pins(g, x, y, marks); },
