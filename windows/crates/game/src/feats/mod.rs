@@ -295,7 +295,7 @@ fn trial(trial: Res<Trial>, time: Res<Time>, me: Res<Me>, town: Res<Town>, mut a
                 let (far, side) = (dx * a[0] + dz * a[1], dx * a[1] - dz * a[0]);
                 let off = (m.car.heading() - k.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
                 let steer = if far < 0.0 { (-side * 0.12 - off * 1.6).clamp(-0.6, 0.6) } else { 0.0 };
-                *auto = Auto(Some(vec![(0.0, if far < 25.0 { Controls { throttle: 1.0, steer, ..default() } } else { Controls { brake: 0.8, ..default() } })]), 0.0);
+                *auto = Auto(Some(vec![(0.0, if far < 25.0 { Controls { throttle: 1.0, steer, ..default() } } else if m.car.grounded == 0 { Controls::default() } else { Controls { brake: 0.8, ..default() } })]), 0.0);
                 if far > -2.0 && far < 60.0 && t.0 > 0.0 { info!("ramp: {far:.1} m along, {side:.1} aside, {:.1} high, {:.0} km/h, {} wheels", m.car.p[1], m.car.speed() * 3.6, m.car.grounded); }
             }
         }
