@@ -86,11 +86,12 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
   const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
     if (!v.s) v.s = Math.min(W / 34500, H / 30500);
+    $('#tg-unmark').hidden = !plugins.some((p) => p.mark);
     const g = bigC.getContext('2d'), X = (x) => W / 2 + (x - v.x) * v.s, Y = (z) => H / 2 + (z - v.z) * v.s; g.scale(dpr, dpr); g.fillStyle = BIG.bg; g.fillRect(0, 0, W, H); drawMap(g, X, Y, v.s, 1);
     const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(8,11,16,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); names?.book(t, x, y - 5, f, g); }; names?.start();
     // a label is left out where it would cover another one; the marks of missions come first, then where the player is
@@ -117,13 +118,14 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const menu = createMenu({ el: $('.tg-big'), on, info: () => { const m = api.missions?.progress?.().money; return [`${String(Math.floor(clock.hour)).padStart(2, '0')}:${String(Math.floor((clock.hour % 1) * 60)).padStart(2, '0')}`, m === undefined ? '' : `${String(m).replace(/\B(?=(\d{3})+$)/g, ' ')} soʻm`].filter(Boolean).join('   '); },
     onOpen() { for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; free(); root.classList.add('tg-paused'); }, onClose() { root.classList.remove('tg-paused'); view.focus(); grab(); } });
   const mapTab = menu.tab('map', { title: 'Xarita', order: 10, show() { const p = me().position; v.s = 0.09; v.x = p.x; v.z = p.z; paintBig(); } }), mapList = document.createElement('div');
-  mapTab.button.id = 'tg-map'; mapTab.pane.setAttribute('aria-labelledby', 'tg-map'); bigC.setAttribute('aria-label', 'Shahar xaritasi'); mapList.className = 'tg-list'; mapList.innerHTML = '<h3>Qayerga boramiz?</h3><div id="tg-places"></div><p>Xaritaning istalgan joyini bossangiz, mashina oʻsha yerga oʻtadi.</p>'; mapTab.pane.append(bigC, mapList);
+  mapTab.button.id = 'tg-map'; mapTab.pane.setAttribute('aria-labelledby', 'tg-map'); bigC.setAttribute('aria-label', 'Shahar xaritasi'); mapList.className = 'tg-list'; mapList.innerHTML = '<h3>Qayerga boramiz?</h3><div id="tg-places"></div><button id="tg-unmark" hidden>Belgini olib tashlash</button><p>Xaritaning istalgan joyini bossangiz, belgi qoʻyiladi va kichik xarita yoʻl koʻrsatadi. Belgini yana bossangiz, u olinadi.</p>'; mapTab.pane.append(bigC, mapList);
   let drag = null; const ptr = new Map();
   on(bigC, 'pointerdown', (e) => { bigC.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); drag = { x: e.offsetX, y: e.offsetY, m: ptr.size > 1 ? 99 : 0 }; });
   on(bigC, 'pointermove', (e) => { const o = ptr.get(e.pointerId); if (!o) return; const n = [e.offsetX, e.offsetY];
     if (ptr.size === 2) { const q = [...ptr].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(o[0] - q[0], o[1] - q[1]), b = Math.hypot(n[0] - q[0], n[1] - q[1]); zoom(b / (a || 1), (n[0] + q[0]) / 2, (n[1] + q[1]) / 2); drag.m = 99; } else { v.x -= (n[0] - o[0]) / v.s; v.z -= (n[1] - o[1]) / v.s; drag.m += Math.abs(n[0] - o[0]) + Math.abs(n[1] - o[1]); }
     ptr.set(e.pointerId, n); paintBig(); });
-  const up = (e) => { if (ptr.delete(e.pointerId) && !ptr.size && drag.m < 8 && e.type === 'pointerup') go(v.x + (e.offsetX - bigC.clientWidth / 2) / v.s, v.z + (e.offsetY - bigC.clientHeight / 2) / v.s); };
+  const marker = () => plugins.find((p) => p.mapClick), unmark = $('#tg-unmark'); on(unmark, 'click', () => { marker()?.setMark(null); mapTab.button.focus(); paintBig(); }); // a click puts the player's own mark (missions.js), or takes it away
+  const up = (e) => { if (ptr.delete(e.pointerId) && !ptr.size && drag.m < 8 && e.type === 'pointerup') { marker()?.mapClick(v.x + (e.offsetX - bigC.clientWidth / 2) / v.s, v.z + (e.offsetY - bigC.clientHeight / 2) / v.s, 16 / v.s); paintBig(); } };
   on(bigC, 'pointerup', up); on(bigC, 'pointercancel', up);
   const zoom = (f, px, py) => { const s = Math.min(1.2, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
   on(bigC, 'wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); paintBig(); }, { passive: false });
