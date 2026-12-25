@@ -37,74 +37,35 @@ jobs:
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
-  build:
-    runs-on: macos-15
-    timeout-minutes: 90
-    strategy:
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-    defaults:
-      run:
-        working-directory: windows
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --target ${{ matrix.target }} --no-self-update
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            windows/target
-          key: mac-${{ matrix.target }}-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
-      - run: cargo build --release --target ${{ matrix.target }} -p toshkent
-      - uses: actions/upload-artifact@v4
-        with:
-          name: program-${{ matrix.target }}
-          path: windows/target/${{ matrix.target }}/release/toshkent
-          retention-days: 3
-  tests:
+  # one job, so that only one of GitHub's few free Macs has to be waited for
+  app:
     needs: packs
     runs-on: macos-15
-    timeout-minutes: 90
-    defaults:
-      run:
-        working-directory: windows
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: packs
           path: windows/assets
-      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --no-self-update
+      - working-directory: windows
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin --no-self-update
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             windows/target
-          key: mac-tests-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
-      - run: cargo test --workspace
-  app:
-    needs: [packs, build]
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: packs
-          path: windows/assets
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: program-*
-          path: programs
-      - run: windows/tools/mac-app.sh "$PWD/Tashkent-Stories.dmg" programs/program-*/toshkent
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dmg
-          path: Tashkent-Stories.dmg
-          compression-level: 0
-          retention-days: 7
+          key: mac-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
+      - name: Tests
+        working-directory: windows
+        run: cargo test --workspace
+      - name: Program
+        working-directory: windows
+        run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin -p toshkent
+      - name: App
+        run: windows/tools/mac-app.sh "$PWD/Tashkent-Stories.dmg" windows/target/{aarch64,x86_64}-apple-darwin/release/toshkent
       - name: Play
         run: windows/tools/mac-try.sh Tashkent-Stories.dmg sinov
       - name: Play as on an Intel Mac
@@ -117,6 +78,12 @@ jobs:
         with:
           name: sinov
           path: sinov*
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: Tashkent-Stories.dmg
+          compression-level: 0
           retention-days: 7
   linux-sinov:
     needs: packs
@@ -139,7 +106,7 @@ jobs:
           git checkout --orphan p && git rm -rfq --cached . && git add -f sinov
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mac pictures" && git push -f origin HEAD:refs/heads/sinov-mac
   release:
-    needs: [app, tests]
+    needs: app
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
