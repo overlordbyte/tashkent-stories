@@ -49,7 +49,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   // ---------- meshes from the numbers of tiles.js
   const V = (a) => new THREE.Vector3(a[0], a[1], a[2]), ball = (a) => new THREE.Sphere(V(a), a[3]), once = (a) => a.onUpload(function () { this.array = null; }); // the graphics card has its copy; places stay, bullets ask for them
   function* meshes(r, mat, parent, uv, all = true) { // yields the bytes that the next frame has to send to the graphics card
-    const A = { position: new THREE.BufferAttribute(r.position, 3), normal: once(new THREE.BufferAttribute(r.normal, 3, true)), color: once(new THREE.BufferAttribute(r.color, 3, true)) };
+    const free = mat === mStreet ? (a) => a : once; // a street thing that is knocked over is cut out of its mesh, see fell()
+    const A = { position: new THREE.BufferAttribute(r.position, 3), normal: free(new THREE.BufferAttribute(r.normal, 3, true)), color: free(new THREE.BufferAttribute(r.color, 3, true)) };
     if (uv) A.uv = new THREE.BufferAttribute(r.tuv.filter((_, i) => i % 3 < 2), 2); else A.tuv = once(new THREE.BufferAttribute(r.tuv, 3));
     for (const p of r.parts) {
       const g = new THREE.BufferGeometry(); for (const n in A) g.setAttribute(n, A[n]); g.setIndex(new THREE.BufferAttribute(p.index, 1)); g.boundingSphere = ball(p.ball);
@@ -99,15 +100,27 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   // ---------- posts, trees and other thin things a car can knock over. collide() does not know them: the car decides.
   // kind: 0 stands fast, 1 thin tree, 2 traffic light, 3 street lamp, 4 sign, 5 rail, 6 bench or bin
   const down = new Map(), postId = (p) => Math.round(p.x * 10) + ',' + Math.round(p.z * 10);
-  function posts(x, z, r = 3) { const l = []; eachTile(x, z, (t) => { if (t.posts) for (const p of t.posts.get(x, z)) { const d = Math.hypot(p[0] - x, p[1] - z) - p[2]; if (d < r) { const o = { x: p[0], z: p[1], radius: p[2], height: p[3], kind: p[4], d }; if (!down.has(postId(o))) l.push(o); } } }); return l.sort((a, b) => a.d - b.d); }
-  /** hides the drawn piece of a post; stand() brings it back. A tile that is built again stands whole. */
+  function posts(x, z, r = 3) { const l = []; eachTile(x, z, (t) => { if (t.posts) for (const p of t.posts.get(x, z)) { const d = Math.hypot(p[0] - x, p[1] - z) - p[2]; if (d < r) { const o = { x: p[0], z: p[1], radius: p[2], height: p[3], kind: p[4], d }; if (!down.has(postId(o))) l.push(o); } }
+    for (const s of t.signs || []) { const d = Math.hypot(s[0] + t.X - x, s[1] + t.Z - z); if (d < r) { const o = { x: s[0] + t.X, z: s[1] + t.Z, radius: 0.04, height: 3.2, kind: 4, name: s[2], d }; if (!down.has(postId(o))) l.push(o); } } }); // the street names, see signs.js
+    return l.sort((a, b) => a.d - b.d); }
+  /** Hides the drawn piece of a post; stand() brings it back. A tile that is built again stands whole. Returns the piece as meshes around its foot,
+   *  for the one who lets it fall (car/posts.js), or null if it lies already. userData.own: the geometry belongs to the piece alone. */
   function fell(p) {
-    const id = postId(p); if (down.has(id)) return; const undo = []; down.set(id, undo);
+    const id = postId(p); if (down.has(id)) return null; const undo = [], pieces = []; down.set(id, undo); if (p.name) return signs.fell(p);
+    const one = (o, i, X, Z) => { const m = new THREE.InstancedMesh(o.geometry, o.material, 1), a = m.instanceMatrix.array; a.set(o.instanceMatrix.array.subarray(i, i + 16)); a[12] -= X; a[14] -= Z; pieces.push(m); };
+    const cut = (g, was) => { // the triangles of a merged mesh that belong to the piece
+      const to = new Map(was.map((v, i) => [v, i])), at = g.index.array, index = [], n = new THREE.BufferGeometry(); for (let i = 0; i < at.length; i += 3) if (to.has(at[i]) && to.has(at[i + 1]) && to.has(at[i + 2])) index.push(to.get(at[i]), to.get(at[i + 1]), to.get(at[i + 2]));
+      for (const k in g.attributes) { const s = g.attributes[k], w = s.itemSize, a = new s.array.constructor(was.length * w); was.forEach((v, i) => { for (let j = 0; j < w; j++) a[i * w + j] = s.array[v * w + j]; }); n.setAttribute(k, new THREE.BufferAttribute(a, w, s.normalized)); } n.setIndex(index); return index.length ? n : null; };
     for (const t of tiles.values()) { const X = p.x - t.X, Z = p.z - t.Z; if (!t.done || X < -5 || Z < -5 || X > TS + 5 || Z > TS + 5) continue;
+      if (p.kind < 2) { // a tree: the near one is drawn by trees.js, the far picture by the tile
+        for (const o of t.trees || []) for (let e = 0; e < o.pts.length; e += 3) if (Math.abs(o.pts[e] - X) < 0.2 && Math.abs(o.pts[e + 1] - Z) < 0.2) { const x = o.pts[e] + o.X, z = o.pts[e + 1] + o.Z; if (!pieces.length) pieces.push(trees.fell(x, z, o.pts[e + 2])); undo.push(() => trees.back(x, z)); }
+        t.group.traverse((o) => { if (o.isInstancedMesh && o.userData.own) { const a = o.instanceMatrix.array; for (let i = 0; i < o.count * 16; i += 16) if (Math.abs(a[i + 12] - X) < 0.2 && Math.abs(a[i + 14] - Z) < 0.2) { const y = a[i + 13]; a[i + 13] = -60; o.instanceMatrix.needsUpdate = true; undo.push(() => { a[i + 13] = y; o.instanceMatrix.needsUpdate = true; }); } } }); continue;
+      }
       const seen = new Set(), reach = p.kind === 5 ? 2.2 : Math.max(0.5, p.radius + 0.35); t.group.traverse((o) => {
-        if (o.isInstancedMesh && !o.userData.own) { const a = o.instanceMatrix.array; if (o.material === mGlow) return; for (let i = 0; i < o.count * 16; i += 16) if (Math.abs(a[i + 12] - X) < 0.2 && Math.abs(a[i + 14] - Z) < 0.2) { const y = a[i + 13]; a[i + 13] = -60; o.instanceMatrix.needsUpdate = true; undo.push(() => { a[i + 13] = y; o.instanceMatrix.needsUpdate = true; }); } }
-        else if (o.isMesh && o.material === mStreet && (p.kind > 3)) { const g = o.geometry.attributes.position; if (seen.has(g)) return; seen.add(g); const a = g.array, was = []; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i] - X) < reach && Math.abs(a[i + 2] - Z) < reach && Math.hypot(a[i] - X, a[i + 2] - Z) < reach) { was.push(i, a[i + 1]); a[i + 1] = -60; } if (was.length) { g.needsUpdate = true; undo.push(() => { for (let k = 0; k < was.length; k += 2) a[was[k] + 1] = was[k + 1]; g.needsUpdate = true; }); } }
+        if (o.isInstancedMesh && !o.userData.own) { const a = o.instanceMatrix.array; for (let i = 0; i < o.count * 16; i += 16) if (Math.abs(a[i + 12] - X) < 0.2 && Math.abs(a[i + 14] - Z) < 0.2) { const y = a[i + 13]; if (y < -50) continue; if (o.material !== mGlow && o.material !== mBulb) one(o, i, X, Z); a[i + 13] = -60; o.instanceMatrix.needsUpdate = true; undo.push(() => { a[i + 13] = y; o.instanceMatrix.needsUpdate = true; }); } }
+        else if (o.isMesh && o.material === mStreet && (p.kind > 3)) { const g = o.geometry.attributes.position; if (seen.has(g)) return; seen.add(g); const a = g.array, was = []; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i] - X) < reach && Math.abs(a[i + 2] - Z) < reach && Math.hypot(a[i] - X, a[i + 2] - Z) < reach) { was.push(i, a[i + 1]); a[i + 1] = -60; } if (was.length) { const n = o.geometry.index && cut(o.geometry, was.filter((_, k) => k % 2 === 0).map((i) => i / 3)); if (n) { const y = heightAt(p.x, p.z, 1e3), b = n.attributes.position; was.forEach((v, k) => { if (k % 2) b.array[((k - 1) / 2) * 3 + 1] = v - y; }); for (let i = 0; i < b.array.length; i += 3) { b.array[i] -= X; b.array[i + 2] -= Z; } const m = new THREE.Mesh(n, mStreet); m.userData.own = true; pieces.push(m); } g.needsUpdate = true; undo.push(() => { for (let k = 0; k < was.length; k += 2) a[was[k] + 1] = was[k + 1]; g.needsUpdate = true; }); } }
       }); }
+    return pieces;
   }
   function stand(p) { const u = down.get(postId(p)); u?.forEach((f) => f()); down.delete(postId(p)); }
 
@@ -159,7 +172,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     while (queue.length && performance.now() - t0 < budget && (budget > 5 || sent < 1.2e6)) { const t = queue[0], s = t.dead ? null : t.gen.next(); if (!s || s.done) { t.gen = null; queue.shift(); } else sent += s.value || 0; }
     if (blockV !== version) { blockV = version; blocks = [...tiles.values()].flatMap((t) => (t.done ? t.trees : [])); }
     lampLight(x, z); const ex = camera ? camera.position.x : x, ez = camera ? camera.position.z : z; if (++beat % 6 === 0 || budget > 5) for (const t of tiles.values()) for (const c of t.cells) c.m.visible = (c.x - ex) ** 2 + (c.z - ez) ** 2 < c.far * c.far * eased;
-    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value); places.update(ex, ez);
+    trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value, (x, z) => down.size && down.has(postId({ x, z }))); places.update(ex, ez);
     ground.position.set(x, 0, z); bed.position.set(x, -0.04, z); sky.position.set(x, 0, z);
     uni.time.value = performance.now() / 1000;
     if (camera) camera.getWorldDirection(dirV); else dirV.set(0, 0, 0); dirV.y = 0; if (dirV.lengthSq() > 1e-4) dirV.normalize();
@@ -244,6 +257,11 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     for (let i = 0; i < n; i++) if (hitH[i] > top - 1.4) { const w = hitW[i] * Math.min(1, (hitH[i] - top + 1.4) / 0.5); a += w * hitH[i]; b += w; }
     return a / b;
   }
+  /** Height of the kerb under a wheel: 13 cm beside every proper street on the ground, open where another street joins. */
+  function kerbAt(x, z, y = 0) {
+    if (y > 1.6) return 0; let edge = 1e9, rank = 0; near(x, z, (r, d, h) => { const e = d - r[6] / 2; if (r[7] > 0 && h < 0.1 && (e < edge - 1e-6 || e < edge + 1e-6 && r[7] > rank)) { edge = e; rank = r[7]; } });
+    return rank < 2 ? 0 : 0.13 * Math.min(1, Math.max(0, (0.36 - Math.abs(edge - 0.13)) / 0.2));
+  }
   function roadAt(x, z, y = 0) { let b = null, s = 1e9; near(x, z, (r, d, h) => { const v = Math.max(0, d - r[6] / 2) - r[7] * 0.01 + Math.abs(h - y) * 0.5; if (r[7] > 0 && v < s) { s = v; b = { name: r[8] >= 0 ? meta.names[r[8]] : '', rank: r[7], width: r[6], dist: d }; } }); return b; }
   function nearestRoad(x, z, min = 2) {
     let b = null, s = 1e9;
@@ -268,13 +286,29 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     return hit;
   }
 
+  /** Does a straight way from a to b, [x, z] each, go through a wall of a building? */
+  function crosses(a, b, y = 0.9) {
+    if (y > 2.5 || y < -0.3) return false; const dx = b[0] - a[0], dz = b[1] - a[1]; let hit = false; if (Math.abs(dx) + Math.abs(dz) < 1e-6) return false;
+    for (const p of [a, b]) eachTile(p[0], p[1], (t) => { if (!hit) for (const e of t.walls.get(p[0], p[1])) { if (e[4] < y + 0.3 || (e[5] && e[5] > y + 1.5)) continue; const px = e[0] - a[0], pz = e[1] - a[1], ex = e[2] - e[0], ez = e[3] - e[1], k = dx * ez - dz * ex; if (Math.abs(k) < 1e-9) continue; const u = (px * ez - pz * ex) / k, v = (px * dz - pz * dx) / k; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) { hit = true; return; } } });
+    return hit;
+  }
+  /** Is a point inside a building? A ray that leaves one crosses its walls an odd number of times; a few open or missing walls do not matter. */
+  const RAYS = Array.from({ length: 8 }, (_, i) => [Math.cos(0.2137 + i * Math.PI / 4), Math.sin(0.2137 + i * Math.PI / 4)]);
+  function inside(x, z) {
+    let odd = 0; eachTile(x, z, (t) => { for (const e of t.walls.all()) { if (e[4] < 2 || e[5] > 1.5) continue; const ax = e[0] - x, az = e[1] - z, bx = e[2] - x, bz = e[3] - z;
+      for (let i = 0; i < 8; i++) { const [cx, cz] = RAYS[i], sa = cx * az - cz * ax, sb = cx * bz - cz * bx; if (sa > 0 === sb > 0) continue; const u = sa / (sa - sb); if ((ax + (bx - ax) * u) * cx + (az + (bz - az) * u) * cz > 0) odd ^= 1 << i; } } });
+    let n = 0; for (let i = 0; i < 8; i++) n += odd >> i & 1; return n >= 7;
+  }
+  /** The closest free place outside of a building, for somebody who is in one: [x, z] or null */
+  function wayOut(x, z) { for (let r = 0.75; r <= 60; r += 0.75) for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (!collide(X, Z, 0.35, 0.9) && !inside(X, Z)) return [X, Z]; } return null; }
+
   const get = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
   const ready = Promise.all([get('meta.json'), get('models.json').catch(() => []), Promise.all([look.ready, trees.ready]).catch((e) => console.warn('surface textures', e)), get('choyxona.json').catch(() => [])]).then(([m, md, , tc]) => { tea = tc; meta = m; TS = m.ts; models = md; have = new Set(m.tiles.map((t) => t.join('_'))); hire(); tvMesh = tower(...ll(69.28482, 41.34568)); return m; });
   setTime('day');
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, posts, fell, stand, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, kerbAt, posts, fell, stand, lights: null, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     get choyxona() { return tea; },

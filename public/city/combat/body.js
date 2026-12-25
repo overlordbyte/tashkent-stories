@@ -14,7 +14,7 @@ export function createBody(T, c) {
   const b = { weapon: null, type: null, aim: 0, aiming: false, target: V(0, 1.4, 10), ready: 0, guard: 0, guarding: false, pos: V(), quat: Q(), muzzleW: V(), recoil: 0, recoilV: 0, back: 0, backV: 0, twist: 0, reload: null, act: null, side: 'R', hot: 0, draw: 1, left: 1, shown: 0 };
   const HAND = { bat: 1, knife: 1, throw: 1 }; // not guns
   const lean = c.object.children[0], wq = Q(), iq = Q(), PM = Q();
-  const worldQuat = () => wq.copy(c.object.quaternion).multiply(lean.quaternion), toModel = (p) => { c.object.updateMatrix(); return p.clone().sub(c.object.position).applyQuaternion(iq.copy(worldQuat()).invert()); }, toWorld = (p) => p.clone().applyQuaternion(worldQuat()).add(c.object.position);
+  const worldQuat = () => wq.copy(c.object.quaternion).multiply(lean.quaternion), toModel = (p) => { c.object.updateMatrix(); return p.clone().sub(foot()).applyQuaternion(iq.copy(worldQuat()).invert()); }, toWorld = (p) => p.clone().applyQuaternion(worldQuat()).add(foot()), foot = () => lean.position.clone().applyQuaternion(c.object.quaternion).add(c.object.position); // the body may be a step beside the place of the person
   b.toWorld = toWorld; b.toModel = toModel;
   const turn = (bone, q) => rig.pose.n[I[bone]].premultiply(q);
   const spread = (list, ax, a) => list.forEach(([bone, k]) => turn(bone, rot(ax, a * k)));
@@ -30,9 +30,15 @@ export function createBody(T, c) {
   const hang = (pos, quat) => { const G = RIGHT[b.type], k = I.handR; quat.copy(rig.D[k]).multiply(PM.copy(G.q).invert()); pos.copy(rig.P[k]).sub(G.wrist.clone().applyQuaternion(quat)); };
   const lookRot = (d) => { const yaw = Math.atan2(d.x, d.z), pitch = Math.asin(clamp(d.y, -1, 1)); return eul(-pitch, yaw, 0); };
 
+  // arms have weight: their movement builds up and dies down instead of starting at full speed
+  const pace = { aim: 0, guard: 0, wind: 0 }; b.wind ??= 0; function follow(n, to, w, dt) { const x = b[n] - to, j = pace[n] + x * w, e = Math.exp(-w * dt); b[n] = to + (x + j * dt) * e; pace[n] = (pace[n] - j * w * dt) * e; }
+  // when the sight slips from something far to something close, or flies round, the arms swing over to it instead of jumping
+  const sight = { at: V(), was: null, raw: V(), near: 0, off: V(), v: V() }; function look(dt) {
+    const from = c.position.clone(); from.y += 1.45; const n = b.target.clone().sub(from), d = Math.max(0.3, n.length()); n.divideScalar(d); if (sight.was && (Math.abs(1 / d - sight.near) > 0.03 || sight.raw.distanceTo(n) > 0.15)) sight.off.copy(sight.was).sub(n); sight.near = 1 / d; sight.raw.copy(n);
+    const e = Math.exp(-20 * dt), j = sight.v.addScaledVector(sight.off, 20).clone(); sight.off.addScaledVector(j, dt).multiplyScalar(e); sight.v.copy(j).multiplyScalar(e).addScaledVector(sight.off, -20); sight.was = (sight.was || V()).copy(n).add(sight.off).normalize(); return sight.at.copy(from).addScaledVector(sight.was, d); }
   function layer(dt) {
-    const dir = toModel(b.target).sub(rig.P[I.neck]), seat = c.mode === 'ride', on = (c.mode === 'move' || seat) && c.alive, firearm = !!b.type && !HAND[b.type], k = (v, r) => Math.min(1, dt * r); dir.normalize();
-    b.hot = Math.max(0, b.hot - dt); b.aim += ((on && firearm && (b.aiming || b.hot > 0) ? 1 : 0) - b.aim) * k(0, b.aiming ? 13 : 7); b.guard += ((on && b.guarding && !firearm ? 1 : 0) - b.guard) * k(0, 9); b.draw = Math.min(1, b.draw + dt * 3.2);
+    const mark = look(dt), dir = toModel(mark).sub(rig.P[I.neck]), seat = c.mode === 'ride', on = (c.mode === 'move' || seat) && c.alive, firearm = !!b.type && !HAND[b.type], k = (v, r) => Math.min(1, dt * r); dir.normalize();
+    b.hot = Math.max(0, b.hot - dt); follow('aim', on && firearm && (b.aiming || b.hot > 0) ? 1 : 0, b.aiming ? 19 : 11, dt); follow('guard', on && b.guarding && !firearm ? 1 : 0, 16, dt); b.draw = Math.min(1, b.draw + dt * 3.2);
     b.backV += (-b.back * 420 - b.backV * 30) * dt; b.back += b.backV * dt; b.recoilV += (-b.recoil * 260 - b.recoilV * 24) * dt; b.recoil += b.recoilV * dt;
     if (b.act && (b.act.t += dt) > b.act.len) b.act = null; if (b.reload && (b.reload.t += dt) > b.reload.len) b.reload = null;
     const A = b.aim < 0.002 ? 0 : b.aim, long = b.type === 'rifle' || b.type === 'shotgun', carry = long ? 1 : 0;
@@ -43,12 +49,12 @@ export function createBody(T, c) {
         // carried: a pistol hangs from the hand, a long gun rests across the chest
         const cp = V(), cq = Q(); if (carry) { const run = ss(2.4, 5, c.speed); cq.copy(chest).multiply(eul(0.62 - run * 0.95, 0.95, -0.25)); cp.copy(V(-0.13, -0.27 + run * 0.03, 0.2).applyQuaternion(chest)).add(P[I.neck]).add(V(0, 0, 0)); } else { if (b.reload) { cq.copy(chest).multiply(eul(-0.35, 0.35, 0.35)); cp.copy(V(-0.07, -0.2, 0.33).applyQuaternion(chest)).add(P[I.neck]); } else hang(cp, cq); }
         const d2 = V(), eye = P[I.head].clone().add(V(0, 0.1, 0.06).applyQuaternion(D[I.head])), ap = long ? P[I.upperArmR].clone().add(V(0.035, 0.0, 0).applyQuaternion(chest)).addScaledVector(dir, 0.345) : eye.clone().addScaledVector(dir, 0.47).add(V(0, -0.095, 0)).add(V(-0.02, 0, 0).applyQuaternion(chest)); if (long) ap.y += 0.012; if (seat) ap.add(V(clamp(dir.x * 1.4, -1, 1) * 0.16, 0.05, 0)); // out of the window
-        d2.copy(toModel(b.target)).sub(ap).normalize(); const aq = lookRot(d2); aq.multiply(eul(br - b.recoil, br * 1.3 + b.twist * b.recoil, 0)); ap.addScaledVector(dir, -b.back); ap.y += br * 0.6 + b.recoil * (long ? 0.02 : 0.09);
+        d2.copy(toModel(mark)).sub(ap).normalize(); const aq = lookRot(d2); aq.multiply(eul(br - b.recoil, br * 1.3 + b.twist * b.recoil, 0)); ap.addScaledVector(dir, -b.back); ap.y += br * 0.6 + b.recoil * (long ? 0.02 : 0.09);
         const w = Math.max(A, 0), r = b.reload, ru = r ? r.t / r.len : 0, tilt = r ? ss(0, 0.12, ru) * (1 - ss(0.86, 1, ru)) : 0;
         if (tilt) { aq.multiply(eul(-0.28 * tilt, 0.15 * tilt, 0.42 * tilt)); ap.add(V(0.03, -0.1, -0.09).applyQuaternion(chest).multiplyScalar(tilt)); }
         b.pos.copy(cp).lerp(ap, w); b.quat.copy(cq).slerp(aq, w);
         const hold = Math.max(w, carry, tilt); b.shown += (hold - b.shown) * 1; if (b.draw < 1) b.pos.lerp(P[I.hips].clone().add(V(-0.2, 0.05, -0.02)), (1 - ss(0, 1, b.draw)) * 0.7);
-        place('R', G, b.pos, b.quat, hold, V(-0.55, -0.8, -0.25).applyQuaternion(chest)); fingers('R', 1, 0.6 + (b.back > 0.004 ? 0.6 : 0)); rig.fk(); if (hold < 1) { const wr = G.wrist.clone(); b.quat.copy(rig.D[I.handR]).multiply(PM.copy(G.q).invert()); b.pos.copy(rig.P[I.handR]).sub(wr.applyQuaternion(b.quat)); }
+        place('R', G, b.pos, b.quat, hold * (2 - hold), V(-0.55, -0.8, -0.25).applyQuaternion(chest)); fingers('R', 1, 0.6 + (b.back > 0.004 ? 0.6 : 0)); rig.fk(); if (hold < 1) { const wr = G.wrist.clone(); b.quat.copy(rig.D[I.handR]).multiply(PM.copy(G.q).invert()); b.pos.copy(rig.P[I.handR]).sub(wr.applyQuaternion(b.quat)); }
         // supporting hand; while reloading it fetches the magazine from the belt
         const L = LEFT[b.type](), sup = (b.weapon.support || V()).clone(), slide = b.pumpT > 0 ? Math.sin(Math.PI * clamp(1 - b.pumpT / 0.42)) : 0; if (b.weapon.nodes?.pump) sup.z -= slide * 0.095; b.pumpT = Math.max(0, (b.pumpT || 0) - dt);
         parts(dt, slide, r ? ru : -1);
@@ -101,7 +107,7 @@ export function createBody(T, c) {
     spread(SPINE, Y, (-0.22 - (load - go) * 0.3 * (1 - home) + S * (slash ? 0.85 : 0.6)) * g); spread(SPINE, X, (0.16 + S * 0.16) * g); turn('neck', rot(Y, (0.16 - S * 0.35) * g)); rig.pose.hips.z += S * 0.1 * g; rig.pose.hips.y -= (0.04 + S * 0.03) * g; const FL = rig.P[I.footL].clone(), FR = rig.P[I.footR].clone(); rig.fk(); for (const [s, F] of [['L', FL], ['R', FR]]) rig.reach(I['thigh' + s], I['calf' + s], I['foot' + s], F, V(0, 0, 1), g); rig.fk();
     const ready = [eul(-0.3, 0.3, 0.2), V(-0.17, -0.3, 0.3)], K = slash ? [ready, [eul(-0.1, -0.7, 0.9), V(-0.34, -0.08, 0.2)], [eul(0.05, 0.9, 1.3), V(0.08, -0.13, 0.48)], ready] : [ready, [eul(0.1, 0.1, 0), V(-0.24, -0.26, 0.08)], [eul(0.02, 0.02, 0), V(-0.05, -0.1, 0.52)], ready]; if (g < 0.01) { hang(b.pos, b.quat); fingers('R', 1, 0, 1.1); return rig.fk(); } oneHand(K, home > 0 ? 2 + home * 0.999 : load + go * 0.999, g, V(-0.7, -0.7, -0.2), 1.1); guardArm(g * (1 - S * 0.5)); }
   // a grenade: the arm goes back while aiming, over the shoulder, and through
-  function lob(dt) { const a = b.act, u = a ? a.t / a.len : 0, hit = a ? a.at / a.len : 0.4; b.wind = (b.wind || 0) + ((b.aiming && !a && b.weapon.object.visible ? 1 : 0) - (b.wind || 0)) * Math.min(1, dt * 9); const back = a ? Math.max(b.wind, ss(0, hit * 0.62, u)) : b.wind, go = a ? ss(hit * 0.62, hit + 0.16, u) : 0, home = a ? ss(0.66, 1, u) : 0, g = a ? 1 - home : back, dirY = clamp(Math.atan2(toModel(b.target).x, toModel(b.target).z), -1, 1); if (a) b.wind = 0;
+  function lob(dt) { const a = b.act, u = a ? a.t / a.len : 0, hit = a ? a.at / a.len : 0.4; follow('wind', b.aiming && !a && b.weapon.object.visible ? 1 : 0, 16, dt); const back = a ? Math.max(b.wind, ss(0, hit * 0.62, u)) : b.wind, go = a ? ss(hit * 0.62, hit + 0.16, u) : 0, home = a ? ss(0.66, 1, u) : 0, g = a ? 1 - home : back, dirY = clamp(Math.atan2(toModel(b.target).x, toModel(b.target).z), -1, 1); if (a) b.wind = 0;
     if (g < 0.01) { hang(b.pos, b.quat); fingers('R', 1, 0, 0.72); return rig.fk(); }
     spread(SPINE, Y, (dirY - back * 0.55 * (1 - go) + go * 0.45) * g); spread(SPINE, X, (-0.12 * back * (1 - go) + 0.28 * go) * g); turn('neck', rot(Y, (back * 0.4 * (1 - go) - go * 0.3) * g)); rig.fk(); oneHand([[eul(-0.6, 0, 0), V(-0.2, -0.3, 0.2)], [eul(-1.1, -0.2, 0.2), V(-0.3, 0.13, -0.16)], [eul(-0.2, 0, 0), V(-0.15, 0.2, 0.4)], [eul(0.9, 0.3, 0), V(0.04, -0.32, 0.38)]], back * (1 - ss(0, 0.02, go)) + (go > 0 ? 1 * ss(0, 0.02, go) + go * 1.999 : 0), g, V(-0.8, -0.3, -0.4), 0.72); guardArm(g * back * (1 - go) * 0.8); }
   // two hands on the bat: over the shoulder, across, and round behind the other side
@@ -115,7 +121,7 @@ export function createBody(T, c) {
   }
   function show() { const o = b.weapon?.object; if (!o) return; if (o.parent !== lean) lean.add(o); o.position.copy(b.pos); o.quaternion.copy(b.quat); }
   // after the character has stepped: when falling, climbing or dead the layer does not run, the weapon just stays in the hand
-  b.after = () => { const o = b.weapon?.object; if (!o) return; o.visible = !b.thrown && (!c.car || c.mode === 'toCar' || (c.mode === 'ride' && b.aim > 0.03)); if (c.mode === 'ride' && b.type) { layer(b.dt || 1 / 60); rig.apply(); return; } if (c.mode !== 'move') { b.aim = b.guard = 0; b.act = b.reload = null; hang(b.pos, b.quat); show(); } };
+  b.after = () => { const o = b.weapon?.object; if (!o) return; o.visible = !b.thrown && (!c.car || c.mode === 'toCar' || (c.mode === 'ride' && b.aim > 0.03)); if (c.mode === 'ride' && b.type) { layer(b.dt || 1 / 60); rig.apply(); return; } if (c.mode !== 'move') { b.aim = b.guard = pace.aim = pace.guard = 0; b.act = b.reload = null; hang(b.pos, b.quat); show(); } };
   b.hold = (weapon, type, swap = false) => { if (swap) { b.weapon?.object.removeFromParent(); b.weapon = weapon; weapon.object.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return; } b.weapon?.object.removeFromParent(); b.weapon = weapon; b.type = weapon ? type : null; b.thrown = false; b.draw = 0; b.reload = b.act = null; b.pumpT = 0; if (weapon) weapon.object.traverse((o) => { if (o.isMesh) o.castShadow = true; }); };
   b.kick = (strength, pump) => { b.backV += 0.55 * strength + 0.25; b.recoilV += 1.5 * strength; b.twist = Math.random() * 0.8 - 0.4; b.hot = 1.1; b.slideT = 0.1; if (b.weapon) { b.weapon.turn = (b.weapon.turn || 0) + 1; if (b.weapon.cycle) setTimeout(() => { b.cycleT = 0.72; }, 260); } if (pump) setTimeout(() => { b.pumpT = 0.42; }, 190); };
   b.strike = (side, len, at, point = null) => { b.act = { t: 0, len, at, side, point }; };

@@ -12,6 +12,7 @@ export function createPlanting(THREE) {
   ];
   const kind = (s) => { const f = ((s * 7919) % 97) / 97; return f < 0.34 ? 0 : f < 0.76 ? 1 : f < 0.9 ? 2 : 3; };
   const place = (x, z, s) => { const f = ((s * 104729) % 89) / 89, k = 0.72 + f * 0.55; return M.compose(T.set(x, 0, z), Q.setFromAxisAngle(UP, s * 1.7), Sc.set(k, k * (0.92 + ((s * 31) % 17) / 100), k)); };
+  const thick = (s) => SHAPE[kind(s)].trunk * 1.15 * (0.72 + ((s * 104729) % 89) / 89 * 0.55); // radius of the trunk where a car meets it
   const tint = (s) => { const a = ((s * 613) % 101) / 101, b = ((s * 389) % 83) / 83; return C.setRGB(0.84 + a * 0.24, 0.9 + b * 0.14, 0.8 + a * 0.16); };
   // far trees of one block; pts: [x, z, seed]
   function block(pts) {
@@ -19,7 +20,7 @@ export function createPlanting(THREE) {
     pts.forEach((p, i) => { const k = (kd[i] = kind(p[2])), s = SHAPE[k], w = s.r * 1.45; place(...p).multiply(grow.makeScale(w, s.h * 1.08, w)).toArray(matrix, i * 16); tint(p[2]).toArray(color, i * 3); if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; });
     return { matrix, color, kd, ball: [(x0 + x1) / 2, 9, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 18] };
   }
-  return { SHAPE, kind, place, tint, block };
+  return { SHAPE, kind, place, tint, thick, block };
 }
 
 export function createTrees({ THREE, q, look, uni, renderer, base }) {
@@ -98,9 +99,12 @@ export function createTrees({ THREE, q, look, uni, renderer, base }) {
   // ---------- which tree stands where
   const group = new THREE.Group(), cap = [900, 5200], C = new THREE.Color();
   const sets = [0, 1].map((lod) => KINDS.map((_, k) => { const m = new THREE.InstancedMesh(model(k, lod), near, cap[lod] >> (k > 1 ? 1 : 0)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, C.set('#fff')); m.count = 0; m.frustumCulled = false; m.castShadow = q.shadow > 0; m.receiveShadow = q.post > 0; m.renderOrder = -2 + lod; group.add(m); return m; }));
-  let lx = 1e9, lz = 1e9, dx0 = 0, dz0 = 0, ver = -1;
+  let lx = 1e9, lz = 1e9, dx0 = 0, dz0 = 0, ver = -1; const gone = new Set(), key = (x, z) => Math.round(x * 10) + ',' + Math.round(z * 10);
   return {
     group, ready,
+    /** takes the tree at X, Z away and returns it as a mesh of its own around its foot; back() lets it stand again */
+    fell(X, Z, seed) { gone.add(key(X, Z)); ver = -1; const k = kind(seed), m = new THREE.InstancedMesh(sets[0][k].geometry, near, 1); m.setMatrixAt(0, place(0, 0, seed)); m.setColorAt(0, tint(seed)); m.receiveShadow = q.post > 0; return m; },
+    back(X, Z) { gone.delete(key(X, Z)); ver = -1; },
     // far trees of one block, made by createPlanting().block(), as children of the tile
     block({ matrix, color, kd, ball }, parent) {
       if (!farGeo) return; const g = farGeo.clone(), m = new THREE.InstancedMesh(g, farMat, 0); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 1)); m.count = kd.length; m.instanceMatrix = new THREE.InstancedBufferAttribute(matrix, 16); m.instanceColor = new THREE.InstancedBufferAttribute(color, 3); m.userData.own = true;
@@ -111,7 +115,7 @@ export function createTrees({ THREE, q, look, uni, renderer, base }) {
     update(x, z, blocks, version, force, camera) {
       let fx = 0, fz = 0, wide = -2; if (camera) { const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); if (l > 0.5) { fx = -e[8] / l; fz = -e[10] / l; wide = Math.cos(Math.min(3, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + 0.42)); } }
       if (!force && version === ver && (x - lx) ** 2 + (z - lz) ** 2 < 100 && (fx === 0 && fz === 0 || fx * dx0 + fz * dz0 > 0.978)) return; lx = x; lz = z; dx0 = fx; dz0 = fz; ver = version; eyeR.value.set(x, 0, z, q.mid); const n = [[0, 0, 0, 0], [0, 0, 0, 0]], a = q.near * q.near, b = q.mid * q.mid, seen = [];
-      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (let e = 0; e < o.pts.length; e += 3) { const seed = o.pts[e + 2], X = o.pts[e] + o.X, Z = o.pts[e + 1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b || d > 2500 && (X - x) * fx + (Z - z) * fz < wide * Math.sqrt(d)) continue; seen.push([d, X, Z, seed]); } }
+      for (const o of blocks) { if (Math.hypot(o.x - x, o.z - z) > q.mid + o.r) continue; for (let e = 0; e < o.pts.length; e += 3) { const seed = o.pts[e + 2], X = o.pts[e] + o.X, Z = o.pts[e + 1] + o.Z, d = (X - x) ** 2 + (Z - z) ** 2; if (d >= b || d > 2500 && (X - x) * fx + (Z - z) * fz < wide * Math.sqrt(d) || gone.size && gone.has(key(X, Z))) continue; seen.push([d, X, Z, seed]); } }
       seen.sort((p, o) => p[0] - o[0]); // nearest first: what they hide need not be painted
       for (const [d, X, Z, seed] of seen) { const lod = d < a ? 0 : 1, k = kind(seed), m = sets[lod][k], i = n[lod][k]; if (i >= m.instanceMatrix.count) continue; place(X, Z, seed).toArray(m.instanceMatrix.array, i * 16); tint(seed).toArray(m.instanceColor.array, i * 3); n[lod][k]++; }
       sets.forEach((l, i) => l.forEach((m, k) => { m.count = n[i][k]; m.visible = m.count > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, m.count * 3); m.instanceColor.needsUpdate = true; }));

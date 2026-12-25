@@ -11,6 +11,7 @@ export function createNetwork({ base, now }) {
   let index = null, SIZE = 6000, version = 0;
   const get = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
   const ready = get('nav/index.json').then((m) => { index = new Set(m.blocks); SIZE = m.size; });
+  let zebras = []; get('nav/zebra.json').then((z) => { zebras = z; version++; }).catch(() => {}); // crossings beside lights (tools/build-zebra.py)
 
   function add(key, d) {
     const [i, j] = key.split('_').map(Number), X = i * SIZE, Z = j * SIZE, list = [];
@@ -77,12 +78,14 @@ export function createNetwork({ base, now }) {
   }
 
   // ---------- lights
-  function phase(c, g) { // 'g', 'y' or 'r', and seconds until it changes
-    const [a, b] = c.g, T = a + b + 2 * (YELLOW + CLEAR); let t = (now() + c.shift) % T; if (g === 1) t = (t - a - YELLOW - CLEAR + T) % T; const G = c.g[g]; return t < G ? 'g' : t < G + YELLOW ? 'y' : 'r';
+  function turnOf(c, g) { // where the light is in its round: seconds since its green began, and how long the round takes
+    const [a, b] = c.g, T = a + b + 2 * (YELLOW + CLEAR); let t = (now() + c.shift) % T; if (g === 1) t = (t - a - YELLOW - CLEAR + T) % T; return [t, T, c.g[g]];
   }
+  const phase = (c, g) => { const [t, , G] = turnOf(c, g); return t < G ? 'g' : t < G + YELLOW ? 'y' : 'r'; }; // 'g', 'y' or 'r'
+  const left = (c, g) => { const [t, T, G] = turnOf(c, g); return (t < G ? G : t < G + YELLOW ? G + YELLOW : T) - t; }; // seconds until it changes
   return {
-    ready, update, parking, EDGE, lane, laneCount, laneOffset, span, turn, options, phase, edges, dirAt,
-    get version() { return version; }, lights,
+    ready, update, parking, EDGE, lane, laneCount, laneOffset, span, turn, options, phase, left, now, edges, dirAt,
+    get version() { return version; }, get zebras() { return zebras; }, lights,
     ways: (n) => new Set((out.get(n) || []).map((o) => o[0])).size,
     // roads whose box touches a square around a point
     around(x, z, r) { const o = []; for (const e of edges.values()) if (e.box[0] < x + r && e.box[2] > x - r && e.box[1] < z + r && e.box[3] > z - r) o.push(e); return o; },
