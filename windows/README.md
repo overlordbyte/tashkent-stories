@@ -239,3 +239,11 @@ Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki 
 ## Choyxona (`people/table.rs`, `Floor` shared/src/city.rs da)
 
 - Soʻri polining balandligi 0,45 m, joylar `public/city/choyxona.json` dan. Halok boʻlgan oʻyinchi eng yaqin choyxonada `Mode::Table` holatida uygʻonadi. Sinash: `--walk 1:die`.
+
+## Hovli oʻyinlari: penalti va basketbol (`balls/`)
+
+- **Penalti**: uchta darvoza, besh zarba. Sichqoncha yoki strelkalar nishonni suradi, bosib turilsa kuch yigʻiladi, chiziqning qizil joyida toʻp darvoza ustidan oʻtadi. Darvozabon uchishidan oldin oʻsha yonga ogʻadi, har yutuqdan keyin tezroq va aniqroq boʻladi. **Basketbol**: uchta halqa, bir daqiqa, 1/2/3 joydan otiladi (1, 2, 3 ochko), ketma-ket uchinchi aniq otishdan boshlab ikki baravar.
+- Kirish bepul yoki 5 000 / 10 000 soʻm garov, yutsa ikki baravar qaytadi, bir oʻyin kunida koʻpi bilan 50 000 soʻm tikiladi. Oʻyindan chiqib ketilsa garov qaytmaydi. Missiya, ish, poyga va qidiruv paytida yopiq.
+- Sonlar va fizika `rules.rs` da, joylar `spots.rs` da. Ikkalasi saytdagi `public/city/balls/rules.js` va `spots.js` bilan bir xil boʻlishi shart: `cargo test balls` va `node scripts/balls.test.mjs` bir xil oltin sonlarni tekshiradi. Yangi joy: `cargo test -p toshkent balls::spots::tests::find -- --ignored --nocapture`.
+- Tana harakati `poses.rs` da (tepish, otish, darvozabon), `Body.play` orqali yurish ustiga qoʻshiladi. Tarmoqqa hech narsa yuborilmaydi: boshqalar toʻpni ham, tepishni ham koʻrmaydi. Natijalar `missiyalar.json` ichida `balls`.
+- Sinash: `--balls penalty,2,win,5000` oʻzi oʻynaydi. Birinchi soʻz `penalty` yoki `hoop`, soʻng joy (1–3), qanday (`card`, `play`, `win`, `lose`), garov, `again` (yana bir marta), `armed` (qoʻlida qurol bilan), oʻrtada uzish (`leave`, `walk`, `police`, `fall`, `die`). Faqat `--balls penalty,2` boʻlsa halqa yonida turadi.
