@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn trees_of_the_city_stop_cars() {
-        let t = |kind, k: f32| tree(&Tree { at: [1.0, 2.0], turn: 0.0, scale: Vec3::splat(k), kind, tint: 0 }, Vec3::new(10.0, 0.0, 0.0));
+        let t = |kind, k: f32| tree(&Tree { size: [0.4, 6.0], at: [1.0, 2.0], turn: 0.0, scale: Vec3::splat(k), kind, tint: 0 }, Vec3::new(10.0, 0.0, 0.0));
         assert_eq!((t(0, 0.72).kind, t(0, 1.2).kind), (0, 0), "a big plane tree is fixed");
         assert_eq!(t(3, 0.8).kind, 1);
         assert!(t(3, 0.8).cost() > 100_000.0 && t(3, 0.8).x == 11.0);
