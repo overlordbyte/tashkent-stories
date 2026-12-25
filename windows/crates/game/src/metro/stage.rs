@@ -482,9 +482,8 @@ fn light(mut commands: Commands, here: Res<Here>, day: Res<crate::day::Day>, sky
     *sun_at = Transform::default().looking_to(if deep { -Vec3::new(38.0, 120.0, 26.0).normalize() } else { -day.light.dir }, Vec3::Y);
     let day = look::fog(quality.0.values().view, &day.light);
     *fog = if k > 0.0 {
-        let FogFalloff::Linear { start, end } = day.falloff else { return };
         let c = day.color.to_linear() * (1.0 - k) + Color::srgb_u8(0x0d, 0x0e, 0x10).to_linear() * k;
-        DistanceFog { color: c.with_alpha(1.0).into(), falloff: FogFalloff::Linear { start: start + (60.0 - start) * k, end: end + (420.0 - end) * k }, ..day }
+        DistanceFog { color: c.with_alpha(1.0).into(), falloff: look::haze(quality.0.values().view * (1.0 - k) + 420.0 * k), ..day }
     } else { day };
 }
 

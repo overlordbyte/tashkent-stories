@@ -39,15 +39,17 @@ pub struct Values {
     pub shadow_map: usize,
     pub cascades: usize,
     pub shadow: f32,
+    /// The sharpest of the shadow maps reaches this far
+    pub near: f32,
     /// Relief of walls, relief of the ground, rooms behind windows: up to how many metres
     pub relief: [f32; 3],
 }
 
 static VALUES: [Values; 4] = [
-    Values { view: 1000.0, trees: 90.0, dress: 80.0, grass: 0.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 1, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
-    Values { view: 1500.0, trees: 170.0, dress: 130.0, grass: 28.0, fine: 0.7, facade: 1024, shadow_map: 2048, cascades: 2, shadow: 130.0, relief: [130.0, 60.0, 90.0] },
-    Values { view: 2200.0, trees: 260.0, dress: 190.0, grass: 45.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
-    Values { view: 3200.0, trees: 400.0, dress: 260.0, grass: 60.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
+    Values { view: 1000.0, trees: 90.0, dress: 80.0, grass: 0.0, fine: 0.45, facade: 512, shadow_map: 1024, cascades: 2, near: 16.0, shadow: 60.0, relief: [1.0, 1.0, 0.0] },
+    Values { view: 1500.0, trees: 170.0, dress: 130.0, grass: 28.0, fine: 0.7, facade: 1024, shadow_map: 2048, cascades: 3, near: 14.0, shadow: 120.0, relief: [130.0, 60.0, 90.0] },
+    Values { view: 2200.0, trees: 260.0, dress: 190.0, grass: 45.0, fine: 1.0, facade: 1024, shadow_map: 2048, cascades: 3, near: 18.0, shadow: 200.0, relief: [180.0, 90.0, 140.0] },
+    Values { view: 3200.0, trees: 400.0, dress: 260.0, grass: 60.0, fine: 1.6, facade: 1024, shadow_map: 4096, cascades: 3, near: 24.0, shadow: 280.0, relief: [260.0, 140.0, 220.0] },
 ];
 
 // ---------- light. What it is at each hour stands in day.rs
@@ -59,10 +61,13 @@ pub const EXPOSURE: f32 = 0.8 / 0.6;
 /// `by`: 1 in clear daylight, 2 at night
 pub fn exposure(by: f32) -> bevy::camera::Exposure { bevy::camera::Exposure { ev100: -(EXPOSURE * by * 1.2).log2() } }
 
+/// Air thickens slowly with the distance, sooner in the rain, and hides the end of the drawn city. The metro mixes it with its own
 pub fn fog(view: f32, l: &Light) -> DistanceFog {
     let c = l.low * EXPOSURE * l.exp * l.bright;
-    DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: FogFalloff::Linear { start: view * (0.3 - l.rain * 0.2), end: view * (0.99 - l.rain * 0.28) }, ..default() }
+    DistanceFog { color: LinearRgba::rgb(c.x, c.y, c.z).into(), falloff: haze(view * (1.0 - l.rain * 0.4)), ..default() }
 }
+/// 1.75: at the end of the view 5 % of a house is left, at a third of it 71 %
+pub fn haze(view: f32) -> FogFalloff { FogFalloff::ExponentialSquared { density: 1.75 / (view * 0.99) } }
 
 /// The sky without its sharp parts, for the light it throws on everything
 pub fn sky(v: Vec3, l: &Light) -> Vec3 {
@@ -80,14 +85,47 @@ pub fn sky(v: Vec3, l: &Light) -> Vec3 {
 
 /// The surrounding of a room underground
 pub fn cube_light(images: &mut Assets<Image>, sky: &dyn Fn(Vec3) -> Vec3, intensity: f32) -> EnvironmentMapLight { lit(images, light_of(64, 64, sky), intensity) }
-fn sky_light(images: &mut Assets<Image>, l: &Light) -> EnvironmentMapLight { lit(images, light_of(64, 64, &|v| sky(v, l)), l.env) }
+fn sky_light(images: &mut Assets<Image>, l: &Light) -> EnvironmentMapLight { lit(images, sky_pair(l), l.env) }
+
+/// What paint and glass show: the sky, a street of houses with trees before them, and asphalt. As bright as `sky` on the whole
+fn mirror(v: Vec3, l: &Light) -> Vec3 {
+    let hash = |i: f32| ((i * 127.1).sin() * 43758.547).rem_euclid(1.0);
+    let (sun, low, grey) = (l.sun, l.low, |c: Vec3, k: f32| Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))).lerp(c, k));
+    let (turn, rise) = (v.z.atan2(v.x) / std::f32::consts::TAU + 0.5, v.y);
+    let lit = |n: Vec3| sun * (n.dot(l.dir).max(0.0) / std::f32::consts::PI) + low * 0.45;
+    if rise < 0.0 { return Vec3::new(0.115, 0.11, 0.105) * lit(Vec3::Y) * (0.8 + 0.2 * (-rise * 6.0).min(1.0)); }
+    let block = (turn * 26.0).floor();
+    let roof = 0.10 + 0.17 * hash(block) * if hash(block + 40.0) > 0.25 { 1.0 } else { 0.0 };
+    let t = turn * 58.0;
+    let round = 1.0 - ((t.fract() - 0.5) * 2.0).powi(2);
+    let crown = (0.06 + 0.13 * hash(t.floor() + 7.0)) * round.max(0.0).sqrt();
+    if rise < crown && rise > 0.025 { return Vec3::new(0.05, 0.075, 0.022) * lit(Vec3::new(-v.x, 1.0, -v.z).normalize()) * (0.5 + rise / crown); }
+    if rise < roof {
+        let wall = Vec3::new(0.42, 0.37, 0.3) * (0.65 + 0.5 * hash(block + 11.0));
+        let window = (turn * 416.0).fract() > 0.45 && (rise * 42.0).fract() > 0.45;
+        let home = Vec3::new(1.0, 0.72, 0.42) * if window && hash((turn * 416.0).floor() + (rise * 42.0).floor() * 13.0) > 0.6 { 0.5 * l.night } else { 0.0 }; // somebody is in
+        return wall * lit(Vec3::new(-v.x, 0.0, -v.z).normalize_or_zero()) * if window { 0.35 } else { 1.0 } + home;
+    }
+    let m = v.dot(l.dir).max(0.0);
+    let c = low.lerp(l.top, 1.0 - (-rise * 4.2).exp());
+    let c = c.lerp(low * 1.12, (-rise * 16.0).exp() * 0.6) + sun * (m.powi(6) * 0.035 + m.powi(60) * 0.09);
+    grey(c.lerp(low * 0.6 + sun * 0.18, (rise * 5.0).min(1.0) * 0.32), 0.6)
+}
+/// The soft light of the sky and what is mirrored, for the material of every surface
+pub fn sky_pair(l: &Light) -> [Image; 2] {
+    let mean = |f: &dyn Fn(Vec3) -> Vec3| (0..4096).map(|i| { let (y, a) = (1.0 - (i as f32 + 0.5) / 2048.0, i as f32 * 2.399_963); let r = (1.0 - y * y).sqrt(); f(Vec3::new(r * a.cos(), y, r * a.sin())).dot(Vec3::new(0.2126, 0.7152, 0.0722)) }).sum::<f32>();
+    let even = mean(&|v| sky(v, l)) / mean(&|v| mirror(v, l)).max(1e-4);
+    light_from(128, 48, &|v| sky(v, l), &|v| mirror(v, l) * even)
+}
 pub fn lit(images: &mut Assets<Image>, [soft, sharp]: [Image; 2], intensity: f32) -> EnvironmentMapLight {
     EnvironmentMapLight { diffuse_map: images.add(soft), specular_map: images.add(sharp), intensity, rotation: Quat::IDENTITY, affects_lightmapped_mesh_diffuse: true }
 }
 
 /// Blurred pictures of a surrounding for every roughness, worked out once instead of every picture on the graphics card
 /// `size`: side of the sharpest one; `rays`: more of them where small lamps are bright
-pub fn light_of(size: u32, rays: usize, sky: &dyn Fn(Vec3) -> Vec3) -> [Image; 2] {
+pub fn light_of(size: u32, rays: usize, sky: &dyn Fn(Vec3) -> Vec3) -> [Image; 2] { light_from(size, rays, sky, sky) }
+/// What smooth things show may differ from the light that rough ones get
+fn light_from(size: u32, rays: usize, sky: &dyn Fn(Vec3) -> Vec3, clear: &dyn Fn(Vec3) -> Vec3) -> [Image; 2] {
     use std::f32::consts::{PI, TAU};
     let cube = |size: u32, mips: u32, f: &dyn Fn(Vec3, u32) -> Vec3| {
         let mut data = Vec::new();
@@ -114,15 +152,16 @@ pub fn light_of(size: u32, rays: usize, sky: &dyn Fn(Vec3) -> Vec3) -> [Image; 2
     let diffuse = cube(8, 1, &|n, _| (0..512).map(|i| { let (u, t) = spiral(i, 512); sky(around(n, (1.0 - u).sqrt(), t % TAU)) }).sum::<Vec3>() / 512.0);
     let mips = size.ilog2() + 1;
     let specular = cube(size, mips, &|n, mip| {
-        if mip == 0 { return sky(n); }
-        let rough = (mip as f32 / (mips - 1) as f32).powi(2);
+        if mip == 0 { return clear(n); }
+        let part = mip as f32 / (mips - 1) as f32;
+        let (rough, dull) = (part.powi(2), { let k = ((part - 0.35) / 0.35).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) });
         let (mut sum, mut all) = (Vec3::ZERO, 0.0);
         for i in 0..rays {
             let (u, t) = spiral(i, rays);
             let h = around(n, ((1.0 - u) / (1.0 + (rough * rough - 1.0) * u)).sqrt(), t % (2.0 * PI));
             let l = 2.0 * n.dot(h) * h - n;
             let w = n.dot(l);
-            if w > 0.0 { sum += sky(l) * w; all += w; }
+            if w > 0.0 { sum += (if dull < 1.0 { clear(l) * (1.0 - dull) } else { Vec3::ZERO } + if dull > 0.0 { sky(l) * dull } else { Vec3::ZERO }) * w; all += w; }
         }
         sum / all.max(1e-6)
     });
@@ -167,9 +206,14 @@ impl From<&CityExt> for Kind { fn from(m: &CityExt) -> Kind { m.kind } }
 
 impl MaterialExtension for CityExt {
     fn fragment_shader() -> ShaderRef { "embedded://toshkent/city.wesl".into() }
+    fn prepass_fragment_shader() -> ShaderRef { "embedded://toshkent/city.wesl".into() }
     fn specialize(_: &MaterialExtensionPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         let name = match key.bind_group_data { Kind::Walls => "WALLS", Kind::Ground => "GROUND", Kind::Bare => "BARE", Kind::Leaf => "LEAF" };
         if let Some(f) = &mut d.fragment { f.shader_defs.push(name.into()); }
+        // the depth pass has cut the leaves out already: only what is seen gets coloured, and nothing has to be thrown away here
+        let has = |s: &'static str| d.vertex.shader_defs.contains(&s.into());
+        let after = has("DEPTH_PREPASS") && !has("PREPASS_PIPELINE");
+        if after && key.bind_group_data == Kind::Leaf && let Some(z) = &mut d.depth_stencil { (z.depth_compare, z.depth_write_enabled) = (Some(CompareFunction::Equal), Some(false)); }
         Ok(())
     }
 }
@@ -218,6 +262,8 @@ impl SkyMaterial {
 
 impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef { "embedded://toshkent/sky.wesl".into() }
+    /// Nothing is cut out of the sky, but these are drawn after everything solid, and then only where the sky is seen
+    fn alpha_mode(&self) -> AlphaMode { AlphaMode::Mask(0.0) }
     fn enable_prepass() -> bool { false }
     fn enable_shadows() -> bool { false }
     fn specialize(_: &bevy::pbr::MaterialPipeline, d: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: bevy::pbr::MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
@@ -419,7 +465,7 @@ impl Plugin for LookPlugin {
 
 fn numbers(level: Level, mean: [Vec4; 8], l: &Light) -> Numbers {
     let r = level.values().relief;
-    Numbers { mean, sun: l.sun.extend(l.night), sun_dir: l.dir.extend(l.rain), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: l.top.extend(l.wet), low: l.low.extend(1.0) }
+    Numbers { mean, sun: l.sun.extend(l.night), sun_dir: l.dir.extend(l.rain), far: Vec4::new(r[0], r[1], r[2], 1024.0), top: l.top.extend(l.wet), low: l.low.extend(l.bright) }
 }
 
 pub fn setup(mut commands: Commands, quality: Res<Quality>, day: Res<Day>, mut images: ResMut<Assets<Image>>, mut city: ResMut<Assets<CityMaterial>>, mut std_: ResMut<Assets<Solid>>, mut blades: ResMut<Assets<Grass>>,
@@ -500,7 +546,7 @@ fn change(mut commands: Commands, quality: Res<Quality>, look: Option<Res<Look>>
     if let Some(mut m) = blades.get_mut(&look.grass) { m.extension.far = Vec4::splat(v.grass); }
     commands.insert_resource(DirectionalLightShadowMap { size: v.shadow_map });
     for e in &sun {
-        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: v.cascades, minimum_distance: 0.3, maximum_distance: v.shadow, first_cascade_far_bound: if v.cascades == 1 { v.shadow } else { 22.0 }, overlap_proportion: 0.12 }.build());
+        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: v.cascades, minimum_distance: 0.3, maximum_distance: v.shadow, first_cascade_far_bound: v.near, overlap_proportion: 0.12 }.build());
     }
 }
 
