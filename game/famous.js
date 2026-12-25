@@ -9,7 +9,8 @@ import { SHEET, FONTS, MARKS } from './letters.js';
 const PL = 20 + SURF.plaster, CO = 20 + SURF.concrete, RO = 20 + SURF.roof, BI = 20 + SURF.bitumen, PA = 20 + SURF.paving;
 
 // ---------- letters: seven free fonts in one picture (letters.js); the ink takes the colour of the points, everything else is a hole
-const spot = (font, c) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const LIKE = { 'ʼ': '’', "'": '’', '‘': 'ʻ', '`': 'ʻ', '–': '-', '—': '-', '“': '«', '”': '»', '"': '»' }; // marks the letter sheet has under another code
+const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
 /** Width of a line, capitals one high */
 export const textWidth = (s, font = 0) => { let w = 0; for (const c of s) w += c === ' ' ? 9 : spot(font, c)[4]; return w / SHEET.cap; };
 
@@ -64,7 +65,7 @@ export function createFamous({ rgb, cap }) {
     const column = (u, v, y0, y1, r, c, seg = 8) => { const [x, , z] = at(u, 0, v); box(u - r * 1.35, u + r * 1.35, y0, y0 + r * 0.9, v - r * 1.35, v + r * 1.35, c, PL, null, 'k'); lathe(b, x, z, [[r, y0 + r * 0.9], [r * 0.86, y1 - r * 1.6], [r * 1.05, y1 - r * 1.1], [r * 1.5, y1]], seg, c); };
 
     // ---------- body
-    const r0 = rings[0];
+    const r0 = rings[0], heart = () => { let A = 0, x = 0, z = 0; for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], k = p[0] * q[1] - q[0] * p[1]; A += k; x += (p[0] + q[0]) * k; z += (p[1] + q[1]) * k; } return [x / 3 / A, z / 3 / A]; };
     for (const r of rings) skin(r, 0, H, f, lay, wall, gr, true);
     const para = d.ro !== 'hip' && d.ro !== 'none' && H > 4.5, parH = para ? (d.pa ?? 0.8) : 0;
     if (parH) for (const r of rings) { skin(r, H, H + parH, 1, d.pl ?? PL, trim, 0); const q = r.slice().reverse(); skin(q, H, H + parH, 1, PL, trim, 0); }
@@ -83,6 +84,16 @@ export function createFamous({ rgb, cap }) {
       } else if (n === 'bands') { const [o = 0.45, t = 0.35, first = 1, c = d.a || '#efe9dc'] = v; for (let i = first; i < f; i++) ledge(r0, i * fh - t / 2, i * fh + t / 2, o, rgb(c)); // slabs between the floors
       } else if (n === 'upper') { // smaller storeys on the roof: part of the outline, metres, floors, layer
         const [k = 0.6, hh = 4, fl = 1, l = lay] = v, cx = r0.reduce((s, p) => s + p[0], 0) / r0.length, cz = r0.reduce((s, p) => s + p[1], 0) / r0.length, q = r0.map((p) => [cx + (p[0] - cx) * k, cz + (p[1] - cz) * k]); skin(q, H, H + hh, fl, l, wall, 0); cap(b, [q], H + hh, roofC, BI); ledge(q, H + hh - 0.4, H + hh, 0.3, trim);
+      } else if (n === 'shell') { // a slanting or bulging skin round the whole house, as on a stadium: from, to, size of the outline below and above (1 = the outline), layer, colour, bulge
+        const [y0 = 0, y1 = H, k0 = 1, k1 = 1, l0 = PL, c = d.w || '#e3d8c3', bulge = 0] = v, l = l0 === 4 ? 18 : l0, C = rgb(c), [cx, cz] = heart(), m = bulge ? 4 : 1, at_ = (p, j) => { const t = j / m, k = k0 + (k1 - k0) * t + bulge * Math.sin(t * Math.PI); return [cx + (p[0] - cx) * k, y0 + (y1 - y0) * t, cz + (p[1] - cz) * k]; }; let run = 0;
+        for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], u0 = run / 12.8; run += Math.hypot(q[0] - p[0], q[1] - p[1]); for (let j = 0; j < m; j++) { const h = [j, j + 1].map((a) => ((y1 - y0) * a) / m / 12.4); face(b, [at_(p, j), at_(p, j + 1), at_(q, j + 1), at_(q, j)], C, l, [[u0, h[0]], [u0, h[1]], [run / 12.8, h[1]], [run / 12.8, h[0]]]); } }
+        if (y0 > 2 && k0 > 1) for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], a = at_(p, 0), e = at_(q, 0); face(b, [[p[0], y0, p[1]], a, e, [q[0], y0, q[1]]], C, PL); }
+      } else if (n === 'vault') { // low curved roof over the whole house: rise, colour, foot, size of the outline, layer
+        const [rise = 4, c = d.rc || '#9b958b', y = H, k = 1, l = RO] = v, [cx, cz] = heart(), C = rgb(c), m = 6, at_ = (p, j) => { const a = (j / m) * Math.PI / 2, q = k * Math.cos(a); return [cx + (p[0] - cx) * q, y + rise * Math.sin(a), cz + (p[1] - cz) * q]; };
+        for (let i = 0; i < r0.length; i++) for (let j = 0; j < m; j++) { const p = r0[i], q = r0[(i + 1) % r0.length]; face(b, j < m - 1 ? [at_(p, j), at_(p, j + 1), at_(q, j + 1), at_(q, j)] : [at_(p, j), at_(p, m), at_(q, j)], C, l); }
+      } else if (n === 'round') { // round tower, bay or porch: middle u, v, radius, from, to, layer, colour
+        const [u = 0, w = 0, r = 5, y0 = 0, y1 = H, l0 = 4, c = '#6f93ad'] = v, l = l0 === 4 ? 18 : l0, [x, , z] = at(u, 0, w), m = r > 6 ? 24 : 16, k = Math.max(4, Math.round((2 * Math.PI * r) / 3.2)) / 4, h4 = Math.max(1, Math.round((y1 - y0) / 3.3)) / 4, q = []; for (let i = 0; i < m; i++) { const a = -(i / m) * Math.PI * 2; q.push([x + Math.cos(a) * r, z + Math.sin(a) * r]); } if (area2(q) < 0) q.reverse();
+        for (let i = 0; i < m; i++) { const p = q[i], e = q[(i + 1) % m]; face(b, [[p[0], y0, p[1]], [p[0], y1, p[1]], [e[0], y1, e[1]], [e[0], y0, e[1]]], rgb(c), l, [[(k * i) / m, 0], [(k * i) / m, h4], [(k * (i + 1)) / m, h4], [(k * (i + 1)) / m, 0]]); } cap(b, [q], y1, roofC, BI); if (y1 - y0 > 2) ledge(q, y1 - 0.35, y1, 0.2, trim);
       } else if (n === 'columns' || n === 'portico') { // a row of columns under a beam before the front: number, width, depth, height, gable height, radius
         const [k = 6, W0 = EL * 0.5, D = 4, hh = Math.min(H - 0.3, 9), gable = 0, r = Math.max(0.28, hh * 0.045)] = v, W = Math.min(W0, EL + 2), c = trim; for (let i = 0; i < k; i++) column(-W / 2 + r * 2 + (W - r * 4) * (k > 1 ? i / (k - 1) : 0.5), D - r * 2, 0.45, hh - 1.1, r, c, hh > 7 ? 10 : 8);
         box(-W / 2 - 0.3, W / 2 + 0.3, hh - 1.1, hh, 0, D + 0.2, c, PL); box(-W / 2 - 0.55, W / 2 + 0.55, hh, hh + 0.3, 0, D + 0.45, c, PL); for (let i = 0; i < 3; i++) box(-W / 2 - 0.6, W / 2 + 0.6, i * 0.15, i * 0.15 + 0.15, 0, D + 1.2 - i * 0.35, rgb('#b9b4aa'), PA);
@@ -119,7 +130,12 @@ export function createFamous({ rgb, cap }) {
     if (letters && d.n?.length) {
       const roof = d.sy === 'roof', k = Math.min(d.sz || (H > 9 ? 1.1 : 0.75), 3), n = d.n.length;
       const y = roof ? high + 0.5 : typeof d.sy === 'number' ? d.sy : signY !== null ? signY : gr && f > 1 ? fh + 0.15 : Math.max(2.6, H - 1 - k * (n * 1.35 + 0.3));
-      sign(b, letters, E, { ...d, y, sz: k, v: roof ? 0.3 : d.v ?? (signY !== null ? signV : 0.06), sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
+      let out = roof ? 0.3 : d.v ?? (signY !== null ? signV : y + k * (n * 1.35 + 0.3) > H - 0.3 ? 0.62 : 0.06);
+      if (typeof d.sy === 'number') { // no block or glass sheet that begins beside the name may swallow it
+        const w = Math.min(Math.max(...d.n.map((l) => textWidth(l, d.fo || 0))) * k, d.sw || 40) / 2, u = -(d.u || 0), top = y + k * (n * 1.35 + 0.3), first = out;
+        for (const [t, a = 0, q = 0, W = 0, D = 0, y0 = 0, y1 = 0] of d.x || []) if (t === 'mass' && Math.abs(a - u) < W / 2 + w && y0 < top - 0.1 && y1 > y + 0.1) { const f = q + D / 2 + 0.09; if (f > out && f < first + 2.2) out = f; }
+      }
+      sign(b, letters, E, { ...d, y, sz: k, v: out, sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
     }
   }
   /** A sign on a wall. E: middle of the wall, way along it, length. o: n lines, fo font, sc ink, sb board (none: letters on the wall), m mark before the name, sz height of capitals, y foot, u along the wall, v before it, sw most width, bw, bh least size of the board */
