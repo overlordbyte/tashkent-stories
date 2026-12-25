@@ -342,7 +342,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     sky *= textureLoad(shade_t, vec2<i32>(in.position.xy), 0).r;
     light += sky * light_probes.intensity_for_view;
 }
-    light += vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -s), 0.0), 3.0) * 0.04 + 0.012 + 0.02 * max(dot(n, -s), 0.0) * (0.3 + 0.7 * shade));
+    light += vec3(1.0, 1.05, 0.7) * look.sun.rgb * (pow(max(dot(eye, -s), 0.0), 3.0) * 0.04 + 0.014 + 0.014 * max(-n.y, 0.0) + 0.02 * max(dot(n, -s), 0.0) * (0.3 + 0.7 * shade));
     light += lamplight(w, vec3(0.0, 0.4, 0.0), distance(w, view.world_position));
     var pbr = pbr_input_new(); // only for the fog and the tone curve
     pbr.frag_coord = in.position; pbr.world_position = in.world_position; pbr.material.flags = material.flags;
