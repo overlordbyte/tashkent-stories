@@ -47,10 +47,14 @@ impl Pose {
     pub fn add(&mut self, b: usize, q: Quat) { self.turn[b] = q * self.turn[b]; }
 }
 
-pub struct Clip { frames: usize, pub length: f32, fps: f32, pub speed: f32, strides: f32, phase: f32, hips: Vec<Vec3>, turns: Vec<[i16; 4]> }
+pub struct Clip { pub frames: usize, pub length: f32, pub fps: f32, pub speed: f32, pub strides: f32, pub phase: f32, pub hips: Vec<Vec3>, pub turns: Vec<[i16; 4]>,
+    /// Only those of `moves.json`, which keep the way through the room: what they show, man or woman (none: either), and which feet carry (bit 0 left, 1 right)
+    pub tags: Vec<String>, pub cyclic: bool, pub sex: Option<usize>, pub down: Vec<u8>, /// a jump: the last picture with a foot on the ground, and the first after it
+    pub air: Option<[f32; 2]>, /// a running jump that lands on both feet
+    pub both: bool }
 
 #[derive(Deserialize)]
-struct ClipHead { o: usize, n: usize, dur: f32, fps: Option<f32>, speed: Option<f32>, strides: Option<f32>, phase: Option<f32> }
+struct ClipHead { o: usize, n: usize, dur: f32, fps: Option<f32>, speed: Option<f32>, strides: Option<f32>, phase: Option<f32>, #[serde(default)] tags: Vec<String>, #[serde(default)] cyclic: bool, sex: Option<String>, #[serde(default)] contacts: String, takeoff: Option<f32>, touch: Option<f32>, first: Option<String> }
 #[derive(Deserialize)]
 struct Head { #[serde(default)] names: Vec<String>, #[serde(default)] parent: Vec<i32>, #[serde(default)] rest: Vec<[f32; 3]>, fps: Option<f32>, clips: HashMap<String, ClipHead> }
 
@@ -80,11 +84,14 @@ impl Motion {
                 let turns = (0..c.n * N).map(|k| std::array::from_fn(|a| i(q + (k * 4 + a) * 2))).collect();
                 if c.strides.is_some() { hips = smooth(&hips); }
                 m.names.insert(name, m.clips.len());
-                m.clips.push(Clip { frames: c.n, length: c.dur, fps: c.fps.or(h.fps).unwrap_or(30.0), speed: c.speed.unwrap_or(0.0), strides: c.strides.unwrap_or(0.0), phase: c.phase.unwrap_or(0.0), hips, turns });
+                m.clips.push(Clip { frames: c.n, length: c.dur, fps: c.fps.or(h.fps).unwrap_or(30.0), speed: c.speed.unwrap_or(0.0), strides: c.strides.unwrap_or(0.0), phase: c.phase.unwrap_or(0.0), hips, turns, cyclic: c.cyclic, sex: match c.sex.as_deref() { Some("m") => Some(0), Some("f") => Some(1), _ => None }, down: letters(&c.contacts), both: c.first.as_deref() == Some("both") && c.tags.iter().any(|t| t == "run"), tags: c.tags, air: c.takeoff.zip(c.touch).map(|(a, b)| [a, b]) });
             }
         }
         m
     }
+    #[cfg(test)]
+    pub fn name(&self, id: ClipId) -> String { self.names.iter().find(|n| *n.1 == id).map_or_else(|| format!("steady{:.1}", self.clips[id].speed), |n| n.0.clone()) }
+    pub fn add(&mut self, c: Clip) -> ClipId { self.clips.push(c); self.clips.len() - 1 }
     pub fn id(&self, name: &str) -> ClipId { *self.names.get(name).unwrap_or_else(|| panic!("there is no movement {name}")) }
     /// All recordings of walking and running
     pub fn walks(&self) -> impl Iterator<Item = ClipId> + '_ { (0..self.clips.len()).filter(|c| self.clips[*c].strides > 0.0) }
@@ -92,26 +99,29 @@ impl Motion {
     /// `t` in seconds; `scale`: how tall the hips of this person are, compared to the recording
     pub fn sample(&self, id: ClipId, t: f32, scale: f32, out: &mut Pose, looped: bool, mirror: bool) {
         let c = &self.clips[id];
+        self.at(c, t * c.fps, scale, out, looped, mirror);
+    }
+    /// The same by the number of the picture
+    pub fn frame(&self, id: ClipId, f: f32, scale: f32, out: &mut Pose, mirror: bool) { self.at(&self.clips[id], f, scale, out, false, mirror); }
+    fn at(&self, c: &Clip, f: f32, scale: f32, out: &mut Pose, looped: bool, mirror: bool) {
         let last = (c.frames - 1) as f32;
-        let f = t * c.fps;
         let f = if looped { f.rem_euclid(last) } else { f.clamp(0.0, last - 1e-3) };
         let i = (f as usize).min(c.frames - 2);
         let u = f - i as f32;
+        // a curve through four pictures: straight lines between them would shake the limbs thirty times a second
+        let (l, wrap) = (c.frames - 1, c.strides > 0.0 && looped);
+        let (i0, i3) = (if i > 0 { i - 1 } else if wrap { l - 1 } else { i }, if i + 2 <= l { i + 2 } else if wrap { 1 } else { i + 1 });
+        let (u2, u3) = (u * u, u * u * u);
+        let w = [-0.5 * u3 + u2 - 0.5 * u, 1.5 * u3 - 2.5 * u2 + 1.0, -1.5 * u3 + 2.0 * u2 + 0.5 * u, 0.5 * u3 - 0.5 * u2];
         for k in 0..N {
             let s = if mirror { swap(k) } else { k };
             let get = |f: usize| Vec4::from_array(c.turns[f * N + s].map(f32::from));
-            let (a, b) = (get(i), get(i + 1));
-            let b = if a.dot(b) < 0.0 { -b } else { b };
-            let q = a.lerp(b, u).normalize();
+            let a = get(i);
+            let near = |b: Vec4| if a.dot(b) < 0.0 { -b } else { b };
+            let q = (near(get(i0)) * w[0] + a * w[1] + near(get(i + 1)) * w[2] + near(get(i3)) * w[3]).normalize();
             out.turn[k] = Quat::from_vec4(if mirror { Vec4::new(q.x, -q.y, -q.z, q.w) } else { q });
         }
-        // a curve through the frames, so the body does not jerk between them
-        let l = c.frames - 1;
-        let wrap = c.strides > 0.0 && looped;
-        let x0 = c.hips[if i > 0 { i - 1 } else if wrap { l - 1 } else { i }];
-        let (x1, x2) = (c.hips[i], c.hips[i + 1]);
-        let x3 = c.hips[if i + 2 <= l { i + 2 } else if wrap { 1 } else { i + 1 }];
-        let mut h = x1 + 0.5 * u * (x2 - x0 + u * (2.0 * x0 - 5.0 * x1 + 4.0 * x2 - x3 + u * (3.0 * (x1 - x2) + x3 - x0)));
+        let mut h = c.hips[i0] * w[0] + c.hips[i] * w[1] + c.hips[i + 1] * w[2] + c.hips[i3] * w[3];
         if mirror { h.x = -h.x; }
         out.hips = h * scale;
     }
@@ -121,6 +131,12 @@ impl Motion {
         self.sample(id, (phase + c.phase) / c.strides * c.length, scale, out, true, false);
     }
     pub fn stride_length(&self, id: ClipId, scale: f32) -> f32 { let c = &self.clips[id]; c.speed * c.length / c.strides * scale }
+}
+
+/// Base64
+fn letters(s: &str) -> Vec<u8> {
+    let v: Vec<u32> = s.bytes().filter_map(|b| Some(match b { b'A'..=b'Z' => b - b'A', b'a'..=b'z' => b - b'a' + 26, b'0'..=b'9' => b - b'0' + 52, b'+' => 62, b'/' => 63, _ => return None } as u32)).collect();
+    v.chunks(4).flat_map(|c| { let n = c.iter().fold(0, |n, d| n << 6 | d) << (6 * (4 - c.len())); (0..c.len() - 1).map(move |k| (n >> (16 - 8 * k)) as u8) }).collect()
 }
 
 /// The same bone on the other side of the body
@@ -136,7 +152,7 @@ fn smooth(h: &[Vec3]) -> Vec<Vec3> {
 }
 
 /// The movements that ship with the game
-pub fn load() -> Motion { Motion::new(&[(crate::pak::read("person/motion.json"), crate::pak::read("person/motion.bin")), (crate::pak::read("person/people.json"), crate::pak::read("person/people.bin"))]) }
+pub fn load() -> Motion { Motion::new(&[(crate::pak::read("person/motion.json"), crate::pak::read("person/motion.bin")), (crate::pak::read("person/people.json"), crate::pak::read("person/people.bin")), (crate::pak::read("person/moves.json"), crate::pak::read("person/moves.bin")), (crate::pak::read("person/jumps.json"), crate::pak::read("person/jumps.bin")), (crate::pak::read("person/acts.json"), crate::pak::read("person/acts.bin"))]) }
 
 pub fn ss(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }

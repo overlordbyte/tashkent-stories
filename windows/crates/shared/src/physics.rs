@@ -65,6 +65,8 @@ pub trait World {
     fn posts(&self, _x: f64, _z: f64, _r: f64, _f: &mut dyn FnMut(u32, &Post)) {}
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
+    /// Is there a wall between two points close to each other?
+    fn crosses(&self, _a: [f64; 2], _b: [f64; 2], _y: f64) -> bool { false }
 }
 
 /// Something thin that stands: the place of its foot, radius and height. `kind`: 0 fixed (thick trees, bollards), 1 thin tree, 2 traffic light,
