@@ -2,7 +2,7 @@
 // at the crossings, and the painted stop lines. Six draw calls in all: three kinds of post, every lit face, the glow, the lines.
 import { at } from './network.js';
 export function createLights({ THREE, scene, net, shadows, city = null, zebras = null }) {
-  const MAX = 150, FACES = 2400, NEAR = 140, T = THREE, m4 = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), one = new T.Vector3(1, 1, 1), up = new T.Vector3(0, 1, 0), s3 = new T.Vector3(), col = new T.Color();
+  const MAX = 150, FACES = 2400, NEAR = 140, T = THREE, m4 = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), p3 = new T.Vector3(), one = new T.Vector3(1, 1, 1), up = new T.Vector3(0, 1, 0), s3 = new T.Vector3(), col = new T.Color();
   const join = (list) => { const P = [], N = [], C = [], I = []; for (const [g, c] of list) { const o = P.length / 3, a = g.attributes, k = new T.Color(c); for (let i = 0; i < a.position.count; i++) { P.push(a.position.getX(i), a.position.getY(i), a.position.getZ(i)); N.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i)); C.push(k.r, k.g, k.b); } for (const i of g.index.array) I.push(o + i); g.dispose(); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setAttribute('color', new T.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; };
   // built facing +Z (towards the drivers); the arm reaches over the road, to +X as the pole stands on the drivers' right
   const box = (x, y, z, a, b, c) => new T.BoxGeometry(a, b, c).translate(x, y, z), rod = (r, h, x = 0) => new T.CylinderGeometry(r * 0.75, r, h, 8, 1, true).translate(x, h / 2, 0), HEAD = '#15181a', EDGE = '#eceeec', POLE = '#b4babd', FOOT = '#8e9599';
@@ -32,18 +32,19 @@ export function createLights({ THREE, scene, net, shadows, city = null, zebras =
   const halo = mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, fog: false }), MAX * 2, 4); halo.setColorAt(0, col.set('#000'));
   const bars = mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: '#e9e6de', depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MAX, 10.5); // after the ground, which is painted after the solid things
   const tint = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, new T.Color(v)])), ON = tint({ r: '#ff2a1a', y: '#ffb01f', g: '#1fff77' }), OFF = tint({ r: '#2c0706', y: '#2b1d05', g: '#05250f' }), NONE = new T.Color('#000');
+  const down = new Map(), id = (x, z) => Math.round(x * 5) + ',' + Math.round(z * 5); let poles = []; // what stands, for posts(); what lies
   let list = [], heads = [], men = [], keys = new Map(), seenVersion = -1, cx = 1e9, cz = 1e9, state = '', beat = 0;
 
   function place(x, z) { // gather the approaches near the player
-    list = []; heads = []; men = []; keys = new Map(); A.count = B.count = W.count = bars.count = 0; const o = [0, 0, 0, 0, 0], key = (c, g) => { const k = c.id * 2 + g; if (!keys.has(k)) keys.set(k, { c, g, s: 'r', left: 0 }); return keys.get(k); }; let n = 0;
+    list = []; heads = []; men = []; poles = []; keys = new Map(); A.count = B.count = W.count = bars.count = 0; const o = [0, 0, 0, 0, 0], key = (c, g) => { const k = c.id * 2 + g; if (!keys.has(k)) keys.set(k, { c, g, s: 'r', left: 0 }); return keys.get(k); }; let n = 0;
     const face = (h, a, y, w, tall = w, out = 0) => { if (n >= FACES) return -1; faces.setMatrixAt(n, m4.compose(p.set(h.x + h.fz * a + h.fx * out, h.y + y, h.z - h.fx * a + h.fz * out), h.q, s3.set(w, tall, 1))); return n++; };
     for (const e of net.around(x, z, 330)) { if (!e.x.s0 && !e.x.s1 && !e.x.m) continue; for (const dir of e.ow ? [1] : [1, -1]) { const n = net.laneCount(e), l = net.lane(e, dir, n - 1); for (const k of l.lights) if (k.s > 0 && k.s <= l.L) { at(l, k.s, o); const d = Math.hypot(o[0] - x, o[1] - z); if (d < 330) list.push({ d, l, k, n, e, o: [...o] }); } } }
     list.sort((a, b) => a.d - b.d); list.length = Math.min(list.length, MAX);
     for (const { d, l, k, n, e, o } of list) {
       const [X, Z, H, dx, dz] = o, rx = -dz, rz = dx, q0 = net.span(e), edge = q0.r - net.laneOffset(e, n - 1) + 0.75, big = n > 1 && e.w > 8;
-      const yaw = Math.atan2(-dx, -dz), px = X + rx * edge + dx * 0.8, pz = Z + rz * edge + dz * 0.8, M = big ? B : A; q.setFromAxisAngle(up, yaw); M.setMatrixAt(M.count++, m4.compose(p.set(px, H, pz), q, one));
+      const yaw = Math.atan2(-dx, -dz), px = X + rx * edge + dx * 0.8, pz = Z + rz * edge + dz * 0.8, M = big ? B : A, lies = down.has(id(px, pz)); q.setFromAxisAngle(up, yaw); poles.push({ x: px, z: pz, h: H, r: big ? 0.11 : 0.075, tall: big ? 6.4 : 3.75, yaw, g: big ? tall : small }); if (!lies) M.setMatrixAt(M.count++, m4.compose(p.set(px, H, pz), q, one));
       const wide = q0.W - (e.ow ? 0.8 : 0.4), mid = edge - 0.75 - q0.W / 2; bars.setMatrixAt(bars.count++, m4.compose(p.set(X + rx * mid, H + 0.015, Z + rz * mid), q, s3.set(wide, 1, 0.4)));
-      const fx = Math.sin(yaw), fz = Math.cos(yaw), on = key(k.c, k.g); for (const [ax, y, side] of big ? [[0, 3.05, 1], [4.7, 5.9, -1]] : [[0, 3.05, 1]]) {
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), on = key(k.c, k.g); if (!lies) for (const [ax, y, side] of big ? [[0, 3.05, 1], [4.7, 5.9, -1]] : [[0, 3.05, 1]]) {
         const h = { on, c: k.c, g: k.g, x: px + fz * ax + fx * 0.285, y: H + y, z: pz - fx * ax + fz * 0.285, fx, fz, q: q.clone() }; heads.push(h); h.lamps = [STEP, 0, -STEP].map((t) => face(h, 0, t, 0.25)); if (d > NEAR) continue;
         h.count = [-0.085, 0.085].map((t) => face(h, side * 0.4 + t, 0, 0.17, 0.27, -0.045)); if (!ax) h.low = [STEP, 0, -STEP].map((t) => face(h, 0, 1.75 - 3.05 + t * 0.5, 0.125));
       }
@@ -52,7 +53,7 @@ export function createLights({ THREE, scene, net, shadows, city = null, zebras =
     const Q = zebras?.() || []; for (let i = 0; i < Q.length && W.count < MAX - 1; i += 4) {
       const X = Q[i] / 10, Z = Q[i + 1] / 10; if (Math.abs(X - x) > NEAR || Math.abs(Z - z) > NEAR) continue; const a = Q[i + 2] / 100, tx = Math.cos(a), tz = Math.sin(a), half = Q[i + 3] / 20 + 0.75; let best = null, bd = 45;
       for (const u of list) { const d = Math.hypot(u.o[0] - X, u.o[1] - Z); if (d < bd && Math.abs(tx * u.o[3] + tz * u.o[4]) > 0.8) { bd = d; best = u; } } if (!best || Math.abs(best.o[2]) > 0.3) continue;
-      for (const k of [1, -1]) { const ex = X - tz * half * k + tx * 2.35 * k, ez = Z + tx * half * k + tz * 2.35 * k, fx = tz * k, fz = -tx * k, b = city?.roadAt?.(ex, ez, 0); if ((b && b.dist < b.width / 2 + 0.1) || city?.collide?.(ex, ez, 0.2, 0)) continue; q.setFromAxisAngle(up, Math.atan2(fx, fz)); W.setMatrixAt(W.count++, m4.compose(p.set(ex, 0, ez), q, one)); const h = { on: key(best.k.c, best.k.g), x: ex + fx * 0.23, y: 2.35, z: ez + fz * 0.23, fx, fz, q: q.clone() }; h.lamps = [face(h, 0, 0.16, 0.27), face(h, 0, -0.16, 0.27)]; men.push(h); }
+      for (const k of [1, -1]) { const ex = X - tz * half * k + tx * 2.35 * k, ez = Z + tx * half * k + tz * 2.35 * k, fx = tz * k, fz = -tx * k, b = city?.roadAt?.(ex, ez, 0); if ((b && b.dist < b.width / 2 + 0.1) || city?.collide?.(ex, ez, 0.2, 0)) continue; q.setFromAxisAngle(up, Math.atan2(fx, fz)); poles.push({ x: ex, z: ez, h: 0, r: 0.055, tall: 2.75, yaw: Math.atan2(fx, fz), g: walk }); if (down.has(id(ex, ez))) continue; W.setMatrixAt(W.count++, m4.compose(p.set(ex, 0, ez), q, one)); const h = { on: key(best.k.c, best.k.g), x: ex + fx * 0.23, y: 2.35, z: ez + fz * 0.23, fx, fz, q: q.clone() }; h.lamps = [face(h, 0, 0.16, 0.27), face(h, 0, -0.16, 0.27)]; men.push(h); }
     }
     faces.count = n; halo.count = heads.length; state = ''; for (const m of [A, B, W, bars, faces]) m.instanceMatrix.needsUpdate = true;
   }
@@ -66,6 +67,10 @@ export function createLights({ THREE, scene, net, shadows, city = null, zebras =
     if (faces.count) { cells.needsUpdate = faces.instanceColor.needsUpdate = true; } if (heads.length) halo.instanceColor.needsUpdate = halo.instanceMatrix.needsUpdate = true;
   }
   return {
+    // the poles as things to drive into, with the same functions as the city's own posts; car/posts.js lets them fall
+    posts(x, z, r = 3) { const l = []; for (const o of poles) { const d = Math.hypot(o.x - x, o.z - z); if (d < r && !down.has(id(o.x, o.z)) && Math.abs(o.h) < 0.5) l.push({ x: o.x, z: o.z, radius: o.r, height: o.tall, kind: 2, d }); } return l; },
+    fell(p) { const k = id(p.x, p.z), o = poles.find((e) => id(e.x, e.z) === k); if (!o || down.has(k)) return null; down.set(k, 1); cx = 1e9; const m = new T.InstancedMesh(o.g, mat, 1); m.setMatrixAt(0, m4.compose(p3.set(0, 0, 0), q.setFromAxisAngle(up, o.yaw), one)); return [m]; },
+    stand(p) { down.delete(id(p.x, p.z)); cx = 1e9; },
     step(x, z) {
       if (net.version !== seenVersion || Math.hypot(x - cx, z - cz) > 60) { seenVersion = net.version; cx = x; cz = z; place(x, z); } else if (++beat % 4) return;
       const tick = Math.floor(net.now() * 2); let now = men.length ? tick + ':' : ''; for (const k of keys.values()) { k.s = net.phase(k.c, k.g); k.left = Math.ceil(net.left(k.c, k.g)); now += k.s + k.left; } if (now === state) return; state = now; show(tick);

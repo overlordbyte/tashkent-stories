@@ -25,18 +25,28 @@ export function createSigns({ THREE, q }) {
   plates.frustumCulled = poles.frustumCulled = false; poles.castShadow = q.shadow > 0; poles.count = 0; geo.setDrawRange(0, 0); const group = new THREE.Group(); group.add(plates, poles);
   const slots = new Map(), M = new THREE.Matrix4(); let shown = '', next = 0; // name -> slot
   const letter = (name, i) => { const w = W / COLS, h = H / ROWS, x = (i % COLS) * w, y = Math.floor(i / COLS) * h; g.fillStyle = '#e9edf0'; g.fillRect(x, y, w, h); g.fillStyle = '#12418f'; g.fillRect(x + 6, y + 6, w - 12, h - 12); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; let px = 58; do g.font = `600 ${px}px "Golos Text", sans-serif`; while (g.measureText(name).width > w - 36 && (px -= 2) > 24); g.fillText(name, x + w / 2, y + h / 2 + 2, w - 36); };
+  // the plates of one pole written into the arrays from corner k on; -> the next free corner
+  function faces(s, k, pos, nor, uv) {
+    s.l.forEach(([name, a], j) => {
+      const c = Math.cos(a), o = -Math.sin(a), y = 3.0 - j * (TALL + 0.03), e = slots.get(name), u0 = (e % COLS) / COLS, v1 = 1 - Math.floor(e / COLS) / ROWS, u1 = u0 + 1 / COLS, v0 = v1 - 1 / ROWS, h = TALL / 2;
+      for (const f of [1, -1]) { const nx = -o * f, nz = c * f; [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, r], m) => { const L = (p * f * LONG) / 2, b = k * 3; pos[b] = s.X + c * L + nx * 0.045; pos[b + 1] = y + r * h; pos[b + 2] = s.Z + o * L + nz * 0.045; nor[b] = nx; nor[b + 1] = 0; nor[b + 2] = nz; uv[k * 2] = p > 0 ? u1 : u0; uv[k * 2 + 1] = r > 0 ? v1 : v0; k++; }); }
+    });
+    return k;
+  }
   return {
     group,
-    update(x, z, tiles, night) {
+    /** The pole and its plates as meshes around the foot, for car/posts.js; update() leaves it out from now on. */
+    fell(p) {
+      const l = p.name.filter(([a]) => slots.has(a)), m = new THREE.InstancedMesh(pole, steel, 1), n = l.length * 8, P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2); m.setMatrixAt(0, M.identity()); next = 0; if (!n) return [m];
+      faces({ X: 0, Z: 0, l }, 0, P, N, U); const b = new THREE.BufferGeometry(); b.setIndex(idx.slice(0, n / 4 * 6)); b.setAttribute('position', new THREE.BufferAttribute(P, 3)); b.setAttribute('normal', new THREE.BufferAttribute(N, 3)); b.setAttribute('uv', new THREE.BufferAttribute(U, 2)); const q = new THREE.Mesh(b, mat); q.userData.own = true; return [m, q];
+    },
+    update(x, z, tiles, night, lies = () => false) {
       mat.emissiveIntensity = 0.02 + night * 0.4; const now = performance.now(); if (now < next) return; next = now + 350;
-      const near = []; for (const t of tiles) for (const s of t.signs || []) { const X = s[0] + t.X, Z = s[1] + t.Z, d = Math.hypot(X - x, Z - z); if (d < far) near.push({ X, Z, d, l: s[2] }); }
+      const near = []; for (const t of tiles) for (const s of t.signs || []) { const X = s[0] + t.X, Z = s[1] + t.Z, d = Math.hypot(X - x, Z - z); if (d < far && !lies(X, Z)) near.push({ X, Z, d, l: s[2] }); }
       near.sort((a, b) => a.d - b.d); const use = new Set(), list = []; let n = 0; for (const s of near) { if (n + s.l.length > MAX) break; const add = s.l.filter(([a]) => !use.has(a)); if (use.size + add.length > MAX) break; add.forEach(([a]) => use.add(a)); n += s.l.length; list.push(s); }
       const key = list.map((s) => `${s.X.toFixed(1)},${s.Z.toFixed(1)}`).sort().join(); if (key === shown) return; shown = key;
       const need = [...use].filter((a) => !slots.has(a)); if (need.length) { const idle = [...slots.keys()].filter((a) => !use.has(a)), open = []; for (let i = 0; i < MAX; i++) if (![...slots.values()].includes(i)) open.push(i); for (const a of need) { let i = open.pop(); if (i === undefined) { const o = idle.pop(); i = slots.get(o); slots.delete(o); } slots.set(a, i); letter(a, i); } map.needsUpdate = true; }
-      let k = 0; list.forEach((s, i) => { poles.setMatrixAt(i, M.makeTranslation(s.X, 0, s.Z)); s.l.forEach(([name, a], j) => {
-        const c = Math.cos(a), o = -Math.sin(a), y = 3.0 - j * (TALL + 0.03), e = slots.get(name), u0 = (e % COLS) / COLS, v1 = 1 - Math.floor(e / COLS) / ROWS, u1 = u0 + 1 / COLS, v0 = v1 - 1 / ROWS, h = TALL / 2;
-        for (const f of [1, -1]) { const nx = -o * f, nz = c * f; [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, r], m) => { const L = (p * f * LONG) / 2, b = k * 3; pos[b] = s.X + c * L + nx * 0.045; pos[b + 1] = y + r * h; pos[b + 2] = s.Z + o * L + nz * 0.045; nor[b] = nx; nor[b + 1] = 0; nor[b + 2] = nz; uv[k * 2] = p > 0 ? u1 : u0; uv[k * 2 + 1] = r > 0 ? v1 : v0; k++; }); }
-      }); });
+      let k = 0; list.forEach((s, i) => { poles.setMatrixAt(i, M.makeTranslation(s.X, 0, s.Z)); k = faces(s, k, pos, nor, uv); });
       geo.setDrawRange(0, (k / 4) * 6); for (const a of ['position', 'normal', 'uv']) geo.attributes[a].needsUpdate = true; poles.count = list.length; poles.instanceMatrix.needsUpdate = true;
     },
     dispose() { geo.dispose(); mat.dispose(); map.dispose(); pole.dispose(); steel.dispose(); poles.dispose(); },
