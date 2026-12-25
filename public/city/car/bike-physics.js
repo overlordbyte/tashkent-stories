@@ -158,6 +158,7 @@ export class BikePhysics extends CarPhysics {
     // ---- feet, side stand and body weight: a couple about the length of the bike, never more than a person can give
     let hold = 0; if (on && grounded) { const g = 1 - quick, lean0 = Math.atan(v2 * k / G) * g; hold = clamp(-(2600 * (phi - lean0) + 420 * roll), -760, 760) * g - 26 * roll * quick; }
     else if (on && !grounded) hold = clamp(-(260 * phi + 70 * roll), -160, 160); // body English in the air
+    else if (L && this.fallen && Math.abs(phi) > 1.9) hold = phi > 0 ? -70 : 70; // a bicycle does not stay on its saddle and bars
     else if (!this.on && !this.fallen && (this.park > 0 ? Math.abs(phi) < .6 : av < 1.2 && phi > -.05 && phi < .40)) hold = clamp(-(6500 * (phi - .17) + 500 * roll), -900, 900);
     // body weight, knees and bars: catches a slide or a kerb that the steering alone would lose; only a real blow takes the rider off
     if (on && (quick > 0 || this.brace > 0) && grounded) { const c = this.brace > 0 ? 1900 : 620; hold += clamp(-(2400 * err + 260 * roll), -c, c) * (this.brace > 0 ? 1 : quick); } if (this.brace > 0) this.brace -= h;
