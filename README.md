@@ -54,7 +54,7 @@ Qoidalari, narxlari va joylari Windows versiyasiniki bilan bir xil (`windows/REA
 
 - `phone/`: telefon (T): taksi chaqirish, taksi haydovchisi yoki kuryer boʻlish, kamera, xabarlar, bank. Boshqa plagin oʻz sahifasini `game.phone.add` bilan qoʻshadi.
 - `places/`: kiyim doʻkoni, sartaroshxona, oshxona, uy va biznes. Eshik oldida E. Somsa xaltadan B bilan yeyiladi. Sotuvchiga qurol oʻqtalsangiz, kassani beradi va politsiya chaqiriladi.
-- `craft/`: suzish, qayiq (Anhor va koʻl), vertolyot (uchta maydoncha) va parashyut (havoda boʻsh joy).
+- `craft/`: suzish, qayiq (Anhor va koʻl), vertolyot (uchta maydoncha), samolyot (aeroport va Tuzelda, yoʻlagi bilan) va parashyut (havoda boʻsh joy). Samolyot: W va S gaz va tormoz, 90 km/soatda pastga strelka bilan koʻtariladi, tugmalar qoʻyib yuborilsa oʻzi tekis uchadi; 80 km/soatdan sekinlashsa pastga choʻkadi. Harakat sonlari `physics.js` va Windows dagi `craft.rs` da bir xil, birini oʻzgartirsangiz ikkinchisini ham. Mashhur binolarning gumbaz va minoralari uchuvchiga qattiq (`city.roofAt`, `wallAt`).
 - `feats/`: 50 ta oltin piyola, 12 ta tramplin, 34 ta yutuq va statistika.
 - `extras/save.js`: shu qismlarning saqlanadigan holati va narxlari. Server uni `lib/progress.js` da tekshiradi, pul `missions/rewards.json` dagidan ortiq boʻla olmaydi.
 
