@@ -63,6 +63,8 @@ struct Opened {
     roads: Vec<f32>,
     things: Vec<f32>,
     lawn: Vec<u8>,
+    /// street lamps: place, turn, 1 for the tall ones with two arms, height of the street
+    lamps: Vec<[f32; 5]>,
 }
 
 const GROVE: f32 = 125.0;
@@ -104,14 +106,15 @@ fn open(name: &str, holes: &Holes) -> Opened {
         Grove { far: far.mesh(), trees }
     }).collect();
     let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(t.x + d[0], 0.0, t.z + d[1]), d[2])).collect();
-    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads), things: p.floats(t.things), lawn: p.bytes(t.lawn).to_vec() }
+    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads), things: p.floats(t.things), lawn: p.bytes(t.lawn).to_vec(), lamps: [(t.lamps, 0.0), (t.masts, 1.0)].iter().flat_map(|(at, k)| p.floats(*at).as_chunks::<4>().0.iter().map(|l| [l[0] + t.x, l[1] + t.z, l[2], *k, l[3]]).collect::<Vec<_>>()).collect() }
 }
 
 // ---------- on the stage
 
 /// The ground, streets and walls as the cars feel them, and the names of the streets
 #[derive(Resource)]
-pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro }
+pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps: place, turn, 1 for the tall ones with two arms, height of the street
+    pub lamps: Vec<[f32; 5]> }
 impl Town {
     /// Streets, stairs, halls and trains, as somebody on foot feels them
     pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
@@ -174,7 +177,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
     let pool = AsyncComputeTaskPool::get();
     let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| { let holes = holes.clone(); pool.spawn(async move { open(&t, &holes) }) }).collect();
     commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
-    commands.insert_resource(Town { city, metro, names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    commands.insert_resource(Town { city, metro, lamps: Vec::new(), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
         commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
@@ -195,6 +198,7 @@ fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMu
         *open += 1;
         town.city.add(&o.walls, &o.roads);
         town.city.add_posts(&o.things);
+        town.lamps.extend(&o.lamps);
         let size = lawns.size;
         lawns.tiles.insert(((o.at.x / size).round() as i32, (o.at.z / size).round() as i32), o.lawn);
         let at = o.at;

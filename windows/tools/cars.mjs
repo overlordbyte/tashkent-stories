@@ -31,14 +31,14 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
   return {
     id, name: c.name, type: c.type || (id === 'bus' ? 'avtobus' : 'sedan'), top: c.top || 0, price: c.price || 0, tough: c.tough || 1, paint: c.paint || null,
     seats: [c.seat, ...seats].slice(0, 4), eye: c.eye, wheel: c.wheel, steerTilt: c.steerTilt ?? .42, hood: c.hood, roof: c.type !== 'kabriolet' && id !== 'tofon' && id !== 'boron',
-    plates: c.plates || TYPES[id]?.plates || null, spoiler: c.spoiler || PLACES[id]?.spoiler || null, street: street(TYPES[id]), fit: c.fit || null, axles: c.axles || [], lampY: c.lampY || .72, air: !!c.voice?.air,
+    plates: c.plates || TYPES[id]?.plates || null, spoiler: c.spoiler || PLACES[id]?.spoiler || null, street: street(TYPES[id]), fit: c.fit || null, axles: c.axles || [], lampY: c.lampY || .72, fire: c.fire || null, air: !!c.voice?.air,
     voice: { cylinders: c.cylinders, top: e?.redline ?? null, ...c.voice, air: undefined },
     spec: {
       mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter ?? 0, inertia: s.inertia, wheelbase: s.wheelbase,
       halfTrack: s.halfTrack, halfTrackRear: s.halfTrackRear || s.halfTrack, bodyCentre: s.bodyCentre || 0, length: z.length, width: z.width, height: z.height,
       wheelRadius: w.radius, wheelMass: w.mass, wheelInertia: w.inertia, tyreStiffness: w.stiffness, tyreDamping: w.damping,
       spring: s.spring, bump: s.bump, rebound: s.rebound, antiRoll: s.antiRoll, travel: s.travel,
-      mu: t.mu, loadSens: t.loadSens, peakSlip: t.peakSlip, peakAngle: t.peakAngle, relaxX: t.relaxX, relaxY: t.relaxY, steerLock: s.steerLock,
+      mu: t.mu, loadSens: t.loadSens, peakSlip: t.peakSlip, peakAngle: t.peakAngle, relaxX: t.relaxX, relaxY: t.relaxY, steerLock: s.steerLock, tyreDrop: s.tyreDrop, burstLoad: s.burstLoad,
       brakeTorque: s.brakeTorque, brakeFront: s.brakeFront, handbrakeTorque: s.handbrakeTorque, dragArea: s.dragArea, rolling: s.rolling,
       engineInertia: e?.inertia ?? 0, idle: e?.idle ?? 0, redline: e?.redline ?? 0, cut: e?.cut ?? 0, curve: e?.curve ?? [], electric: s.electric ? [s.electric.power, s.electric.topRpm] : null, cvt: s.cvt ?? null,
       gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
@@ -47,5 +47,8 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
     },
   };
 });
+// the police drive a Cobalt of their own livery, with lights on its roof (garage.rs dresses it) and a stronger engine
+const cobalt = list.find((c) => c.id === 'cobalt');
+list.push({ ...cobalt, spec: { ...cobalt.spec, peakTorque: cobalt.spec.peakTorque * 1.3 }, id: 'ppx', name: 'PPX Cobalt', type: 'politsiya', price: 0, paint: '#ffffff', street: null });
 writeFileSync(here('../crates/shared/src/cars.json'), '[\n' + list.map((c) => JSON.stringify(c, (_, v) => (typeof v === 'number' ? +v.toPrecision(15) : v))).join(',\n') + '\n]\n');
 console.log(`${list.length} vehicles`);

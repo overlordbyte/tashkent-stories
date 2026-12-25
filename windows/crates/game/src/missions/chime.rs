@@ -1,9 +1,8 @@
 //! Short sounds of the missions, worked out from notes as in `missions/sound.js` of the browser game.
 
-use bevy::audio::{ChannelCount, Decodable, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
-use std::sync::Arc;
 use std::time::Duration;
 
 const SR: u32 = 48000;
@@ -65,9 +64,7 @@ fn play(t: Tune) -> Vec<f32> {
     s.0
 }
 
-#[derive(Asset, TypePath, Clone)]
-pub struct Chime(Arc<Vec<f32>>);
-pub struct Playing(Arc<Vec<f32>>, usize);
+pub struct Playing(Vec<f32>, usize);
 impl Iterator for Playing { type Item = f32; fn next(&mut self) -> Option<f32> { self.1 += 1; self.0.get(self.1 - 1).copied() } }
 impl Source for Playing {
     fn current_span_len(&self) -> Option<usize> { None }
@@ -75,16 +72,15 @@ impl Source for Playing {
     fn sample_rate(&self) -> SampleRate { SampleRate::new(SR).unwrap() }
     fn total_duration(&self) -> Option<Duration> { Some(Duration::from_secs_f32(self.0.len() as f32 / SR as f32)) }
 }
-impl Decodable for Chime { type Decoder = Playing; fn decoder(&self) -> Playing { Playing(self.0.clone(), 0) } }
 
 /// Sounds asked for in this step
 #[derive(Resource, Default)]
 pub struct Chimes(pub Vec<Tune>);
 
-pub fn ring(mut commands: Commands, mut asked: ResMut<Chimes>, mut all: ResMut<Assets<Chime>>, settings: Res<crate::ui::Settings>) {
+pub fn ring(speaker: Res<crate::speaker::Speaker>, mut asked: ResMut<Chimes>, settings: Res<crate::ui::Settings>) {
     if asked.0.is_empty() { return; }
     for t in asked.0.drain(..) {
-        commands.spawn((AudioPlayer(all.add(Chime(Arc::new(play(t))))), PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(settings.volume as f32 / 100.0 * 1.4))));
+        speaker.once(Playing(play(t), 0).amplify(settings.volume as f32 / 100.0 * 1.4));
     }
 }
 

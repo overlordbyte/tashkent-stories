@@ -62,7 +62,7 @@ fn picture(sheet: &image::RgbImage, number: &str) -> Vec<u8> {
 const NEAR: f32 = 48.0;
 /// The two plates of a vehicle while it is close
 #[derive(Component)]
-pub struct Plated([Option<Entity>; 2]);
+pub struct Plated(pub [Option<Entity>; 2]);
 
 pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride, &Shown, Option<&Plated>, Has<crate::tuning::OnShow>)>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
     let mut next: Option<(f32, Entity, &Ride)> = None;
@@ -92,7 +92,7 @@ pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride,
         commands.spawn((Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), NotShadowCaster, Transform::from_xyz(x, y, z + if rear { -0.007 } else { 0.007 }).with_rotation(turn), ChildOf(car))).id()
     });
     let both = kind.plates.as_ref().map_or([None; 2], |p| [put(p.front, false), put(p.rear, true)]);
-    commands.entity(car).insert(Plated(both));
+    commands.entity(car).try_insert(Plated(both));
 }
 
 #[cfg(test)]

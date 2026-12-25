@@ -10,6 +10,7 @@ use super::looks::{Looks, WHO};
 use super::{Dice, Moves, People, Person, Ride, hero::Me, spawn};
 use crate::car::{Mine, Numbers};
 use crate::lan::{Guest, Net, Remote};
+use crate::police::Beat;
 use crate::traffic::{Borrowed, Passing, Streets};
 
 use bevy::prelude::*;
@@ -66,7 +67,7 @@ pub fn plays(me: &Me, e: Entity, guest: Option<&Guest>) -> bool { e == me.hero |
 
 /// Drivers near a player become people, and figures again when nobody is near
 fn drivers(mut commands: Commands, time: Res<Time>, mut lately: ResMut<Lately>, me: Option<Res<Me>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut street: ResMut<Street>, mut numbers: ResMut<Numbers>,
-    people: Query<(Entity, &Person, Option<&Guest>, Has<Chauffeur>)>, rides: Query<(Entity, &Ride, Option<&Crew>, Has<Remote>)>) {
+    people: Query<(Entity, &Person, Option<&Guest>, Has<Chauffeur>)>, rides: Query<(Entity, &Ride, Option<&Crew>, Has<Remote>, Has<Beat>)>) {
     let Some(me) = me else { for (e, .., c) in &people { if c { commands.entity(e).despawn(); } } return };
     let players: Vec<_> = people.iter().filter(|p| plays(&me, p.0, p.2)).map(|p| p.1.body.place).collect();
     let near = |r: &Ride| players.iter().map(|p| p.distance(r.vehicle.place)).fold(f64::MAX, f64::min);
@@ -79,7 +80,7 @@ fn drivers(mut commands: Commands, time: Res<Time>, mut lately: ResMut<Lately>, 
     lately.0.retain(|_, t| { *t += time.delta_secs(); *t < 4.0 });
     for (e, r, ..) in &rides { if r.at_wheel.is_some() { lately.0.insert(e, 0.0); } }
     let bare = |r: &Ride| r.manned() && r.at_wheel.is_none() && r.reachable() && r.vehicle.speed.length() < 5.0;
-    let next = rides.iter().filter(|(e, r, _, remote)| !remote && bare(r) && !lately.left(*e)).map(|(e, r, c, _)| (near(r), e, r, c)).filter(|r| r.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0));
+    let next = rides.iter().filter(|(e, r, _, remote, beat)| !remote && !beat && /* police/beat.rs seats its officers itself */ bare(r) && !lately.left(*e)).map(|(e, r, c, ..)| (near(r), e, r, c)).filter(|r| r.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0));
     let Some((_, car, ride, crew)) = next else { return };
     let number = numbers.next();
     // of today's people somebody whose pictures are there already

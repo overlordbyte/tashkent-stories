@@ -16,9 +16,10 @@ use std::f32::consts::{PI, TAU};
 
 /// A small thing in the air: size and how much it hides change over its life
 #[derive(Clone, Copy)]
-struct Bit { p: Vec3, v: Vec3, c: Vec3, cell: usize, glow: bool, t: f32, life: f32, s0: f32, s1: f32, a: f32, fade: f32, drag: f32, fall: f32, floor: f32 }
-const BIT: Bit = Bit { p: Vec3::ZERO, v: Vec3::ZERO, c: Vec3::ONE, cell: SOFT, glow: false, t: 0.0, life: 1.0, s0: 0.02, s1: 0.02, a: 1.0, fade: 1.0, drag: 1.0, fall: 0.0, floor: -1e9 };
-const MOST: usize = 640;
+struct Bit { p: Vec3, v: Vec3, c: Vec3, cell: usize, glow: bool, t: f32, life: f32, s0: f32, s1: f32, a: f32, fade: f32, drag: f32, fall: f32, floor: f32, /// how it is turned and turns; a fire grows darker as it rises
+    turn: f32, spin: f32, cools: bool }
+const BIT: Bit = Bit { p: Vec3::ZERO, v: Vec3::ZERO, c: Vec3::ONE, cell: SOFT, glow: false, t: 0.0, life: 1.0, s0: 0.02, s1: 0.02, a: 1.0, fade: 1.0, drag: 1.0, fall: 0.0, floor: -1e9, turn: 0.0, spin: 0.0, cools: false };
+const MOST: usize = 1000;
 
 struct Tracer { a: Vec3, d: Vec3, len: f32, s: f32 }
 struct Flash { p: Vec3, d: Vec3, size: f32, turn: f32, t: f32 }
@@ -31,7 +32,7 @@ pub struct Mark { pub kind: Kind, pub cell: usize, pub p: Vec3, pub n: Vec3, pub
 struct Brass { e: Entity, p: Vec3, v: Vec3, spin: Vec3, q: Quat, size: Vec3, left: f32, hits: u8, big: bool }
 
 /// Marks on vehicles go with them
-struct Stuck { e: Entity }
+struct Stuck { e: Entity, car: Entity }
 
 /// A cloud of smoke
 pub struct Cloud { pub p: Vec3, pub t: f32, pub r: f32, pub life: f32, puffs: Vec<[f32; 7]> }
@@ -183,6 +184,35 @@ impl Fx {
     }
     /// Any direction along a surface
     pub fn across(&mut self, n: Vec3) -> Vec3 { let v = Vec3::new(self.r(-1.0, 1.0), self.r(-1.0, 1.0), self.r(-1.0, 1.0)); (v - n * v.dot(n)).normalize_or(n.any_orthonormal_vector()) }
+
+    // ---------- vehicles, after `effects.js` of the browser game. `v`: how fast the vehicle goes
+
+    fn soft(&mut self, p: Vec3, v: Vec3, c: Vec3, a: f32, (s0, grow, life): (f32, f32, f32), lift: f32) {
+        let (turn, spin) = (self.r(0.01, TAU), self.r(-1.0, 1.0));
+        self.put(Bit { p, v, c, cell: PUFF, life, s0, s1: s0 + grow * life, a, fall: -lift, turn, spin, ..BIT });
+    }
+    fn near(&mut self, x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(self.r(-x, x), self.r(-y, y), self.r(-z, z)) }
+    pub fn steam(&mut self, p: Vec3, v: Vec3, k: f32) { let (d, w) = (self.near(0.25, 0.0, 0.15), v * 0.5 + self.near(0.3, 0.5, 0.3) + Vec3::Y * 1.5); self.soft(p + d, w.with_y(w.y - v.y * 0.5), Vec3::new(0.86, 0.88, 0.9), 0.3 * k, (0.25, 1.5, 1.3), 0.6); }
+    pub fn fume(&mut self, p: Vec3, v: Vec3, dark: f32) {
+        let (d, w, c) = (self.near(0.22, 0.0, 0.2), v.with_y(0.0) * 0.4 + self.near(0.4, 0.5, 0.4) + Vec3::Y * 1.8, 0.3 - 0.27 * dark);
+        self.soft(p + d, w, Vec3::new(c, c, c * 1.03), 0.34 + 0.36 * dark, (0.45, 1.9, 2.6 + dark * 1.6), 0.9);
+    }
+    pub fn flame(&mut self, p: Vec3, v: Vec3, k: f32) {
+        let (d, w, green, life, turn, spin) = (self.near(0.34 * k, 0.05, 0.3 * k), v.with_y(0.0) * 0.5 + self.near(0.3, 0.6, 0.3) + Vec3::Y * 1.7, self.r(0.33, 0.57), self.r(0.45, 0.85), self.r(0.01, TAU), self.r(-1.0, 1.0));
+        self.put(Bit { p: p + d, v: w, c: Vec3::new(1.7, green, 0.025), cell: PUFF, glow: true, life, s0: 0.85 * k, s1: (0.75 * k - 0.6 * life).max(0.05), a: 0.55, fall: -2.0, turn, spin, cools: true, ..BIT });
+    }
+    pub fn rubber(&mut self, p: Vec3, v: Vec3, k: f32) { let (d, w) = (self.near(0.1, 0.0, 0.1) + Vec3::Y * 0.1, v.with_y(0.0) * 0.18 + self.near(0.5, 0.25, 0.5) + Vec3::Y * 0.65); self.soft(p + d, w, Vec3::new(0.8, 0.8, 0.82), 0.1 + 0.24 * k, (0.35, 2.3, 1.1 + k), 0.25); }
+    pub fn dirt(&mut self, p: Vec3, v: Vec3, k: f32) { let (d, w) = (self.near(0.15, 0.0, 0.15) + Vec3::Y * 0.1, v.with_y(0.0) * 0.25 + self.near(0.6, 0.4, 0.6) + Vec3::Y * 0.9); self.soft(p + d, w, Vec3::new(0.55, 0.45, 0.33), 0.1 + 0.22 * k, (0.4, 2.2, 1.6), 0.1); }
+    pub fn spark(&mut self, p: Vec3, v: Vec3, n: Vec3) { let (w, life) = (v.with_y(0.0) * 0.6 + n.with_y(0.0) * 3.0 + self.near(3.0, 1.5, 3.0) + Vec3::Y * 2.5, self.r(0.35, 0.85)); self.put(Bit { p, v: w, c: Vec3::new(1.6, 0.85, 0.3), cell: DOT, glow: true, life, s0: 0.035, s1: 0.03, fall: 9.8, drag: 0.5, ..BIT }); }
+    /// Bits of a window
+    pub fn shard(&mut self, p: Vec3, v: Vec3, floor: f32) { let (d, w, s0) = (self.near(0.4, 0.2, 0.4), v.with_y(0.0) * 0.7 + self.near(2.5, 1.5, 2.5) + Vec3::Y * 1.5, self.r(0.02, 0.05)); self.put(Bit { p: p + d, v: w, c: Vec3::new(0.72, 0.84, 0.84), cell: DOT, life: 1.6, s0, s1: s0, a: 0.85, fall: 9.8, drag: 0.3, floor: floor + 0.02, fade: 0.4, ..BIT }); }
+    /// Bits of paint and plastic
+    pub fn chip(&mut self, p: Vec3, v: Vec3, c: f32, floor: f32) { let (d, w, s0) = (self.near(0.3, 0.2, 0.3), v.with_y(0.0) * 0.5 + self.near(3.0, 1.5, 3.0) + Vec3::Y * 2.5, self.r(0.03, 0.09)); self.put(Bit { p: p + d, v: w, c: Vec3::splat(c), cell: DOT, life: 1.8, s0, s1: s0, fall: 9.8, drag: 0.3, floor: floor + 0.02, fade: 0.4, ..BIT }); }
+    /// The bullet marks of a vehicle that has been repaired
+    pub fn clean(&mut self, commands: &mut Commands, car: Entity) { self.stuck.retain(|s| s.car != car || { commands.entity(s.e).try_despawn(); false }); }
+    /// A fire that burns on; a flash is brighter
+    pub fn glow(&mut self, p: Vec3, k: f32) { if self.light.1 < 0.021 { self.light = (p, 0.02, k); } }
+    pub fn lit(&mut self, p: Vec3, seconds: f32, k: f32) { self.light = (p, seconds, k); }
     pub fn no_blood(&mut self) { self.marks.retain(|m| m.kind != Kind::Blood); self.changed = true; }
 }
 
@@ -198,7 +228,7 @@ impl Things<'_, '_> {
         let (back, spin) = (turn.inverse(), fx.r(0.0, TAU));
         let at = Transform::from_translation(back * (p + n * 0.004 - place)).with_rotation(back * Quat::from_rotation_arc(Vec3::Z, n) * Quat::from_rotation_z(spin)).with_scale(Vec3::splat(size));
         let e = self.commands.spawn((Mesh3d(kit.marks[glass as usize].clone()), MeshMaterial3d(kit.mark[glass as usize].clone()), at, NotShadowCaster, ChildOf(car))).id();
-        fx.stuck.push(Stuck { e });
+        fx.stuck.push(Stuck { e, car });
         if fx.stuck.len() > 60 { let old = fx.stuck.remove(0); self.commands.entity(old.e).try_despawn(); }
     }
     pub fn casing(&mut self, fx: &mut Fx, p: Vec3, v: Vec3, (r, l, c): (f32, f32, u32)) {
@@ -248,9 +278,12 @@ fn draw(mut commands: Commands, screen: Res<State<crate::ui::Mode>>, time: Res<T
         b.p += b.v * dt;
         if b.p.y < b.floor { b.p.y = b.floor; b.v *= Vec3::new(0.5, -0.3, 0.5); }
         let s = (b.s0 + (b.s1 - b.s0) * u.sqrt()) / 2.0;
-        let a = b.a * (1.0 - u).powf(b.fade) * (u * 14.0 + 0.35).min(1.0);
+        let a = b.a * (1.0 - u).powf(b.fade) * (u * 14.0 + 0.35).min(1.0) * if b.turn == 0.0 { 1.0 } else { ((b.p.distance(eye) - s) / 2.5).clamp(0.0, 1.0) }; // nobody looks out of a cloud
         let q = if b.glow { &mut glow } else { &mut air };
-        q.flat(b.p - eye, right * s, up * s, Vec3::Y, cell(b.cell), b.c.extend(a));
+        let c = if b.cools { b.c * Vec3::new(1.0, 1.0 - 0.6 * u, 1.0) } else { b.c };
+        if b.turn == 0.0 { q.flat(b.p - eye, right * s, up * s, Vec3::Y, cell(b.cell), c.extend(a)); continue; }
+        let (k, l) = (b.turn + b.spin * b.t).sin_cos();
+        q.flat(b.p - eye, (right * l + up * k) * s, (up * l - right * k) * s, Vec3::Y, cell(b.cell), c.extend(a));
     }
     fx.bits.retain(|b| b.t < b.life);
     for f in &mut fx.flashes {

@@ -4,12 +4,14 @@
 
 pub mod body;
 pub mod crowd;
+pub mod doors;
 mod fall;
 pub mod hero;
 pub mod looks;
 pub mod motion;
 mod moves;
 pub mod rig;
+pub mod tablet;
 pub mod theft;
 
 pub use crate::car::{Ride, Vehicle};
@@ -47,7 +49,7 @@ pub struct Person {
     pub body: Body, pub want: Want, pub look: u8,
     /// Moved by another player's game: nothing here knocks them over
     pub remote: bool,
-    joints: Vec<Entity>, /// kept so that the look is not forgotten while somebody has it
+    pub joints: Vec<Entity>, /// kept so that the look is not forgotten while somebody has it
     _model: Arc<Model>, late: f32,
 }
 /// The bones are not under the person in the scene, because they are placed directly; they go when the person goes
@@ -78,6 +80,7 @@ impl Plugin for PeoplePlugin {
             .add_systems(Update, (step, (show, doors)).chain().in_set(People::Move));
         hero::plugin(app);
         crowd::plugin(app);
+        tablet::plugin(app);
         theft::plugin(app);
     }
 }
@@ -89,6 +92,7 @@ pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8
     let walks = &moves.0.walks[woman as usize];
     let walk = (paces.0[1] < 4.0).then(|| walks[Dice::new(seed).below(walks.len())]);
     let mut body = Body::new(&moves.0, rig, woman, walk, paces, seed);
+    if look == *looks::OFFICER { body.tablet = Some(Box::new(tablet::Tablet::new(&body.rig))); }
     body.stand(place, heading);
     let joints: Vec<Entity> = (0..motion::N).map(|_| commands.spawn(GlobalTransform::default()).id()).collect();
     let person = commands.spawn((Transform::from_translation(place.as_vec3()), Visibility::default())).id();

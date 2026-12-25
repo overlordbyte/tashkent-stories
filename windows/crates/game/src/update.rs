@@ -171,7 +171,9 @@ fn swap(exe: &Path, new: &Path) -> Result<(), String> {
 fn sweep() {
     let Ok(exe) = std::env::current_exe() else { return };
     name();
-    let _ = fs::remove_file(beside(&exe, "new"));
+    // a young one may be what another copy of the game is fetching now
+    let new = beside(&exe, "new");
+    if fs::metadata(&new).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 3600)) { let _ = fs::remove_file(new); }
     let old = beside(&exe, "old");
     for _ in 0..20 {
         if !old.exists() || fs::remove_file(&old).is_ok() { return; }

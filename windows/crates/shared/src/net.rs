@@ -4,6 +4,7 @@
 //! which passes it on the moment it arrives, on a thread of its own that never waits for a picture to be drawn.
 //! The host's own game is an ordinary player that talks to it through the same door.
 
+use crate::damage::Wear;
 use crate::style::Style;
 use std::collections::HashMap;
 use std::io;
@@ -39,6 +40,7 @@ const TRAFFIC: u8 = 15;
 const ARMED: u8 = 16;
 const DEED: u8 = 17;
 const RIDE: u8 = 18;
+const WEAR: u8 = 19;
 
 // ---------- writing and reading packets
 
@@ -93,12 +95,14 @@ pub struct CarState {
     pub rpm: f32,
     pub load: f32,
     pub braking: bool, pub horn: bool, /// indicators: 1 left, 2 right, 3 both
-    pub blink: u8,
+    pub blink: u8, /// siren and lights of a patrol car
+    pub siren: bool, /// and whether it is heard
+    pub wail: bool,
 }
 
 impl CarState {
     fn write(&self, o: Out) -> Out {
-        o.f32s(&self.place).i16s(&self.turn, 32767.0).i16s(&self.speed, 200.0).i16s(&self.spin, 1000.0).i16s(&[self.steer, self.load], 16000.0).i16s(&[self.rpm], 1.0).u8(self.braking as u8 | (self.horn as u8) << 1 | (self.blink & 3) << 2)
+        o.f32s(&self.place).i16s(&self.turn, 32767.0).i16s(&self.speed, 200.0).i16s(&self.spin, 1000.0).i16s(&[self.steer, self.load], 16000.0).i16s(&[self.rpm], 1.0).u8(self.braking as u8 | (self.horn as u8) << 1 | (self.blink & 3) << 2 | (self.siren as u8) << 4 | (self.wail as u8) << 5)
     }
     fn read(i: &mut In) -> Option<Self> {
         let place = i.f32s()?;
@@ -107,7 +111,7 @@ impl CarState {
         if l < 0.5 || place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
         let (speed, spin, [steer, load], [rpm]) = (i.i16s(200.0)?, i.i16s(1000.0)?, i.i16s(16000.0)?, i.i16s(1.0)?);
         let f = i.u8()?;
-        Some(CarState { place, turn: turn.map(|a| a / l), speed, spin, steer, load, rpm, braking: f & 1 != 0, horn: f & 2 != 0, blink: f >> 2 & 3 })
+        Some(CarState { place, turn: turn.map(|a| a / l), speed, spin, steer, load, rpm, braking: f & 1 != 0, horn: f & 2 != 0, blink: f >> 2 & 3, siren: f & 16 != 0, wail: f & 32 != 0 })
     }
 }
 
@@ -139,6 +143,8 @@ pub struct PersonState {
     pub grounded: bool,
     /// The vehicle they sit in or walk to, and the seat; 0 drives
     pub seat: Option<(Key, u8)>,
+    /// Of a player: how many stars the police give them. Of an officer: how far the fine is written, 1 to 251
+    pub note: u8,
 }
 
 /// Everything that one player's game moves
@@ -156,13 +162,13 @@ impl In<'_> {
 
 impl PersonState {
     fn write(&self, o: Out) -> Out {
-        o.f32s(&self.place).i16s(&self.speed, 200.0).i16s(&[self.heading], 10000.0).u8(self.mode).u8(self.look).u8(self.alive as u8 | (self.grounded as u8) << 1).key(self.seat.map(|s| s.0)).u8(self.seat.map_or(0, |s| s.1))
+        o.f32s(&self.place).i16s(&self.speed, 200.0).i16s(&[self.heading], 10000.0).u8(self.mode).u8(self.look).u8(self.alive as u8 | (self.grounded as u8) << 1).key(self.seat.map(|s| s.0)).u8(self.seat.map_or(0, |s| s.1)).u8(self.note)
     }
     fn read(i: &mut In) -> Option<Self> {
         let place = i.f32s()?;
         if place.iter().any(|a: &f32| a.abs() > 50000.0) { return None; }
-        let (speed, [heading], mode, look, flags, car, n) = (i.i16s(200.0)?, i.i16s(10000.0)?, i.u8()?, i.u8()?, i.u8()?, i.key()?, i.u8()?);
-        Some(PersonState { place, speed, heading, mode, look, alive: flags & 1 != 0, grounded: flags & 2 != 0, seat: car.map(|k| (k, n)) })
+        let (speed, [heading], mode, look, flags, car, n, note) = (i.i16s(200.0)?, i.i16s(10000.0)?, i.u8()?, i.u8()?, i.u8()?, i.key()?, i.u8()?, i.u8()?);
+        Some(PersonState { place, speed, heading, mode, look, alive: flags & 1 != 0, grounded: flags & 2 != 0, seat: car.map(|k| (k, n)), note })
     }
 }
 
@@ -218,6 +224,14 @@ impl RideState {
         let (line, train, car, at, [heading], sits) = (i.u8()?, i.u8()?, i.u8()?, i.f32s::<3>()?, i.f32s()?, i.u8()? != 0);
         (at.iter().all(|a| a.abs() < 12.0) && heading.abs() < 10.0).then_some(Some(RideState { line, train, car, at, heading, sits }))
     }
+}
+
+/// How battered a vehicle is, by the number that its game gave it. Told when it changes and again once a second, a packet for each vehicle, never for one that is whole
+#[derive(Clone, Debug, PartialEq)]
+pub struct WearState { pub number: u16, pub wear: Wear }
+impl WearState {
+    fn write(&self, o: Out) -> Out { let mut o = o.u16(self.number); o.0.extend(self.wear.write()); o }
+    fn read(i: &mut In) -> Option<Self> { let (number, mut wear) = (i.u16()?, Wear::default()); wear.read(std::mem::take(&mut i.0))?; Some(WearState { number, wear }) }
 }
 
 /// A blow that one vehicle gave another, number `car` of the player who gets this: the push (N s) and the place it hit, world axes
@@ -380,6 +394,7 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
             for (k, g) in guests.iter() { if *k == to || to == 255 && *k != id { send(&o, g.addr); } }
         }
         RIDE => { let (seq, r) = (i.u32()?, RideState::read(&mut i)?); let o = RideState::write(r, Out::new(RIDE).u8(id).u32(seq)); for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } } }
+        WEAR => { let (seq, w) = (i.u32()?, WearState::read(&mut i)?); let o = w.write(Out::new(WEAR).u8(id).u32(seq)); for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } } }
         PING => send(&Out::new(PONG).u32(i.u32()?).u32(START.elapsed().as_millis() as u32), from),
         LEAVE => { guests.remove(&id); return Some(true); }
         _ => {}
@@ -393,7 +408,8 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
 #[derive(Clone, Debug)]
 pub struct Other { pub name: String, pub colour: u8, pub state: Option<PlayerState>, pub at: Instant, seq: u32, /// The people around them
     pub crowd: Crowd, pub crowd_at: Instant, crowd_seq: u32, /// The vehicles of the street that their game moves, by number: the last news, when it came and in which packet
-    pub traffic: HashMap<u16, (VehicleState, Instant, u32)>, pub armed: Option<Armed>, armed_seq: u32, ride: Option<RideState>, ride_seq: u32 }
+    pub traffic: HashMap<u16, (VehicleState, Instant, u32)>, pub armed: Option<Armed>, armed_seq: u32, ride: Option<RideState>, ride_seq: u32, /// battered vehicles by number, with the number of the packet, which rises
+    pub wears: HashMap<u16, (Arc<Wear>, u32)> }
 impl Other {
     /// Where they are in a train; it belongs to the state it was sent with, or one shortly before in case a packet got lost
     pub fn ride(&self) -> Option<RideState> { self.ride.filter(|_| self.ride_seq + 12 > self.seq) }
@@ -429,6 +445,7 @@ pub struct Client {
     parts: u32,
     armed: u32,
     deeds: u32,
+    wears: u32,
     start: Instant,
 }
 
@@ -442,7 +459,7 @@ impl Client {
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
-        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: 0, crowds: 0, parts: 0, armed: 0, deeds: 0, start })
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: random() / 2, crowds: 0, parts: 0, armed: 0, deeds: random() / 2, wears: 0, start }) // the others may remember what this player sent before
     }
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
@@ -483,6 +500,14 @@ impl Client {
     pub fn send_ride(&self, ride: Option<RideState>) {
         let Some((id, key)) = self.who() else { return };
         let _ = self.socket.send(&RideState::write(ride, Out::new(RIDE).u8(id).u32(key).u32(self.seq)).0);
+    }
+
+    /// What has become of a vehicle of this game. Sent twice, because a packet may get lost
+    pub fn send_wear(&mut self, w: &WearState) {
+        let Some((id, key)) = self.who() else { return };
+        self.wears = (self.wears + 1).max(self.start.elapsed().as_millis() as u32);
+        let o = w.write(Out::new(WEAR).u8(id).u32(key).u32(self.wears));
+        for _ in 0..2 { let _ = self.socket.send(&o.0); }
     }
 
     /// Tells the game that moves vehicle `to` that ours hit it. Sent three times, because a packet may get lost; the other side counts it once.
@@ -568,20 +593,29 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
             let o = s.others.get_mut(&id)?;
             if seq > o.ride_seq { (o.ride_seq, o.ride) = (seq, ride); }
         }
+        WEAR => {
+            let (id, seq, w) = (i.u8()?, i.u32()?, WearState::read(&mut i)?);
+            let o = s.others.get_mut(&id)?;
+            if o.wears.len() > 300 { o.wears.clear(); } // numbers of vehicles that are long gone
+            if o.wears.get(&w.number).is_none_or(|w| w.1 < seq) { o.wears.insert(w.number, (Arc::new(w.wear), seq)); }
+        }
         CROWD => {
             let (id, seq, crowd) = (i.u8()?, i.u32()?, read_crowd(&mut i)?);
             let o = s.others.get_mut(&id)?;
             if seq > o.crowd_seq { (o.crowd_seq, o.crowd, o.crowd_at) = (seq, crowd, Instant::now()); }
         }
         ROSTER => {
-            let mut now = HashMap::new();
+            let (mut now, mut kept) = (HashMap::new(), Vec::new());
             for _ in 0..i.u8()? {
                 let (id, colour, name) = (i.u8()?, i.u8()?, i.text()?);
                 if id == s.id && s.link == Link::Playing { continue; }
                 let old = s.others.remove(&id).filter(|o| o.name == name && o.colour == colour);
-                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0, ride: None, ride_seq: 0 }));
+                if old.is_some() { kept.push(id); }
+                now.insert(id, old.unwrap_or(Other { name, colour, state: None, at: Instant::now(), seq: 0, crowd: Vec::new(), crowd_at: Instant::now(), crowd_seq: 0, traffic: HashMap::new(), armed: None, armed_seq: 0, ride: None, ride_seq: 0, wears: HashMap::new() }));
             }
             s.others = now;
+            // whoever takes the place of somebody else begins to count anew
+            for l in [&mut s.seen, &mut s.done] { l.retain(|(id, _)| kept.contains(id)); }
         }
         BUMP => {
             let (from, n, car, push, at) = (i.u8()?, i.u32()?, i.u16()?, i.f32s()?, i.f32s()?);
@@ -684,8 +718,8 @@ mod tests {
         while !f() { assert!(t.elapsed() < Duration::from_secs(8), "waited too long: {what}"); std::thread::sleep(Duration::from_millis(2)); }
     }
     fn local(h: &Host) -> SocketAddr { SocketAddr::from(([127, 0, 0, 1], h.port)) }
-    fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true, horn: true, blink: 2 };
-        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }), style: Some(Style::read("#c81e1e/23513201A123BC")) }; MAX_VEHICLES] } }
+    fn state(x: f32) -> PlayerState { let car = CarState { place: [x, 0.0, -2.5], turn: [0.0, 0.6, 0.0, 0.8], speed: [10.0, 0.0, -3.0], spin: [0.0, 0.5, 0.0], steer: -0.25, rpm: 3000.0, load: 0.5, braking: true, horn: true, blink: 2, siren: true, wail: true };
+        PlayerState { person: PersonState { place: [x, 1.0, 2.0], heading: -2.5, mode: 3, look: 7, note: 4, alive: true, seat: Some((Key { owner: 4, number: 900 }, 1)), ..Default::default() }, vehicles: vec![VehicleState { number: 513, model: 2, colour: 3, plate: 0xdead_beef, car, was: Some(Key { owner: 2, number: 77 }), style: Some(Style::read("#c81e1e/23513201A123BC")) }; MAX_VEHICLES] } }
 
     #[test]
     fn a_full_state_fits_into_one_packet() {
@@ -706,6 +740,11 @@ mod tests {
         wait("clock", || a.clock().is_some() && b.clock().is_some());
         assert!((a.clock().unwrap() - b.clock().unwrap()).abs() < 0.05);
         a.send_traffic(&many);
+        let mut wear = Wear::default();
+        (wear.health, wear.knocks, wear.broken) = (41.0, 3, 5);
+        for i in 0..40 { wear.dents.push(crate::damage::Dent { p: [0.5, 0.6, i as f32 * 0.1], d: [0.0, 0.0, -1.0], depth: 0.2, r: 0.8, s: 3.0 }); }
+        a.send_wear(&WearState { number: 41, wear });
+        wait("wear", || b.others()[0].1.wears.get(&41).is_some_and(|w| w.0.dents.len() == 40 && w.0.broken == 5));
         wait("traffic", || b.others()[0].1.traffic.len() == 60);
         let got = b.others()[0].1.traffic[&41].0;
         assert_eq!((got.car.place, got.plate, got.car.horn, got.car.blink), (many[41].car.place, many[41].plate, true, 2));
@@ -742,6 +781,13 @@ mod tests {
         assert!(b.deeds().is_empty());
         drop(b);
         wait("left", || a.others().is_empty());
+        let mut b = Client::join(local(&host), "Vali", 2).unwrap();
+        wait("in again", || a.others().len() == 1 && b.others().len() == 1);
+        for d in &deeds { b.tell(None, d); }
+        let mut got = Vec::new();
+        wait("deeds of a player who came again", || { got.extend(a.deeds()); got.len() >= deeds.len() });
+        drop(b);
+        wait("left again", || a.others().is_empty());
         drop(host);
         wait("closed", || a.link() == Link::Closed);
     }
