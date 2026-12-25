@@ -52,10 +52,10 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
 
   // ---------- who is there
   const crew = [], cops = []; let hired = false, acts = null, copsOf = 0;
-  function hire() { if (hired) return; hired = true; loadActs(chars).then((a) => { acts = a; for (const q of crew) if (a) q.a.c.addClips(...a); }); CLERKS.forEach((q, i) => enlist('clerk', q, i)); GUARDS.forEach((q, i) => enlist('guard', q, i)); GUESTS.forEach((q, i) => enlist('guest', q, i)); }
+  function hire() { if (hired) return; hired = true; loadActs(chars).then((a) => { acts = a; if (a) for (const q of crew) q.a.c.addClips(a); }); CLERKS.forEach((q, i) => enlist('clerk', q, i)); GUARDS.forEach((q, i) => enlist('guard', q, i)); GUESTS.forEach((q, i) => enlist('guest', q, i)); }
   function enlist(what, [look, side, ahead, turn], i) {
     const p = point(side, ahead), a = createActor({ THREE: T, GLTFLoader, clone, scene, city, createCharacter, base: chars, look, x: p.x, z: p.z, heading: BANK.heading + turn }), q = { what, a, i, side, ahead, turn: BANK.heading + turn, up: 0, hands: 0, wait: rnd(2, 9), ready: false, woman: look[0] === 'f', gun: null };
-    a.c.gesture = (hand, V, head) => { if (q.up < 0.01) return; const w = q.up * q.up * (3 - 2 * q.up); for (const [s_, k] of [['L', 1], ['R', -1]]) hand(s_, V(k * 0.3, 0.14, 0.12).add(head), w, V(k, -0.5, -0.3)); }; if (acts) a.c.addClips(...acts); crew.push(q);
+    a.c.gesture = (hand, V, head) => { if (q.up < 0.01) return; const w = q.up * q.up * (3 - 2 * q.up); for (const [s_, k] of [['L', 1], ['R', -1]]) hand(s_, V(k * 0.3, 0.14, 0.12).add(head), w, V(k, -0.5, -0.3)); }; if (acts) a.c.addClips(acts); crew.push(q);
   }
   const drop = (q) => { game.combat?.remove?.(q.a ? q.a.c : q.c); if (q.a) q.a.dispose(); else q.c.dispose(); };
   function dismiss() { for (const q of crew.splice(0)) drop(q); for (const q of cops.splice(0)) drop(q); hired = false; copsOf++; }
@@ -90,7 +90,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
 
   function alarm() {
     book((x) => { x.shut ||= {}; for (const k in x.shut) if (x.shut[k] <= (x.clock || 0)) delete x.shut[k]; x.shut[BANK.key] = (x.clock || 0) + CLOSED; }); played = 0;
-    const p = game.police; if (p) { p.sealed = false; p.crime?.(0, 3, 'Signalizatsiya! Politsiya bankni oʻrayapti'); p.sealed = true; p.siege = siege = posts(); } call(); says('Kassir', pick(ALARM), 4); for (const q of crew) { q.wait = q.what === 'guard' ? rnd(0.9, 1.7) + q.i * 0.7 : rnd(0, 0.5); q.a.c.act = null; }
+    const p = game.police; if (p) { p.sealed = false; p.crime?.(0, 3, 'Signalizatsiya! Politsiya bankni oʻrayapti'); p.sealed = true; p.siege = siege = posts(); } call(); says('Kassir', pick(ALARM), 4); for (const q of crew) { q.wait = q.what === 'guard' ? rnd(1.4, 2.2) + q.i * 0.9 : rnd(0, 0.5); q.a.c.act = null; }
   }
   /** Places for the police cars on the street before the bank */
   function posts() { const at = point(0, 9), r = city.nearestRoad(at.x, at.z, 3) || city.nearestRoad(at.x, at.z, 1); if (!r) return null; const sn = Math.sin(r.heading), cs = Math.cos(r.heading), w = Math.min(3, (r.width || 7) / 4); return [-9, 8, -18, 17].map((k, i) => ({ x: r.x + sn * k + cs * w * (i % 2 ? 1 : -1), z: r.z + cs * k - sn * w * (i % 2 ? 1 : -1), heading: r.heading + (i % 2 ? 0.9 : -0.9) })); }
@@ -98,7 +98,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   // ---------- the people
   const gun = (q, c) => (q.gun ||= (() => { c.armor = 50; const f = game.combat?.arm?.(c, 'pistol', { spread: 1, ammo: 300 }); return f; })());
   /** Aims at the player and fires now and then; most of it goes past */
-  function shoot(q, c, dt, good) { const f = gun(q, c), h = hero(), d = c.position.distanceTo(h.position); if (!f) return; const doll = h.mode === 'ragdoll' && h.ragdoll?.p?.mid; aimAt.copy(doll ? doll.x : h.position); if (!doll) aimAt.y += 1.15; if (q.off) aimAt.add(q.off); f.aimAt(aimAt); if ((q.wait -= dt) > 0) return; if (q.off && !q.shot) { q.shot = true; q.wait = 0.35; f.fire(aimAt); return; } const hit = Math.random() < good * clamp(1.25 - d / 26, 0.35, 1), a = rnd(0, 6.283); q.off = new T.Vector3(hit ? 0 : Math.cos(a) * rnd(0.55, 1), hit ? 0 : rnd(-0.2, 0.7), hit ? 0 : Math.sin(a) * rnd(0.55, 1)); q.shot = false; q.wait = rnd(0.75, 1.35); }
+  function shoot(q, c, dt, good) { const f = gun(q, c), h = hero(), d = c.position.distanceTo(h.position); if (!f) return; const doll = h.mode === 'ragdoll' && h.ragdoll?.p?.mid; aimAt.copy(doll ? doll.x : h.position); if (!doll) aimAt.y += 1.15; if (q.off) aimAt.add(q.off); f.aimAt(aimAt); if ((q.wait -= dt) > 0) return; if (q.off && !q.shot) { q.shot = true; q.wait = 0.35; f.fire(aimAt); return; } const hit = Math.random() < good * clamp(1.25 - d / 26, 0.35, 1), k = hit ? 0 : (Math.random() < 0.5 ? -1 : 1) * rnd(0.75, 1.3); /* past the shoulder, across the line of fire */ q.off = new T.Vector3(((h.position.z - c.position.z) / (d || 1)) * k, hit ? 0 : rnd(-0.1, 0.7), (-(h.position.x - c.position.x) / (d || 1)) * k); q.shot = false; q.wait = rnd(0.9, 1.6); }
   const sight = (a, b) => { const d = flat(a, b), n = Math.ceil(d / 0.5); for (let i = 1; i < n; i++) if (city.collide(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, 0.05, DEEP + 1.4)) return false; return true; };
   /** Walks to somebody in another part of the bank by the points of WAY */
   function toward(c, to, stop) { const [, a] = local(c.position.x, c.position.z), [, b] = local(to.x, to.z); let goal = to; if (!sight(c.position, to)) { const l = b < a ? WAY : [...WAY].reverse(), dir = b < a ? -1 : 1, n = l.find(([x, z]) => { const p = point(x, z); return (z - a) * dir > 0.5 && flat(p, c.position) > 0.5; }); if (n) goal = point(...n); } const dx = goal.x - c.position.x, dz = goal.z - c.position.z, d = Math.hypot(dx, dz); return flat(c.position, to) < stop ? null : { x: dx / (d || 1), z: dz / (d || 1), gait: 'run' }; }
@@ -109,13 +109,13 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
       if (c.alive && c.mode === 'move') {
         if (!on) { // an ordinary day: a word, a nod, a look at the clock
           if ((q.wait -= dt) < 0) { q.wait = rnd(5, 11); c.act = q.what === 'guard' ? null : pick(q.woman ? ['fTalkRelaxed', 'fTalkOpen', 'fListen2', 'fThink1', null] : ['talkRelaxed', 'talkOpen', 'listen3', 'think1', 'look1', null]); } const close = flat(c.position, h.position) < 2.6; c.lookAt = close ? v1.copy(h.position).setY(DEEP + 1.55).clone() : null; way = { face: q.turn };
-        } else if (q.what === 'guard') { c.act = null; if (!h.alive) q.gun?.aimAt(null); else if (sight(c.position, h.position) && flat(c.position, h.position) < 24) shoot(q, c, dt, 0.3); else { q.gun?.aimAt(null); const w = toward(c, h.position, 5); if (w) way = w; } }
+        } else if (q.what === 'guard') { c.act = null; if (!h.alive) q.gun?.aimAt(null); else if (sight(c.position, h.position) && flat(c.position, h.position) < 24) shoot(q, c, dt, 0.24); else { q.gun?.aimAt(null); const w = toward(c, h.position, 5); if (w) way = w; } }
         else { c.lookAt = null; if ((q.wait -= dt) < 0) { const low = q.what === 'guest'; if (low) c.act = q.woman ? 'fCrouchIdle' : 'crouchIdle'; q.up = Math.min(1, q.up + dt * 3); } way = { face: q.turn }; }
       } else if (q.gun) q.gun.aimAt(null); q.a.c.cars = []; c.step(dt, way); c.updateDetail?.(cam);
     }
     for (const q of cops) {
       const c = q.c; if (!q.here || !c) continue; let way = {}; c.cars = []; c.dress(); c.updateDetail(cam); if (!c.alive) { q.down += dt; q.gun?.aimAt(null); }
-      else if (c.mode === 'move') { const d = flat(c.position, h.position), see = sight(c.position, h.position), armed = game.combat?.controls?.armed; if (!h.alive || game.police?.locked) q.gun?.aimAt(null); else if (see && d < 16 && armed) { shoot(q, c, dt, 0.33); if (d > 9) way = toward(c, h.position, 9) || {}; } else { q.gun?.aimAt(null); const w = toward(c, h.position, 1.2); if (w) way = w; } if (h.alive && d < 1.7 && see) { if ((q.grab += dt) > 1 && !armed) game.police?.arrest?.(); } else q.grab = 0; }
+      else if (c.mode === 'move') { const d = flat(c.position, h.position), see = sight(c.position, h.position), armed = game.combat?.controls?.armed; if (!h.alive || game.police?.locked) q.gun?.aimAt(null); else if (see && d < 16 && armed) { shoot(q, c, dt, 0.27); if (d > 9) way = toward(c, h.position, 9) || {}; } else { q.gun?.aimAt(null); const w = toward(c, h.position, 1.2); if (w) way = w; } if (h.alive && d < 1.7 && see) { if ((q.grab += dt) > 1 && !armed) game.police?.arrest?.(); } else q.grab = 0; }
       c.stamina = 100; c.step(dt, way);
     }
   }
