@@ -35,8 +35,8 @@ export function createFamous({ rgb, cap }) {
     if (fin) lathe(b, x, z, [[0.14, y + h - 0.2], [0.1, y + h + r * 0.18], [0.34, y + h + r * 0.22 + 0.2], [0.06, y + h + r * 0.24 + 0.6], [0, y + h + r * 0.3 + 1.1]], 6, rgb('#c99b3a'));
   };
 
-  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later */
-  function famous(walls, letters, d, seed, rec) {
+  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later; stop(x, z, x, z, height): a line nobody walks or drives through */
+  function famous(walls, letters, d, seed, rec, stop) {
     const M = (d.ma || 0) * 32, b = M ? Object.assign(Object.create(walls), { add: (x, y, z, nx, ny, nz, c, u, v, l) => walls.add(x, y, z, nx, ny, nz, c, u, v, l + M) }) : walls, rings = d.r.map(ring); // M: what the walls are made of (look.js)
     if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
     const H = d.h, f = Math.max(1, d.f || Math.round(H / 3.4)), wall = rgb(d.w || '#e3d8c3'), trim = rgb(d.a || '#efe9dc'), lay = d.st === 4 && d.w ? 18 : d.st ?? 5, gr = d.g || 0, fh = H / f, X = d.x || [], roofC = rgb(d.rc || '#9b958b');
@@ -81,6 +81,9 @@ export function createFamous({ rgb, cap }) {
       const p = r0[i], q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(L / 3.2); if (n < 1 || n > 70) continue; const X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L, w = 0.27, o = d.dp, y1 = H - (d.co ? 0.9 : 0.45);
       for (let j = r0.length > 8 ? 1 : 0; j <= n; j++) { const c = Math.min(L - w, Math.max(w, (L * j) / n)), P = (a, y, t) => [p[0] + X0 * (c + a) + Z0 * t, y, p[1] + Z0 * (c + a) - X0 * t]; face(b, [P(-w, 0, o), P(-w, y1, o), P(w, y1, o), P(w, 0, o)], wall, PL); face(b, [P(w, 0, o), P(w, y1, o), P(w, y1, 0), P(w, 0, 0)], wall, PL); face(b, [P(-w, 0, 0), P(-w, y1, 0), P(-w, y1, o), P(-w, 0, o)], wall, PL); }
     }
+
+    const fence = (u0, u1, v0, v1, h) => { if (!stop) return; const q = [at(u0, 0, v0), at(u1, 0, v0), at(u1, 0, v1), at(u0, 0, v1)]; q.forEach((p, i) => { const e = q[(i + 1) % 4]; stop(p[0], p[2], e[0], e[2], h); }); };
+    for (const [n, u = 0, v = 0, W = 0, D = 0, y0 = 0, y1 = 0] of X) if (n === 'mass' && y0 < 0.6 && y1 > 0.8 && v + D / 2 > 0.4) fence(u - W / 2, u + W / 2, Math.max(v - D / 2, -0.5), v + D / 2, y1); else if (n === 'bed') fence(u - (W || 8) / 2, u + (W || 8) / 2, v - (D || 3) / 2, v + (D || 3) / 2, 0.8); else if (n === 'fountain') { const r = (W || 4) * 0.86; fence(u - r, u + r, v - r, v + r, 1.4); }
 
     // ---------- extra parts
     let signY = null, signV = 0.12, signW = null, high = H + parH;
