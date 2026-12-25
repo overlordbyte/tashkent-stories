@@ -150,7 +150,7 @@ fn dye(s: &Shape, p: &mut RgbaImage, a: &Attire) {
         let c = root(sums[n].0 / sums[n].1.max(1.0));
         let far = |k: usize| c.distance(root(mids[k]));
         let [up, down] = chests[&own[s.index[n * 3] as usize]];
-        match l { Hand | Forearm | Arm | Chest => 0, Thigh | Calf => 1, Hips | Waist => if up > 0 { (differ && far(1) < far(0) * 0.6) as usize } else { (far(1) < far(0) + 0.05) as usize }, Foot => if down > 4 && far(1) < far(2) + 0.1 { 1 } else { 2 } }
+        match l { Hand | Forearm | Arm | Chest => 0, Thigh | Calf => 1, Hips | Waist => if up > 0 { (differ && far(1) < far(0) * 0.6) as usize } else { (far(1) < far(0) + 0.05) as usize }, Foot => if down > 4 && far(1) < far(2) + 0.1 || far(1) < far(2) * 0.6 && s.index[n * 3..n * 3 + 3].iter().all(|i| s.places[*i as usize].y > 0.07) { 1 } else { 2 } }
     }).collect();
     for k in 0..on.len() {
         if on[k] == 0 || skin(k) { continue; }

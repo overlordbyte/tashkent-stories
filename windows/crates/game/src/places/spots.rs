@@ -18,6 +18,7 @@ pub struct Spot { pub kind: Kind, pub n: usize, pub name: &'static str, pub x: f
 /// The player stands so far in front of the door
 pub const PAD: f64 = 1.9;
 /// So much in front of it is free
+#[cfg(test)]
 const YARD: f64 = 5.2;
 
 const fn at(kind: Kind, n: usize, name: &'static str, x: f64, z: f64, heading: f64) -> Spot { Spot { kind, n, name, x, z, heading } }

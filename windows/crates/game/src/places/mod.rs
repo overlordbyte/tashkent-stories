@@ -40,7 +40,7 @@ struct Eat { t: f32, good: f32 }
 struct Rob { i: usize, t: f32, /// seconds since the money was handed over
     done: Option<f32> }
 pub struct Open { i: usize, pub desk: Desk, turn: f32, /// where the camera looks and from how far
-    sight: Vec2, repeat: f32, sleep: Option<f32>, drags: bool }
+    sight: Vec2, page: Page, repeat: f32, sleep: Option<f32>, drags: bool }
 
 #[derive(Resource, Default)]
 pub struct Shops {
@@ -66,7 +66,7 @@ impl Plugin for PlacesPlugin {
 
 fn build(mut commands: Commands, mut town: ResMut<Town>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
     front::spawn(&mut commands, &mut meshes, &mut images, &mut store);
-    for s in &ALL {
+    for s in ALL.iter().filter(|s| s.inside(&town.city)).collect::<Vec<_>>() {
         town.city.add(&s.walls(), &[]);
         let icon = match s.kind { Kind::Clothes => Icon::Shop, Kind::Barber => Icon::Barber, Kind::Food => Icon::Food, Kind::Home => Icon::Home, Kind::Firm => Icon::Firm };
         commands.spawn(Pin { name: if s.kind == Kind::Firm { format!("{} ({})", s.name, TRADES[s.n].what.to_lowercase()) } else { s.name.into() }, icon, colour: icon.colour(), at: Some(Vec2::new(s.x as f32, s.z as f32)) });
@@ -159,7 +159,7 @@ fn trades(i: usize) -> bool { ALL[i].kind != Kind::Home }
 fn robbed(i: usize) -> bool { matches!(ALL[i].kind, Kind::Food | Kind::Clothes) }
 
 type Rest<'w> = (Res<'w, State<Mode>>, Res<'w, Net>, Res<'w, Missions>, Res<'w, phone::jobs::Jobs>, Res<'w, Phone>, Res<'w, Garaged>);
-fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show: ResMut<Show>, mut voice: ResMut<Voice>, mut police: ResMut<Police>, mut day: ResMut<Day>, mut hand: ResMut<Hand>, mut fighters: Query<&mut Fighter>, mut trial: ResMut<Trial>, (mode, net, missions, jobs, phone, garaged): Rest, mut lamps: Query<(&mut PointLight, &mut Transform, &mut Visibility), Without<Camera3d>>) {
+fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show: ResMut<Show>, mut voice: ResMut<Voice>, mut police: ResMut<Police>, mut day: ResMut<Day>, mut hand: ResMut<Hand>, mut fighters: Query<&mut Fighter>, mut trial: ResMut<Trial>, (mode, net, missions, jobs, phone, garaged): Rest, mut lamps: Query<(&mut PointLight, &mut Transform, &mut Visibility), (Without<Camera3d>, Without<crate::people::crowd::Passer>)>) {
     let v = &mut *shops;
     if *mode.get() != Mode::Playing { // the city was left
         if v.open.take().is_some() { s.chase.scene = None; show.fade = false; }
@@ -263,7 +263,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
                 let look = s.people.get(hero).map_or(0, |p| p.look);
                 let to = { let [x, z] = ALL[i].pad(); s.ground(x, z) };
                 if let Ok(mut p) = s.people.get_mut(hero) { p.body.stand(to, ALL[i].heading as f32); p.body.health = hearth; }
-                v.open = Some(Open { i, desk: Desk::new(i, look, &save), turn: 0.0, sight: Vec2::new(0.95, 2.9), repeat: 0.0, sleep: None, drags: false });
+                v.open = Some(Open { i, desk: Desk::new(i, look, &save), turn: 0.0, sight: Vec2::new(0.95, 2.9), page: Page::Front, repeat: 0.0, sleep: None, drags: false });
                 v.after.clear();
                 s.tune(Tune::Tap);
                 info!("at the door of {}", ALL[i].name);
@@ -321,7 +321,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
         // the player looks at the camera, and the camera at what is chosen
         let to = match o.desk.page { Page::Shelf(l) => { use keep::Slot::*; match l { Hat | Glasses | Hair | Beard => Vec2::new(1.62, 1.15), Shoes => Vec2::new(0.35, 1.7), Shirt => Vec2::new(1.25, 1.9), _ => Vec2::new(0.95, 2.9) } } _ => Vec2::new(0.98, 2.9) };
         o.sight += (to - o.sight) * (1.0 - (-dt * 5.0).exp());
-        if matches!(o.desk.page, Page::Shelf(keep::Slot::Bag)) && o.turn == 0.0 { o.turn = 2.6; }
+        if o.page != o.desk.page { o.page = o.desk.page; o.turn = if o.page == Page::Shelf(keep::Slot::Bag) { 2.6 } else { 0.0 }; }
         let face = place.heading as f32 + o.turn;
         if let Ok(mut p) = s.people.get_mut(hero) { let eyes = p.body.place + (Quat::from_rotation_y(face) * Vec3::new(0.0, 1.62, 3.0)).as_dvec3(); (p.want.go, p.want.face, p.want.look_at) = (Vec2::ZERO, Some(face), Some(eyes)); }
         let [x, z] = place.pad();
