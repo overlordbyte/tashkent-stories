@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::sync::LazyLock;
 
 mod bike;
-pub use bike::{Balance, Bike};
+pub use bike::{Balance, Bike, CALM, Legs};
 
 pub const G: f64 = 9.81;
 pub const H: f64 = 1.0 / 480.0;
@@ -1522,6 +1522,72 @@ mod tests {
             run(&mut b, &Edge, 4.0, Controls { throttle: 0.6, ..Default::default() });
             assert!(b.ridden() && !b.lies(), "{kmh} {turn}");
         } }
+    }
+
+    fn velo(w: &dyn World, z: f64, kmh: f64) -> Car { let mut b = Car::new(w, &car("chigirtka").spec, 0.0, z, 0.0); b.launch(kmh / 3.6); b }
+    #[test]
+    fn a_bicycle_goes_as_fast_as_legs_can() {
+        let w = Flat { wall: None };
+        for (gas, low, high) in [(CALM, 23.0, 27.0), (1.0, 39.0, 44.0)] {
+            let mut b = velo(&w, 0.0, 0.0);
+            run(&mut b, &w, 4.0, Controls { throttle: gas, ..Default::default() });
+            let soon = b.speed() * 3.6;
+            run(&mut b, &w, 36.0, Controls { throttle: gas, ..Default::default() });
+            let top = b.speed() * 3.6;
+            println!("gas {gas}: {soon:.1} km/h after 4 s, {top:.1} at last");
+            assert!((low..high).contains(&top) && soon > 12.0 && b.ridden() && b.crank() > 0.0);
+        }
+        // coasts a long way, brakes in a short one, with Space in a shorter one, and turns nearly on the spot
+        let far = |c: Controls| { let mut b = velo(&w, 0.0, 25.0); run(&mut b, &w, 45.0, c); assert!(b.ridden() && !b.lies() && b.speed().abs() < 1.3, "{}", b.speed()); b.p[2] };
+        let (free, soft, hard) = (far(Controls::default()), far(Controls { brake: 0.99, throttle: 0.2, ..Default::default() }), far(Controls { handbrake: 1.0, ..Default::default() }));
+        println!("stops from 25 km/h: {free:.0} m, {soft:.1} m, {hard:.1} m");
+        assert!(free > 60.0 && soft < 12.0 && hard < soft && hard < 6.0);
+        let mut b = velo(&w, 0.0, 5.0);
+        for _ in 0..300 { let throttle = if b.speed() < 1.4 { 0.4 } else { 0.0 }; b.step(&w, 1.0 / 60.0, &Controls { throttle, steer: 1.0, ..Default::default() }); }
+        assert!(b.w[1].abs() > 0.8 && b.ridden() && !b.lies(), "{} {}", b.speed(), b.w[1]);
+        assert_eq!(b.spec.mass, 95.0);
+    }
+    #[test]
+    fn a_bicycle_takes_kerbs_and_ramps_but_not_walls() {
+        struct Edge;
+        impl World for Edge {
+            fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { if z > 30.0 { 0.15 } else { 0.0 } }
+            fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+            fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        }
+        for kmh in [8.0, 18.0, 25.0, 40.0] { for turn in [0.0, 0.5, 1.0, 1.3, 2.4, 3.1] { // up, slanting, and down again
+            let mut b = velo(&Edge, 0.0, 0.0);
+            b.reset(&Edge, -8.0 * f64::sin(turn), 30.0 - 8.0 * f64::cos(turn), turn, 1.0);
+            b.launch(kmh / 3.6);
+            run(&mut b, &Edge, 5.0, Controls { throttle: CALM, ..Default::default() });
+            assert!(b.ridden() && !b.lies(), "{kmh} {turn}");
+        } }
+        struct Short;
+        impl World for Short {
+            fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { if (30.0..40.0).contains(&z) { 1.9 * ((z - 30.0) / 10.0).powf(1.8) } else { 0.0 } }
+            fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+            fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        }
+        for gas in [1.0, 0.0] { for v in [6.0, 9.0, 11.6] {
+            let mut b = velo(&Short, 25.0, v * 3.6);
+            let mut air = 0.0f64;
+            for _ in 0..480 { let throttle = if b.p[2] < 40.0 { 1.0 } else { gas }; b.step(&Short, 1.0 / 60.0, &Controls { throttle, ..Default::default() }); air = air.max(b.air_time); }
+            assert!(air > 0.3 && b.ridden() && !b.lies(), "{gas} {v}: {air:.2} s in the air");
+        } }
+        let w = Flat { wall: Some(60.0) };
+        for (kmh, falls) in [(12.0, false), (40.0, true)] {
+            let mut b = velo(&w, 40.0, kmh);
+            let mut thrown = false;
+            for _ in 0..480 { b.step(&w, 1.0 / 60.0, &Controls { throttle: if falls { 1.0 } else { 0.0 }, ..Default::default() }); thrown |= b.take_thrown().is_some(); }
+            assert!(thrown == falls && b.p.iter().all(|v| v.is_finite()), "{kmh}");
+            if !falls { continue; }
+            assert!(b.lies() && length(b.v) < 0.3, "it comes to rest: {:?}", b.v);
+            b.pick_up(&w, 0.95);
+            run(&mut b, &w, 1.2, Controls::default());
+            b.ride(true);
+            run(&mut b, &w, 3.0, Controls { throttle: CALM, steer: 0.4, ..Default::default() });
+            assert!(!b.lies() && b.speed() > 2.0);
+        }
     }
 
     /// Spikes in the road: the car goes on, but slower and lower

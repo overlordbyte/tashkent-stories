@@ -19,7 +19,22 @@ pub struct Bike {
     pub grip: V3, pub peg: V3,
     /// Where the handlebars turn
     pub head: V3,
+    /// A bicycle: no engine, somebody pedals
+    #[serde(default)]
+    pub legs: Option<Legs>,
 }
+
+/// How hard a rider pushes the pedals, N, and at which speed, m/s, the legs can no longer follow: calmly and in a sprint
+#[derive(Deserialize, Debug, Clone)]
+pub struct Legs {
+    pub push: [f64; 2], pub end: [f64; 2],
+    /// Turns of the wheel for one of the pedals
+    pub ratio: f64,
+    /// The axle of the pedals, the length of their arms and how far out the feet stand
+    pub at: V3, pub arm: f64, pub x: f64,
+}
+/// The gas of a bicycle goes from 0 to this for calm pedalling and on to 1 for a sprint
+pub const CALM: f64 = 0.6;
 
 /// Being lifted back onto its wheels
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +49,8 @@ pub struct Balance {
     pub fallen: bool,
     /// 1: a foot is on the ground
     pub foot: f64,
+    /// How far the pedals have turned, radians
+    pub crank: f64,
     want: f64,
     /// Seconds in which it is still being put on its stand, and in which the rider holds on after a knock
     park: f64, brace: f64,
@@ -57,7 +74,7 @@ impl Balance {
         spec.bike.as_ref()?;
         let id = CARS.iter().find(|c| std::ptr::eq(&c.spec, spec)).map(|c| c.id.as_str());
         let empty = EMPTY.iter().find(|e| Some(e.0) == id).map_or(spec, |e| &e.1);
-        Some(Box::new(Balance { rider: true, fallen: false, foot: 1.0, want: 0.0, park: 0.0, brace: 0.0, lift: None, thrown: None, empty, full: spec }))
+        Some(Box::new(Balance { rider: true, fallen: false, foot: 1.0, crank: 0.0, want: 0.0, park: 0.0, brace: 0.0, lift: None, thrown: None, empty, full: spec }))
     }
 }
 
@@ -72,6 +89,10 @@ impl Car {
     /// A motorcycle that lies on its side, or is just being lifted
     pub fn lies(&self) -> bool { self.balance.as_ref().is_some_and(|b| b.fallen || b.lift.is_some()) }
     pub fn ridden(&self) -> bool { self.balance.as_ref().is_some_and(|b| b.rider) }
+    /// How far the pedals of a bicycle have turned
+    pub fn crank(&self) -> f64 { self.balance.as_ref().map_or(0.0, |b| b.crank) }
+    /// 0 while the feet of a bicycle's rider rest, a little while they pedal calmly, 1 in a sprint
+    pub fn effort(&self) -> f64 { if self.ridden() && !self.lies() && self.throttle > 0.02 { 0.2 + 0.8 * ((self.throttle - CALM - 0.03) / 0.3).clamp(0.0, 1.0) } else { 0.0 } }
     /// Lean to the left of upright, radians, seen along the motorcycle
     pub fn leans(&self) -> f64 { (-self.r[3]).atan2(self.r[4].abs().max(1e-6) * if self.r[4] < 0.0 { -1.0 } else { 1.0 }) }
 
@@ -286,8 +307,10 @@ impl Car {
         let mut b = self.balance.take().expect("a motorcycle");
         let on = b.rider && !b.fallen;
         let one = on as u8 as f64;
+        let legs = bike.legs.as_ref();
+        let touch = (b.empty.mass / 100.0).min(1.0); // a light one is not thrown up by the road it lies on
         self.throttle = approach(self.throttle, ctl.throttle.clamp(0.0, 1.0) * one, h * 6.0);
-        self.brake = approach(self.brake, ctl.brake.clamp(0.0, 1.0) * one, h * 5.0);
+        self.brake = approach(self.brake, if legs.is_some() { (0.6 * ctl.brake.clamp(0.0, 1.0)).max(ctl.handbrake.clamp(0.0, 1.0)) } else { ctl.brake.clamp(0.0, 1.0) } * one, h * 5.0);
         self.handbrake = approach(self.handbrake, ctl.handbrake.clamp(0.0, 1.0), h * 9.0);
         self.steer = approach(self.steer, ctl.steer.clamp(-1.0, 1.0) * one, h * if ctl.steer.abs() < 0.05 { 3.6 } else { 2.6 });
 
@@ -311,11 +334,23 @@ impl Car {
         self.steer_angle = approach(self.steer_angle, d, h * if on { 9.0 } else { 4.0 });
         b.foot = if on { (1.0 - (av - 0.5) / 1.6).clamp(0.0, 1.0) } else { 0.0 };
 
-        // ---- engine
-        let mut axle = self.engine_torque(self.wheels[2].omega, h) * one;
-        if self.gear < 0 { axle = if on && self.throttle > 0.05 { ((-1.3 - v) * 260.0).clamp(-90.0, 90.0) } else { 0.0 }; } // no reverse gear: paddles back with the feet
+        // ---- engine, or the legs of the rider: their push fades as the pedals run away from the feet
+        let mut axle = if let Some(l) = legs {
+            let u = ((self.throttle - CALM) / (1.0 - CALM)).clamp(0.0, 1.0);
+            self.rpm = 0.0;
+            if on && self.gear > 0 && self.throttle > 0.02 {
+                b.crank = (b.crank + v.max(1.2) / s.wheel_radius / l.ratio * h) % std::f64::consts::TAU;
+                lerp(l.push[0], l.push[1], u) * (self.throttle / CALM).min(1.0) * (1.0 - (v.max(0.0) / lerp(l.end[0], l.end[1], u)).powi(2)).clamp(0.0, 1.0) * s.wheel_radius
+            } else {
+                let half = b.crank % std::f64::consts::PI;
+                if on && av > 1.0 && half > 0.0 { b.crank = if std::f64::consts::PI - half < h * 3.0 { 0.0 } else { b.crank + h * 3.0 }; } // freewheeling: the pedals come level
+                0.0
+            }
+        } else { self.engine_torque(self.wheels[2].omega, h) * one };
+        let paddle = if legs.is_some() { 40.0 } else { 90.0 };
+        if self.gear < 0 { axle = if on && self.throttle > 0.05 { ((-1.3 - v) * 260.0).clamp(-paddle, paddle) } else { 0.0 }; } // no reverse gear: paddles back with the feet
         let idle = on && self.throttle < 0.02;
-        let coast = if idle && self.gear > 0 { ((6.5 - av) / 2.5).clamp(0.0, 1.0) } else { 0.0 };
+        let coast = if idle && self.gear > 0 { if legs.is_some() { 0.25 * (1.6 - av).clamp(0.0, 1.0) } else { ((6.5 - av) / 2.5).clamp(0.0, 1.0) } } else { 0.0 };
         if axle > 0.0 && idle { axle = 0.0; } // clutch in: it rolls out and stops
         if b.park > 0.0 { b.park = if b.fallen || av > 3.6 { 0.0 } else { b.park - h }; }
         // what the bend leaves of the grip: a rider brakes and opens the gas less while leaning
@@ -412,7 +447,7 @@ impl Car {
             add(std::array::from_fn(|k| up[k] * fs + c[k] - up[k] * along), a);
             w.ride = rad;
             // spin and brakes
-            let inertia = s.wheel_inertia + if i == 1 { 0.12 } else { 0.0 };
+            let inertia = s.wheel_inertia + if i == 1 && legs.is_none() { 0.12 } else { 0.0 };
             w.omega += (if i == 1 { axle } else { 0.0 } - fx * re) / inertia * h;
             let slip = (w.omega * re - vx) / avx.max(1.0);
             w.abs = if self.brake > 0.05 && avx > 1.8 { if slip < -0.10 * share { (w.abs - h * 16.0).max(0.1) } else { (w.abs + h * 5.0).min(1.0) } } else { 1.0 }; // a rider who does not lock the front
@@ -475,9 +510,9 @@ impl Car {
             let u = self.point_velocity(a);
             if !k.was && u[1] < -1.2 && self.impacts.len() < 16 { self.impacts.push(Impact { dv: -u[1] * 0.4, speed: -u[1], point: [k.x, k.y + self.cg[1], k.z + self.cg[2]], dir: self.local([0.0, 1.0, 0.0]), ground: true }); }
             self.points[i].was = true;
-            let n = (26000.0 * pen - if u[1] < 0.0 { 1500.0 } else { 500.0 } * u[1]).clamp(0.0, 9000.0);
+            let n = (26000.0 * pen - if u[1] < 0.0 { 1500.0 } else { 500.0 } * u[1]).clamp(0.0, 9000.0) * touch;
             let slide = u[0].hypot(u[2]);
-            let m = (0.46 * n).min(slide * 700.0) / slide.max(0.01);
+            let m = (0.46 * n).min(slide * 700.0 * touch) / slide.max(0.01);
             let (a1, c) = ([-u[0] * m, n, -u[2] * m], cross(a, [-u[0] * m, n, -u[2] * m]));
             for i in 0..3 { f[i] += a1[i]; t[i] += c[i]; }
             self.scrape = self.scrape.max((slide / 8.0).min(1.0) * (n / 900.0).min(1.0));

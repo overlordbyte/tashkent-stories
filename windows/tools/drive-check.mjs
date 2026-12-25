@@ -24,12 +24,12 @@ const SECONDS = 60, back = (s) => { // cars.json as physics.js wants it
     drive: s.front === 1 ? 'front' : s.front === 0 ? 'rear' : 'all', driveFront: s.front, electric: e && { power: e[0], topRpm: e[1] }, engine: e ? undefined : { inertia: s.engineInertia, idle: s.idle, redline: s.redline, cut: s.cut, curve: s.curve } };
 };
 const js = list.map((c) => {
-  const car = c.spec.bike ? new B.BikePhysics(world, B.JAWA) : new P.CarPhysics(world, back(c.spec)), out = []; car.reset(0, 0, .02);
+  const car = c.spec.bike ? new B.BikePhysics(world, c.spec.bike.legs ? B.CHIGIRTKA : B.JAWA) : new P.CarPhysics(world, back(c.spec)), out = []; car.reset(0, 0, .02);
   for (let i = 0; i < SECONDS * 60; i++) { const [, throttle, brake, steer, handbrake] = PLAN.findLast(([t]) => i / 60 >= t); car.step(1 / 60, { throttle, brake, steer, handbrake }); if (i % 30 === 29) out.push([...car.origin(), car.speed, car.heading, car.rpm]); }
   return out;
 });
 writeFileSync('/tmp/drive-plan.json', JSON.stringify({ plan: PLAN, seconds: SECONDS, rough }));
-execFileSync('cargo', ['test', '-q', '--release', '-p', 'shared', 'drive_trace', '--', '--ignored'], { cwd: here('..'), stdio: 'inherit' });
+execFileSync('cargo', ['test', '-q', '-p', 'shared', 'drive_trace', '--', '--ignored'], { cwd: here('..'), stdio: 'inherit' });
 const rust = JSON.parse(readFileSync('/tmp/drive-trace.json'));
 let bad = 0;
 list.forEach((c, k) => {
