@@ -8,6 +8,7 @@ import { createSigns } from './signs.js';
 import { createLandmarks } from './landmarks.js';
 import { streetMaterial } from './street.js';
 import { Buf, Grid, G1, G2, edge, createTiles } from './tiles.js';
+import { Water } from './water.js';
 
 export { HOURS, QUALITY };
 
@@ -91,10 +92,10 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       else if (o.kind === 'many') { const [geo, mat, cast] = MANY[o.what], m = new THREE.InstancedMesh(geo, mat, 0); m.count = o.matrix.length / 16; m.instanceMatrix = new THREE.InstancedBufferAttribute(o.matrix, 16); m.boundingSphere = ball(o.ball); m.matrixAutoUpdate = false; m.castShadow = !!cast && shadows; g.add(m); m.matrixWorld.copy(g.matrixWorld);
         if (o.far) cell(m, o.ball, o.far); else { m.renderOrder = -5; m.visible = uni.night.value > 0.2; t.glow = m; } }
       else if (o.kind === 'trees') { trees.block(o, g); yield o.matrix.byteLength; }
-      else if (o.kind === 'wire') { const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.BufferAttribute(o.p, 3)); const m = new THREE.LineSegments(w, mWire); m.matrixAutoUpdate = false; g.add(m); m.matrixWorld.copy(g.matrixWorld); }
+      else if (o.kind === 'wire') { const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.BufferAttribute(o.p, 3)); const m = new THREE.LineSegments(w, mWire); (t.wires ||= []).push(o.p); m.matrixAutoUpdate = false; g.add(m); m.matrixWorld.copy(g.matrixWorld); }
     }
     t.walls = new Grid(G1, 6, r.walls); t.roads = new Grid(G2, 10, r.roads); t.posts = new Grid(G1, 5, r.posts); t.near = r.near; t.trees = r.trees; t.lamps = r.lamps; t.signs = r.signs; t.green = r.green;
-    teaWalls(t); t.done = true; version++;
+    if (r.wet) water.add(r.wet, [t.X, t.Z, TS]); teaWalls(t); t.done = true; version++;
   }
 
   // ---------- posts, trees and other thin things a car can knock over. collide() does not know them: the car decides.
@@ -159,7 +160,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       crew = { end, work: (job) => new Promise((ok, no) => { const id = ++last; jobs.set(id, { ok, no }); const w = hands.reduce((a, b) => (b.busy < a.busy ? b : a)); w.busy++; w.postMessage({ id, job }); }) };
     } catch (e) { console.warn('tile worker', e); }
   }
-  function drop(k, t) { t.dead = true; tiles.delete(k); root.remove(t.group); t.group.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); if (o.userData.own) o.geometry.dispose(); } else if (o.geometry) o.geometry.dispose(); }); version++; }
+  function drop(k, t) { t.dead = true; tiles.delete(k); if (t.done) water.drop([t.X, t.Z, TS]); root.remove(t.group); t.group.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); if (o.userData.own) o.geometry.dispose(); } else if (o.geometry) o.geometry.dispose(); }); version++; }
   const dirV = new THREE.Vector3(); let blocks = [], beat = 0, eased = 1, blockV = -1, grassV = -1;
   function update(x, z, budget = 5, camera = null) {
     if (!meta) return; px0 = x; pz0 = z;
@@ -171,7 +172,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     let sent = 0; // bytes for the graphics card: during play not much in one frame
     while (queue.length && performance.now() - t0 < budget && (budget > 5 || sent < 1.2e6)) { const t = queue[0], s = t.dead ? null : t.gen.next(); if (!s || s.done) { t.gen = null; queue.shift(); } else sent += s.value || 0; }
     if (blockV !== version) { blockV = version; blocks = [...tiles.values()].flatMap((t) => (t.done ? t.trees : [])); }
-    lampLight(x, z); const ex = camera ? camera.position.x : x, ez = camera ? camera.position.z : z; if (++beat % 6 === 0 || budget > 5) for (const t of tiles.values()) for (const c of t.cells) c.m.visible = (c.x - ex) ** 2 + (c.z - ez) ** 2 < c.far * c.far * eased;
+    water.work(budget > 5 ? 20 : 0.6); lampLight(x, z); const ex = camera ? camera.position.x : x, ez = camera ? camera.position.z : z; if (++beat % 6 === 0 || budget > 5) for (const t of tiles.values()) for (const c of t.cells) c.m.visible = (c.x - ex) ** 2 + (c.z - ez) ** 2 < c.far * c.far * eased;
     trees.update(ex, ez, blocks, version, false, camera); detail.mow(ex, ez, green, grassV !== version); grassV = version; if (budget > 5 || !queue.length) detail.update(x, z, tiles.values()); milliy.update(ex, ez, tea, uni.night.value); signs.update(ex, ez, tiles.values(), uni.night.value, (x, z) => down.size && down.has(postId({ x, z }))); places.update(ex, ez);
     ground.position.set(x, 0, z); bed.position.set(x, -0.04, z); sky.position.set(x, 0, z);
     uni.time.value = performance.now() / 1000;
@@ -250,16 +251,38 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   // ---------- queries
   const eachTile = (x, z, f) => { for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 40) f(t); };
   const near = (x, z, f) => eachTile(x, z, (t) => { for (const r of t.roads.get(x, z)) { const dx = r[3] - r[0], dz = r[4] - r[1], q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((x - r[0]) * dx + (z - r[1]) * dz) / q)); f(r, Math.hypot(x - r[0] - dx * u, z - r[1] - dz * u), r[2] + (r[5] - r[2]) * u, u); } });
-  const hitH = [], hitW = [];
+  // What plugins put up: planks up a ramp or over the water with their walls. { at: [x, z] of the middle, along: [sin, cos] towards the high end, half: [length, width] / 2, high, low, bend: 1 is straight, more begins flat, walls: [[x0, z0, x1, z1, height]] }
+  const decks = [], deckAt = (x, z) => { for (const d of decks) { const dx = x - d.at[0], dz = z - d.at[1]; if (dx > 40 || dx < -40 || dz > 40 || dz < -40) continue; const far = dx * d.along[0] + dz * d.along[1]; if (Math.abs(far) < d.half[0] && Math.abs(dx * d.along[1] - dz * d.along[0]) < d.half[1]) return d.low + (d.high - d.low) * ((far / d.half[0] + 1) / 2) ** d.bend; } return 0; };
+  const hitH = [], hitW = [], water = new Water();
+  /** How high the house is that stands over a point, 0 beside it: a line out of a house crosses its walls an odd number of times. Where houses touch, a wall between them is missing, so three of the four ways out have to agree */
+  const roofH = [], roofOdd = [], roofN = [];
+  function roofAt(x, z) {
+    let n = 0;
+    for (let way = 0; way < 4; way++) { const s = way & 1 ? -1 : 1, v = way > 1, p = v ? z : x, q = v ? x : z;
+      for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 180) for (let i = 0; i < 6; i++) { const c = Math.floor(p / G1) + i * s, l = v ? t.walls.at(Math.floor(x / G1), c) : t.walls.at(c, Math.floor(z / G1));
+        for (const e of l) { if (e[4] < 2 || e[5] > 0) continue; const a0 = e[v ? 1 : 0], a1 = e[v ? 0 : 1], b0 = e[v ? 3 : 2], b1 = e[v ? 2 : 3]; if (a1 > q === b1 > q) continue; const at = a0 + (b0 - a0) * (q - a1) / (b1 - a1); if ((at - p) * s <= 0 || Math.floor(at / G1) !== c) continue; // each wall counts in the square where it is crossed
+          let k = 0; while (k < n && roofH[k] !== e[4]) k++; if (k === n) { roofH[n] = e[4]; roofOdd[n] = roofN[n++] = 0; } roofOdd[k] ^= 1; } }
+      for (let k = 0; k < n; k++) { roofN[k] += roofOdd[k]; roofOdd[k] = 0; } }
+    let top = 0; for (let k = 0; k < n; k++) if (roofN[k] > 2 && roofH[k] > top) top = roofH[k]; return top;
+  }
+  /** A wall at any height, for whoever flies: { x, z, nx, nz } or null */
+  function wallAt(x, z, r, y) {
+    let best = r, hit = null; for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 40) for (const e of t.walls.get(x, z)) { if (e[4] < y || e[5] > y + 2) continue; const dx = e[2] - e[0], dz = e[3] - e[1], u = Math.min(1, Math.max(0, ((x - e[0]) * dx + (z - e[1]) * dz) / (dx * dx + dz * dz || 1))), nx = x - e[0] - dx * u, nz = z - e[1] - dz * u, d = Math.hypot(nx, nz); if (d >= best || d < 1e-6) continue; best = d; hit ||= wallHit; hit.nx = nx / d; hit.nz = nz / d; hit.x = x + nx / d * (r - d); hit.z = z + nz / d * (r - d); }
+    return hit;
+  }
+  const wallHit = { x: 0, z: 0, nx: 0, nz: 0 };
   function heightAt(x, z, y = 1e9) { // where raised streets overlap, blend their heights: a step would throw a car
     let n = 0, top = 0; near(x, z, (r, d, hh) => { const w = r[6] / 2 + 0.4 - d; if (w > 0 && hh > 0 && hh <= y + 1.3) { hitH[n] = hh; hitW[n++] = w; if (hh > top) top = hh; } });
-    if (!n && y > 0.2 && y < 3) return teaFloor(x, z); if (n < 2) return top; let a = 0, b = 0;
+    if (!n) { // roofs count only for somebody close above them; below the surface of the water is its bed
+      if (y > 3 && y < 1000) { const r = roofAt(x, z); if (r > 2 && r <= y + 0.6 && y < r + 6) return r; } const p = decks.length ? deckAt(x, z) : 0; if (p) return p;
+      if (y > 0.2 && y < 3) { const f = teaFloor(x, z); if (f) return f; } return y < 1 && !water.empty ? -water.depth(x, z) : 0; }
+    if (n < 2) return top; let a = 0, b = 0;
     for (let i = 0; i < n; i++) if (hitH[i] > top - 1.4) { const w = hitW[i] * Math.min(1, (hitH[i] - top + 1.4) / 0.5); a += w * hitH[i]; b += w; }
     return a / b;
   }
   /** Height of the kerb under a wheel: 13 cm beside every proper street on the ground, open where another street joins. */
   function kerbAt(x, z, y = 0) {
-    if (y > 1.6) return 0; let edge = 1e9, rank = 0; near(x, z, (r, d, h) => { const e = d - r[6] / 2; if (r[7] > 0 && h < 0.1 && (e < edge - 1e-6 || e < edge + 1e-6 && r[7] > rank)) { edge = e; rank = r[7]; } });
+    if (y > 1.6 || (decks.length && deckAt(x, z))) return 0; let edge = 1e9, rank = 0; near(x, z, (r, d, h) => { const e = d - r[6] / 2; if (r[7] > 0 && h < 0.1 && (e < edge - 1e-6 || e < edge + 1e-6 && r[7] > rank)) { edge = e; rank = r[7]; } });
     return rank < 2 ? 0 : 0.13 * Math.min(1, Math.max(0, (0.36 - Math.abs(edge - 0.13)) / 0.2));
   }
   function roadAt(x, z, y = 0) { let b = null, s = 1e9; near(x, z, (r, d, h) => { const v = Math.max(0, d - r[6] / 2) - r[7] * 0.01 + Math.abs(h - y) * 0.5; if (r[7] > 0 && v < s) { s = v; b = { name: r[8] >= 0 ? meta.names[r[8]] : '', rank: r[7], width: r[6], dist: d }; } }); return b; }
@@ -276,6 +299,9 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       if (e[4] < y + 0.3 || (e[5] ? e[5] > y + 1.5 : y > 2.5)) continue; const dx = e[2] - e[0], dz = e[3] - e[1], q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((X - e[0]) * dx + (Z - e[1]) * dz) / q));
       let nx = X - e[0] - dx * u, nz = Z - e[1] - dz * u; const d = Math.hypot(nx, nz); if (d >= r || d < 1e-6) continue; nx /= d; nz /= d; X += nx * (r - d); Z += nz * (r - d); hit = { x: X, z: Z, nx, nz };
     } });
+    if (y < 2.5 && decks.length && !deckAt(X, Z)) /* whoever is on the planks does not feel the walls under them */ for (const d of decks) if (d.walls && Math.abs(d.at[0] - X) < 40 && Math.abs(d.at[1] - Z) < 40) for (const e of d.walls) {
+      if (e[4] < y + 0.3) continue; const dx = e[2] - e[0], dz = e[3] - e[1], u = Math.min(1, Math.max(0, ((X - e[0]) * dx + (Z - e[1]) * dz) / (dx * dx + dz * dz || 1))); let nx = X - e[0] - dx * u, nz = Z - e[1] - dz * u; const l = Math.hypot(nx, nz); if (l >= r || l < 1e-6) continue; nx /= l; nz /= l; X += nx * (r - l); Z += nz * (r - l); hit = { x: X, z: Z, nx, nz };
+    }
     if (y < 2.5) for (const m of models) if (m.solid && Math.hypot(m.x - X, m.z - Z) < 80) { // columns of placed models: [dx, dz, radius]
       const a = ((m.rot || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), k = m.scale || 1;
       for (const [dx, dz, w] of m.solid) {
@@ -308,14 +334,16 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, kerbAt, posts, fell, stand, lights: null, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, roofAt, wallAt, water, decks, tiles, kerbAt, posts, fell, stand, lights: null, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
+    /** Ground, or the surface where there is water: for cameras */
+    topAt(x, z, y) { const h = this.heightAt(x, z, y); return h < 0 && y > -3 && water.off(x, z) > 0 ? 0 : h; },
     get choyxona() { return tea; },
     quality: q, uni, look, trees, detail, sun,
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
-    addModel(m) { models.push(m); },
+    addModel(m) { models.push(m); }, deckAt,
     dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); mStreet.map.dispose(); mStreet.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }

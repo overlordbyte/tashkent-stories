@@ -86,11 +86,12 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
   const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish'], ['B', 'xaltadagi somsani yeyish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
     if (!v.s) v.s = Math.min(W / 34500, H / 30500);
+    $('#tg-unmark').hidden = !plugins.some((p) => p.mark);
     const g = bigC.getContext('2d'), X = (x) => W / 2 + (x - v.x) * v.s, Y = (z) => H / 2 + (z - v.z) * v.s; g.scale(dpr, dpr); g.fillStyle = BIG.bg; g.fillRect(0, 0, W, H); drawMap(g, X, Y, v.s, 1);
     const text = (t, x, y, f, c) => { g.font = f; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(8,11,16,.9)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); names?.book(t, x, y - 5, f, g); }; names?.start();
     // a label is left out where it would cover another one; the marks of missions come first, then where the player is
@@ -117,13 +118,14 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const menu = createMenu({ el: $('.tg-big'), on, info: () => { const m = api.missions?.progress?.().money; return [`${String(Math.floor(clock.hour)).padStart(2, '0')}:${String(Math.floor((clock.hour % 1) * 60)).padStart(2, '0')}`, m === undefined ? '' : `${String(m).replace(/\B(?=(\d{3})+$)/g, ' ')} soʻm`].filter(Boolean).join('   '); },
     onOpen() { for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; free(); root.classList.add('tg-paused'); }, onClose() { root.classList.remove('tg-paused'); view.focus(); grab(); } });
   const mapTab = menu.tab('map', { title: 'Xarita', order: 10, show() { const p = me().position; v.s = 0.09; v.x = p.x; v.z = p.z; paintBig(); } }), mapList = document.createElement('div');
-  mapTab.button.id = 'tg-map'; mapTab.pane.setAttribute('aria-labelledby', 'tg-map'); bigC.setAttribute('aria-label', 'Shahar xaritasi'); mapList.className = 'tg-list'; mapList.innerHTML = '<h3>Qayerga boramiz?</h3><div id="tg-places"></div><p>Xaritaning istalgan joyini bossangiz, mashina oʻsha yerga oʻtadi.</p>'; mapTab.pane.append(bigC, mapList);
+  mapTab.button.id = 'tg-map'; mapTab.pane.setAttribute('aria-labelledby', 'tg-map'); bigC.setAttribute('aria-label', 'Shahar xaritasi'); mapList.className = 'tg-list'; mapList.innerHTML = '<p>Xaritaning istalgan joyini bossangiz, belgi qoʻyiladi va kichik xarita yoʻl koʻrsatadi. Belgini yana bossangiz, u olinadi.</p><button id="tg-unmark" hidden>Belgini olib tashlash</button><h3>Qayerga boramiz?</h3><div id="tg-places"></div>'; mapTab.pane.append(bigC, mapList);
   let drag = null; const ptr = new Map();
   on(bigC, 'pointerdown', (e) => { bigC.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); drag = { x: e.offsetX, y: e.offsetY, m: ptr.size > 1 ? 99 : 0 }; });
   on(bigC, 'pointermove', (e) => { const o = ptr.get(e.pointerId); if (!o) return; const n = [e.offsetX, e.offsetY];
     if (ptr.size === 2) { const q = [...ptr].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(o[0] - q[0], o[1] - q[1]), b = Math.hypot(n[0] - q[0], n[1] - q[1]); zoom(b / (a || 1), (n[0] + q[0]) / 2, (n[1] + q[1]) / 2); drag.m = 99; } else { v.x -= (n[0] - o[0]) / v.s; v.z -= (n[1] - o[1]) / v.s; drag.m += Math.abs(n[0] - o[0]) + Math.abs(n[1] - o[1]); }
     ptr.set(e.pointerId, n); paintBig(); });
-  const up = (e) => { if (ptr.delete(e.pointerId) && !ptr.size && drag.m < 8 && e.type === 'pointerup') go(v.x + (e.offsetX - bigC.clientWidth / 2) / v.s, v.z + (e.offsetY - bigC.clientHeight / 2) / v.s); };
+  const marker = () => plugins.find((p) => p.mapClick), unmark = $('#tg-unmark'); on(unmark, 'click', () => { marker()?.setMark(null); mapTab.button.focus(); paintBig(); }); // a click puts the player's own mark (missions.js), or takes it away
+  const up = (e) => { if (ptr.delete(e.pointerId) && !ptr.size && drag.m < 8 && e.type === 'pointerup') { marker()?.mapClick(v.x + (e.offsetX - bigC.clientWidth / 2) / v.s, v.z + (e.offsetY - bigC.clientHeight / 2) / v.s, 16 / v.s); paintBig(); } };
   on(bigC, 'pointerup', up); on(bigC, 'pointercancel', up);
   const zoom = (f, px, py) => { const s = Math.min(1.2, Math.max(0.008, v.s * f)), dx = px - bigC.clientWidth / 2, dy = py - bigC.clientHeight / 2; v.x += dx / v.s - dx / s; v.z += dy / v.s - dy / s; v.s = s; };
   on(bigC, 'wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); paintBig(); }, { passive: false });
@@ -175,7 +177,8 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === view; root.classList.toggle('tg-lock', l); if (!l && !let_ && mode === 'drive' && !menu.open) menu.show(); let_ = false; if (l) turn = null; });
   on(window, 'resize', () => { if (menu.current === 'map') paintBig(); });
   on(view, 'click', grab); on($('#tg-more'), 'click', () => menu.show()); on($('#tg-mini'), 'click', () => menu.show('map')); on($('#tg-close'), 'click', () => menu.close());
-  PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => go(...city.lonLat(lo, la))); $('#tg-places').append(b); });
+  // a mark, not a leap: one drives there or takes a taxi (phone)
+  PLACES.forEach(([n, lo, la]) => { const b = document.createElement('button'); b.textContent = n; on(b, 'click', () => { const [x, z] = city.lonLat(lo, la), m = marker(); if (!m) return go(x, z); m.setMark({ x, z }); v.x = x; v.z = z; paintBig(); }); $('#tg-places').append(b); });
   function begin() { mode = 'drive'; if (gpu.soft) say('Brauzer videokartadan foydalanmayapti. Yechimi menyuda: Sozlamalar', 10); set.append($('#tg-by')); fall(3); grab(); $('.tg-start').hidden = true; $('.tg-hud').hidden = false; car.start?.(); voice?.unlock(); view.focus(); }
   on($('#tg-go'), 'click', begin);
   on(view, 'webglcontextlost', () => { say('Videokarta oʻyinni toʻxtatdi. Sahifani yangilang.', 60); });
@@ -198,7 +201,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const D = [3.8, 6.8, 2.3][camMode] + Math.max(0, (hero.speed || 0) - 4) * 0.12, side = camMode === 1 ? 0 : 0.4, c = Math.cos(pitch), dx = -Math.sin(yaw) * c, dz = -Math.cos(yaw) * c, dy = Math.sin(pitch); gather(p); for (const v of around) v.over = v.h <= 1.9 || gapTo(v, focus.x, focus.z) < 0.1; const tall = (s) => around.some((v) => !v.over && focus.y + dy * s < v.y + v.h + 0.3 && gapTo(v, focus.x + dx * s, focus.z + dz * s) < 0.35); let k = arm(dt, D, 0.6, 0.3, 0.5, (s) => { const y = focus.y + dy * s - p.y, room = city.roomFor?.(focus.x + dx * s, focus.y + dy * s, focus.z + dz * s); return room === false || (room === undefined && y < 2.5 && !!city.collide(focus.x + dx * s, focus.z + dz * s, 0.25, p.y > 2.5 ? 9 : Math.max(0, p.y + y - 0.3))) || tall(s); });
     const rx = -Math.cos(yaw) * side * Math.min(1, k / 1.5), rz = Math.sin(yaw) * side * Math.min(1, k / 1.5); cam.position.set(focus.x + dx * k + rx, focus.y + dy * k, focus.z + dz * k + rz);
     let up = 0; for (const v of around) if (v.over) { const near = 1 - gapTo(v, cam.position.x, cam.position.z) / 1.2; if (near > 0) up = Math.max(up, (v.y + v.h + 1.4 - cam.position.y) * ease(near * 1.4)); } rise += (up - rise) * (1 - Math.exp(-dt * 5)); if (Math.abs(up - rise) < 0.002) rise = up; cam.position.y += rise;
-    cam.position.y = Math.max(cam.position.y, city.heightAt(cam.position.x, cam.position.z, p.y + 0.5) + 0.3); city.keepIn?.(cam.position, p); look.set(focus.x + rx, focus.y, focus.z + rz); cam.lookAt(look); eye.set(0, 0, 0);
+    cam.position.y = Math.max(cam.position.y, city.topAt(cam.position.x, cam.position.z, p.y + 0.5) + 0.3); city.keepIn?.(cam.position, p); look.set(focus.x + rx, focus.y, focus.z + rz); cam.lookAt(look); eye.set(0, 0, 0);
   }
   // the view widens with speed, so that speed is felt
   function widen(dt) { const sp = seated() ? Math.abs(car.speed) : 0, w = Math.min(15, Math.max(0, sp - 6) * 0.42) * (drive > 1 ? 0.5 : 1), z = zoom_ + (w - zoom_) * (1 - Math.exp(-dt * 2.6)); if (Math.abs(z - zoom_) < 0.004) return; zoom_ = z; cam.fov = wide + z; cam.updateProjectionMatrix(); }
@@ -230,7 +233,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     const cp = Math.cos(pitch), fx = Math.sin(yaw), fz = Math.cos(yaw), jolt = car.jolt ?? 0, amp = still ? 0 : Math.min(0.32, Math.max(0, jolt - 0.12) * 0.22), n = last * 0.001, jx = Math.sin(n * 47) * amp, jy = Math.sin(n * 61 + 2) * amp;
     const top = Math.max(1.05, (car.size?.height || 1.5) * 0.78), D = Math.max(4.1, len * (drive === 1 ? 2.3 : 1.22) + 0.6) + surge + sp * 0.012; focY = focY === null || Math.abs(focY - p.y) > 2.5 ? p.y : focY + (p.y - focY) * (1 - Math.exp(-dt * 9)); focus.set(p.x, focY + top, p.z);
     const dy = Math.sin(pitch + (drive === 1 ? 0.14 : 0)); let k = arm(dt, D, 1.4, 0.4, 1.8, (s) => focus.y + dy * s - p.y < 2.5 && !!city.collide(p.x - fx * cp * s, p.z - fz * cp * s, 0.4, Math.max(0, p.y)));
-    want.set(focus.x - fx * cp * k, focus.y + dy * k + 0.35, focus.z - fz * cp * k); want.y = Math.max(want.y, city.heightAt(want.x, want.z, p.y + 1) + 0.5); cam.position.copy(want); cam.position.y += jy; cam.lookAt(focus.x + fx * 1.5 + jx * 0.4, focus.y + 0.3, focus.z + fz * 1.5);
+    want.set(focus.x - fx * cp * k, focus.y + dy * k + 0.35, focus.z - fz * cp * k); want.y = Math.max(want.y, city.topAt(want.x, want.z, p.y + 1) + 0.5); cam.position.copy(want); cam.position.y += jy; cam.lookAt(focus.x + fx * 1.5 + jx * 0.4, focus.y + 0.3, focus.z + fz * 1.5);
   }
   // Coming down from the sky in jumps, onto the hero: how the game opens, and how far journeys end.
   const DROP = 0.95, HIGH = [430, 170, 62]; let landQ = null;
@@ -242,7 +245,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (i === 3) { const e = ease((drop.t - DROP * 3) / 1.15); cam.position.lerp(landQ.p, e); cam.quaternion.slerp(landQ.q, Math.min(1, e * 1.05)); if (e >= 1) { drop = null; root.classList.remove('tg-drop'); } }
   }
   function play(dt) {
-    if (hero && car.physics && !car.wrecked) car.physics.engineOn = seated();
+    if (hero && car.physics && !car.wrecked) car.physics.engineOn = seated() && !car.drowned;
     const hold = locked() || !!drop;
     car.step(dt, driving() ? hold ? { throttle: 0, brake: 0, steer: 0, handbrake: 0 } : { throttle: keys.up ? 1 : 0, brake: keys.down ? 1 : 0, steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0), handbrake: keys.hand ? 1 : 0, horn: !!keys.horn } : { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     for (const c of parked) if (c !== car) { if (c.physics && !c.wrecked) c.physics.engineOn = false; c.step(dt, { throttle: 0, brake: 0, steer: 0, handbrake: 1 }); }
@@ -281,7 +284,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   // Extra modules (traffic, missions): plugins.json lists files; each exports create(game) -> { step(dt), onTake(car), onReset(), dispose() }
   function steady() { drop = null; root.classList.remove('tg-drop'); } // ends the fall from the sky at once
-  const api = { carry(x, y, z, turn = 0) { focus.x += x; focus.y += y; focus.z += z; yaw += turn; }, below: false, THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, menu, say, travel, take, release, shed, steady, free: () => free(), grab: () => grab(), setTime, clock, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; }, get voice() { return voice; } };
+  const api = { carry(x, y, z, turn = 0) { focus.x += x; focus.y += y; focus.z += z; yaw += turn; }, below: false, THREE, GLTFLoader, clone, scene, city, camera: cam, renderer, base, root, touch, cars, markers, plugins, menu, say, travel, take, release, shed, steady, free: () => free(), grab: () => grab(), setTime, clock, keys, get mode() { return mode; }, look: { get yaw() { return yaw; }, set yaw(v) { yaw = v; drift = 0; }, get pitch() { return pitch; }, set pitch(v) { pitch = Math.min(1.1, Math.max(-0.9, v)); drift = 0; } }, get hud() { return $('.tg-hud'); }, get car() { return car; }, get hero() { return hero; }, get crowd() { return crowd; }, get player() { return me(); }, get driving() { return driving(); }, get stick() { return stick; }, get time() { return TIME[ti][0]; }, get started() { return mode === 'drive'; }, get quiet() { return quiet; }, get audio() { return voice?.context; }, get voice() { return voice; } };
   async function extras() {
     const list = await fetch(base + 'plugins.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
     for (const u of list) try { const m = await load(u), p = await m.create({ ...Object.fromEntries(['THREE', 'GLTFLoader', 'clone'].map((k) => [k, api[k]])), game: api, base: base + u.replace(/[^/]*$/, '') }); plugins.push(p); credits(m.credits || p.credits || []); } catch (e) { console.warn('plugin', u, e); }
@@ -295,7 +298,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000) || 0.016), raw = now - last; last = now;
-    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2) city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
+    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2 || turns >= LOOKS) /* the place may have changed late: a saved home */ city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
       const a = still ? 2.5 : 2.5 + now * 0.00004; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
       // Nothing is drawn until the city stands: that loads faster. Then everything slow happens here, before the player drives:
       // shaders, pictures to the graphics card, and the first look in every direction.

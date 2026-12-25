@@ -31,7 +31,7 @@ export async function create({ THREE: T, game }) {
       const h = game.hero; if (!h) return false; if (bound !== h) { bound = h; h.onDeath = died; } if (!phase) return false; t += dt;
       if (phase === 'dying') {
         if (h.alive) { phase = null; clean(); return false; } if (t > 1.1) panel.classList.add('on'); const doll = h.mode === 'ragdoll' && h.ragdoll?.p?.mid, r = 3.4 + t * 0.55; at.copy(doll ? doll.x : h.position); at.y += doll ? 0.1 : 0.9; angle += dt * 0.12;
-        let k = r; for (let s = 1; s < r; s += 0.4) if (city.collide(at.x + Math.sin(angle) * s, at.z + Math.cos(angle) * s, 0.3, ground(at) + 1)) { k = Math.max(0.8, s - 0.4); break; } camera.position.set(at.x + Math.sin(angle) * k, at.y + 1.1 + t * 0.4, at.z + Math.cos(angle) * k); camera.lookAt(at);
+        let k = r; for (let s = 1; s < r; s += 0.4) if (city.collide(at.x + Math.sin(angle) * s, at.z + Math.cos(angle) * s, 0.3, ground(at) + 1)) { k = Math.max(0.8, s - 0.4); break; } camera.position.set(at.x + Math.sin(angle) * k, at.y + 1.1 + t * 0.4, at.z + Math.cos(angle) * k); if (at.y < 0 && !game.inMetro) camera.position.y = Math.max(camera.position.y, city.topAt(camera.position.x, camera.position.z, 0) + 0.5 + t * 0.2); /* over the water */ camera.lookAt(at);
         if (t > 3.8) panel.classList.add('dark'); if (t > 4.9) { spot = nearest(h.position); set('dark'); if (spot) { ours = true; game.travel(spot.x, spot.z); } else wake(); } return true; }
       if (phase === 'dark') { if (t > 20) { spot = null; wake(); } return true; }
       if (phase === 'ready') { ours = false; if (h.mode !== 'sit') wake(); return true; }

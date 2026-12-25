@@ -8,14 +8,14 @@ export function createPanel({ game, base, onSay, onVisit, people }) {
   log.setAttribute('role', 'log'); log.setAttribute('aria-label', 'Suhbat'); input.maxLength = 160; input.placeholder = 'Hammaga yozish'; input.setAttribute('aria-label', 'Hammaga xabar'); input.autocomplete = 'off'; form.hidden = board.hidden = true;
   form.append(input); chat.append(log, form); hud.append(chat, board);
 
-  // ---------- chat: T or Enter
+  // ---------- chat: Enter (T is the telephone, phone/)
   const back = () => view.focus();
   const write = (open) => { form.hidden = !open; chat.classList.toggle('mp-open', open); if (open) { for (const k in game.keys) game.keys[k] = 0; input.value = ''; input.focus(); log.scrollTop = log.scrollHeight; } else back(); };
   function line(...parts) { const p = el('p'); p.append(...parts); log.append(p); while (log.children.length > 50) log.firstChild.remove(); log.scrollTop = log.scrollHeight; setTimeout(() => p.classList.add('mp-old'), 12000); return p; }
   const note = (t) => line(t).classList.add('mp-note');
   const keys = (e) => {
     if (!game.started || e.repeat || e.isComposing || !form.hidden || !on || game.menu.open || /^(INPUT|TEXTAREA|BUTTON|A|SUMMARY)$/.test(document.activeElement?.tagName)) return;
-    if (e.code === 'Enter' || e.code === 'KeyT') { e.preventDefault(); write(true); } else if (e.code === 'KeyZ') quick();
+    if (e.code === 'Enter') { e.preventDefault(); write(true); } else if (e.code === 'KeyZ') quick();
   };
   addEventListener('keydown', keys);
   for (const t of ['keydown', 'keyup']) form.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Escape') write(false); }); // typing must not drive the car

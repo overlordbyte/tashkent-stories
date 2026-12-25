@@ -14,6 +14,7 @@ const HTML = `<div class="ms-money" id="ms-money"></div>
 <div class="ms-nav" id="ms-nav" hidden><svg viewBox="0 0 34 34" fill="none" stroke="#ffd27a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg><div><b></b><span></span></div></div>
 <p class="ms-sub" id="ms-sub" hidden></p><div class="ms-act"><button id="ms-act" hidden></button></div>
 <div class="ms-num" id="ms-num" hidden></div><div class="ms-big" id="ms-big" role="alertdialog" hidden></div><div class="ms-talk" id="ms-talk" role="dialog" hidden><div><b></b><p></p><small></small></div></div><div class="ms-fade" id="ms-fade"></div><div class="ms-flash" id="ms-flash"></div>`;
+const EARNED = { taksi: 'Taksi haydovchisi', kuryer: 'Kuryer', 'dostlar-oyini': 'Doʻstlar oʻyini', biznes: 'Biznes daromadi', tunash: 'Topib oldim', piyola: 'Piyola topildi', piyolalar: 'Hamma piyola topildi', tramplin: 'Tramplin', yutuq: 'Yutuq' };
 const ARROW = { left: 'M24 30V16a4 4 0 0 0-4-4H7M13 5l-7 7 7 7', right: 'M10 30V16a4 4 0 0 1 4-4h13M21 5l7 7-7 7', back: 'M25 30V14a8 8 0 0 0-16 0v13M3 21l6 7 6-7', on: 'M17 30V5M9 13l8-8 8 8', end: 'M9 31V4h17l-5 6 5 6H9' };
 
 export async function create({ THREE, GLTFLoader, clone, game, base }) {
@@ -25,13 +26,16 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
 
   // ---------- progress: one plain object, see README
   const fresh = () => ({ v: 1, money: 0, done: {}, failed: {}, active: null }), earned = (p) => Object.values(p?.done || {}).reduce((s, d) => s + (d.paid || 0), 0);
-  const valid = (p) => (p && typeof p === 'object' && p.v === 1 ? { ...fresh(), money: Math.max(0, Math.round(+p.money || 0)), done: { ...p.done }, failed: { ...p.failed }, ...(p.garage && typeof p.garage === 'object' && { garage: p.garage }) } : null);
+  const valid = (p) => (p && typeof p === 'object' && p.v === 1 ? { ...fresh(), money: Math.max(0, Math.round(+p.money || 0)), done: { ...p.done }, failed: { ...p.failed }, ...(p.garage && typeof p.garage === 'object' && { garage: p.garage }), ...(p.extras && typeof p.extras === 'object' && { extras: p.extras }) } : null);
   let save = fresh(), pending = null; try { save = valid(JSON.parse(localStorage.getItem(KEY))) || save; } catch { /* private window: progress lives until the page closes */ }
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } me.onChange?.(me.progress()); };
   me.progress = () => JSON.parse(JSON.stringify(save));
-  me.restore = (data) => { const p = valid(data); if (!p) return false; if (run) { pending = p; return true; } save = p; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } money(); givers(); return true; };
+  me.restore = (data) => { const p = valid(data); if (!p) return false; me.swaps = (me.swaps || 0) + 1; if (run) { pending = p; return true; } save = p; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } money(); givers(); return true; };
   // the cars of the player (garage/) are kept beside the money, so that both change in one save; cost below 0 is money back
-  Object.defineProperty(me, 'garage', { get: () => save.garage }); me.setGarage = (g, cost = 0) => { save.garage = JSON.parse(JSON.stringify(g)); save.money = Math.max(0, save.money - Math.round(cost)); keep(); money(); };
+  Object.defineProperty(me, 'garage', { get: () => save.garage }); Object.defineProperty(me, 'money', { get: () => save.money }); const book = (what, sum) => game.phone?.book(what, sum); // a name for it in the bank of the telephone
+  me.setGarage = (g, cost = 0) => { save.garage = JSON.parse(JSON.stringify(g)); save.money = Math.max(0, save.money - Math.round(cost)); if (Math.round(cost)) book(cost > 0 ? 'Garaj' : 'Mashina sotildi', -Math.round(cost)); keep(); money(); };
+  // homes, businesses, clothes, finds and counts (extras/save.js), in the same way. `quiet`: only counts have changed, the server hears of them with the next round
+  Object.defineProperty(me, 'extras', { get: () => save.extras }); me.setExtras = (x, cost = 0, quiet = false) => { save.extras = JSON.parse(JSON.stringify(x)); if (quiet) { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* same */ } return; } save.extras.n = (save.extras.n || 0) + 1; save.money = Math.max(0, save.money - Math.round(cost)); keep(); money(); };
   function money(plus = 0) { $('money').innerHTML = som(save.money) + (plus ? `<em>+${som(plus)}</em>` : ''); if (plus) setTimeout(() => money(), 5000); }
 
   // ---------- places
@@ -54,7 +58,13 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   // ---------- route
   let way = null, goal = null, offT = 0, wayT = 0;
   const guide = (g) => { goal = g; way = null; wayT = 0; };
+  // The player's own mark on the big map. The mission or job that is on leads first, then this mark, then the way to the next giver.
+  let spot = null, aimed = null; const aim = () => (run || inMatch ? goal : spot || goal), find = (g) => { const p = game.player.position; return nav.route({ x: p.x, z: p.z, heading: seated() ? game.car.heading : undefined }, g); };
+  me.setMark = (p) => { spot?.pin.off(); spot = p ? { x: p.x, z: p.z, pin: mark({ x: p.x, z: p.z, r: 1.1, h: 60, color: PINK, blip: 'Belgi' }) } : null; const g = aimed = aim(); way = g ? find(g) : null; offT = 0; }; // the way is there at once: the map is looked at while the game stands still
+  me.mapClick = (x, z, reach = 0) => { if (!inMatch) me.setMark(spot && Math.hypot(spot.x - x, spot.z - z) < reach ? null : { x, z }); };
+  Object.defineProperty(me, 'mark', { get: () => spot && { x: spot.x, z: spot.z } });
   function stepGuide(dt) {
+    if (spot && !inMatch && (near(spot, 15) || (aimed === spot && way?.pos?.left < 12 && near(spot, 80)))) { /* also at the end of the street, when the mark lies in a park */ sound.point(); me.setMark(null); } const goal = aim(); if (goal !== aimed) { aimed = goal; way = null; wayT = 0; }
     const box = $('nav'); if (!goal || talk) { box.hidden = true; return; } const p = game.player.position, h = seated() ? game.car.heading : undefined; wayT -= dt;
     if ((!way || offT > 1.6) && wayT <= 0) { wayT = 1.5; offT = 0; way = nav.route({ x: p.x, z: p.z, heading: h }, goal); } if (!way) { box.hidden = true; return; }
     const q = way.pos = way.locate(p.x, p.z); offT = q.off > (seated() ? 24 : 45) ? offT + dt : 0; if ((stepGuide.n = (stepGuide.n || 0) + 1) % 6) return;
@@ -87,7 +97,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
       if (!p.actor) continue; const a = p.actor; if (!talk) a.facing = near(p, 9) ? game.player.position : null; if (a.ok && a.c.alive && a.c.mode === 'move' && !run && !big && near(a.position, 9)) { if (seated()) { if (near(a.position, 8) && Math.abs(game.car.speed) < 2) talkTo = 'car'; } else if (near(a.position, 2.8) && hero().mode === 'move') talkTo = p; }
       if (!run?.rider || run.rider !== a) a.step(dt, { camera: game.camera, cars, quick: near(a.position, 60) || (frame & 3) === 0 });
     }
-    if (run || big || woke) return; if (talkTo === 'car') act(null); else if (talkTo) act(`${talkTo.m.giver} bilan gaplashish`, () => begin(talkTo)); else act(me.offer?.label, me.offer?.f); if (talkTo === 'car' && !hintT) { hintT = 8; game.say('Gaplashish uchun mashinadan tushing', 4); }
+    if (run || big || woke) return; if (talkTo === 'car' && !me.offer) act(null); else if (talkTo && talkTo !== 'car') act(`${talkTo.m.giver} bilan gaplashish`, () => begin(talkTo)); else act(me.offer?.label, me.offer?.f); if (talkTo === 'car' && !hintT) { hintT = 8; game.say('Gaplashish uchun mashinadan tushing', 4); }
   }
   let gone = false, hintT = 0, frame = 0, clock = 0, run = null, big = null;
 
@@ -95,10 +105,10 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const bold = (t) => t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); function show(name, text) { $('goal').classList.toggle('on', !!run); $('name').textContent = name; $('text').innerHTML = bold(text || ''); $('clock').hidden = $('count').hidden = $('bar').hidden = true; $('goal').hidden = !text; }
   const bar = (label, v, color = AMBER) => { const b = $('bar'); b.hidden = false; b.firstChild.textContent = label; b.lastChild.style.setProperty('--v', clamp(v, 0, 1)); b.lastChild.style.setProperty('--c', v < 0.35 ? '#ff9384' : color); }, count = (t) => { $('count').hidden = !t; $('count').textContent = t || ''; };
   function begin(p, quick = false) { const go = () => { run = { m: p.m, post: p, giver: p.actor, i: -1, t: 0, left: null, cargo: 100, bits: [], people: [], cars: [], rider: null, time: game.time }; act(null); givers(); guide(null); if (p.m.night) game.setTime?.(p.m.night); if (p.m.quietPolice && game.police) { run.police = game.police.enabled; game.police.enabled = false; } sound.start(); advance(); }; act(null); if (quick) go(); else converse(p.m.talk, p.actor, go); }
-  function advance() { if (!run) return; run.bits.splice(0).forEach((b) => b.off()); act(null); run.i++; const s = run.m.steps[run.i]; if (!s) return win(); run.s = s; run.st = {}; run.said = 0; show(run.m.title, s.text); if (s.time && s.type === 'seat') run.left = s.time; STEP[s.type].start(s, run.st); }
+  function advance() { if (!run) return; run.bits.splice(0).forEach((b) => b.off()); act(null); run.i++; const s = run.m.steps[run.i]; if (!s) return win(); run.s = s; run.st = {}; run.said = 0; show(run.m.title, s.text); if (s.time && s.type === 'seat') run.left = s.time; (s.start ? s : STEP[s.type]).start(s, run.st, run); }
   function tidy() { if (game.police && run.police !== undefined) game.police.enabled = run.police; run.bits.forEach((b) => b.off()); for (const a of run.people) leaving.push({ a, t: 0 }); for (const d of run.cars) leaving.push({ d, t: 0 }); if (run.rider) { if (run.rider.riding) run.rider.leave(game.car); } if (run.m.night) game.setTime?.(Math.max(0, ['day', 'evening', 'night'].indexOf(run.time))); me.locked = false; act(null); $('num').hidden = true; guide(null); }
-  function finish() { run = null; if (pending) { save = pending; pending = null; money(); } $('goal').hidden = true; }
-  function win() { const m = run.m, old = save.done[m.id], most = old ? REWARDS[m.id].repeat : REWARDS[m.id].first, pay = m.pay ? Math.min(most, Math.round(m.pay(run))) : most, best = Math.round(run.t * 10) / 10; tidy(); finish(); save.money += pay; save.done[m.id] = { times: (old?.times || 0) + 1, best: Math.min(best, old?.best ?? 1e9), paid: (old?.paid || 0) + pay, at: new Date().toISOString() }; keep(); money(pay); sound.win();
+  function finish() { run = null; if (pending) { save = pending; pending = null; me.swaps++; money(); } $('goal').hidden = true; }
+  function win() { const m = run.m, old = save.done[m.id], most = old ? REWARDS[m.id].repeat : REWARDS[m.id].first, pay = m.pay ? Math.min(most, Math.round(m.pay(run))) : most, best = Math.round(run.t * 10) / 10; tidy(); finish(); save.money += pay; save.done[m.id] = { times: (old?.times || 0) + 1, best: Math.min(best, old?.best ?? 1e9), paid: (old?.paid || 0) + pay, at: new Date().toISOString() }; book(m.name || m.title, pay); keep(); money(pay); sound.win();
     if (m.job) { me.next = null; return m.job.won(pay); }
     panel(false, 'Missiya bajarildi', `${m.title}. Vaqt: ${mmss(best)}`, '+' + som(pay), [], 5.5, () => { if (m.done) say(...m.done, 6); setTimeout(() => sound.phone(), 2500); ask = m; if (!run) givers(); if (!m.job && MISSIONS.every((q) => save.done[q.id]) && !old) say('Siz', 'Hamma ish bitdi. Istagan missiyani yana oʻynasa boʻladi, haqi yarmi.', 8); }); }
   function lose(why, wait = 0) { if (!run || run.over) return; run.over = true; const p = run.post, m = run.m; tidy(); save.failed[m.id] = (save.failed[m.id] || 0) + 1; finish(); keep(); sound.fail(); const ask = m.job ? () => m.job.lost(why) : () => panel(true, 'Missiya bajarilmadi', why, '', [['Qayta urinish', 'E', () => retry(p)], ['Keyinroq', 'X', () => givers()]]); if (wait || (hero() && !hero().alive)) woke = { ask, t: 0, wait, dead: hero() && !hero().alive }; else ask(); }
@@ -171,7 +181,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
       for (const d of run.cars) stepCar(d, dt); for (const a of run.people) a.step(dt, { camera: game.camera, cars }); if (run.rider) run.rider.step(dt, { camera: game.camera, cars: [game.car] });
       if (hero() && !hero().alive) lose('Halok boʻldingiz.'); else if (game.car.wrecked && run.s.type !== 'photo') lose('Mashinangiz yonib ketdi.');
       if (run && !run.busy) { run.t += dt; if (run.left !== null && !run.st.freeze) { const was = run.left; run.left -= dt; $('clock').hidden = false; $('clock').textContent = mmss(run.left + 0.99); $('clock').classList.toggle('low', run.left < 15); if (run.left < 10 && Math.ceil(was) !== Math.ceil(run.left)) sound.tick(); if (run.left <= 0) lose('Vaqt tugadi.'); } }
-      if (run) STEP[run.s.type].step(dt, run.s, run.st);
+      if (run) (run.s.step ? run.s : STEP[run.s.type]).step(dt, run.s, run.st, run);
     } else if (me.next && !big && !talk) { const o = me.next; if (goal && near(o, 14)) guide(null); }
     stepGuide(dt); stepMarks(clock);
   };
@@ -185,14 +195,16 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     for (const m of MISSIONS) { const d = save.done[m.id], open = m.needs.every((n) => save.done[n]), r = el('div', 'ms-line' + (d ? ' ok' : open ? '' : ' shut')), t = el('div'); t.append(el('b', '', open || d ? m.title : 'Hali ochilmagan'), el('span', '', open || d ? `${m.giver}, ${m.where}` : 'Avvalgi missiyalarni bajaring')); r.append(t, el('em', '', d ? mmss(d.best) : open ? som(REWARDS[m.id].first) : '')); all.append(r); }
     tab.pane.replaceChildren(now, all);
   }
-  // a job from another plugin: { id (with a line in rewards), title, steps, pay(run), mount(car), back, job: { won(pay), lost(why) } }. false while something else runs
+  // a job from another plugin: { id (with a line in rewards), title, name (in the bank), steps, pay(run), mount(car), back, job: { won(pay), lost(why) } }. false while something else runs
+  // A step may bring its own start(s, st, run) and step(dt, s, st, run) (phone/jobs.js); `kit` is what such a step works with
+  me.kit = { show, bar, count, actor, advance, lose, sound, mark, clock(t, low) { $('clock').hidden = t === null; if (t !== null) { $('clock').textContent = mmss(t); $('clock').classList.toggle('low', !!low); } } };
   me.work = (m) => { if (run || big || talk || woke) return false; begin({ m, k: null, x: 0, z: 0, actor: null }, true); return true; }; me.quit = () => quit(); me.say = say; me.pin = mark; me.kerb = kerb; me.stand = stand; me.guide = (g) => { const p = game.player.position; guide(g); offT = 9; return p; }; me.idle = () => givers();
   me.nav = nav; me.fail = (why, wait = 6.5) => { if (run && !run.busy) lose(why, wait); }; // whoever stops a mission shows its own scene first
-  me.fine = (n) => { const k = Math.min(save.money, Math.max(0, Math.round(n) || 0)); if (k) { save.money -= k; keep(); money(); } return k; };
+  me.fine = (n) => { const k = Math.min(save.money, Math.max(0, Math.round(n) || 0)); if (k) { save.money -= k; book('Jarima', -k); keep(); money(); } return k; };
   /** Pay from outside the missions (a game with friends): never more than the table allows for that id. Returns what was paid. */
-  me.earn = (id, n) => { const R = REWARDS[id], old = save.done[id], k = Math.min(old ? R?.repeat : R?.first, Math.max(0, Math.round(n) || 0)) || 0; if (!k) return 0; save.money += k; save.done[id] = { times: (old?.times || 0) + 1, best: old?.best ?? null, paid: (old?.paid || 0) + k, at: new Date().toISOString() }; keep(); money(k); return k; };
+  me.earn = (id, n) => { const R = REWARDS[id], old = save.done[id], k = Math.min(old ? R?.repeat : R?.first, Math.max(0, Math.round(n) || 0)) || 0; if (!k) return 0; save.money += k; save.done[id] = { times: (old?.times || 0) + 1, best: old?.best ?? null, paid: (old?.paid || 0) + k, at: new Date().toISOString() }; book(EARNED[id] || 'Kirim', k); keep(); money(k); return k; };
   me.canTravel = () => { if (!run) return true; game.say('Missiya vaqtida xaritadan sakrab boʻlmaydi. X: missiyani toʻxtatish.', 4); return false; };
-  me.onReset = () => { offT = 9; wayT = 0; if (run?.st?.h !== undefined) run.st.h = game.car.health; if (run?.st?.v) run.st.v.copy(game.car.velocity); };
+  me.onReset = () => { offT = 9; wayT = 0; if (run?.st?.h !== undefined) run.st.h = game.car.health; if (run?.st?.v?.copy) run.st.v.copy(game.car.velocity); else if (run?.st?.v) run.st.v = null; }; // a taxi ride keeps two numbers there and begins anew
   const press = () => { if (talk) next(); else if (big) { if (big.buttons.length) shut(big.buttons[0][2]); else shut(); } else if (bark) { const f = bark.f; act(null); f(); } };
   const quit = () => { if (run && !run.busy) lose('Missiyani toʻxtatdingiz.'); }; 
   addEventListener('keydown', (e) => { if (game.mode !== 'drive' || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || root.querySelector('.tg-big:not([hidden])')) return; const k = e.code; if (k === 'KeyE' || (talk && (k === 'Space' || k === 'Enter'))) { e.preventDefault(); if (talk || big || bark) e.stopImmediatePropagation(); /* E also punches in combat */ press(); } else if (k === 'KeyX') { if (talk) { talk.i = talk.lines.length; hush(true); } else if (big) shut(big.buttons[1]?.[2]); else quit(); } }, { signal: ac.signal, capture: true });

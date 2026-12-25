@@ -27,7 +27,7 @@ export function createSync({ onSignedOut }) {
   function merge(theirs) {
     if (!missions) return;
     const mine = progress(), held = owner.get(), foreign = held !== null && held !== name;
-    const ahead = earned(theirs) - earned(mine) || (theirs?.garage?.n ?? 0) - (mine?.garage?.n ?? 0);
+    const ahead = earned(theirs) - earned(mine) || (theirs?.garage?.n ?? 0) + (theirs?.extras?.n ?? 0) - (mine?.garage?.n ?? 0) - (mine?.extras?.n ?? 0);
     if (foreign || (theirs && ahead >= 0)) missions.restore(theirs ?? emptyProgress());
     owner.set(name);
     pending = null;

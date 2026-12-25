@@ -48,6 +48,18 @@ Oʻynash uchun akkaunt kerak, yaʼni baza ishlab turishi shart. Bazasiz sinash u
 - Bir xil Wi-Fi dagi doʻstingiz bilan: u brauzerida `http://KOMPYUTERINGIZ-IP:3000` ni ochadi (Windowsda IP: `ipconfig`). Brandmauer 3000 va 3001 portlarga ruxsat bersin.
 - Hozircha har bir oʻyinchining koʻchasidagi begona mashinalar va piyodalar oʻziniki, boshqalarga koʻrinmaydi.
 
+## Shahar hayoti: telefon, doʻkonlar, suv va osmon
+
+Qoidalari, narxlari va joylari Windows versiyasiniki bilan bir xil (`windows/README.md`). Har biri `public/city/` ichida alohida plagin:
+
+- `phone/`: telefon (T): taksi chaqirish, taksi haydovchisi yoki kuryer boʻlish, kamera, xabarlar, bank. Boshqa plagin oʻz sahifasini `game.phone.add` bilan qoʻshadi.
+- `places/`: kiyim doʻkoni, sartaroshxona, oshxona, uy va biznes. Eshik oldida E. Somsa xaltadan B bilan yeyiladi. Sotuvchiga qurol oʻqtalsangiz, kassani beradi va politsiya chaqiriladi.
+- `craft/`: suzish, qayiq (Anhor va koʻl), vertolyot (uchta maydoncha) va parashyut (havoda boʻsh joy).
+- `feats/`: 50 ta oltin piyola, 12 ta tramplin, 34 ta yutuq va statistika.
+- `extras/save.js`: shu qismlarning saqlanadigan holati va narxlari. Server uni `lib/progress.js` da tekshiradi, pul `missions/rewards.json` dagidan ortiq boʻla olmaydi.
+
+Xaritadagi joylar roʻyxati endi odamni koʻchirmaydi, belgi qoʻyadi: u yerga haydab yoki taksida boriladi.
+
 ## Vercelga chiqarish
 Uchala qism (sayt, baza, birga oʻynash) Vercelda ishlaydi, boshqa server kerak emas.
 
