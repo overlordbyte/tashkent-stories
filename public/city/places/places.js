@@ -142,7 +142,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
     if (!armed() || !look(a, true) || !h.alive || gap(a.position, m) > 13 || M()?.active) rob.t -= dt * 2.5; else { box.hidden = false; box.lastChild.style.setProperty('--v', clamp(rob.t / WAIT, 0, 1)); }
     if (rob.t < -0.6) { says('Hazil ekan-ku! Yuragim tovonimga tushdi...', 3.5); rob = null; box.hidden = true; }
     else if (rob.t > WAIT) {
-      const sum = 40_000 + Math.floor(Math.random() * 111) * 1000, p = ALL[rob.i], big = sum > 100_000; write((x) => { for (const k in x.shut) if (x.shut[k] <= x.clock) delete x.shut[k]; x.shut[p.key] = x.clock + CLOSED; }); M().earn('tunash', sum); sound('cash'); says(sum > 110_000 ? 'Mana hammasi! Endi soliqqa nima deyman?' : 'Bor-yoʻgʻi shu. Kechqurun kelsangiz, koʻproq boʻlardi...', 5); game.police?.crime?.(big ? 3 : 2, big ? 3 : 2, 'Doʻkon tunaldi'); game.feats?.count('robbed', 1); rob.done = 0; box.hidden = true; }
+      const sum = 40_000 + Math.floor(Math.random() * 111) * 1000, p = ALL[rob.i], big = sum > 100_000; write((x) => { for (const k in x.shut) if (x.shut[k] <= x.clock) delete x.shut[k]; x.shut[p.key] = x.clock + CLOSED; }); M().earn('tunash', sum); sound('cash'); says(sum > 110_000 ? 'Mana hammasi! Endi soliqqa nima deyman?' : 'Bor-yoʻgʻi shu. Kechqurun kelsangiz, koʻproq boʻlardi...', 5); game.police?.crime?.(big ? 3 : 2, big ? 3 : 2); game.feats?.count('robbed', 1); rob.done = 0; box.hidden = true; }
   }
 
   // ---------- the door

@@ -295,7 +295,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000) || 0.016), raw = now - last; last = now;
-    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2) city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
+    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2 || turns >= LOOKS) /* the place may have changed late: a saved home */ city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
       const a = still ? 2.5 : 2.5 + now * 0.00004; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
       // Nothing is drawn until the city stands: that loads faster. Then everything slow happens here, before the player drives:
       // shaders, pictures to the graphics card, and the first look in every direction.

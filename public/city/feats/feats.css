@@ -1,5 +1,5 @@
 /* News about finds and prizes, and the tab of the pause menu. Looks like game/menu.css. */
-.ft-news{position:absolute;right:28px;top:124px;max-width:min(400px,calc(100vw - 40px));display:flex;flex-direction:column;gap:2px;padding:11px 18px;border-right:4px solid #ffc65c;border-radius:2px;background:rgba(5,7,12,.78);color:#fff;font:400 17px/1.3 "Oswald","Golos Text",system-ui,sans-serif;pointer-events:none}
+.ft-news{position:absolute;right:270px;top:24px;max-width:min(400px,calc(100vw - 40px));display:flex;flex-direction:column;gap:2px;padding:11px 18px;border-right:4px solid #ffc65c;border-radius:2px;background:rgba(5,7,12,.78);color:#fff;font:400 17px/1.3 "Oswald","Golos Text",system-ui,sans-serif;pointer-events:none}
 .ft-news[hidden]{display:none}.tg-paused .ft-news,.tg-garage-on .ft-news,.pl-on .ft-news{visibility:hidden}.ft-news b{font-size:20px;font-weight:500;color:#ffc65c}
 #tg-pane-feats{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px 40px;align-items:start}
 .ft-side{display:grid;gap:2px}.tg-pane .ft-all{margin:0 0 8px;font-size:19px;color:#ffc65c}
@@ -9,4 +9,4 @@
 .ft-side button[aria-pressed=true] b,.ft-side button:focus-visible b,button.ft-row:hover b,button.ft-row:focus-visible b{color:#7a4d00}button.ft-row:hover small,button.ft-row:focus-visible small{color:#4a4f59}
 .tg-pane .ft-list>p{margin:0 0 10px}.ft-row{margin-bottom:2px;box-sizing:border-box;border:0}.ft-row small{display:block;font-size:14px;font-weight:400;color:#b9bec8}.ft-row.ok{border-left:4px solid #6fae5e;padding-left:10px}.ft-row.ok b{color:#a5df95}
 @media(max-width:760px){#tg-pane-feats{grid-template-columns:minmax(0,1fr)}.ft-side{grid-template-columns:1fr 1fr}.ft-side .ft-all{grid-column:1/-1}.tg .tg-pane .ft-side button{font-size:16px;padding:4px 10px}.ft-news{right:12px;top:auto;bottom:46%;font-size:15px;padding:8px 12px}}
-@media(max-height:480px){.ft-news{top:110px;right:12px;max-width:260px;font-size:14px;padding:6px 12px}.ft-news b{font-size:16px}}
+@media(max-height:480px){.ft-news{top:110px;right:12px;bottom:auto;max-width:260px;font-size:14px;padding:6px 12px}.ft-news b{font-size:16px}}
