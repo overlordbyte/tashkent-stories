@@ -34,7 +34,8 @@ pub enum Mode { #[default] Loading, Menu, Joining, Playing }
 pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub look: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
     pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32, /// blood is shown
-    pub blood: bool, /// speed of the mouse and of the stick, per cent; aiming multiplies both
+    pub blood: bool, /// people in the street swear
+    pub swear: bool, /// speed of the mouse and of the stick, per cent; aiming multiplies both
     pub mouse: u32, pub aim: u32, pub pad: u32, /// up and down change places
     pub invert: bool, /// degrees from top to bottom
     pub fov: u32, /// shares of the total volume
@@ -43,7 +44,7 @@ pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub middle: bool, /// the car radio: its loudness within the volume, and the station it is tuned to
     pub radio: u32, pub station: u8 }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, swear: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -119,7 +120,7 @@ enum Page { Main, Cars, Settings, Missions, Report, Update, Controls, Credits }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Bench, Update, Fetch, Stop, Controls, Credits }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Swear, Bench, Update, Fetch, Stop, Controls, Credits }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool,
@@ -447,6 +448,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Station => { g.settings.station = crate::radio::next(g.settings.station, false); g.settings.save(); }
             Act::Slide(k) => g.menu.drag = Some((*k, false)),
             Act::Blood => { g.settings.blood = !g.settings.blood; g.settings.save(); }
+            Act::Swear => { g.settings.swear = !g.settings.swear; g.settings.save(); }
             Act::Bench => { bench.begin(); g.menu.go(Page::Main); }
         }
     }
@@ -594,6 +596,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                             slider(p, Knob::Hud, "Yozuvlar o‘lchami");
                             button(p, Act::Middle, "Yozuvlar ekran o‘rtasida (16:9)", yes(settings.middle), false);
                             button(p, Act::Blood, "Qon", yes(settings.blood), false);
+                            button(p, Act::Swear, "So‘kinish", yes(settings.swear), false);
                             if !playing { button(p, Act::Bench, "Tezlikni o‘lchash", Some("1,5 daqiqa".into()), false); }
                         });
                         p.spawn(half()).with_children(|p| {

@@ -149,3 +149,12 @@ Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki 
 - Mashinani F bilan olib ketsa boʻladi (bitta yulduz), H sirenani yoqadi va oʻchiradi. Garajdan olingan tez yordamda ham shunday.
 - Har bir oʻyin oʻz oʻyinchisi atrofidagi bitta mashinani yuritadi, boshqalar uni tarmoqdan koʻradi. Tarmoq xabari oʻzgarmagan, lekin odamlar roʻyxati uzaygan.
 - Forma `tools/pack-medics.mjs` bilan olinadi (`assets/medics.pak`, 1,5 MB). Sinash: `--medics 2` oʻyinchi yoniga ikki kishini yiqitadi va kamera tez yordamni koʻrsatadi; `--medics 2,steal` mashinani olib ketadi, `2,shoot` shifokorga, `2,ambush` yoʻldagi haydovchiga oʻq uzadi.
+## Odamlarning aqli (`minds/`)
+
+- Koʻchadagi har bir odam va haydovchi 180 kishidan biri: ismi, yoshi, feʼl-atvori, kayfiyati va oʻyinchini eslab qoladigan xotirasi bor. Umumiy qism `crates/shared/src/minds/` da (saytdagi bilan bir xil odamlar, gaplar va mashqlar), oʻyinga ulangan qism `crates/game/src/minds/` da.
+- Mashinadan qochish, gaz va tormozni bosish, mushtlashish uchta kichik oʻrgatilgan tarmoq bilan boshqariladi. Xato (urilish, avariyaga yaqin qolish, yutqazilgan mushtlashish) fonda, bitta yadroning chorak qismida mashq qilinadi; yangi ogʻirliklar faqat natija yaxshilansa olinadi. Qizil chiroq, yoʻl berish va oxirgi tormoz qoidada qoladi.
+- Oʻrganilgani va xotira oʻyinchi papkasidagi `minds.json` da saqlanadi; buzilgan yoki eski fayl oʻrniga boshlangʻich holat olinadi.
+- `Passer.minded` belgisi bor odamni `crowd.rs` va `arms/` ning sodda qoidalari boshqarmaydi. Boshqa qismlar uchun xabarlar: `arms::Harm` (kim kimni urdi), `arms::Bang` (oʻq yoki portlash ovozi), `minds::Reported` (kimdir politsiya chaqirdi, hozircha hech kim oʻqimaydi).
+- Gaplar odam ustida matn boʻlib chiqadi (koʻpi bilan toʻrtta, 32 m gacha), soʻkinishni sozlamalardagi “Soʻkinish” oʻchiradi. Yangi gap avval oʻyin muallifiga koʻrsatiladi. Gaplar tarmoqda yuborilmaydi, paket oʻzgarmagan.
+- Bolalar soʻkinmaydi, ular bilan mushtlashilmaydi va janjallashilmaydi.
+- Qayta oʻrgatish: `cargo run --release -p shared --example train walker 300`. Sinash: `--folk box|ram|hunt|tail|gun` (oʻyinchi oʻzi janjal qidiradi), jurnal uchun `RUST_LOG=toshkent=debug`.

@@ -14,8 +14,10 @@ use std::f64::consts::TAU;
 
 /// Somebody in the street whom this game moves
 #[derive(Component)]
-pub struct Passer { pub number: u16, side: f64, dir: f64, pace: f32, dice: Dice, think: f32, pub(super) stop: f32, pub(super) flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, /// ordinary, merry or angry talk
-    mood: usize, keep: bool, face: Option<f32>, curious: bool }
+pub struct Passer { pub number: u16, side: f64, pub dir: f64, pace: f32, dice: Dice, think: f32, pub stop: f32, pub flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, /// ordinary, merry or angry talk
+    mood: usize, keep: bool, pub face: Option<f32>, curious: bool, /// somebody with a mind of their own (minds/): dodges cars, takes fright and strikes back by other rules
+    pub minded: bool, /// stands at the kerb and wants to get across
+    pub waits: bool }
 
 const NEAR: f64 = 26.0;
 const FAR: f64 = 75.0;
@@ -27,13 +29,13 @@ impl Passer {
     pub fn new(number: u16, side: f64) -> Passer {
         let mut dice = Dice::new(number as u32 + 77);
         let (dir, pace, think) = (if dice.roll() < 0.5 { 1.0 } else { -1.0 }, dice.between(0.93, 1.07), dice.between(0.0, 0.3));
-        Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, mood: 0, keep: false, face: None, curious: false }
+        Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, mood: 0, keep: false, face: None, curious: false, minded: false, waits: false }
     }
     /// Saw something ugly at this place: every second one runs from it
     pub(super) fn shy(&mut self, p: &mut Person, from: DVec3) {
         let d = (p.body.place - from).as_vec3().xz();
         let l = d.length();
-        if !(0.3..9.0).contains(&l) || self.dice.roll() < 0.5 { return; }
+        if self.minded || !(0.3..9.0).contains(&l) || self.dice.roll() < 0.5 { return; }
         (self.away, self.stop) = (d / l, 0.0);
         self.flee = self.dice.between(2.0, 4.0);
         part(self, p);
@@ -41,7 +43,7 @@ impl Passer {
 }
 /// What the people in the street make up their minds to do; whoever knows better for one of them comes after this
 #[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(super) struct Think;
+pub struct Think;
 
 /// How many people are around the player
 pub fn most(l: Level) -> usize { match l { Level::Low => 14, Level::Medium => 20, _ => 26 } }
@@ -146,13 +148,13 @@ fn think(time: Res<Time>, town: Res<Town>, moves: Res<Moves>, me: Option<Res<Me>
     }
 }
 
-fn part(w: &mut Passer, p: &mut Person) { if w.pair.take().is_some() { w.stop = w.stop.min(w.dice.between(0.0, 1.5)); w.face = None; p.body.act = None; p.want.look_at = None; } }
+pub fn part(w: &mut Passer, p: &mut Person) { if w.pair.take().is_some() { w.stop = w.stop.min(w.dice.between(0.0, 1.5)); w.face = None; p.body.act = None; p.want.look_at = None; } }
 
 fn decide(w: &mut Passer, p: &mut Person, town: &Town, moves: &Moves, cars: &[(DVec3, Vec3)], hero: Option<DVec3>, all: &[(Entity, DVec3, bool, bool)], walkers: &[DVec3]) {
     let at = p.body.place;
     let free = |x: f64, z: f64, r: f64| town.city.collide(x, z, r, at.y + 0.9).is_none();
     // a car that will pass within arm's reach in the next moment and a half
-    for (c, v) in cars {
+    for (c, v) in cars.iter().filter(|_| !w.minded) {
         let (d, v) = ((at - *c).as_vec3().xz(), v.xz());
         let sp = v.length();
         let along = d.dot(v) / sp;
@@ -186,7 +188,7 @@ fn decide(w: &mut Passer, p: &mut Person, town: &Town, moves: &Moves, cars: &[(D
     if w.stop > 0.0 { p.want.look_at = hero.filter(|h| w.curious && h.distance(at) < 4.0).map(|h| h + DVec3::Y * 1.55); return; }
     if p.body.act.is_some() && !w.keep { p.body.act = None; }
     if w.dice.roll() < 0.006 {
-        w.stop = w.dice.between(4.0, 14.0);
+        (w.stop, w.face) = (w.dice.between(4.0, 14.0), None);
         w.curious = w.dice.roll() < 0.6;
         let n = w.dice.below(acts.alone.len() + 2);
         let (clip, once) = if n < 2 { (acts.phone[n], false) } else { acts.alone[n - 2] };
@@ -226,7 +228,7 @@ fn scare(mut told: MessageReader<Happened>, mut people: Query<(Entity, &mut Pass
     for h in told.read() {
         let Event::Struck(_) = h.what else { continue };
         for (e, mut w, mut p) in &mut people {
-            if e == h.who { continue; }
+            if e == h.who || w.minded { continue; }
             let d = (p.body.place.as_vec3() - h.at).xz();
             let l = d.length();
             if !(0.3..16.0).contains(&l) { continue; }

@@ -220,6 +220,10 @@ impl Mine {
         self.car.v = self.car.dir([0.0, 0.0, v]);
         for w in &mut self.car.wheels { w.omega = v / self.car.spec.wheel_radius; }
     }
+    /// The hardest blow of the last step, m/s
+    pub fn blow(&self) -> f32 { self.blow }
+    /// Touched that vehicle in the last moment; only one of the two remembers it
+    pub fn met(&self, e: Entity) -> bool { self.touched.contains_key(&e) }
     /// Works on a physics body that takes over from what was seen of a vehicle
     pub fn from_ride(number: u16, town: &Town, r: &Ride) -> Mine {
         let v = &r.vehicle;

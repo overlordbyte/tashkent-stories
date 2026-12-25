@@ -35,10 +35,17 @@ use std::f32::consts::TAU;
 use throws::{Flying, Throws};
 use trace::{Field, Met, Part, Shells, Skin, What, chest, floor, world};
 
+/// A person was hurt by somebody's weapon or fists
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Harm { pub who: Entity, pub by: Entity, pub much: f32, pub fists: bool }
+/// A shot or a blast that everybody within `far` metres hears
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Bang { pub at: Vec3, pub far: f32 }
+
 pub struct ArmsPlugin;
 impl Plugin for ArmsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Violence>().init_resource::<Shells>().init_resource::<Blood>().init_resource::<Throws>()
+        app.add_message::<Violence>().add_message::<Harm>().add_message::<Bang>().init_resource::<Shells>().init_resource::<Blood>().init_resource::<Throws>()
             .configure_sets(Update, (Control.after(People::Think).before(People::Move), Fight.in_set(People::After).after(People::Move).before(crate::view::Chased)))
             .add_systems(Update, (brawl, faces).chain().in_set(Control))
             .add_systems(Update, fight.in_set(Fight)).add_systems(Update, warm);
@@ -82,6 +89,12 @@ impl Default for Fighter { fn default() -> Self { let mut bag = [None; ARMS.len(
 impl Fighter {
     pub fn arm(&self) -> &'static Weapon { arm(self.id) }
     pub fn loading(&self) -> bool { self.wait > 0.0 }
+    /// Seconds until the next blow, and whether one is on its way
+    pub fn blows(&self) -> (f32, bool) { (self.cool.max(0.0), self.blow.is_some()) }
+    /// Fights the player for so many seconds
+    pub fn anger(&mut self, seconds: f32) { self.angry = Some((seconds, 0.6)); }
+    pub fn angry(&self) -> bool { self.angry.is_some() }
+    pub fn calm_down(&mut self, b: &mut Body) { (self.angry, self.stay, self.face) = (None, false, None); hold_of(b).guarding = false; }
     fn left(&self) -> Load { self.bag[self.id as usize].unwrap_or(Load { mag: 0, spare: 0 }) }
     pub fn give(&mut self, id: u8) { let w = arm(id); match &mut self.bag[id as usize] { Some(l) if w.throws.is_some() => l.mag += 1, Some(l) => l.spare += w.mag, l => *l = Some(Load { mag: w.mag, spare: w.spare }) } }
     /// Takes a weapon in hand; it must be in the bag
@@ -98,7 +111,7 @@ fn warm(mut things: Things, mut models: ResMut<Models>, screen: Res<State<crate:
     if let Some(e) = models.put(&mut things.commands, kinds::PISTOL, at, false) { shown.push(e); shown.extend(things.samples(at)); }
 }
 fn turn_of(a: f32) -> f32 { a.sin().atan2(a.cos()) }
-fn hold_of(b: &mut Body) -> &mut Hold { if b.hold.is_none() { b.hold = Some(Box::new(Hold::new(&b.rig))); } b.hold.as_mut().unwrap() }
+pub fn hold_of(b: &mut Body) -> &mut Hold { if b.hold.is_none() { b.hold = Some(Box::new(Hold::new(&b.rig))); } b.hold.as_mut().unwrap() }
 
 /// Whoever aims looks there and walks slowly
 fn faces(mut people: Query<(&mut Person, &Fighter)>) {
@@ -116,7 +129,7 @@ fn brawl(time: Res<Time>, me: Option<Res<Me>>, mut people: Query<(Entity, &mut P
     let Some(hero) = me.and_then(|m| all.get(m.hero).ok().map(|p| (m.hero, p))) else { return };
     let (dt, dice) = (time.delta_secs(), dice.get_or_insert_with(|| Dice::new(31)));
     for (_, mut p, mut f, mut w) in &mut people {
-        let Some((mut left, mut wait)) = f.angry else { continue };
+        let Some((mut left, mut wait)) = f.angry.filter(|_| !w.minded) else { continue }; // minds/fight.rs leads those with a mind
         let (p, f) = (&mut *p, &mut *f);
         let d = (hero.1.body.place - p.body.place).as_vec3().with_y(0.0);
         let l = d.length();
@@ -147,7 +160,7 @@ struct Stage<'w, 's> {
     fx: ResMut<'w, Fx>, blood: ResMut<'w, Blood>, ears: ResMut<'w, Ears>, models: ResMut<'w, Models>, things: Things<'w, 's>, hand: ResMut<'w, Hand>, post: ResMut<'w, link::Post>,
     streets: ResMut<'w, crate::traffic::Streets>, blows: ResMut<'w, crate::damage::Blows>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>,
     people: Query<'w, 's, (Entity, &'static mut Person, Option<&'static mut Fighter>, Option<&'static mut Passer>, Option<&'static Guest>)>,
-    rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, violence: MessageWriter<'w, Violence>,
+    rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, violence: MessageWriter<'w, Violence>, harm: MessageWriter<'w, Harm>, bangs: MessageWriter<'w, Bang>,
 }
 
 enum Do { Say(Say), Brass, Shoot, Toss, Land(Blow) }
@@ -381,13 +394,14 @@ impl Stage<'_, '_> {
         if bleeds { self.blood.drip(who, at, damage); }
         let dead = !p.body.alive;
         if by != who { self.violence.write(Violence { by, to: Some(who), dead }); }
+        self.harm.write(Harm { who, by, much: damage, fists: w.melee() });
         if dead { if bleeds { self.blood.dying(who, 60.0); } return 2; }
         if p.body.mode == Mode::Walk {
             if w.throws.is_some() { let k = push / w.push; if k > 0.25 { p.body.knock(d * 5.0 * k); } }
             else if !w.melee() && (p.body.health < 22.0 || part == Part::Leg && p.body.speed > 3.5 && self.fx.dice.roll() < 0.7) { p.body.knock(d * 1.2); }
         }
         // some hit back, the others run
-        if w.melee() && let Some(mut passer) = passer {
+        if w.melee() && let Some(mut passer) = passer && !passer.minded {
             let brave = if Some(by) != hero { 0.0 } else if WHO[p.look as usize % WHO.len()].woman() { 0.25 } else { 0.7 };
             match f {
                 Some(mut f) if f.angry.is_some() => f.angry.as_mut().unwrap().0 = 14.0,
@@ -399,9 +413,10 @@ impl Stage<'_, '_> {
     }
 
     fn scare(&mut self, at: Vec3, far: f32, seconds: f32) {
+        self.bangs.write(Bang { at, far });
         for (_, mut p, f, w, _) in &mut self.people {
             let Some(mut w) = w else { continue };
-            if !p.body.alive || p.body.place.as_vec3().distance(at) > far || f.is_some_and(|f| f.angry.is_some()) { continue; }
+            if w.minded || !p.body.alive || p.body.place.as_vec3().distance(at) > far || f.is_some_and(|f| f.angry.is_some()) { continue; }
             let k = self.fx.dice.between(0.6, 1.0);
             w.run_from(&mut p, at.as_dvec3(), seconds * k);
         }
