@@ -225,9 +225,9 @@ fn hands(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<M
 /// The yard's own player is there when somebody is so near
 const CALL: f64 = 60.0;
 fn home(s: &Spot) -> [f64; 2] { match s.kind { Kind::Gate => s.point(0.0, 0.35), Kind::Hoop => s.point(3.9, 2.6) } }
-fn hire(i: usize) -> Man {
+fn hire(i: usize, mine: u8) -> Man {
     let s = &ALL[i];
-    let grown: Vec<u8> = (0..*FOLK as u8).filter(|k| { let w = &WHO[*k as usize]; !w.woman() && (20..45).contains(&w.age) && !["kiyimi", "xalati", "Uchuvchi", "Ishchi", "Oshpaz"].iter().any(|t| w.about.contains(t)) }).collect();
+    let grown: Vec<u8> = (0..*FOLK as u8).filter(|k| { let w = &WHO[*k as usize]; !w.woman() && *k != 0 && *k != mine && (20..45).contains(&w.age) && !["kiyimi", "xalati", "Uchuvchi", "Ishchi", "Oshpaz"].iter().any(|t| w.about.contains(t)) }).collect();
     let [x, z] = home(s);
     Man { i, a: Actor::new(grown[(i * 11 + 4) % grown.len()], DVec3::new(x, 0.0, z), if s.kind == Kind::Gate { s.heading as f32 } else { s.heading as f32 + 1.57 }), play: Play::default() }
 }
@@ -334,7 +334,7 @@ fn work(mut s: Stage, mut balls: ResMut<Balls>, mut save: ResMut<Save>, mut show
         v.look = 0.25;
         let next = (0..ALL.len()).filter(|i| gap(*i) < 90.0 && at.y > -1.0).min_by(|a, b| gap(*a).total_cmp(&gap(*b)));
         if v.game.is_none() && v.man.as_ref().is_some_and(|m| next != Some(m.i) || gap(m.i) > CALL + 15.0) && let Some(m) = v.man.take() { s.dismiss(m.a); }
-        if v.man.is_none() && let Some(i) = next.filter(|i| gap(*i) < CALL) { v.man = Some(hire(i)); }
+        if v.man.is_none() && let Some(i) = next.filter(|i| gap(*i) < CALL) { v.man = Some(hire(i, s.people.get(hero).map_or(0, |p| p.look))); }
         let ring = next.filter(|_| v.game.is_none() && !missions.busy());
         if v.ring.map(|r| r.1) != ring {
             if let Some((e, _)) = v.ring.take() { s.commands.entity(e).try_despawn(); }
