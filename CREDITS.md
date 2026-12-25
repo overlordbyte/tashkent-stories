@@ -30,7 +30,6 @@ Bu yozuvlar oʻyinda ham koʻrinib turishi shart. Barcha 3D modellar oʻyin uchu
 | Binolar shakli va joylar nomi: [Overture Maps](https://overturemaps.org) buildings, places | © OpenStreetMap contributors; Overture Maps Foundation, Meta, Foursquare | ODbL; CDLA-Permissive-2.0; Apache-2.0 |
 | Windows versiyasining dvijogi: [Bevy](https://bevy.org) | Bevy hissadorlari | MIT yoki Apache 2.0 |
 | [three.js](https://threejs.org) | three.js authors | MIT |
-| Mayda ovozlar (mashina eshigi, qoʻl tormozi, qadamlar, kiyim, kalit, qushlar, chigirtka; sayt va Windows): [OpenGameArt](https://opengameart.org) dagi 11 ta toʻplam, roʻyxati `foley.ogg` yonidagi CREDITS faylida | toʻplamlar mualliflari | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Mashhur joylar (landmarks/)
 Drawn for this game by `tashkent-map/pipeline/landmarks/`. Photographs on Wikimedia Commons were looked at for shape and colour; no photograph or part of one is included.
