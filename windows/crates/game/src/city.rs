@@ -529,11 +529,12 @@ fn chance(a: i32, b: i32, c: i32) -> f32 {
     (h as u32 ^ (h as u32 >> 16)) as f32 / 4294967296.0
 }
 
-/// What the game lays on the lawn itself: the pads of the helicopters, the ramps and the asphalt before the garages
+/// What the game lays on the lawn itself: the pads of the helicopters, the ramps, the asphalt before the garages and the grounds of the ball games
 fn paved(x: f64, z: f64) -> bool {
     let near = |a: f64, b: f64, r: f64| (a - x).hypot(b - z) < r;
     crate::craft::places::PADS.iter().any(|p| near(p.x, p.z, 7.5)) || crate::tuning::places::ALL.iter().any(|p| near(p.x + p.heading.sin() * 2.4, p.z + p.heading.cos() * 2.4, 5.8))
         || crate::feats::spots::RAMPS.iter().any(|r| { let a = r.along(); let (dx, dz) = (x - r.x, z - r.z); (-0.3..6.0).contains(&(dx * a[0] + dz * a[1])) && (dx * a[1] - dz * a[0]).abs() < 2.6 })
+        || crate::balls::spots::ALL.iter().any(|s| s.on(x, z, 0.1))
 }
 
 fn patch(town: &Town, holes: &Holes, i0: i32, j0: i32) -> Option<(Mesh, Aabb)> {

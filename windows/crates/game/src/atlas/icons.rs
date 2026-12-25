@@ -8,31 +8,31 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 /// Kinds of symbols. Whoever needs another one adds it here, to `ALL`, and to `draw`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[allow(dead_code)] // some wait for the parts that will use them
-pub enum Icon { Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Metro, Landmark, Market, Stadium, Train, Mosque, Tea, Park, Study, Shop, Food, Home, Medic, Gun, Star, Stairs, Barber, Firm }
+pub enum Icon { Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Metro, Landmark, Market, Stadium, Train, Mosque, Tea, Park, Study, Shop, Food, Home, Medic, Gun, Star, Stairs, Barber, Firm, Gate, Hoop }
 use Icon::*;
 
 /// In the order in which they win a place on the map
-pub const ALL: [Icon; 27] = [Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Gun, Home, Firm, Shop, Barber, Medic, Food, Star, Metro, Landmark, Train, Stadium, Market, Mosque, Tea, Park, Study, Stairs];
+pub const ALL: [Icon; 29] = [Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Gun, Home, Firm, Shop, Barber, Medic, Food, Star, Gate, Hoop, Metro, Landmark, Train, Stadium, Market, Mosque, Tea, Park, Study, Stairs];
 
 impl Icon {
     /// For the legend
     pub fn name(self) -> &'static str {
         match self {
             Me => "Siz", Mark => "Siz qo‘ygan nuqta", Goal => "Missiya manzili", Job => "Ish manzili", Giver => "Topshiriq bor", Police => "Politsiya", Friend => "Do‘stlar", Car => "Mashinangiz", Garage => "Garaj", Metro => "Metro bekati",
-            Landmark => "Mashhur joy", Market => "Bozor", Stadium => "Stadion", Train => "Vokzal", Mosque => "Masjid", Tea => "Choyxona", Park => "Bog‘", Study => "O‘quv yurti, kutubxona", Shop => "Do‘kon", Food => "Ovqat", Home => "Uy", Medic => "Shifoxona", Gun => "Qurol do‘koni", Star => "Boshqa joy", Stairs => "Metroga kirish", Barber => "Sartaroshxona", Firm => "Biznes",
+            Landmark => "Mashhur joy", Market => "Bozor", Stadium => "Stadion", Train => "Vokzal", Mosque => "Masjid", Tea => "Choyxona", Park => "Bog‘", Study => "O‘quv yurti, kutubxona", Shop => "Do‘kon", Food => "Ovqat", Home => "Uy", Medic => "Shifoxona", Gun => "Qurol do‘koni", Star => "Boshqa joy", Stairs => "Metroga kirish", Barber => "Sartaroshxona", Firm => "Biznes", Gate => "Penalti", Hoop => "Basketbol",
         }
     }
     pub fn colour(self) -> u32 {
         match self {
             Me => 0xffffff, Mark => 0xe0459c, Goal | Giver => 0xf5b83d, Job => 0x57c785, Police => 0x3f6fe0, Friend => 0xf2f4f6, Car => 0x9fc4ff, Garage => 0x2fb2bd, Metro => 0x2f6fc4,
-            Landmark => 0xd98a3a, Market | Food => 0xc8622f, Stadium => 0x8a8f3a, Train => 0x7a5a45, Mosque => 0x2a9080, Tea => 0xa5723c, Park => 0x3f8f4a, Study => 0x7b66b8, Shop => 0x4c8fae, Home => 0x5aa36a, Medic => 0xc9404e, Gun => 0x8c4a4a, Star => 0x77818c, Stairs => 0x4d86d1, Barber => 0xb0567c, Firm => 0x8a6fc0,
+            Landmark => 0xd98a3a, Market | Food => 0xc8622f, Stadium => 0x8a8f3a, Train => 0x7a5a45, Mosque => 0x2a9080, Tea => 0xa5723c, Park => 0x3f8f4a, Study => 0x7b66b8, Shop => 0x4c8fae, Home => 0x5aa36a, Medic => 0xc9404e, Gun => 0x8c4a4a, Star => 0x77818c, Stairs => 0x4d86d1, Barber => 0xb0567c, Firm => 0x8a6fc0, Gate | Hoop => 0x3f8f4e,
         }
     }
     /// The drawing on a light disc is dark
     pub fn dark(self) -> bool { matches!(self, Goal | Giver | Friend | Car | Job) }
     /// Metres count for less than this many points of the screen: from which zoom on the symbol and its name are shown
     pub fn from(self) -> [f32; 2] {
-        match self { Me | Mark | Goal | Job | Giver | Police | Friend | Car => [0.0, 0.0], Garage => [0.0, 0.2], Gun | Shop | Barber | Home | Firm | Medic | Star => [0.0, 0.3], Metro => [0.0, 0.13], Landmark | Train | Stadium => [0.0, 0.16], Market => [0.0, 0.3], Mosque | Tea | Food => [0.2, 0.45], Park => [0.26, 0.4], Study => [0.35, 0.7], Stairs => [0.9, 9.0] }
+        match self { Me | Mark | Goal | Job | Giver | Police | Friend | Car => [0.0, 0.0], Garage => [0.0, 0.2], Gun | Shop | Barber | Home | Firm | Medic | Star | Gate | Hoop => [0.0, 0.3], Metro => [0.0, 0.13], Landmark | Train | Stadium => [0.0, 0.16], Market => [0.0, 0.3], Mosque | Tea | Food => [0.2, 0.45], Park => [0.26, 0.4], Study => [0.35, 0.7], Stairs => [0.9, 9.0] }
     }
 }
 
@@ -71,6 +71,8 @@ fn draw(i: Icon) -> Vec<Bit> {
         Barber => vec![Line(2.4, &[[6.0, 3.0], [15.5, 17.0]]), Line(2.4, &[[18.0, 3.0], [8.5, 17.0]]), Ring([6.6, 18.6], 2.6, 2.0), Ring([17.4, 18.6], 2.6, 2.0)],
         Firm => vec![Ring([12.0, 12.0], 8.6, 2.6), Line(2.4, &[[15.0, 8.2], [10.0, 8.2], [9.0, 10.2], [10.0, 12.0], [14.0, 12.0], [15.0, 13.8], [14.0, 15.8], [9.0, 15.8]]), Line(2.0, &[[12.0, 6.0], [12.0, 18.0]])],
         Stairs => vec![Line(3.0, &[[2.5, 5.0], [7.5, 5.0], [7.5, 10.0], [12.5, 10.0], [12.5, 15.0], [17.5, 15.0], [17.5, 20.0], [22.0, 20.0]])],
+        Gate => vec![Line(2.4, &[[2.5, 19.5], [2.5, 5.0], [21.5, 5.0], [21.5, 19.5]]), Dot([12.0, 16.5], 4.0)],
+        Hoop => vec![Ring([12.0, 12.0], 8.8, 2.2), Line(1.8, &[[3.2, 12.0], [20.8, 12.0]]), Line(1.8, &[[12.0, 3.2], [12.0, 20.8]])],
         Star => vec![Fill(&[[12.0, 2.0], [14.8, 8.9], [22.2, 9.4], [16.5, 14.2], [18.3, 21.4], [12.0, 17.4], [5.7, 21.4], [7.5, 14.2], [1.8, 9.4], [9.2, 8.9]])],
     }
 }
