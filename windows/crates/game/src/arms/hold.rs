@@ -89,6 +89,14 @@ impl Bones<'_> {
     fn inside(&self, p: DVec3) -> Vec3 { self.root.1.inverse() * (p - self.root.0).as_vec3() }
 }
 
+/// Arms have weight: their movement builds up and dies down instead of starting at full speed
+fn follow(x: &mut f32, pace: &mut f32, up: bool, w: f32, dt: f32) {
+    let to = up as u8 as f32;
+    let (d, e) = (*x - to, (-w * dt).exp());
+    let j = *pace + d * w;
+    (*x, *pace) = (to + (d + j * dt) * e, (*pace - j * w * dt) * e);
+}
+
 #[derive(Clone)]
 pub struct Hold {
     pub id: u8, hands: [Palm; 2], right: Placed, left: Placed,
@@ -100,7 +108,9 @@ pub struct Hold {
     pub thrown: bool, /// just taken in hand: 0, then 1
     pub draw: f32, /// where the weapon is, in the person's space
     pub pos: Vec3, pub quat: Quat, pub visible: bool, pub parts: Parts,
-    guard: f32, recoil: f32, recoil_v: f32, back: f32, back_v: f32, twist: f32, slide_t: f32, pump_t: f32, pump_in: f32, cycle_t: f32, cycle_in: f32, turns: f32, clock: f32, box_t: f32, wind: f32, dice: u32,
+    guard: f32, recoil: f32, recoil_v: f32, back: f32, back_v: f32, twist: f32, slide_t: f32, pump_t: f32, pump_in: f32, cycle_t: f32, cycle_in: f32, turns: f32, clock: f32, box_t: f32, wind: f32, /// how fast aim, guard and wind change
+    pace: [f32; 3], /// where the arms point: the target, reached softly; the way there, how near it is, what is still missing and how fast that shrinks
+    mark: DVec3, sight: Option<(Vec3, Vec3, f32)>, miss: Vec3, miss_v: Vec3, dice: u32,
 }
 
 impl Hold {
@@ -108,7 +118,7 @@ impl Hold {
         let hands = [Palm::new(rig, L), Palm::new(rig, R)];
         let (r, l) = (right(&hands[R], Grip::Pistol), left(&hands[L], Grip::Pistol));
         Hold { id: 0, hands, right: r, left: l, aiming: false, guarding: false, target: DVec3::ZERO, hot: 0.0, aim: 0.0, blow: None, reload: None, thrown: false, draw: 1.0, pos: Vec3::ZERO, quat: Quat::IDENTITY, visible: false, parts: default(),
-            guard: 0.0, recoil: 0.0, recoil_v: 0.0, back: 0.0, back_v: 0.0, twist: 0.0, slide_t: 0.0, pump_t: 0.0, pump_in: 0.0, cycle_t: 0.0, cycle_in: 0.0, turns: 0.0, clock: 0.0, box_t: 0.0, wind: 0.0, dice: 77 }
+            guard: 0.0, recoil: 0.0, recoil_v: 0.0, back: 0.0, back_v: 0.0, twist: 0.0, slide_t: 0.0, pump_t: 0.0, pump_in: 0.0, cycle_t: 0.0, cycle_in: 0.0, turns: 0.0, clock: 0.0, box_t: 0.0, wind: 0.0, pace: [0.0; 3], mark: DVec3::ZERO, sight: None, miss: Vec3::ZERO, miss_v: Vec3::ZERO, dice: 77 }
     }
     pub fn arm(&self) -> &'static Weapon { arm(self.id) }
     pub fn take(&mut self, id: u8) {
@@ -148,18 +158,35 @@ impl Hold {
     pub fn rest(&mut self, s: &Shape, in_car: bool) {
         (self.aim, self.guard, self.blow, self.reload, self.wind) = (0.0, 0.0, None, None, 0.0);
         (self.pos, self.quat) = self.hang(s);
+        self.pace = [0.0; 3];
         self.visible = !self.thrown && !in_car;
+    }
+
+    /// When the sight slips from something far to something close, or flies round, the arms swing over to it instead of jumping
+    fn look(&mut self, dt: f32, place: DVec3) {
+        let from = place + DVec3::Y * 1.45;
+        let to = (self.target - from).as_vec3();
+        let d = to.length().max(0.3);
+        let n = to / d;
+        if let Some((was, raw, near)) = self.sight && ((1.0 / d - near).abs() > 0.03 || raw.distance(n) > 0.15) { self.miss = was - n; }
+        let e = (-20.0 * dt).exp();
+        let j = self.miss_v + self.miss * 20.0;
+        self.miss = (self.miss + j * dt) * e;
+        self.miss_v = j * e - self.miss * 20.0;
+        let now = (n + self.miss).normalize_or(n);
+        self.sight = Some((now, n, 1.0 / d));
+        self.mark = from + (now * d).as_dvec3();
     }
 
     pub fn layer(&mut self, dt: f32, b: &mut Bones) {
         let grip = self.arm().grip;
         let gun = grip.is_some_and(Grip::gun);
-        let dir = (b.inside(self.target) - b.s.p[NECK]).normalize_or(Vec3::Z);
-        let k = |r: f32| (dt * r).min(1.0);
+        self.look(dt, b.root.0);
+        let dir = (b.inside(self.mark) - b.s.p[NECK]).normalize_or(Vec3::Z);
         self.clock += dt;
         self.hot = (self.hot - dt).max(0.0);
-        self.aim += ((b.able && gun && (self.aiming || self.hot > 0.0)) as u8 as f32 - self.aim) * k(if self.aiming { 13.0 } else { 7.0 });
-        self.guard += ((b.able && self.guarding && !gun && b.seat.is_none()) as u8 as f32 - self.guard) * k(9.0);
+        follow(&mut self.aim, &mut self.pace[0], b.able && gun && (self.aiming || self.hot > 0.0), if self.aiming { 19.0 } else { 11.0 }, dt);
+        follow(&mut self.guard, &mut self.pace[1], b.able && self.guarding && !gun && b.seat.is_none(), 16.0, dt);
         self.draw = (self.draw + dt * 3.2).min(1.0);
         let n = (dt / 0.012).ceil().max(1.0);
         for _ in 0..n as usize { let h = dt / n; self.back_v += (-self.back * 420.0 - self.back_v * 30.0) * h; self.back += self.back_v * h; self.recoil_v += (-self.recoil * 260.0 - self.recoil_v * 24.0) * h; self.recoil += self.recoil_v * h; }
@@ -205,7 +232,7 @@ impl Hold {
         let eye = b.s.p[HEAD] + b.s.d[HEAD] * v(0.0, 0.1, 0.06);
         let mut ap = if long { b.s.p[of(UPPER_ARM, R)] + chest * v(0.035, 0.0, 0.0) + dir * 0.345 + Vec3::Y * 0.012 } else { eye + dir * 0.47 + v(0.0, -0.095, 0.0) + chest * v(-0.02, 0.0, 0.0) };
         if seat { ap += v((dir.x * 1.4).clamp(-1.0, 1.0) * 0.16, 0.05, 0.0); } // out of the window
-        let mut aq = look((b.inside(self.target) - ap).normalize_or(dir)) * eul(br - self.recoil, br * 1.3 + self.twist * self.recoil, 0.0);
+        let mut aq = look((b.inside(self.mark) - ap).normalize_or(dir)) * eul(br - self.recoil, br * 1.3 + self.twist * self.recoil, 0.0);
         ap += dir * -self.back;
         ap.y += br * 0.6 + self.recoil * if long { 0.02 } else { 0.09 };
         let ru = self.reload.map_or(0.0, |r| r.0 / r.1);
@@ -215,7 +242,7 @@ impl Hold {
         self.quat = cq.slerp(aq, w);
         let hold = w.max(carry).max(tilt);
         if self.draw < 1.0 { let belt = b.s.p[HIPS] + v(-0.2, 0.05, -0.02); self.pos = self.pos.lerp(belt, (1.0 - ss(0.0, 1.0, self.draw)) * 0.7); }
-        b.place(R, self.right, self.pos, self.quat, hold, chest * v(-0.55, -0.8, -0.25));
+        b.place(R, self.right, self.pos, self.quat, hold * (2.0 - hold), chest * v(-0.55, -0.8, -0.25));
         self.fingers(b, R, 1.0, 0.6 + if self.back > 0.004 { 0.6 } else { 0.0 }, 1.0);
         b.fk();
         if hold < 1.0 { (self.pos, self.quat) = self.hang(b.s); }
@@ -352,7 +379,7 @@ impl Hold {
     fn lob(&mut self, dt: f32, b: &mut Bones) {
         let a = self.blow;
         let (u, hit) = a.map_or((0.0, 0.4), |a| (a.t / a.len, a.at / a.len));
-        self.wind += ((self.aiming && b.able && a.is_none() && !self.thrown) as u8 as f32 - self.wind) * (dt * 9.0).min(1.0);
+        follow(&mut self.wind, &mut self.pace[2], self.aiming && b.able && a.is_none() && !self.thrown, 16.0, dt);
         let (back, go, home) = if a.is_some() { (self.wind.max(ss(0.0, hit * 0.62, u)), ss(hit * 0.62, hit + 0.16, u), ss(0.66, 1.0, u)) } else { (self.wind, 0.0, 0.0) };
         let g = if a.is_some() { 1.0 - home } else { back };
         if g < 0.01 { (self.pos, self.quat) = self.hang(b.s); self.fingers(b, R, 1.0, 0.0, 0.72); b.fk(); return; }

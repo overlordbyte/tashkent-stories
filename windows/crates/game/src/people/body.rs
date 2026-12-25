@@ -117,7 +117,7 @@ pub struct Body {
     pose: Pose, pub shape: Shape, /// Where the body is and how it leans, in the world
     pub root: (DVec3, Quat),
     t: f32, dice: Dice, goal_turn: f32, stride: f32, idle_t: f32, idling: ClipId, idle_next: f32, breath: f32, effort: f32,
-    drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, foot_h: [f32; 2], look: Vec2, sway: Vec2,
+    drop: f32, drop_v: f32, turn_v: f32, acc: f32, lean: Vec2, flinch: Vec3, flinch_v: Vec3, foot_h: [f32; 2], tilt: [f32; 2], slope: f32, aims: bool, look: Vec2, sway: Vec2,
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
     snap: Pose, feet: [Vec3; 2], rising: Glide, fresh: f32, /// the last two poses in the space of the new mode, so that it begins with the movement of the old one: seconds between them, and how long half of it lasts
     balls: [DVec2; 2], leans: f32, cutting: Option<Box<(Pose, Pose, f32, f32)>>, shut: bool, pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32, join: f32, tug: Option<Tug>,
@@ -153,7 +153,7 @@ impl Body {
         let mut b = Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
-            drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
+            drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], tilt: [0.0; 2], slope: 0.0, aims: false, look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
             act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, blow: Vec3::ZERO,
         };
         b.standing(0.0);
@@ -293,13 +293,14 @@ impl Body {
         let mag = go.length().min(1.0);
         let mut target = if self.alive && !self.pinned { mag * self.paces.0[pace as usize] } else { 0.0 };
         let aim = if self.mode == Mode::Walk { face } else { None };
+        self.aims = aim.is_some();
         let way = (mag > 0.05).then(|| go.x.atan2(go.y));
         let goal = aim.or(way).unwrap_or(self.heading);
         let diff = turn_of(goal - self.heading);
         self.goal_turn = diff;
         if aim.is_some() && let Some(w) = way { // backwards nobody runs
             let a = turn_of(w - self.heading).abs();
-            target = target.min(2.7 - 0.9 * ss(0.9, 2.6, a));
+            target = target.min(2.5 - 0.7 * ss(0.9, 2.6, a));
         }
         // who walks straight into a car stands still; at an angle the walk goes on along its side
         if target > 0.0 && self.mode == Mode::Walk && let Some(w) = way {
@@ -808,7 +809,8 @@ impl Body {
         if mv <= 0.0 { return; }
         let mut out = Pose::default();
         let old = self.stride;
-        let (blend, len) = lib.ways.gait(&lib.motion, &self.gaits, s, old, scale, &mut out);
+        let armed = lib.ways.armed(&self.gaits);
+        let (blend, len) = lib.ways.gait(&lib.motion, if self.aims { &armed[..] } else { &self.gaits[..] }, s, old, scale, &mut out);
         self.stride += if self.back { -1.0 } else { 1.0 } * dt * s / len.max(0.5);
         if self.leg_yaw.abs() > 0.02 { self.sidestep(&mut out); }
         self.pose.blend(&out, mv);
@@ -951,12 +953,30 @@ impl Body {
         self.calm = if still && self.plant.iter().all(|p| p.step < 0.0) { self.calm + dt } else { 0.0 };
         let w = if self.grounded { 1.0 - ss(2.5, 5.0, self.speed) * 0.7 } else { 0.0 };
         let mut low = 0.0f32;
+        let mut axis = [None; 2];
+        // a street that climbs: both feet follow its slope at once, only kerbs and steps are smoothed
+        let up = if self.grounded { let a = |m: f64| city.height_at(at0.x + sn as f64 * m, at0.z + cs as f64 * m, self.place.y); ((a(0.4) - a(-0.4)) / 0.8) as f32 } else { 0.0 };
+        self.slope += (up.clamp(-0.5, 0.5) - self.slope) * (dt * 10.0).min(1.0);
         for s in 0..2 {
-            let mut h = 0.0;
-            if w > 0.0 { let p = at0 + (ry(yaw) * to[s]).as_dvec3(); h = ((city.height_at(p.x, p.z, self.place.y) - self.place.y) as f32).clamp(-0.32, 0.32) * w; }
+            let (mut h, mut tilt) = (0.0, 0.0);
+            let plane = self.slope * to[s].z;
+            if w > 0.0 {
+                let p = at0 + (ry(yaw) * to[s]).as_dvec3();
+                let g = city.height_at(p.x, p.z, self.place.y);
+                h = ((g - self.place.y) as f32 - plane).clamp(-0.32, 0.32) * w;
+                // the sole lies on the slope
+                let t = (self.shape.p[of(TOE, s)] - self.shape.p[of(FOOT, s)]).with_y(0.0);
+                let (l, n) = (t.length(), ry(yaw) * t);
+                let e = (city.height_at(p.x + n.x as f64, p.z + n.z as f64, self.place.y) - g) as f32;
+                if e.abs() < 0.6 * l { tilt = e.atan2(l) * w * (1.0 - ss(0.17, 0.3, to[s].y)); }
+                axis[s] = Vec3::new(-t.z, 0.0, t.x).try_normalize();
+            }
+            self.tilt[s] += (tilt - self.tilt[s]) * (dt * 14.0).min(1.0);
+            if self.tilt[s].abs() < 0.01 { axis[s] = None; } else if axis[s].is_some() { moved = true; }
             self.foot_h[s] += (h - self.foot_h[s]) * (dt * 16.0).min(1.0);
-            to[s].y += self.foot_h[s];
-            low = low.min(self.foot_h[s]);
+            if plane.abs() > 0.002 { moved = true; }
+            to[s].y += self.foot_h[s] + plane;
+            low = low.min(self.foot_h[s] + plane);
         }
         let d = self.drop - low;
         if !moved && d.abs() < 0.002 && self.foot_h[0].abs() + self.foot_h[1].abs() < 0.002 { return; }
@@ -973,6 +993,11 @@ impl Body {
                 self.rig.set(of(FOOT, s), turned, &mut self.pose, &mut self.shape);
                 self.rig.work_out(&self.pose, &mut self.shape);
             } else { self.foot(s, to[s], 1.0, None); }
+            if let Some(a) = axis[s] {
+                let sole = Quat::from_axis_angle(a, self.tilt[s]) * self.shape.d[of(FOOT, s)];
+                self.rig.set(of(FOOT, s), sole, &mut self.pose, &mut self.shape);
+                self.rig.work_out(&self.pose, &mut self.shape);
+            }
         }
     }
 
