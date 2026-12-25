@@ -1,4 +1,4 @@
-//! What a rotor, its turbine and an outboard engine sound like, worked out sample by sample. One of each kind is heard, the nearest.
+//! What a rotor, its turbine, an outboard engine and the propeller of a plane sound like, worked out sample by sample. One of each kind is heard, the nearest.
 
 use rodio::{ChannelCount, SampleRate, Source};
 use std::f32::consts::TAU;
@@ -8,15 +8,15 @@ use std::time::Duration;
 const SR: f32 = 48000.0;
 const BLOCK: usize = 256;
 
-/// `gain`: left and right; `dull`: 0 close by, 1 far away; `rotor`, `gas`: speed 0 to 1; `load`: how hard it works; `wind`: past the ears of who falls or hangs under a parachute
+/// `gain`: left and right; `dull`: 0 close by, 1 far away; `rotor`, `gas`: speed 0 to 1; `load`: how hard it works; `plane`, `far`, `prop`, `work`: as for the helicopter; `wind`: past the ears of who falls or hangs under a parachute
 #[derive(Clone, Copy, Default, Debug)]
-pub struct Say { pub heli: [f32; 2], pub dull: f32, pub rotor: f32, pub load: f32, pub boat: [f32; 2], pub gas: f32, pub fast: f32, pub wind: f32 }
+pub struct Say { pub heli: [f32; 2], pub dull: f32, pub rotor: f32, pub load: f32, pub boat: [f32; 2], pub gas: f32, pub fast: f32, pub wind: f32, pub plane: [f32; 2], pub far: f32, pub prop: f32, pub work: f32 }
 
 #[derive(Clone, Default)]
 pub struct Hum(pub Arc<Mutex<Say>>);
-impl Hum { pub fn say(&self, s: Say) { *self.0.lock().unwrap_or_else(|e| e.into_inner()) = s; } pub fn play(&self) -> Playing { Playing { say: self.0.clone(), now: Say::default(), to: Say::default(), i: 0, right: None, blade: 0.0, turn: [0.0; 4], piston: 0.0, seed: 77, low: [0.0; 9] } } }
+impl Hum { pub fn say(&self, s: Say) { *self.0.lock().unwrap_or_else(|e| e.into_inner()) = s; } pub fn play(&self) -> Playing { Playing { say: self.0.clone(), now: Say::default(), to: Say::default(), i: 0, right: None, blade: 0.0, turn: [0.0; 4], piston: 0.0, seed: 77, crank: 0.0, low: [0.0; 12] } } }
 
-pub struct Playing { say: Arc<Mutex<Say>>, now: Say, to: Say, i: usize, right: Option<f32>, blade: f32, turn: [f32; 4], piston: f32, seed: u32, low: [f32; 9] }
+pub struct Playing { say: Arc<Mutex<Say>>, now: Say, to: Say, i: usize, right: Option<f32>, blade: f32, turn: [f32; 4], piston: f32, seed: u32, crank: f32, low: [f32; 12] }
 impl Playing {
     fn noise(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / (1 << 23) as f32 - 1.0 }
     fn soft(&mut self, k: usize, v: f32, hz: f32) -> f32 { self.low[k] += (1.0 - (-TAU * hz / SR).exp()) * (v - self.low[k]); self.low[k] }
@@ -25,8 +25,8 @@ impl Playing {
         self.i = (self.i + 1) % BLOCK;
         let (n, t) = (&mut self.now, &self.to);
         const K: f32 = 0.0006;
-        for c in 0..2 { n.heli[c] += (t.heli[c] - n.heli[c]) * K; n.boat[c] += (t.boat[c] - n.boat[c]) * K; }
-        for (a, b) in [(&mut n.dull, t.dull), (&mut n.rotor, t.rotor), (&mut n.load, t.load), (&mut n.gas, t.gas), (&mut n.fast, t.fast), (&mut n.wind, t.wind)] { *a += (b - *a) * K; }
+        for c in 0..2 { n.heli[c] += (t.heli[c] - n.heli[c]) * K; n.boat[c] += (t.boat[c] - n.boat[c]) * K; n.plane[c] += (t.plane[c] - n.plane[c]) * K; }
+        for (a, b) in [(&mut n.dull, t.dull), (&mut n.rotor, t.rotor), (&mut n.load, t.load), (&mut n.gas, t.gas), (&mut n.fast, t.fast), (&mut n.wind, t.wind), (&mut n.far, t.far), (&mut n.prop, t.prop), (&mut n.work, t.work)] { *a += (b - *a) * K; }
         let s = self.now;
         let mut out = [0.0; 2];
         if s.heli[0] + s.heli[1] > 1e-4 {
@@ -59,6 +59,16 @@ impl Playing {
             let wash = (self.soft(6, raw, 1900.0) - self.low[6] * 0.0 - self.low[4] * 0.5) * 0.5 * s.fast; // the bow in the water
             for c in 0..2 { out[c] += (v + wash) * s.boat[c]; }
         }
+        if s.plane[0] + s.plane[1] > 1e-4 { // four cylinders on a short exhaust, and the two blades that go round with them
+            self.crank = (self.crank + (6.0 + 38.0 * s.prop) / SR).fract();
+            let (p, f, raw) = (self.crank, (self.crank * 2.0).fract(), self.noise());
+            let bang = (-f * 7.0).exp() * (f * 40.0).min(1.0);
+            let blade = (p * TAU * 2.0 + 0.9).sin() + 0.5 * (p * TAU * 4.0 + 0.3).sin() + 0.22 * (p * TAU * 6.0 + 2.0).sin();
+            let engine = ((f * TAU * 2.2).sin() * bang * 0.8 + self.soft(10, raw, 900.0) * bang * 1.8) * if p < 0.5 { 1.0 } else { 0.86 } * (0.6 + 0.5 * s.work);
+            let air = (raw - self.soft(11, raw, 1500.0)) * 0.03 * s.prop;
+            let v = self.soft(9, engine + blade * 0.3 * s.prop * (0.5 + 0.6 * s.work) + air, 5200.0 * (1.0 - s.far) + 380.0) * 0.8;
+            for c in 0..2 { out[c] += v * s.plane[c]; }
+        }
         if s.wind > 1e-4 { let raw = self.noise(); let (a, b) = (self.soft(7, raw, 1300.0), self.soft(8, raw, 180.0)); let v = (a - b * 0.6) * 0.9 * s.wind; out[0] += v; out[1] += v * 0.93; }
         out.map(|v| (v * 0.9).tanh())
     }
@@ -83,7 +93,7 @@ mod tests {
         let hum = Hum::default();
         let mut p = hum.play();
         let mut all = Vec::new();
-        for (s, lo, hi) in [(Say::default(), 0.0, 1e-3), (Say { heli: [0.6; 2], rotor: 0.4, ..Default::default() }, 0.01, 0.99), (Say { heli: [0.6; 2], rotor: 1.0, load: 0.5, ..Default::default() }, 0.05, 0.99), (Say { boat: [0.6; 2], gas: 0.1, ..Default::default() }, 0.03, 0.99), (Say { boat: [0.6; 2], gas: 1.0, fast: 1.0, ..Default::default() }, 0.05, 0.99), (Say { wind: 0.6, ..Default::default() }, 0.03, 0.99), (Say::default(), 0.0, 1e-3)] {
+        for (s, lo, hi) in [(Say::default(), 0.0, 1e-3), (Say { heli: [0.6; 2], rotor: 0.4, ..Default::default() }, 0.01, 0.99), (Say { heli: [0.6; 2], rotor: 1.0, load: 0.5, ..Default::default() }, 0.05, 0.99), (Say { boat: [0.6; 2], gas: 0.1, ..Default::default() }, 0.03, 0.99), (Say { boat: [0.6; 2], gas: 1.0, fast: 1.0, ..Default::default() }, 0.05, 0.99), (Say { plane: [0.55; 2], prop: 0.25, ..Default::default() }, 0.03, 0.99), (Say { plane: [0.55; 2], prop: 1.0, work: 1.0, ..Default::default() }, 0.05, 0.99), (Say { wind: 0.6, ..Default::default() }, 0.03, 0.99), (Say::default(), 0.0, 1e-3)] {
             hum.say(s);
             let v: Vec<f32> = (&mut p).take(SR as usize * 4).collect();
             let top = v[v.len() / 2..].iter().fold(0.0f32, |m, v| m.max(v.abs()));
