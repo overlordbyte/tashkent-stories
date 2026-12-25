@@ -1,13 +1,11 @@
-Garaj va avtosalon: missiyalarda topilgan pulga mashina olasiz, sotasiz va tyuning qilasiz (rang, disk, oyna, spoyler, dvigatel, shina, raqam)
-Oʻyin oq Cobalt bilan boshlanadi, qolgan mashinalar avtosalondan olinadi yoki yoʻl chetidan minib ketiladi
-17 xil qurol: pichoqdan snayper miltiqqacha, granata, tutun va yorugʻlik granatasi, musht bilan urishish. Doʻstlar bilan lokal tarmoqda otishsa boʻladi
-Qon koʻrinadi, sozlamalarda oʻchiriladi
-Metro: 31 bekat, zinadan tushib poyezdga chiqasiz, shahar boʻylab yurasiz. M tugmasi metro sxemasini ochadi
-Hikoya va 7 ta missiya: issiq non, nahorgi osh, tungi poyga, oʻgʻrini quvish va boshqalar, pul mukofoti bilan
-Kichik xarita va yoʻl koʻrsatkich
-Saytdagi 51 ta mashina: superkarlar, sport mashinalar, jiplar, avtobus va yuk mashinalari
-Har birining haydalishi va dvigatel ovozi saytdagi bilan bir xil
-Koʻchalarda mashinalar yuradi: qator tutadi, svetoforda toʻxtaydi, yoʻl beradi, turtilsa toʻxtab qoladi va keyin ketadi
-Yoʻl chetida turgan mashinalarga oʻtirib ketsa boʻladi (F)
-Svetoforlar, toʻxtash chiziqlari va Oʻzbekiston raqam belgilari
-Lokal tarmoqda hamma bir xil koʻcha harakatini koʻradi
+Shahar 12 barobar kattalashdi: 21 × 21 km, mashhur binolar suratlar boʻyicha qayta chizildi, koʻpriklar tuzatildi
+Kecha va kunduz, yomgʻir va chaqmoq, koʻcha chiroqlari, suvda toʻlqin va osmon aksi. Tasvir tiniqroq va yengilroq
+Politsiya: qidiruv yulduzlari, quvish, hibs. Politsiya mashinasini ham olib qochsa boʻladi
+Mashina oʻgʻirlash: qahramon eshikni oʻzi ochib, haydovchini tortib tushiradi. Oʻtirish va tushish 1,5 soniya
+Mashina zarbaga qarab eziladi, tutaydi, yonadi, balon teshiladi. Ustun va daraxtlar zarbani sezdiradi
+Haydash yaxshilandi: tormoz, keskin burilish va mashina turiga qarab drift. V tugmasi 4 xil koʻrinishni almashtiradi
+Personaj harakati ancha tabiiy: yurish, yugurish, burilish, sakrash, yiqilish
+Odamlar va haydovchilar oʻzicha fikrlaydi: qoʻrqadi, jahli chiqadi, yordamga keladi
+Tez yordam yaradorlarga yetib keladi
+Radio (Q): zamonaviy oʻzbekcha ohanglar. Eshik, qadam, shamol kabi mayda ovozlar qoʻshildi
+Mashina rusumi oʻng pastki burchakda koʻrinib turadi, sozlamalar koʻpaydi
