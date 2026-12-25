@@ -173,3 +173,14 @@ Shaharda 23 ta joy bor: 4 kiyim doʻkoni, 3 sartaroshxona, 5 oshxona, 6 uy, 5 bi
 ## Shahar ovozlari
 
 `street.rs` shahar ovozini kod bilan yasaydi, fayl yoʻq: soatga qarab mashinalar guvillashi, kunduzi qushlar, kechasi daraxtlar yonida chigirtka, balandda shamol, yomgʻir (koʻchada, tom ostida va mashinada har xil), chaqmoqdan keyin momaqaldiroq (uzoqrogʻi kechroq va boʻgʻiqroq). Yaqin daraxtdagi qushlar `foley.rs` da. Quloqsiz tekshirish: `RADIO_WAV=/tmp cargo test -p toshkent -- --nocapture street::` balandliklar jadvalini chiqaradi va ovozlarni WAV qilib yozadi.
+
+## Suv, qayiq va vertolyot
+
+- **Suv qayerda**: xaritaning suv maydonlaridan yuklash paytida 1 metrli to‘r yig‘iladi (`shared/src/water.rs`): qirg‘oqqacha masofa, chuqurlik (qirg‘oqdan pastlab 2,7 m gacha), eng yaqin quruqlik tomoni. So‘rash: `town.city.water.depth(x, z)`, `town.city.water_at(x, z, y)`. 6x6 km ichida 333 ming m² suv bor, 252 ming m² da suzsa bo‘ladi. Eng kattasi: shimoldagi Anhor (taxminan 1,1 km, eni 37 m) va g‘arbdagi ko‘l (15 ming m²). Yer sathidagi ko‘chalar ostida suv yo‘q deb olinadi.
+- **Suv sirti**: `game/src/water.rs`, `water.wesl`: to‘lqin, osmon va chiroqlar aksi, yomg‘ir tomchilari, 16 tagacha halqa. Suvga biror narsa tushsa `Splashes` ga `(joy, kuch 0..1)` qo‘shing: halqa, tomchi va ovoz o‘zi chiqadi.
+- **Suzish**: `people/swim.rs` (`Mode::Swim`). Shift tezroq, nafas 13 soniyaga yetadi; sho‘ng‘ish yo‘q. Suvda qurol yashirinadi. Ko‘chadagi odamlar suvga kirmaydi. Mashina 9 soniyacha suzib turadi, keyin cho‘kadi, F bilan chiqiladi.
+- **Qayiq va vertolyot**: `shared/src/craft.rs` (harakat), `game/src/craft/`: `mod.rs` (o‘tirish, boshqaruv, kamera, tarmoq), `model.rs`, `places.rs`, `sound.rs`. Uchta maydoncha va ikkita ko‘prikcha katta xaritada ko‘rinadi, bepul. Singan vertolyot 50 soniyadan keyin joyiga qaytadi. Yangi joy: `places.rs` ga qator qo‘shing, `there_is_room` sinovi joy bo‘shligini tekshiradi.
+- **Parashyut**: havoda F sakrash, bo‘sh joy ochish (`Mode::Glide`).
+- **Uylar tepasi**: `city.roof_at(x, z)` tom balandligi, `city.wall_at` istalgan balandlikdagi devor. Mashhur binolarning gumbazi va minorasi rasmining uchburchaklaridan olinadi (`Dome`). `height_at` tomni faqat undan 6 metrgacha tepada turganga aytadi.
+- **Tarmoq**: xabarlar o‘zgarmagan. Vertolyot va qayiq `VehicleState` bo‘lib boradi: `model` 200 va 201, `number` 60000 dan; `rpm` parrak, `steer` butunlik, `horn` ichida odam bor, `braking` singan.
+- **Sinab ko‘rish**: `--swim`; `--heli auto`, `land`, `jump`, `crash`; `--boat boat`; o‘z rejangiz: `--heli "0/4:1,0,0,0 12:0,0,1,0 20:use 23:jump"` (nechanchisi / soniya: yuqori, burilish, oldinga, yonga; `view` kamerani almashtiradi).

@@ -246,15 +246,15 @@ impl Chase {
         let metro = &town.metro;
         let below = metro.place(b.place.x, b.place.y, b.place.z);
         let k = smooth(c.zoom);
-        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * if b.pinned { 1.18 } else { 1.46 } };
+        let to = if falling { b.chest().as_vec3() + Vec3::Y * 0.5 } else { p + Vec3::Y * if b.pinned { 1.18 } else if b.swims() { 2.05 } else { 1.46 } };
         let focus = if c.focus.distance(to) > 3.0 || c.glide > 0.99 { to } else { c.focus.lerp(to, ease(if falling { 6.0 } else { 14.0 })) };
         // up and down slower than along, so that kerbs and stairs do not shake the picture
-        let focus = if falling { focus } else { Vec3::new(to.x, focus.y, to.z) };
+        let focus = if falling { focus } else if b.mode == Body::Glide { to } else { Vec3::new(to.x, focus.y, to.z) };
         c.focus = focus;
         if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (b.heading + yaw, pitch); }
         else if c.still > 2.5 && b.speed > 1.0 { let d = turn_to(c.yaw, b.heading); if d.abs() < 2.4 { c.yaw += d * ease(0.9); } }
         let want = [3.8, 6.8, 2.3][c.kind as usize] + (b.speed - 4.0).max(0.0) * 0.12;
-        let want = want + (1.45 - want) * k;
+        let want = want + (1.45 - want) * k + if b.mode == Body::Glide { 1.5 + 3.5 * b.swim.chute } else { 0.0 };
         let forward = c.forward();
         let right = Vec3::new(-c.yaw.cos(), 0.0, c.yaw.sin());
         let side = if c.kind == 1 { 0.0 } else { 0.4 };
@@ -264,7 +264,7 @@ impl Chase {
         let focus = focus + side;
         c.room(town, focus, forward, want, 0.25, p.y, ease(5.0));
         let mut at = focus - forward * c.reach;
-        at.y = at.y.max(town.ground().height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.3);
+        at.y = at.y.max(town.ground().height_at(at.x as f64, at.z as f64, at.y as f64).max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64).min(0.0)) as f32 + 0.3);
         c.bump = 0.0;
         c.was = 0.0;
         Transform::from_translation(at).looking_to(forward, Vec3::Y)
@@ -339,7 +339,7 @@ impl Chase {
         let want = (v.size.y * if c.drive == 1 { 2.3 } else { 1.22 } + 0.6).max(4.1) + c.surge + speed.abs() * 0.012;
         c.room(town, focus, forward, want, 0.4, p.y, ease(4.0));
         let mut at = focus - forward * c.reach;
-        at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
+        at.y = at.y.max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);
         Transform::from_translation(at + shake).looking_at(focus + shake, Vec3::Y)
     }
 }

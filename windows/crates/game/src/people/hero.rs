@@ -86,7 +86,7 @@ pub fn seat_near(at: DVec3, rides: impl Iterator<Item = (Entity, Ride)>) -> Opti
     best
 }
 
-fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride, Option<&Locked>)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>, Without<Folk>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>, With<Folk>)>>, friends: Query<(&Person, &Guest)>,
+pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), chase: Res<Chase>, mut plan: ResMut<Plan>, mut me: ResMut<Me>, rides: Query<(Entity, &Ride, Option<&Locked>)>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>, Without<Folk>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>, With<Folk>)>>, friends: Query<(&Person, &Guest)>,
     mut commands: Commands, town: Res<Town>, save: Res<Save>, trial: Res<Trial>, mut numbers: ResMut<Numbers>) {
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     let any = |a: KeyCode, b: KeyCode| (keys.pressed(a) || keys.pressed(b)) as i8 as f32;

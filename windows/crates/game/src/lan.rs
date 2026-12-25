@@ -55,12 +55,14 @@ fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
 
 /// Vehicles come, go and change hands. Whoever takes a vehicle over gives it a new name and says what it was called; everybody else then gives theirs the new name,
 /// and the game that moved it lets go of it.
-fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>, &mut Damage)>) {
+fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, (mut streets, mut flown): (ResMut<Streets>, ResMut<crate::craft::Told>), mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>, &mut Damage)>) {
     let Some(client) = &net.client else { for (e, _, r, ..) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
     let (ping, id) = (client.ping(), client.id());
     let mut news: HashMap<Key, (VehicleState, Instant)> = HashMap::new();
     let mut worn = HashMap::new();
-    for (owner, o) in client.others() {
+    for (owner, mut o) in client.others() {
+        // helicopters and boats go their own way
+        if let Some(s) = &mut o.state { let at = o.at; s.vehicles.retain(|v| v.model < crate::craft::MODEL || { flown.0.push((owner, v.clone(), at)); false }); }
         for (number, w) in o.wears { worn.insert(Key { owner, number }, w); }
         for (v, at, _) in o.traffic.into_values() { if Vec3::from_array(v.car.place).distance(eye.0) < 340.0 { news.insert(Key { owner, number: v.number }, (v, at)); } }
         if let Some(s) = o.state { for v in s.vehicles { news.insert(Key { owner, number: v.number }, (v, o.at)); } }
@@ -167,6 +169,8 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         p.want = Want::default();
         if b.alive && !s.alive { b.hurt(1000.0, speed.normalize_or_zero()); }
         if !b.alive && s.alive { b.stand(place, heading); }
+        // without ground under the feet: there is nothing to walk on, they are shown where they are
+        if s.alive && b.alive && matches!(mode, Mode::Swim | Mode::Craft | Mode::Glide) { b.borne(mode, place, heading, speed, dt); g.apart = 0.0; continue; }
         match (mode, seat) {
             (Mode::Enter, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board(seat, r); }
             (Mode::Pull, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board_full(seat, r); }
@@ -183,7 +187,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         g.apart = if same { 0.0 } else { g.apart + dt };
         let s = &g.state;
         if mode == Mode::Fall && b.alive && matches!(b.mode, Mode::Walk | Mode::ToCar | Mode::Rise) && g.apart < 0.5 { b.knock(speed); }
-        if b.mode != Mode::Walk { if g.apart > if matches!(b.mode, Mode::Exit | Mode::Pull) { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
+        if b.mode != Mode::Walk { if g.apart > if matches!(b.mode, Mode::Exit | Mode::Pull | Mode::Swim | Mode::Craft | Mode::Glide) { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
         if b.pinned != sits { (b.pinned, b.act) = (sits, sits.then_some(moves.0.sit)); }
         if sits { (b.place, b.heading) = (place, heading); continue; }
         // on foot: walks as told, and what is left of the difference melts away
@@ -208,7 +212,7 @@ fn state_of(p: &Person, note: u8, rides: &Query<(Entity, &Ride, Option<&Mine>)>)
 }
 
 /// Tells the others, up to 128 times a second; people in the street 20 times
-fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, (crowd, folk): (Query<(&Passer, &Person)>, Query<(&Folk, &Person)>), police: Res<Police>, officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(Entity, &Ride, &Mine, Has<MissionCar>), Without<Passing>>) {
+fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, (crowd, folk): (Query<(&Passer, &Person)>, Query<(&Folk, &Person)>), (police, crafts): (Res<Police>, Option<Res<crate::craft::Crafts>>), officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(Entity, &Ride, &Mine, Has<MissionCar>), Without<Passing>>) {
     let (Some(me), Net { client: Some(c), sent, crowd_sent, traffic_sent, .. }) = (me, &mut *net) else { return };
     let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
     if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
@@ -216,7 +220,7 @@ fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, p
         // the car they drive comes first, then the closest ones
         let mut near: Vec<_> = own.iter().filter(|(e, .., m)| !m || me.drives == Some(*e)).map(|(e, r, m, _)| (if me.drives == Some(e) { -1.0 } else { r.vehicle.place.distance_squared(p.body.place) }, r, m)).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let vehicles = near.iter().map(|(_, r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
+        let vehicles = crafts.iter().flat_map(|c| c.told()).chain(near.iter().map(|(_, r, m)| r.told(m.number, m.was))).take(MAX_VEHICLES).collect();
         c.send(&PlayerState { person: state_of(p, police.stars, &rides), vehicles });
         if p.body.place.y < -3.0 { c.send_ride(metro::told(&aboard, me.hero, p.body.heading)); }
     }
