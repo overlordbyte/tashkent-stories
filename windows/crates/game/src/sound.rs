@@ -239,9 +239,9 @@ impl Plugin for SoundPlugin {
     }
 }
 
-fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, paused: Res<Paused>, settings: Res<Settings>, me: Option<Res<Me>>, (eye, engines): (Res<Eye>, Res<crate::foley::Engines>), mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
+fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, (paused, map): (Res<Paused>, Res<crate::atlas::Atlas>), settings: Res<Settings>, me: Option<Res<Me>>, (eye, engines): (Res<Eye>, Res<crate::foley::Engines>), mut noises: ResMut<Noises>, camera: Query<&Transform, With<Camera3d>>, mut cars: Query<(Entity, &Ride, Option<&mut Mine>, &Damage)>, mut told: MessageReader<Happened>, mut dice: Local<u32>) {
     let mut o = sound.0.lock().unwrap_or_else(|e| e.into_inner());
-    o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 } } else { 0.0 };
+    o.volume = if *mode.get() == Mode::Playing { settings.volume as f32 / 100.0 * if paused.0 || map.open { 0.25 } else { 1.0 } } else { 0.0 };
     (o.engines, o.effects) = (settings.engines as f32 / 100.0, settings.effects as f32 / 100.0);
     let (Some(me), Ok(cam)) = (me, camera.single()) else { told.clear(); noises.0.clear(); o.cars.clear(); o.sirens.clear(); return };
     let place = |at: Vec3| { // loudness, side and dullness of a sound at some distance

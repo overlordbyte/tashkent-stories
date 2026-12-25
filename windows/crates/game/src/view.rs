@@ -146,7 +146,7 @@ fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 fn smooth(k: f32) -> f32 { k * k * (3.0 - 2.0 * k) }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set, cover): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>, Res<crate::ui::Cover>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
@@ -156,8 +156,8 @@ fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res
         if c.in_car { (c.drive, c.glide, c.from, c.still, c.pitch) = ((c.drive + 1) % 4, 0.0, (t.translation, t.rotation), 9.0, 0.1); } else { c.kind = (c.kind + 1) % 3; }
     }
     let (aim, over) = (set.aim as f32 / 100.0, if set.invert { -1.0 } else { 1.0 });
-    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
-    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
+    let mut look = if paused.0 || chart.open || cover.0 { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
+    if !cover.0 { for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
     c.pitch = (c.pitch + look.y * over).clamp(-0.6, 1.2);

@@ -4,6 +4,7 @@
 
 mod arms;
 mod badge;
+mod atlas;
 mod car;
 mod city;
 mod crumple;
@@ -31,6 +32,7 @@ mod tuning;
 mod ui;
 mod update;
 mod view;
+mod way;
 mod warm;
 
 use bevy::log::LogPlugin;
@@ -46,6 +48,7 @@ use std::num::NonZero;
 /// --tour STATION,STOPS,SIT (rides the metro by itself: number of the station, how many stops, 1 to sit down; 0 stops only stands on the platform),
 /// --hour 21.5 (the clock stands still there), --rain 0..1,
 /// --radio 8,20 (turns the car radio on to the next station at these seconds),
+/// --map X,Z,ZOOM (begins with the big map open; ZOOM is points for a metre, 0.14 .. 6), --mark X,Z (with a mark there),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
@@ -55,6 +58,7 @@ fn main() {
     let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None);
     let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
     let mut dial = radio::Tuner::default();
+    let mut chart = atlas::Trial::default();
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
@@ -84,6 +88,8 @@ fn main() {
             "--mission" => trial.id = Some(value()),
             "--play" => trial.play = true,
             "--radio" => dial.0 = value().split(',').filter_map(|t| t.parse().ok()).collect(),
+            "--map" => chart.view = <[f32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok(),
+            "--mark" => chart.mark = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--tries" => { value(); }
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
             "--cruise" => cruise = value().parse().ok(),
@@ -113,7 +119,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -131,6 +137,7 @@ fn main() {
     app.world_mut().resource_mut::<police::Police>().trial = stars;
     if let Some(kmh) = cruise { app.insert_resource(police::Tour::new(kmh)); }
     app.insert_resource(dial);
+    app.insert_resource(chart);
     app.add_systems(Update, plate::put_on);
     // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
