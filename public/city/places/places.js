@@ -180,7 +180,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   let begun = false, began = 0; const wake = setInterval(() => { if (gone || begun || game.mode !== 'intro' || began++ > 600) return clearInterval(wake); const x = M()?.extras, n = x?.begin && x.homes?.length ? x.homes.at(-1) : null, p = n === null ? null : ALL.find((q) => q.kind === 'home' && q.n === n); if (p) { begun = true; game.travel(pad(p).x, pad(p).z, true); } }, 250);
   let worn = '';
   const me = {
-    credits, camera, page, eat: munch, leave, enter: (i) => enter(ALL[i]), spots: ALL, attire, get open() { return !!open; }, get locked() { return !!open; }, canTravel: () => !open,
+    credits, camera, page, eat: munch, leave, enter: (i) => enter(ALL[i]), spots: ALL, attire, view(page, turn) { if (open) { open.page = page; open.turn = turn; } }, get open() { return !!open; }, get locked() { return !!open; }, canTravel: () => !open,
     step(dt) {
       clock += dt; apps(); if (!game.started) return; const h = game.hero, m = game.player.position; if (!game.modes?.match) { played += dt; if ((keepT += dt) > 25) { if (X().firms.length || played > 100) flush(); keepT = 0; } }
       if (open) { if (!h?.alive || game.police?.locked || game.modes?.match) leave(); else { if (open.note > 0 && (open.note -= dt) <= 0) note(''); if (open.sleep !== null) sleeping(dt); if (open.p.kind === 'firm' && (slow += dt) > 1) { slow = 0; const t = $('.till em'); if (t) t.textContent = som(till(live(), open.p.n)); } } }
