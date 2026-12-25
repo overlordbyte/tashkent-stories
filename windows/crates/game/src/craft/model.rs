@@ -127,9 +127,14 @@ pub fn heli() -> Parts {
                 let (a, b) = (on_skin((z + 0.02).min(2.42), t) - on_skin((z - 0.02).max(-4.75), t), on_skin(z, t + 0.03) - on_skin(z, t - 0.03));
                 let n = a.cross(b);
                 let away = p - Vec3::new(0.0, skin(z)[0], z);
-                to.corner(p, if n.dot(away) < 0.0 { -n } else { n }, if glass { [0.03, 0.045, 0.05] } else { c }, if glass { 0.42 } else { 1.0 })
+                to.corner(p, if n.dot(away) < 0.0 { -n } else { n }, if glass { [0.03, 0.045, 0.05] } else { c }, if glass { 0.3 } else { 1.0 })
             });
             to.i.extend([corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]);
+            if !glass && mid > -0.9 { // the lining, as the pilot sees it
+                let q = [(z[0], t[0]), (z[1], t[0]), (z[1], t[1]), (z[0], t[1])].map(|(z, t)| { let m = Vec3::new(0.0, skin(z)[0], z); m + (on_skin(z, t) - m) * 0.975 });
+                let n = (q[2] - q[0]).cross(q[3] - q[1]);
+                o.dull.quad(if n.dot(q[0] - Vec3::new(0.0, skin(mid)[0], mid)) > 0.0 { [q[3], q[2], q[1], q[0]] } else { q }, [0.1, 0.104, 0.112]);
+            }
         }
         let _ = k;
     }

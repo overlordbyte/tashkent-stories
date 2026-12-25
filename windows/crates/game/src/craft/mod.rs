@@ -71,7 +71,8 @@ impl Craft {
 
 #[derive(Resource)]
 pub struct Crafts { list: Vec<Craft>, /// the one that the player sits in
-    mine: Option<usize>, view: View, stick: Vec2, hint: f32, burnt: Handle<Solid>, skin: [Handle<Solid>; 2] }
+    mine: Option<usize>, view: View, stick: Vec2, hint: f32, /// the pilot died in this one: seen from here for so many seconds more
+    end: Option<(usize, Vec3, f32)>, burnt: Handle<Solid>, skin: [Handle<Solid>; 2] }
 /// Where the player looks around it: aside and down from straight ahead, how long the mouse has been still, and which camera
 #[derive(Default)]
 struct View { yaw: f32, pitch: f32, still: f32, kind: u8, away: f32, head: Option<f32>, high: f32, wide: f32 }
@@ -181,7 +182,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: Re
     let sheets: Vec<_> = [(0, &paint), (1, &dull), (2, &clear), (3, &glow), (7, &blur), (0, &burnt)].into_iter().filter_map(|(k, m)| kinds[0][k].clone().map(|x| (x, m.clone()))).chain([(silk.clone(), cloth.clone())]).collect();
     for (m, s) in sheets { commands.spawn((Sample, Mesh3d(m), MeshMaterial3d(s), Transform::from_scale(Vec3::splat(1e-3)), bevy::camera::visibility::NoFrustumCulling)); }
     commands.insert_resource(Cloth(silk, cloth));
-    commands.insert_resource(Crafts { list, mine: None, view: View::default(), stick: Vec2::ZERO, hint: 0.0, burnt, skin: [paint, dull] });
+    commands.insert_resource(Crafts { list, mine: None, view: View::default(), stick: Vec2::ZERO, hint: 0.0, end: None, burnt, skin: [paint, dull] });
 }
 /// The lamps around a pad
 #[derive(Component)]
@@ -235,7 +236,11 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
     }
     let b = &mut p.body;
     // somebody else moved them: arrested, brought elsewhere by a mission, dead
-    if c.mine.is_some() && (b.mode != Does::Craft || !b.alive) { leave(c, &mut chase); if b.mode == Does::Craft { let at = b.place; b.quit_craft(at, Vec3::ZERO); } return; }
+    if let Some(n) = c.mine && (b.mode != Does::Craft || !b.alive) {
+        let from = chase.scene.map(|s| s.translation);
+        leave(c, &mut chase);
+        if let (false, Some(from), true) = (b.alive, from, c.list[n].wreck()) { c.end = Some((n, if c.view.kind == 2 { from + Vec3::new(9.0, 5.0, 9.0) } else { from }, 3.6)); }
+        if b.mode == Does::Craft { let at = b.place; b.quit_craft(at, Vec3::ZERO); } return; }
     let Some(n) = c.mine else {
         if !matches!(b.mode, Does::Walk | Does::Swim) || !b.alive || me.hold || me.caught || b.pinned || paused.0 { return; }
         let Some((n, k)) = c.list.iter().enumerate().filter(|(_, k)| !k.wreck() && k.broken == 0.0 && !k.flown() && k.speed().length() < 2.0).map(|(n, k)| {
@@ -276,7 +281,7 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
     b.swim.pack = pack;
     if !pack { b.grounded = town.city.height_at(at.x, at.z, at.y) > -0.4; }
     leave(c, &mut chase);
-    if pack { c.hint = 8.0; }
+    if pack { c.hint = 8.0; } else { let to = p - at; chase.look(to.x.atan2(to.z) as f32 + 0.35, 0.2); } // looks back at it, and not out of its inside
 }
 
 fn leave(c: &mut Crafts, chase: &mut Chase) {
@@ -384,6 +389,19 @@ fn fly(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, button
 
 /// The body of the pilot, of this player and of the others, is where the seat is
 fn seats(crafts: Res<Crafts>, me: Res<Me>, mut people: Query<(Entity, &mut Person)>) {
+    // nobody walks through a machine
+    if crafts.mine.is_none() && let Ok((_, mut p)) = people.get_mut(me.hero) && p.body.mode == Does::Walk {
+        for k in &crafts.list {
+            let d = (p.body.place - k.place()).as_vec3();
+            if d.xz().length() > 4.0 || d.y.abs() > 1.5 { continue; }
+            let to = k.turn().inverse() * d;
+            let (w, a, b) = if matches!(k.ship, Ship::Heli(_)) { (1.15, -1.6, 2.5) } else { (1.15, -2.7, 2.5) };
+            if to.x.abs() >= w || to.z <= a || to.z >= b { continue; }
+            let out = [Vec3::X * (to.x.signum() * w - to.x), Vec3::Z * (a - to.z), Vec3::Z * (b - to.z)].into_iter().min_by(|a, b| a.length().total_cmp(&b.length())).unwrap();
+            let by = (k.turn() * out).with_y(0.0).as_dvec3();
+            p.body.place += by;
+        }
+    }
     if crafts.mine.is_none() && !crafts.list.iter().any(Craft::flown) { return; }
     for (e, mut p) in &mut people {
         if p.body.mode != Does::Craft { continue; }
@@ -453,6 +471,11 @@ fn follow(k: &mut Craft, dt: f32) {
 /// Behind the craft, further behind, or from the seat. It swings back behind the tail when the mouse rests
 fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<ButtonInput<MouseButton>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, (paused, chart, cover): (Res<Paused>, Res<crate::metro::Chart>, Res<crate::ui::Cover>), mut crafts: ResMut<Crafts>, mut chase: ResMut<Chase>) {
     let c = &mut *crafts;
+    if let Some((n, from, t)) = &mut c.end {
+        *t -= time.delta_secs();
+        chase.scene = (*t > 0.0 && c.mine.is_none()).then(|| Transform::from_translation(*from).looking_at(c.list[*n].place().as_vec3() + Vec3::Y * 1.5, Vec3::Y));
+        if chase.scene.is_none() { c.end = None; }
+    }
     let Some(n) = c.mine else { return };
     let (k, w) = (&c.list[n], &mut c.view);
     let dt = time.delta_secs();
@@ -497,7 +520,7 @@ fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<
     let want = [if heli { 11.5 } else { 7.2 }, if heli { 19.0 } else { 12.0 }][w.kind.min(1) as usize] + speed * 0.05;
     let mut free = want;
     let mut d = 3.0;
-    while d < want { let a = focus + back * d; if a.y < 60.0 && (a.y < 16.0 && heli && town.air.touches(a.as_dvec3().to_array(), 1.3).is_some_and(|s| s.0 == Snag::Tree) || town.city.roof_at(a.x as f64, a.z as f64) as f32 + 0.3 > a.y || town.city.wall_at(a.x as f64, a.z as f64, 0.35, a.y as f64).is_some()) { free = (d - 0.6).max(2.5); break; } d += 0.8; }
+    while d < want { let a = focus + back * d; if a.y < 60.0 && (a.y < 16.0 && heli && town.air.touches(a.as_dvec3().to_array(), 2.6).is_some_and(|s| s.0 == Snag::Tree) || town.city.roof_at(a.x as f64, a.z as f64) as f32 + 0.3 > a.y || town.city.wall_at(a.x as f64, a.z as f64, 0.35, a.y as f64).is_some()) { free = (d - 0.6).max(2.5); break; } d += 0.8; }
     w.away = if free < w.away { free } else { w.away + (free - w.away) * ease(2.5) };
     let mut at = focus + back * w.away;
     at.y = at.y.max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.45);

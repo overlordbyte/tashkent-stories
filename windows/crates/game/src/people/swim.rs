@@ -265,7 +265,7 @@ impl Body {
         let lib = self.lib.clone();
         lib.motion.sample(lib.sit, self.idle_t, self.rig.scale, &mut self.pose, true, false);
         self.settle(dt);
-        if let Some(g) = self.grips { for (s, to) in g.into_iter().enumerate() { self.hand(s, to, 1.0, None); } }
+        if let Some(g) = self.grips { let (p, q) = (self.root.0, self.root.1.inverse()); for (s, to) in g.into_iter().enumerate() { self.hand(s, q * (to.as_dvec3() - p).as_vec3(), 1.0, None); } self.rig.work_out(&self.pose, &mut self.shape); }
     }
 }
 
