@@ -64,8 +64,9 @@ export function createModels(T) {
     // inside: floor, seats, panel, sticks
     o.dull.slab([0, 0.7, 0.35], I, [0.62, 0.03, 1.15], GREY);
     for (const [x, z] of [[-0.4, 0.42], [0.4, 0.42], [-0.4, -0.52], [0.4, -0.52]]) { o.dull.slab([x, 0.96, z], I, [0.23, 0.17, 0.23], DARK); o.dull.slab([x, 1.15, z], I, [0.24, 0.045, 0.25], LEATHER); o.dull.slab([x, 1.5, z - 0.29], rx(-0.13), [0.22, 0.36, 0.045], LEATHER); }
-    o.dull.slab([0, 1.14, 1.55], rx(0.35), [0.46, 0.17, 0.09], PANEL); for (let k = 0; k < 6; k++) dial(o.dull, V(-0.34 + k * 0.136, 1.215, 1.476), rx(0.35), 0.052, 0.7 + k * 1.3); o.dull.slab([0, 0.9, 1.45], I, [0.11, 0.2, 0.14], DARK);
-    for (let k = 0; k < 6; k++) o.lamps.slab([-0.34 + k * 0.136, 1.09, 1.43], rx(0.35), [0.045, 0.016, 0.006], [0.08, 0.22, 0.2]);
+    o.dull.slab([-0.12, 1.46, 1.56], rx(0.35), [0.34, 0.19, 0.07], PANEL); o.dull.slab([-0.12, 1.655, 1.6], rx(0.2), [0.36, 0.014, 0.11], DARK); o.dull.slab([-0.08, 1.06, 1.6], I, [0.14, 0.32, 0.14], DARK);
+    const face = rx(0.35), on = (x, y, z) => V(x, y, z).applyQuaternion(face).add(V(-0.12, 1.46, 1.56)); for (let k = 0; k < 6; k++) dial(o.dull, on(((k % 3) - 1) * 0.2, 0.085 - (k / 3 | 0) * 0.17, -0.072), face, 0.074, 0.7 + k * 1.3);
+    for (let k = 0; k < 6; k++) o.lamps.slab(on(-0.26 + k * 0.104, -0.002, -0.072).toArray(), face, [0.034, 0.008, 0.006], [0.08, 0.22, 0.2]);
     for (const s of [0.4, -0.4]) o.dull.tube([[s, 0.72, 1.16], [s, 1.1, 1.13], [s, 1.34, 1.08]], 0.014, STEEL, 6); o.dull.tube([[-0.06, 0.95, 0.5], LEVER], 0.016, STEEL, 6);
     // lamps: red on the left, green on the right, white ahead, and the one that blinks
     o.lamps.slab([0.98, 2, -3.4], I, [0.035, 0.035, 0.035], [1, 0.05, 0.03]); o.lamps.slab([-0.98, 2, -3.4], I, [0.035, 0.035, 0.035], [0.04, 0.9, 0.25]); o.lamps.slab([0, 0.62, 2.12], rx(0.6), [0.11, 0.05, 0.05], [1, 0.95, 0.85]);
@@ -108,7 +109,7 @@ export function createModels(T) {
     for (const s of [1, -1]) { o.dull.slab([s * 0.2, 1.3, 2.62], ry(s * 0.5), [0.1, 0.07, 0.03], DARK); o.dull.slab([s * 0.66, 0.62, 0.3], I, [0.08, 0.012, 0.13], DARK); o.dull.tube([[s * 0.6, 0.62, 0.3], [s * 0.5, 0.8, 0.3]], 0.014, STEEL, 6); } o.dull.tube([[-0.22, 0.86, 1.75], [-0.25, 0.7, 1.6], [-0.26, 0.68, 1.4]], 0.035, GREY, 8); o.dull.tube([[0, 2.2, -0.75], [0, 2.52, -0.95]], 0.008, STEEL, 5);
     // inside: floor, seats, panel with its hood, two wheels, throttle
     o.dull.slab([0, 0.74, 0], I, [0.5, 0.02, 1.3], GREY);
-    o.dull.slab([0, 1.2, 1.36], I, [0.52, 0.41, 0.012], GREY); // the wall before the engine
+    o.dull.slab([0, 1.2, 1.36], I, [0.52, 0.41, 0.012], GREY); o.dull.slab([0, 1.61, 1.38], I, [0.33, 0.065, 0.012], GREY); // the wall before the engine
     for (const [x, z] of [[0.29, 0.02], [-0.29, 0.02], [0.29, -0.82], [-0.29, -0.82]]) { o.dull.slab([x, 0.92, z], I, [0.2, 0.15, 0.2], DARK); o.dull.slab([x, 1.12, z], I, [0.22, 0.05, 0.24], LEATHER); o.dull.slab([x, 1.44, z - 0.27], rx(-0.15), [0.2, 0.32, 0.045], LEATHER); }
     const tilt = rx(0.12); o.dull.slab([0, 1.42, 1.14], tilt, [0.55, 0.19, 0.03], PANEL); o.dull.slab([0, 1.62, 1.12], rx(0.1), [0.56, 0.014, 0.1], DARK);
     for (let k = 0; k < 6; k++) dial(o.dull, V(0.16 + (k % 3) * 0.135, 1.5 - (k / 3 | 0) * 0.14, 1.1 - (k / 3 | 0) * -0.017 + (k < 3 ? 0.012 : -0.022)).add(V(0, 0, -0.006)), tilt, 0.058, 0.4 + k * 1.1); for (let k = 0; k < 4; k++) dial(o.dull, V(-0.2 - (k % 2) * 0.13, 1.49 - (k / 2 | 0) * 0.13, k < 2 ? 1.105 : 1.09), tilt, 0.05, 1 + k * 0.9);
@@ -130,7 +131,7 @@ export function createModels(T) {
     for (let z = -L + 96; z < L - 90; z += 50) flat(0, z + 12, 0.25, 12, 0.034, LINE);
     const DIGIT = { 0: 'abcdef', 2: 'abged', 6: 'afgedc', 8: 'abcdefg' }, BAR = { a: [0, 4, 1.5, 0.4], b: [1.3, 2, 0.4, 2.2], c: [1.3, -2, 0.4, 2.2], d: [0, -4, 1.5, 0.4], e: [-1.3, -2, 0.4, 2.2], f: [-1.3, 2, 0.4, 2.2], g: [0, 0, 1.5, 0.4] }; // read by whoever lands
     names.forEach((n, i) => { const e = i ? -1 : 1; [...n].forEach((c, k) => { for (const b of DIGIT[c]) { const [x, y, w, h] = BAR[b]; flat(e * -(x + (k ? 2.4 : -2.4)), e * (-L + 54 + y), w, h, 0.035, LINE); } }); });
-    for (let z = -L; z <= L; z += 60) for (const s of [1, -1]) lamps.slab([s * (W + 0.5), 0.12, z], I, [0.09, 0.09, 0.09], Math.abs(z) === L ? [1, 0.12, 0.06] : [1, 0.85, 0.55]); o.m = lamps.m = null;
+    for (let z = -L; z <= L; z += 60) for (const s of [1, -1]) lamps.slab([s * (W + 0.5), 0.15, z], I, [0.16, 0.13, 0.16], Math.abs(z) === L ? [1, 0.12, 0.06] : [1, 0.85, 0.55]); o.m = lamps.m = null;
   }
 
   /** An open motor boat for four */
