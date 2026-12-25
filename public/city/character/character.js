@@ -36,7 +36,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
 
   const c = { paces: { ...(clone ? PACES : HERO_PACES) }, tires: !!clone, object, look: look || 'person', child, position: object.position, heading: 0, speed: 0, vy: 0, grounded: true, mode: 'move', health: 100, stamina: 100, exhausted: false, alive: true,
     injury: { head: 0, torso: 0, armL: 0, armR: 0, legL: 0, legR: 0 }, cars: [], car: null, sound, lookAt: null, layers: [], act: null, more: null, onHurt: null, onDeath: null, onMode: null, get pulling() { return !!st.pull; } };
-  const st = { ax: 0, az: 0, leans: 1, rest: true, gA: null, gB: null, gU: 0, goalTurn: 0, stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
+  const st = { ax: 0, az: 0, leans: 1, rest: true, gA: null, gB: null, gU: 0, goalTurn: 0, stride: 0, idleT: 0, idle: IDLE, idleW: 0, idleNext: 6, breath: 0, effort: 0, drop: 0, dropV: 0, turnV: 0, acc: 0, leanX: 0, leanZ: 0, flinch: V(), flinchV: V(), air: 0, hands: 0, hold: 0, t: 0, regen: 0, heart: 0, footH: { L: 0, R: 0 }, tilt: { L: 0, R: 0 }, slope: 0, vel: V(), slideT: 0, look: 0, lookP: 0, sway: V(), dir: 0, legYaw: 0, down: 1, lift: 0, off: null, back: false, actW: 0, actT: 0, actName: null, plant: { L: plant(), R: plant() } };
   function plant() { return { on: false, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, step: -1, dur: 0.3, fx: 0, fz: 0, fy: 0, lift: 0, wx: 0, wz: 0 }; }
   const setMode = (m) => { if (m !== 'move' && m !== 'toCar' && walker) { walker.stop(); lean.position.set(0, 0, 0); st.ax = st.az = 0; } if (m === 'move' || m === 'toCar') st.via = null; if (m !== 'toCar' && m !== 'enter' && m !== 'ride' && m !== 'exit') c.riding = null; c.mode = m; st.t = 0; const j = st.job; if (j && m !== 'toCar' && m !== 'enter') { st.job = st.pull = null; if (!j.taken) j.onCancel?.(); } c.onMode?.(m); };
   const groundAt = (x, z, y) => city?.heightAt?.(x, z, y) ?? 0;
@@ -45,7 +45,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   const file = (u) => new GLTFLoader().loadAsync(base + u).then((g) => { fuse(T, g.scene); return g; }), load = (u) => (clone ? once(base + u, () => file(u)).then((g) => { const scene = clone(g.scene); scene.traverse((o) => { if (o.isMesh) o.material = o.material.clone(); }); return { scene }; }) : file(u));
   c.ready = (async () => {
     const [j, b, g] = await Promise.all([once(base + 'motion.json', () => fetch(base + 'motion.json').then((r) => r.json())), once(base + 'motion.bin', () => fetch(base + 'motion.bin').then((r) => r.arrayBuffer())), load(model || lods?.at(-1).url || 'person.lod1.glb')]);
-    build(j, b, g.scene); if (!child) loadBook(base).then((r) => { if (r && !gone) { book = r; plug(); } });
+    build(j, b, g.scene); if (!child) loadBook(base).then((r) => { if (r && !gone) { book = r; plug(); } }); if (!child) Promise.all([once(base + 'people.json', () => fetch(base + 'people.json').then((r) => r.json())), once(base + 'people.bin', () => fetch(base + 'people.bin').then((r) => r.arrayBuffer()))]).then(([j, b]) => gone || mot.clips.walkFast2 || mot.add({ walkFast2: j.clips.walkFast2 }, b)).catch((e) => console.warn('character', e)); // the quick walk behind a weapon
     if (lods) { const L = lods.length - 1; lod = [{ m: rig.meshes, d: 0 }]; Promise.all(lods.slice(0, L).map((l) => load(l.url))).then((g) => { if (gone) return; const near = g.map((x) => adopt(x.scene)); lod = [...near.map((m, i) => ({ m, d: lods[i].distance })), { m: rig.meshes, d: lods[L].distance }]; clothe(near[0] || rig.meshes, ['chopon', 'atlas'], lods[0].url); }).catch((e) => console.warn('character detail', e)); }
     else if (!model) { lod = [{ m: rig.meshes, d: 0 }]; Promise.all([load('person.lod0.glb'), load('person.lod2.glb')]).then(([near, far]) => { const a = adopt(near.scene), f = adopt(far.scene); lod = [{ m: a, d: 0 }, { m: rig.meshes, d: 14 }, { m: f, d: 45 }]; c.detail = 'full'; }).catch((e) => console.warn('character detail', e)); }
     return c;
@@ -123,7 +123,9 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     mot.sample(st.idle, st.idleT, out); if (st.idle !== IDLE) { const e = Math.min(st.idleT, cl.dur - st.idleT); if (e < 0.5) { mot.sample(IDLE, 0, tmp3); out.blend(tmp3, 1 - ss(0, 0.5, e)); } } else { const e = Math.min(st.idleT, cl.dur - st.idleT); if (e < 0.5) { mot.sample(IDLE, 0, tmp3); out.blend(tmp3, 1 - ss(0, 0.5, e)); } }
     if (st.actW > 0.001 && mot.clips[st.actName]) out.blend(mot.sample(st.actName, st.actT, tmp3), ss(0, 1, st.actW));
     const mv = ss(0.02, 0.75, s); if (mv <= 0) { st.rest = true; return out; }
-    let i = 0; while (i < GAITS.length - 2 && s > GAITS[i + 1][1]) i++; const u = clamp((s - GAITS[i][1]) / (GAITS[i + 1][1] - GAITS[i][1])), a = GAITS[i][0], b = GAITS[i + 1][0];
+    // behind a weapon nobody jogs: a quick walk, one foot always on the ground
+    const quick = mot.clips.walkFast2?.strides, L = st.aims ? [GAITS[0], GAITS[1], quick ? ['walkFast2', 2] : GAITS[2]] : GAITS;
+    let i = 0; while (i < L.length - 2 && s > L[i + 1][1]) i++; const u = clamp((s - L[i][1]) / (L[i + 1][1] - L[i][1]), 0, st.aims && !quick ? 0.45 : 1), a = L[i][0], b = L[i + 1][0];
     let len = lerp(mot.strideLength(a), mot.strideLength(b), u) * reach(s); const lw = ss(0.12, 0.55, leg), lr = ss(1.3, 2.4, s);
     if (lw > 0) len = lerp(len, lerp(mot.strideLength('limp'), mot.strideLength('limpRun'), lr), lw);
     const dz = c.injury.head > 0.35 && s < 2 ? ss(0.35, 0.8, c.injury.head) * 0.7 : 0; if (dz) len = lerp(len, mot.strideLength('drunk'), dz);
@@ -180,12 +182,17 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
         else { p.on = false; const k = Math.exp(-dt * 11); p.ox *= k; p.oz *= k; p.oy *= k; } }
       if (Math.abs(p.ox) + Math.abs(p.oz) + Math.abs(p.oy) + lift > 0.001) { moved = true; const vx = b.x - f.x, vz = b.z - f.z, co = Math.cos(p.oy), so = Math.sin(p.oy); f.x += p.ox * cs - p.oz * sn + vx - (vx * co + vz * so); f.z += p.ox * sn + p.oz * cs + vz - (vz * co - vx * so); f.y += lift; rot[s] = p.oy; } }
     st.calm = still && st.plant.L.step < 0 && st.plant.R.step < 0 ? (st.calm || 0) + dt : 0;
-    for (const s of ['L', 'R']) { const f = FT[s]; let h = 0; if (w > 0 && city?.heightAt) { const p = f.clone().applyAxisAngle(Y, yaw).add(object.position); p.x += body.x; p.z += body.z; h = clamp(groundAt(p.x, p.z, object.position.y) - object.position.y, -0.32, 0.32) * w; } st.footH[s] += (h - st.footH[s]) * Math.min(1, dt * 16); f.y += st.footH[s]; low = Math.min(low, st.footH[s]); }
+    // a street that climbs: both feet follow its slope at once, only kerbs and steps are smoothed
+    const up = c.grounded && city?.heightAt ? (groundAt(ox + sn * 0.4, oz + cs * 0.4, object.position.y) - groundAt(ox - sn * 0.4, oz - cs * 0.4, object.position.y)) / 0.8 : 0; st.slope += (clamp(up, -0.5, 0.5) - st.slope) * Math.min(1, dt * 10);
+    const axis = {}; for (const s of ['L', 'R']) { const f = FT[s], plane = st.slope * f.z; let h = 0, tilt = 0; if (w > 0 && city?.heightAt) { const p = f.clone().applyAxisAngle(Y, yaw).add(object.position); p.x += body.x; p.z += body.z; const g = groundAt(p.x, p.z, object.position.y); h = clamp(g - object.position.y - plane, -0.32, 0.32) * w;
+        // the sole lies on the slope
+        const t = rig.P[I['toe' + s]].clone().sub(rig.P[I['foot' + s]]).setY(0), l = t.length(), n = t.clone().applyAxisAngle(Y, yaw), e = groundAt(p.x + n.x, p.z + n.z, object.position.y) - g; tilt = Math.abs(e) < 0.6 * l ? Math.atan2(e, l) * w * (1 - ss(0.17, 0.3, f.y)) : 0; axis[s] = V(-t.z, 0, t.x).normalize(); }
+      st.tilt[s] += (tilt - st.tilt[s]) * Math.min(1, dt * 14); if (Math.abs(st.tilt[s]) < 0.01 || !axis[s]) axis[s] = null; else moved = true; st.footH[s] += (h - st.footH[s]) * Math.min(1, dt * 16); if (Math.abs(plane) > 0.002) moved = true; const y = st.footH[s] + plane; f.y += y; low = Math.min(low, y); }
     const d = st.drop - low; if (!moved && Math.abs(d) < 0.002 && Math.abs(st.footH.L) + Math.abs(st.footH.R) < 0.002) return;
     // the weight moves over the standing foot during a step
     if (still) for (const [s, m] of [['L', -1], ['R', 1]]) if (st.plant[s].step >= 0) { const k = Math.sin(Math.PI * Math.min(1, st.plant[s].step)); rig.pose.hips.x += m * 0.035 * k; rig.pose.hips.y -= 0.012 * k; }
     rig.pose.hips.y -= d; if (st.drop > 0.02) { turn('hips', rx(st.drop * 0.9)); rig.pose.hips.z -= st.drop * 0.28; } rig.fk();
-    for (const s of ['L', 'R']) { if (rot[s]) { const D = rig.D[I['foot' + s]].clone().premultiply(ry(rot[s])), pole = knee(s).applyAxisAngle(Y, rot[s] * 0.6); foot(s, FT[s], 1, pole); rig.setD(I['foot' + s], D); rig.fk(); } else foot(s, FT[s]); }
+    for (const s of ['L', 'R']) { if (rot[s]) { const D = rig.D[I['foot' + s]].clone().premultiply(ry(rot[s])), pole = knee(s).applyAxisAngle(Y, rot[s] * 0.6); foot(s, FT[s], 1, pole); rig.setD(I['foot' + s], D); rig.fk(); } else foot(s, FT[s]); if (axis[s]) { rig.setD(I['foot' + s], rig.D[I['foot' + s]].clone().premultiply(Q().setFromAxisAngle(axis[s], st.tilt[s]))); rig.fk(); } }
   }
   function hands(dt) {
     const inj = c.injury, P = rig.P;
@@ -388,7 +395,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     }
     const mag = Math.min(1, Math.hypot(ix, iz)), top = Math.min(c.maxSpeed(), c.paces[gait]); let want = mag * top; if (!c.alive) want = 0;
     const aim = c.mode === 'move' && input.face != null && Number.isFinite(input.face) ? input.face : null, go = mag > 0.05 ? Math.atan2(ix, iz) : null, goal = face ?? aim ?? go ?? c.heading, diff = wrap(goal - c.heading), before = c.speed; st.goalTurn = diff;
-    if (aim !== null && go !== null) want = Math.min(want, 2.7 - 0.9 * ss(0.9, 2.6, Math.abs(wrap(go - c.heading)))); // backwards nobody runs
+    st.aims = aim !== null; if (aim !== null && go !== null) want = Math.min(want, 2.5 - 0.7 * ss(0.9, 2.6, Math.abs(wrap(go - c.heading)))); // backwards nobody runs
     // leaning on a car: whoever walks straight into it stands still, at an angle the walk goes on along its side (pushing and being pushed back every frame made the body tremble)
     if (want > 0 && go !== null && c.mode === 'move') for (const v of cars) { const q = blockedBy(v); if (!q) continue; const into = -(Math.sin(go) * q.x + Math.cos(go) * q.z); if (into > 0) { const along = Math.sqrt(Math.max(0, 1 - into * into)); want *= along < 0.35 ? 0 : along; } }
     const gx = go === null ? 0 : Math.sin(go) * want, gz = go === null ? 0 : Math.cos(go) * want, quick = (c.paces.run / 3.05) ** 0.7, motor = { vx: Math.sin(st.dir) * c.speed, vz: Math.cos(st.dir) * c.speed, ax: st.ax, az: st.az, yaw: c.heading, spin: st.turnV };
