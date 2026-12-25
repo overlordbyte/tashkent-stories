@@ -50,14 +50,14 @@ impl Spot {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use shared::physics::World;
 
     /// The highest wall that this point leans on
-    struct Tall(std::collections::HashMap<(i32, i32), Vec<[f32; 5]>>);
+    pub struct Tall(std::collections::HashMap<(i32, i32), Vec<[f32; 5]>>);
     impl Tall {
-        fn read() -> Tall {
+        pub fn read() -> Tall {
             #[derive(serde::Deserialize)]
             struct Meta { tiles: Vec<String> }
             let meta: Meta = serde_json::from_slice(&crate::pak::read("meta")).unwrap();
@@ -68,7 +68,7 @@ mod tests {
             }
             m
         }
-        fn at(&self, x: f64, z: f64) -> f32 {
+        pub fn at(&self, x: f64, z: f64) -> f32 {
             let (i, j) = ((x / 20.0).floor() as i32, (z / 20.0).floor() as i32);
             let mut best = 0.0f32;
             for a in -1..=1 { for b in -1..=1 { for w in self.0.get(&(i + a, j + b)).into_iter().flatten() {

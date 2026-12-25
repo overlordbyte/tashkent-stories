@@ -3,6 +3,7 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)] // the usual shape of Bevy systems
 
 mod arms;
+mod bank;
 mod badge;
 mod atlas;
 mod bc;
