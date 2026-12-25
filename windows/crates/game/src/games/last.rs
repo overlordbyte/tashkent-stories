@@ -167,8 +167,8 @@ impl Oxirgi {
     fn itself(&mut self, c: &mut Ctx, s: &Last, team: u8, t: f64) {
         if t < 75.0 {
             if (t * 0.4) as i64 == ((t - c.now.dt as f64) * 0.4) as i64 { return; }
-            let near = self.loot.iter().enumerate().filter(|(n, l)| !s.taken(*n) && self.room(c, l.id)).min_by(|a, b| c.now.at.distance_squared(DVec3::new(a.1.x, 0.0, a.1.z)).total_cmp(&c.now.at.distance_squared(DVec3::new(b.1.x, 0.0, b.1.z))));
-            if let Some((_, l)) = near { let at = on_ground(c, l.x + 0.8, l.z).as_dvec3(); c.stand(at, -1.57); }
+            let near = self.loot.iter().enumerate().filter(|(n, l)| !s.taken(*n) && self.room(c, l.id)).map(|(_, l)| (l, c.now.at.distance(DVec3::new(l.x, 0.0, l.z)) + if l.id < 100 { 0.0 } else { 60.0 })).min_by(|a, b| a.1.total_cmp(&b.1)); // guns first
+            if let Some((l, _)) = near { let at = on_ground(c, l.x + 0.8, l.z).as_dvec3(); c.stand(at, -1.57); }
         } else if c.me == 0 { let foes: Vec<u8> = s.men.iter().filter(|m| m.alive && m.team != team).map(|m| m.id).collect(); arena::duel(c, &foes); }
     }
 

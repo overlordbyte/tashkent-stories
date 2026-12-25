@@ -400,7 +400,7 @@ impl Missions {
     fn after(&mut self, s: &mut Stage, save: &Save, now: Now, show: &mut Show) {
         if let Some(w) = &mut self.woke {
             w.t += now.dt;
-            if !w.dead || now.alive && w.t > 0.5 && now.mode == Moving::Walk || w.t > 60.0 {
+            if !w.dead || now.alive && w.t > 0.5 && matches!(now.mode, Moving::Walk | Moving::Table) || w.t > 60.0 {
                 let w = self.woke.take().unwrap();
                 show.big = Some(Big { bad: true, title: "Missiya bajarilmadi".into(), text: w.text, pay: String::new(), keys: "E: qayta urinish      X: keyinroq".into() });
                 self.big = Some((Ask::Again(w.id), f32::MAX));

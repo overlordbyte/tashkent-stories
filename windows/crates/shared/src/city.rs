@@ -131,6 +131,8 @@ impl Floor {
         let all: Vec<Tea> = serde_json::from_str(include_str!("../../../../public/city/choyxona.json")).expect("choyxona.json");
         all.into_iter().map(|t| Floor { x: t.x, z: t.z, cos: t.heading.cos(), sin: t.heading.sin() }).collect()
     }
+    /// Where somebody sits at the low table on it, the way they look there, and the middle of the table's top
+    pub fn seat(&self) -> ([f64; 3], f64, [f64; 3]) { let at = |r: f64, y: f64| [self.x + self.sin * r, y, self.z + self.cos * r]; (at(-0.8, Self::HIGH), self.sin.atan2(self.cos), at(0.0, 0.78)) }
     fn under(&self, x: f64, z: f64) -> bool {
         let (dx, dz) = (x - self.x, z - self.z);
         let (x, z) = (dx * self.cos - dz * self.sin, dx * self.sin + dz * self.cos);

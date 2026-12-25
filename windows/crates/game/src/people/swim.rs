@@ -21,7 +21,7 @@ pub struct Swim { /// depth of the water around the legs, whether it is deep or 
 impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, mix: (0.0, 1.0), phase: 0.0, lying: 0.0, tired: false, bank: 0.0 } } }
 
 /// A hand or a foot: where it is from its shoulder or hip, and which way the elbow or knee points, both in the body's own directions (left, head, chest)
-type Limb = (Vec3, Vec3);
+pub(super) type Limb = (Vec3, Vec3);
 
 impl Body {
     pub fn swims(&self) -> bool { self.mode == Mode::Swim }
@@ -37,13 +37,13 @@ impl Body {
         } else if !self.grounded && self.up_speed < -PLUNGE { let v = self.up_speed; self.begin(Mode::Glide, 0.5); self.up_speed = v; }
         matches!(self.mode, Mode::Swim | Mode::Glide)
     }
-    fn begin(&mut self, m: Mode, soft: f32) {
+    pub(super) fn begin(&mut self, m: Mode, soft: f32) {
         (self.snap, self.swim.mix, self.seat, self.up, self.leap, self.door, self.act) = (self.pose.clone(), (soft, soft), None, None, None, 0.0, None);
         (self.drop, self.drop_v, self.plant, self.leg_yaw, self.lean) = (0.0, 0.0, [PLANT; 2], 0.0, Vec2::ZERO);
         if m == Mode::Swim { self.grounded = true; }
         self.set(m);
     }
-    fn on_feet(&mut self) {
+    pub(super) fn on_feet(&mut self) {
         (self.fresh, self.shown) = (0.2, [self.pose.clone(), self.pose.clone()]);
         (self.grounded, self.up_speed, self.dir, self.swim.chute) = (true, 0.0, self.heading, 0.0);
         self.set(Mode::Walk);
@@ -129,13 +129,13 @@ impl Body {
     }
 
     /// Softens the change from one kind of moving to the other
-    fn settle(&mut self, dt: f32) {
+    pub(super) fn settle(&mut self, dt: f32) {
         if self.swim.mix.0 > 0.0 { self.swim.mix.0 -= dt; self.pose.blend(&self.snap, ss(0.0, 1.0, self.swim.mix.0 / self.swim.mix.1)); }
         self.rig.work_out(&self.pose, &mut self.shape);
     }
 
     /// `hips`: from the feet of somebody standing; `q`: how the body lies; `bend`: back; `feet`: how far the toes are stretched
-    fn figure(&self, hips: Vec3, q: Quat, bend: f32, head: Quat, hands: [Limb; 2], feet: [Limb; 2], stretch: f32) -> Pose {
+    pub(super) fn figure(&self, hips: Vec3, q: Quat, bend: f32, head: Quat, hands: [Limb; 2], feet: [Limb; 2], stretch: f32) -> Pose {
         let (mut p, mut s) = (Pose::default(), Shape::default());
         self.lib.motion.sample(self.idle, 0.0, self.rig.scale, &mut p, false, false);
         let k = self.rig.size;

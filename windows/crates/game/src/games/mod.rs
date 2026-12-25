@@ -52,7 +52,7 @@ pub struct Now { pub dt: f32, pub hero: Entity, pub at: DVec3, pub mode: Moving,
 pub struct Ctx<'a, 'w, 's> {
     pub s: &'a mut Stage<'w, 's>, pub show: &'a mut Show, pub board: &'a mut Board, /// only the referee's changes count
     pub m: &'a mut Match, pub me: u8, /// takes part
-    pub plays: bool, pub referee: bool, /// seconds that are the same in every game
+    /// seconds that are the same in every game
     pub clock: f64, pub now: Now, /// the other players on the stage
     pub others: &'a HashMap<u8, Entity>, /// vehicles that are damaged
     pub broken: &'a [Entity], /// the player stands still and so does their car
@@ -108,7 +108,8 @@ pub struct Games {
     m: Option<Match>, id: u8, field: Option<Box<dyn Play>>, /// takes part since it was loaded
     inside: bool, back: Option<Back>, words: Vec<Word>, /// number of the last news, and when it came
     news: (u32, Option<Instant>), sent: Option<Instant>, count: i32, told: bool, near: f32, /// matches that this player has nothing to do with any more
-    over: u32, asked: u32, paid: u32, draft: [Vec<u8>; KINDS.len()], wish: Option<u8>, leave: bool, last: u32, truce: bool,
+    over: u32, asked: u32, paid: u32, draft: [Vec<u8>; KINDS.len()], wish: Option<u8>, leave: bool, last: u32, truce: bool, /// it is dark while the streets of the way back are fetched: for how long already
+    home: Option<f32>,
 }
 impl Games {
     /// The player takes part in a match that has begun
@@ -270,7 +271,7 @@ fn run(mut s: Stage, mut games: ResMut<Games>, mut o: Out, (mut net, mut gear, g
     }
     {
         let mut bag = gear.bags.get_mut(hero).ok();
-        let mut c = Ctx { bag: bag.as_deref_mut(), hand: &mut gear.hand, post: &mut gear.post, throws: &mut gear.throws, models: &mut gear.models, props: &gear.props, truce: false, s: &mut s, show: &mut o.show, board: &mut o.board, m: match &mut m { Some(m) => m, None => &mut empty }, me, plays: part, referee, clock, now, others: &others, broken: &broken, hold: false, itself: trial.mode.is_some(), words: &mut words, changed: false };
+        let mut c = Ctx { bag: bag.as_deref_mut(), hand: &mut gear.hand, post: &mut gear.post, throws: &mut gear.throws, models: &mut gear.models, props: &gear.props, truce: false, s: &mut s, show: &mut o.show, board: &mut o.board, m: match &mut m { Some(m) => m, None => &mut empty }, me, clock, now, others: &others, broken: &broken, hold: false, itself: trial.mode.is_some(), words: &mut words, changed: false };
         if (part || referee && c.m.game != 0 && c.m.phase != Phase::Ask && c.m.start != 0.0) && field.is_none() && c.m.game != 0 { field = Some(begin(c.m)); }
         if let Some(f) = &mut field {
             if part { play(g, f.as_mut(), &mut c, &loading); }
@@ -279,7 +280,8 @@ fn run(mut s: Stage, mut games: ResMut<Games>, mut o: Out, (mut net, mut gear, g
                 f.stop(&mut c);
                 g.inside = false;
                 back(g.back.take(), &mut c);
-                (c.show.goal, c.show.clock, c.show.bar, c.show.guide, c.show.big, c.show.fade) = (None, None, None, None, None, false);
+                (c.show.goal, c.show.clock, c.show.bar, c.show.guide, c.show.big, c.show.fade) = (None, None, None, None, None, true);
+                g.home = Some(0.0);
                 (c.show.count, c.show.number, c.show.tip, c.show.act) = default();
                 c.show.route.clear();
                 c.board.clear();
@@ -287,6 +289,11 @@ fn run(mut s: Stage, mut games: ResMut<Games>, mut o: Out, (mut net, mut gear, g
                 if let Some(me) = &mut c.s.me { (me.tied, me.afoot, me.peace, me.fated, me.hold) = (false, false, false, false, false); }
                 (o.police.enabled, o.medics.enabled) = (true, true);
             }
+        }
+        if g.inside { g.home = None; }
+        if let Some(t) = &mut g.home {
+            *t += dt;
+            if *t > 0.4 && loading.ready(&c.s.town, c.now.at.as_vec3().xz(), 160.0) || *t > 6.0 { (g.home, c.show.fade) = (None, false); }
         }
         changed |= c.changed;
         g.truce = c.truce;
@@ -341,7 +348,9 @@ fn play(g: &mut Games, f: &mut dyn Play, c: &mut Ctx, loading: &Loading) {
             f.step(c);
             if g.count != -9 { g.count = -9; let won = c.m.rows.first().is_some_and(|r| c.m.mates(r.id, c.me)); c.s.tune(if won { Tune::Win } else { Tune::Point }); }
             let rows = c.m.rows.iter().map(|r| Line { name: if r.id == 255 { String::new() } else { c.m.name(r.id).into() }, text: r.text.clone(), on: r.id == c.me, pay: if c.m.members.len() > 1 { r.pay } else { 0 } }).collect();
-            c.board.result(&c.m.title, rows, (c.m.since + SHOW - c.clock).max(0.0));
+            let left = (c.m.since + SHOW - c.clock).max(0.0);
+            fade = left < 0.4;
+            c.board.result(&c.m.title, rows, left);
         }
         Phase::Ask => {}
     }

@@ -171,7 +171,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         if b.alive && !s.alive { b.hurt(1000.0, speed.normalize_or_zero()); }
         if !b.alive && s.alive { b.stand(place, heading); }
         // without ground under the feet: there is nothing to walk on, they are shown where they are
-        if s.alive && b.alive && matches!(mode, Mode::Swim | Mode::Craft | Mode::Glide) { b.borne(mode, place, heading, speed, dt); g.apart = 0.0; continue; }
+        if s.alive && b.alive && matches!(mode, Mode::Swim | Mode::Craft | Mode::Glide | Mode::Table) { b.borne(mode, place, heading, speed, dt); g.apart = 0.0; continue; }
         match (mode, seat) {
             (Mode::Enter, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board(seat, r); }
             (Mode::Pull, Some((seat, r))) if !b.in_car() => { b.stand(r.vehicle.outside(r.cabin.door(seat.n)), s.heading); b.board_full(seat, r); }
@@ -189,7 +189,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         g.apart = if same { 0.0 } else { g.apart + dt };
         let s = &g.state;
         if mode == Mode::Fall && b.alive && matches!(b.mode, Mode::Walk | Mode::ToCar | Mode::Rise) && g.apart < 0.5 { b.knock(speed); }
-        if b.mode != Mode::Walk { if g.apart > if matches!(b.mode, Mode::Exit | Mode::Pull | Mode::Swim | Mode::Craft | Mode::Glide) { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
+        if b.mode != Mode::Walk { if g.apart > if matches!(b.mode, Mode::Exit | Mode::Pull | Mode::Swim | Mode::Craft | Mode::Glide | Mode::Table) { 0.3 } else { 2.5 } && outside { b.stand(place, heading); } continue; }
         if b.pinned != sits { (b.pinned, b.act) = (sits, sits.then_some(moves.0.sit)); }
         if sits { (b.place, b.heading) = (place, heading); continue; }
         // on foot: walks as told, and what is left of the difference melts away

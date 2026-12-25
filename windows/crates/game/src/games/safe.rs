@@ -21,11 +21,11 @@ pub struct Seyf {
     yard: Yard, safes: Vec<Thing>, cover: Vec<Thing>, fence: Vec<Entity>, block: usize, marks: Vec<Entity>, charge: Option<Thing>, /// only the referee's game has it
     game: Option<Safe>, round: i32, spent: i32, life: Life, feed: Feed, watch: Watch, ground: Ground, signs: Signs, /// row of the shop, while it is open
     shop: Option<usize>, kit: bool, /// seconds that E has been held, and for what
-    job: (f32, u8), was: Stage, beep: f64, open: [f32; 2], blown: bool, half: bool, asked: (i32, f64), got: Vec<u16>, t: f32, seen: Vec<(u8, [f32; 3])>,
+    job: (f32, u8), was: Stage, beep: f64, open: [f32; 2], blown: bool, asked: (i32, f64), got: Vec<u16>, t: f32, seen: Vec<(u8, [f32; 3])>,
 }
 
 impl Seyf {
-    pub fn new(m: &Match) -> Seyf { Seyf { yard: Yard::new(m.choice(0) as usize), safes: Vec::new(), cover: Vec::new(), fence: Vec::new(), block: 0, marks: Vec::new(), charge: None, game: None, round: 0, spent: 0, life: Life::new(), feed: default(), watch: default(), ground: default(), signs: default(), shop: None, kit: false, job: (0.0, 0), was: Stage::End, beep: 0.0, open: [0.0; 2], blown: false, half: false, asked: (0, 0.0), got: Vec::new(), t: 0.0, seen: Vec::new() } }
+    pub fn new(m: &Match) -> Seyf { Seyf { yard: Yard::new(m.choice(0) as usize), safes: Vec::new(), cover: Vec::new(), fence: Vec::new(), block: 0, marks: Vec::new(), charge: None, game: None, round: 0, spent: 0, life: Life::new(), feed: default(), watch: default(), ground: default(), signs: default(), shop: None, kit: false, job: (0.0, 0), was: Stage::End, beep: 0.0, open: [0.0; 2], blown: false, asked: (0, 0.0), got: Vec::new(), t: 0.0, seen: Vec::new() } }
     /// Where this player begins: raiders and guards each have their corner
     fn spot(&self, c: &Ctx, side: u8) -> (DVec3, f32) {
         let mut team: Vec<u8> = c.m.members.iter().filter(|m| m.team == c.m.team(c.me)).map(|m| m.id).collect();

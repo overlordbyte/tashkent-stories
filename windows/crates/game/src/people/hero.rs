@@ -3,7 +3,7 @@
 use super::body::{Body, Event, HERO, Mode, Pace, Seat, Want};
 use super::crowd::Passer;
 use super::theft::{Folk, Locked};
-use super::{Happened, Moves, People, Person, Ride, looks::Model, pavement, spawn};
+use super::{Happened, Moves, People, Person, Ride, looks::Model, spawn};
 use crate::car::{self, KINDS, Mine, Numbers, Paused};
 use crate::city::Town;
 use crate::lan::{Guest, Net};
@@ -61,7 +61,7 @@ impl Plan {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Plan>().add_systems(Update, command.run_if(resource_exists::<Me>).in_set(People::Think)).add_systems(Update, (after, aftermath, freed).chain().run_if(resource_exists::<Me>).in_set(People::After).after(People::Move));
+    app.init_resource::<Plan>().add_systems(Update, command.run_if(resource_exists::<Me>).in_set(People::Think)).add_systems(Update, (after, aftermath, supper, freed).chain().run_if(resource_exists::<Me>).in_set(People::After).after(People::Move));
 }
 
 /// Puts the player on the street beside their car
@@ -148,6 +148,7 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
     }
     (me.hint, me.act) = (None, act);
     match b.mode {
+        Mode::Table if !b.gets_up() => me.hint = Some("Osh bilan choy tayyor. Turish uchun W A S D ni bosing"),
         Mode::Walk if b.alive && !me.hold && !me.caught => {
             if let Some(seat) = seat_near(b.place, rides.iter().map(|(e, r, _)| (e, r.clone()))) {
                 let (_, ride, locked) = rides.get(seat.car).unwrap();
@@ -219,18 +220,53 @@ fn saddle(b: &mut Body, ride: &Ride, m: &mut Mine, town: &Town) -> bool {
 /// From now on this game moves the vehicle
 fn take(commands: &mut Commands, town: &Town, numbers: &mut Numbers, e: Entity, r: &Ride) { commands.entity(e).remove::<crate::lan::Remote>().remove::<(crate::traffic::Parked, crate::traffic::Passing)>().insert((Mine::from_ride(numbers.next(), town, r), crate::traffic::Borrowed)); }
 
-/// Dead for a few seconds, then on the pavement nearby again
-fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: MessageReader<Happened>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>, Without<Folk>)>, folk: Query<&Person, Or<(With<Passer>, With<Guest>, With<Folk>)>>) {
+/// Dead for a few seconds, then awake at the table of the closest choyxona, as in the browser game: with green tea and osh
+fn aftermath(time: Res<Time>, mut town: ResMut<Town>, loading: Res<crate::city::Loading>, mut me: ResMut<Me>, mut show: ResMut<crate::missions::hud::Show>, mut told: MessageReader<Happened>, mut people: Query<&mut Person, (Without<Passer>, Without<Guest>, Without<Folk>)>, mut wakes: Local<Option<f32>>) {
     for h in told.read() { if h.who == me.hero && let Event::Died = h.what { info!("died"); } }
     let Ok(mut p) = people.get_mut(me.hero) else { return };
+    if let Some(t) = &mut *wakes { // it stays dark until the streets there are drawn
+        *t += time.delta_secs();
+        if *t > 0.4 && loading.ready(&town, p.body.place.as_vec3().xz(), 160.0) || *t > 9.0 { (*wakes, show.fade) = (None, false); }
+    }
     if p.body.alive { me.dead = 0.0; return; }
     me.dead += time.delta_secs();
-    if me.dead < 5.0 || me.fated { return; }
+    if me.fated { return; }
+    if me.dead > 4.4 && wakes.is_none() { (*wakes, show.fade) = (Some(0.0), true); }
+    if me.dead < 5.0 { return; }
     let at = p.body.place;
-    let spot = (0..40).find_map(|i| { let (a, d) = (i as f64 * 2.4, 8.0 + i as f64 * 2.0); pavement(&town, at.x + a.sin() * d, at.z + a.cos() * d, 1.8).filter(|s| folk.iter().all(|f| f.body.place.distance(*s) > 3.0)) });
-    let spot = spot.unwrap_or_else(|| { let [x, z, _] = town.city.place_on_road(at.x, at.z).unwrap_or([at.x, at.z, 0.0]); DVec3::new(x, 0.0, z) });
-    p.body.stand(spot, 0.0);
+    let near = town.city.floors.iter().map(|f| f.seat()).min_by(|a, b| { let d = |s: &[f64; 3]| (s[0] - at.x).hypot(s[2] - at.z); d(&a.0).total_cmp(&d(&b.0)) });
+    if let Some((s, heading, _)) = near {
+        town.need(s[0], s[2]);
+        p.body.sit_at_table(DVec3::from_array(s), heading as f32);
+        info!("wakes at the choyxona at {:.0}, {:.0}", s[0], s[2]);
+    } else { let [x, z, _] = town.city.place_on_road(at.x, at.z).unwrap_or([at.x, at.z, 0.0]); p.body.stand(DVec3::new(x, 0.0, z), 0.0); }
+    *wakes = Some(0.0);
     me.dead = 0.0;
+}
+
+/// At the table: seen from its other side, and the piyola in the hand
+fn supper(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Res<Me>, mut chase: ResMut<Chase>, people: Query<&Person>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<crate::look::Solid>>, mut cup: Local<Option<Entity>>, mut since: Local<Option<f32>>, mut places: Query<&mut Transform, Without<Camera3d>>) {
+    let Ok(p) = people.get(me.hero) else { return };
+    let b = &p.body;
+    if b.mode != Mode::Table || b.gets_up() {
+        if since.take().is_some() { chase.scene = None; chase.behind(b.heading); }
+        if b.mode != Mode::Table { if let Some(e) = cup.take() { commands.entity(e).try_despawn(); } return; }
+    } else {
+        let t = since.get_or_insert(0.0);
+        *t += time.delta_secs();
+        let h = b.heading;
+        let (a, r) = (h + 0.62 + (*t * 0.13).sin() * 0.4, 2.35 + 0.5 * (1.0 - *t / 6.0).max(0.0).powi(2));
+        let aim = b.place.as_vec3() + Vec3::new(h.sin() * 0.35, 0.62, h.cos() * 0.35);
+        chase.scene = Some(Transform::from_translation(aim + Vec3::new(a.sin() * r, 0.62, a.cos() * r)).looking_at(aim, Vec3::Y));
+    }
+    // it stands on the table or follows the hand
+    let turn = Quat::from_rotation_y(b.heading);
+    let table = town.city.floors.iter().map(|f| f.seat()).find(|s| (s.0[0] - b.place.x).hypot(s.0[2] - b.place.z) < 0.5).map_or(b.place.as_vec3(), |s| Vec3::from_array(s.2.map(|v| v as f32)));
+    let to = match b.table.cup { Some(tilt) => Transform::from_translation(b.joint(super::motion::bone::side(super::motion::bone::HAND, 1)).as_vec3() + turn * Vec3::new(0.05, 0.02, 0.07)).with_rotation(turn * Quat::from_rotation_x(-tilt * 0.8)), None => Transform::from_translation(table + turn * Vec3::new(-0.25, 0.025, -0.3)) };
+    if let Some(e) = *cup { if let Ok(mut t) = places.get_mut(e) { let k = 1.0 - (-time.delta_secs() * 18.0).exp(); t.translation = t.translation.lerp(to.translation, k); t.rotation = t.rotation.slerp(to.rotation, k); } return; }
+    let mut part = |top: f32, low: f32, high: f32, c: u32| (Mesh3d(meshes.add(ConicalFrustum { radius_top: top, radius_bottom: low, height: high })), MeshMaterial3d(store.add(crate::look::solid(StandardMaterial { base_color: crate::tuning::dress::rgb(c), perceptual_roughness: 0.16, ..default() }))));
+    let (white, blue, tea) = (part(0.053, 0.023, 0.052, 0xf6f5f0), part(0.0515, 0.041, 0.024, 0x123a86), part(0.047, 0.046, 0.002, 0xa8a03a));
+    *cup = Some(commands.spawn((white, to)).with_children(|p| { p.spawn((blue, Transform::from_xyz(0.0, 0.006, 0.0).with_scale(Vec3::new(1.04, 1.0, 1.04)))); p.spawn((tea, Transform::from_xyz(0.0, 0.0258, 0.0))); }).id());
 }
 
 /// Whoever has got into a building all the same is put in front of it
