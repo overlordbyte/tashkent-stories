@@ -77,7 +77,8 @@ struct Skin { colour: vec3<f32>, glow: vec3<f32>, normal: vec3<f32>, rough: f32 
 
 // uv: bays / 4, floors / 4. lay: facade layer; 20 and more are plain surfaces (20 + surface)
 @if(WALLS)
-fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32) -> Skin {
+fn walls(uv: vec2<f32>, code: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, dist: f32) -> Skin {
+    let ma = code / 32; let lay = code % 32; // material: 0 stained plaster, 1 marble slabs, 2 metal panels, 3 travertine slabs, 4 clean paint
     let dx = dpdx(w); let dy = dpdy(w); let ux = dpdx(uv); let uy = dpdy(uv);
     let flat_ = abs(n.y) > 0.35;
     let t = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
@@ -107,7 +108,14 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         let own = h21(floor(uv * vec2(2.0, 4.0)) + 3.7);
         if own > 0.86 { wall *= vec3(1.12, 1.1, 1.04); } else if own < 0.1 { wall *= vec3(0.9, 0.96, 1.0); } else if own > 0.72 { wall *= vec3(1.05, 0.98, 0.88); }
     }
-    if !flat_ {
+    let clad = ma > 0 && !flat_;
+    if clad { // slabs with fine joints, clean
+        wall = tint * fx.rgb; let gs = select(select(vec2(1.5, 0.75), vec2(2.4, 1.2), ma == 2), vec2(1.2, 0.6), ma == 1); let c = sp / gs; let e = (0.5 - abs(fract(c) - 0.5)) * gs; let far = smoothstep(25.0, 90.0, dist); let k = h21(floor(c) + 3.1);
+        let joint = select((1.0 - smoothstep(0.0, 0.012 + dist * 0.0022, min(e.x, e.y))) * (1.0 - far) * 0.42 * min(1.0, 14.0 / dist + 0.3), 0.0, ma == 4);
+        var grain = 1.0;
+        if ma == 1 { grain = 1.0 - 0.10 * smoothstep(0.5, 0.72, noi(sp + k * 17.0, d, vec2(0.31, 0.23))); } else if ma == 3 { grain = 0.88 + 0.24 * noi(sp + k * 9.0, d, vec2(0.09, 1.3)); } else if ma == 4 { grain = 0.98 + 0.04 * strk; }
+        wall *= grain * (1.0 - joint) * (1.0 + (k - 0.5) * select(select(0.06, 0.12, ma == 3), 0.0, ma == 4)) * (0.95 + mac * 0.1) * mix(0.9, 1.0, smoothstep(0.0, 0.8, w.y));
+    } else if !flat_ {
         wall *= (0.80 + mac * 0.4) * mix(1.0, 0.82 + strk * 0.36, 0.7);
         wall = mix(wall, wall * vec3(0.62, 0.55, 0.46), smoothstep(1.3 + strk * 1.4, 0.0, w.y) * 0.75);
     } else { wall *= 0.72 + mac * 0.56; }
@@ -150,9 +158,10 @@ fn walls(uv: vec2<f32>, lay: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>, d
         } else {
             var a = (fnr.xy * 2.0 - 1.0) * near * (1.0 - glass * 0.6);
             if glass > 0.5 { let pane = floor(uv * vec2(8.0, 4.0)); a += (vec2(h21(pane), h21(pane + 9.0)) - 0.5) * 0.035; }
-            wn = normalize(n + t * (a.x + b.x * 0.6) + vec3(0.0, a.y + b.y * 0.6, 0.0));
+            wn = normalize(n + t * (a.x + b.x * 0.6 * select(1.0, 0.15, clad)) + vec3(0.0, a.y + b.y * 0.6 * select(1.0, 0.15, clad), 0.0));
         }
     }
+    if clad { rough = select(select(0.78, 0.3, ma == 2), 0.42, ma == 1); if ma == 2 { let rv = reflect(normalize(w - view.world_position), n); o.glow += tint * mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.4 + 0.1, 0.0, 1.0)) * 0.22 * (1.0 - glass); } }
     o.normal = wn; o.rough = mix(rough, 0.06, glass);
     return o;
 }
