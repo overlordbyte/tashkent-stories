@@ -36,6 +36,38 @@ impl Model {
         let p = Parts::<()>::open_plain(name);
         Model { places: p.floats(0).as_chunks().0.to_vec(), normals: p.bytes(1).to_vec(), colours: p.bytes(2).to_vec(), uv: p.floats(3), index: bytemuck::pod_collect_to_vec(p.bytes(4)) }
     }
+    /// The inside of a crown is a few closed balls of 80 triangles, the last ones of the model. From below they look like
+    /// balls, so a spray of leaves grows out of each triangle and hides the round edge
+    fn leafy(mut self, balls: usize) -> (Mesh, Aabb) {
+        let from = self.index.len() - balls * 240;
+        for ball in self.index[from..].to_vec().chunks(240) {
+            let at = |s: &Model, i: u16| Vec3::from(s.places[i as usize]);
+            let middle = ball.iter().map(|i| at(&self, *i)).sum::<Vec3>() / 240.0;
+            for (k, t) in ball.chunks(3).enumerate() {
+                let [a, b, c] = [0, 1, 2].map(|j| at(&self, t[j]));
+                let (foot, size) = ((a + b + c) / 3.0, (a - b).length() * 0.85);
+                let out = (foot - middle).normalize_or(Vec3::Y);
+                let (sin, cos) = (k as f32 * 2.4).sin_cos();
+                let along = out.any_orthonormal_vector();
+                let side = along * cos + out.cross(along) * sin;
+                let up = (out + out.cross(side) * 0.8 - Vec3::Y * 0.25).normalize();
+                let cell = |v: f32| if v < 0.5 { 0.0 } else { 0.5 };
+                let uv = [cell(self.uv[t[0] as usize * 2]), cell(self.uv[t[0] as usize * 2 + 1])];
+                let first = self.places.len() as u16;
+                for [x, y] in [[-1.0f32, 0.0f32], [1.0, 0.0], [1.0, 1.0], [-1.0, 1.0]] {
+                    self.places.push((foot - out * 0.15 * size + side * x * size * 0.6 + up * y * size * 1.2).to_array());
+                    let i = t[0] as usize * 4;
+                    let (n, c) = ([self.normals[i], self.normals[i + 1], self.normals[i + 2], self.normals[i + 3]], [0, 1, 2, 3].map(|j| self.colours[i + j]));
+                    self.normals.extend(n);
+                    self.colours.extend([0, 1, 2].map(|j| (c[j] as f32 * (0.9 + 0.35 * y)).min(255.0) as u8).into_iter().chain([c[3]]));
+                    self.uv.extend([uv[0] + (x * 0.49 + 0.5) * 0.5, uv[1] + (0.01 + 0.98 * y) * 0.5]);
+                }
+                self.index.extend([0, 1, 2, 0, 2, 3].map(|j| first + j));
+            }
+            for i in ball { let p = &mut self.places[*i as usize]; *p = middle.lerp(Vec3::from(*p), 0.88).to_array(); }
+        }
+        pak::build(self.places, &self.normals, &self.colours, self.uv, self.index.into_iter().map(u32::from).collect())
+    }
 }
 
 /// Many copies of models as one mesh
@@ -276,7 +308,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
         }
     }
     commands.insert_resource(Town { tiles, metro, names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect(), ..Town::new(city) }); // the font has no letter turned comma
-    let trees = [0, 1].map(|l| [0, 1, 2, 3].map(|k| Parts::<()>::open_plain(&format!("model/tree_{l}_{k}")).model()));
+    let trees = [0, 1].map(|l| [0, 1, 2, 3].map(|k| { let name = format!("model/tree_{l}_{k}"); if l == 0 { Model::open(&name).leafy(if k == 2 { 5 } else { 4 }) } else { Parts::<()>::open_plain(&name).model() } }));
     let boxes = [0, 1].map(|l| [0, 1, 2, 3].map(|k| trees[l][k].1));
     commands.insert_resource(TreeModels(trees.map(|l| l.map(|(m, _)| meshes.add(m))), boxes));
 }
