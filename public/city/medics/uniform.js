@@ -3,6 +3,9 @@
 const SIZE = 1024, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), wait = () => new Promise((r) => setTimeout(r, 0));
 const BLUE = [27, 74, 158], DARK = [18, 50, 112], RED = [196, 32, 38], SILVER = [205, 211, 214], BLACK = [20, 20, 23], WHITE = [232, 234, 236], ZIP = [120, 128, 140];
 
+// Painting takes 0.1 to 0.3 s, so it stops for the game after every 5 ms: `if (tired()) await rest();`
+let since = 0; const tired = () => performance.now() - since > 5, rest = async () => { await wait(); since = performance.now(); };
+
 /** Who works on the ambulance. bare: the model has bare arms, which become sleeves */
 export const CREW = [{ id: 'medm', from: 'm10', sex: 'm', name: 'Feldsher Jamshid' }, { id: 'medf', from: 'f19', sex: 'f', name: 'Shifokor Dildora', bare: true }];
 
@@ -58,17 +61,20 @@ function paint(T, rig, meshes, bare) {
   const map = meshes[0].material.map, image = map.image;
   if (!drawn.has(image)) drawn.set(image, (async () => {
     const canvas = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; };
+    await rest();
     const [c, g] = canvas(SIZE), [tiny, tg] = canvas(32), [, sg] = canvas(SIZE);
     g.drawImage(image, 0, 0, SIZE, SIZE); tg.drawImage(image, 0, 0, 32, 32); sg.drawImage(tiny, 0, 0, SIZE, SIZE);
-    const out = g.getImageData(0, 0, SIZE, SIZE), d = out.data, src = d.slice(), soft = sg.getImageData(0, 0, SIZE, SIZE).data, light = (a, i) => a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
+    const out = g.getImageData(0, 0, SIZE, SIZE), d = out.data, src = d.slice(); await rest();
+    const soft = sg.getImageData(0, 0, SIZE, SIZE).data, light = (a, i) => a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
     const colour = tailor((n) => rig.restT[rig.idx[n]]), v = new T.Vector3();
-    let work = 0;
+    await rest();
     for (const m of meshes) {
       const A = m.geometry.attributes, ix = m.geometry.index.array, N = A.position.count, P = new Float32Array(N * 3), R = new Float32Array(N * 3), W = new Float32Array(N * 2), names = m.skeleton.bones.map((b) => rig.motion.names[rig.map.get(b)] || '');
       for (let i = 0; i < N; i++) {
         v.fromBufferAttribute(A.position, i).applyQuaternion(rig.toModel).multiplyScalar(rig.unit).add(rig.holder.position).toArray(P, i * 3);
         v.fromBufferAttribute(A.normal, i).applyQuaternion(rig.toModel).toArray(R, i * 3);
         for (let k = 0; k < 4; k++) { const w = A.skinWeight.getComponent(i, k), b = names[A.skinIndex.getComponent(i, k)], hand = /^(hand|thumb|index|middle|ring|pinky)/.test(b); if (hand || /^(upperArm|foreArm)/.test(b)) W[i * 2] += w; if (hand) W[i * 2 + 1] += w; }
+        if (i % 200 === 199 && tired()) await rest();
       }
       for (let t = 0; t < ix.length; t += 3) {
         const tri = [ix[t], ix[t + 1], ix[t + 2]], X = tri.map((i) => A.uv.getX(i) * SIZE), Y = tri.map((i) => A.uv.getY(i) * SIZE), area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
@@ -82,10 +88,10 @@ function paint(T, rig, meshes, bare) {
           const f = clamp((light(src, i) + 14) / (light(soft, i) + 14), 0.55, 1.4), s = 1 + (f - 1) * (bare ? 0.45 : 0.9);
           for (let k = 0; k < 3; k++) d[i + k] = C ? Math.min(255, C[k] * s) : src[i + k];
         }
-        if ((work += Math.abs(area)) > 90000) { work = 0; await wait(); }
+        if (tired()) await rest();
       }
     }
-    for (let i = 3; i < d.length; i += 4) d[i] = 255;
+    await rest(); for (let i = 3; i < d.length; i += 4) d[i] = 255;
     g.putImageData(out, 0, 0);
     const t = new T.CanvasTexture(c); t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT; t.anisotropy = 4;
     return t;
@@ -169,14 +175,15 @@ export function makeStretcher(T) {
 
 /** Dresses a person made by createCharacter from one of CREW. Call the returned `again` when finer models have loaded */
 export async function dressMedic(T, c, who) {
-  const rig = c.rig, first = bodies(rig.meshes); let fine = null;
+  const rig = c.rig, first = bodies(rig.meshes); let fine = null, coarse = null;
   const again = async () => {
     const all = []; c.object.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'body' && !o.userData.medic) all.push(o); });
     if (!all.length) return;
     for (const m of all) m.userData.medic = true;
     const more = all.filter((m) => !first.includes(m)); if (more.length && !fine) fine = paint(T, rig, more, who.bare);
-    const t = await (fine || paint(T, rig, first, who.bare));
-    for (const m of all) { if (who.bare) m.geometry = sleeves(T, rig, m); m.material.map = t; m.material.roughness = 0.82; m.material.needsUpdate = true; }
+    if (coarse) for (const m of more) m.material.map = coarse; // until the fine one is painted
+    const t = await (fine || paint(T, rig, first, who.bare)); coarse ??= t;
+    for (const m of all) { await rest(); if (who.bare) m.geometry = sleeves(T, rig, m); m.material.map = t; m.material.roughness = 0.82; m.material.needsUpdate = true; }
   };
   await again();
   return { again, items: gear(T, rig, rig.meshes[0].skeleton) };
