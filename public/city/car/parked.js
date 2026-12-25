@@ -31,7 +31,7 @@ export async function create({ THREE, GLTFLoader, game }) {
   function yard(p) {
     const c = game.city; if (c.loaded?.(p.x, p.z) === false) return null; for (let r = 0; r < 44; r += 2.2) for (let a = p.turn, n = Math.max(1, Math.round(r * 1.6)), i = 0; i < n; i++, a += 6.2832 / n) {
       const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, y = c.heightAt(x, z, 1); if (Math.abs(y) > 0.6 || c.water?.off?.(x, z) > 0 || c.collide(x, z, 1.3, y)) continue; const q = c.roadAt(x, z, y); if (q && q.dist < q.width / 2 + (q.rank > 0 ? 1.6 : 0.5)) continue;
-      if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3.5) || inFront(x, z)) continue; return { x, z, y, heading: p.turn };
+      if (game.cars.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 3.5) || inFront(x, z)) continue; let h = p.turn; for (let j = 0; j < 8; j++) { const t = p.turn + j * 0.785; if ([2, 4, 6, 8].every((d) => !c.collide(x + Math.sin(t) * d, z + Math.cos(t) * d, 0.7, y))) { h = t; break; } } return { x, z, y, heading: h }; // the way ahead is free
     } return null;
   }
   // cars stand along the street, the way its traffic goes; long ones need the whole length free
