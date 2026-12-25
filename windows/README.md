@@ -11,6 +11,13 @@ Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/rele
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda va undan keyin har 20 daqiqada GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
+## macOS
+Xuddi shu koddan yigʻiladi, 11.0 va undan yangi macOS uchun; bitta `Tashkent-Stories.dmg` Apple (M1 va yangi) hamda Intel protsessorlariga mos. Windows va Mac bitta tarmoqda birga oʻynay oladi, versiyasi bir xil boʻlsa.
+- **Birinchi ochish:** `.dmg` ni oching, oʻyinni Applications papkasiga suring va oʻsha yerdan oching. macOS ogohlantiradi, chunki oʻyin Apple'ning pulli hisobi bilan imzolanmagan: "Done" ni bosing, keyin System Settings → Privacy & Security, pastda "Open Anyway". Bu bir marta kerak. Lokal tarmoqqa ruxsat soʻralganda "Allow" ni bosing, aks holda doʻstlar koʻrinmaydi.
+- Toʻliq ekran Cmd+F, kadr tezligi Fn+F3. Sozlamalar va jurnal `~/Library/Application Support/Tashkent Stories` da.
+- Farqi kodda: `trouble.rs` (Metal), `pak.rs` (yigʻilgan fayllar dastur ichida emas, `.app` ning Resources papkasida, ikkala protsessorga bitta nusxa), `update.rs` (`.dmg` dan butun `.app` ni almashtiradi), `ui.rs` (papka va Cmd+F).
+- Chiqarish: avval Windows versiyasi, yoki ikkalasi birga. Actions → "macOS versiyasini chiqarish" → "Run workflow". U Mac'da yigʻadi, testlarni oʻtkazadi, oʻyinni ochib koʻradi (`tools/mac-try.sh`) va `.dmg` ni shu raqamli Windows relizining yoniga qoʻyadi; reliz hali chiqmagan boʻlsa, 90 daqiqagacha kutadi. `tools/mac-app.sh` `.app` va `.dmg` ni yasaydi.
+
 ## Papkalar
 | Papka | Nima uchun |
 |---|---|

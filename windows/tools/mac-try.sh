@@ -36,8 +36,11 @@ play tun 24 --alone --window 1280x720 --quality 1 --stats --hour 22 --rain 0.9 -
 play metro 24 --alone --window 1280x720 --quality 1 --tour 5,0,0
 play tarmoq 18 --host --name Mac
 # as a player opens it, on the whole screen
-rm -f "$own/xato.txt"
+rm -f "$own/xato.txt" "$own/settings.json"
 open -n "$app"; sleep 45; screencapture -x -t jpg "$to/menyu.jpg"
+# Cmd+F leaves the whole screen; only a picture, some Macs do not let a script press keys
+osascript -e 'tell application "System Events" to keystroke "f" using command down' || true
+sleep 5; screencapture -x -t jpg "$to/menyu-oyna.jpg"
 cp "$own/jurnal.txt" "$to/menyu.txt"
 pgrep -f "Contents/MacOS/Tashkent Stories" >/dev/null || { echo "menu: the game stopped"; bad=1; }
 pkill -f "Contents/MacOS/Tashkent Stories"
