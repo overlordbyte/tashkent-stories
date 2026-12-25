@@ -145,7 +145,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
     if (KEY[e.code]) { keys[KEY[e.code]] = 1; e.preventDefault(); } else if (e.code.startsWith('Shift')) keys.run = 1; else if (e.repeat) return; else if (e.code === 'KeyF') use(); else if (e.code === 'KeyH') keys.horn = 1; else if (e.code === 'KeyV' || e.code === 'KeyC') turnView(1); else if (e.code === 'KeyR') fix(); });
   on(window, 'keyup', (e) => { if (KEY[e.code]) keys[KEY[e.code]] = 0; if (e.code.startsWith('Shift')) keys.run = 0; if (e.code === 'KeyH') keys.horn = 0; }); on(window, 'blur', () => { for (const k in keys) keys[k] = 0; });
   root.querySelectorAll('[data-k]').forEach((b) => { const k = b.dataset.k; on(b, 'pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); keys[k] = 1; }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, t, () => (keys[k] = 0)); on(b, 'contextmenu', (e) => e.preventDefault()); });
-  const fix = () => { const p = me().position; target = { x: p.x, z: p.z, t: 0, near: 1 }; };
+  const fix = () => { if (api.bank?.inside) return say('Avval bankdan chiqing', 2.5); const p = me().position; target = { x: p.x, z: p.z, t: 0, near: 1 }; };
   const say = (t, s = 3) => { $('#tg-msg').textContent = t; msgT = s; };
   function take(c) { c.taken = true; if (!parked.includes(c)) parked.push(c); car = c; c.camera = cam; c.start?.(); c.audio?.mute?.(quiet); c.lights?.(!!lampsOn); for (const p of plugins) p.onTake?.(c); }
   const release = (c) => { for (const l of [parked, cars]) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } }, shed = (c) => { release(c); if (c !== car) c.dispose?.(); }; // a mode takes its own car out of the city again; shed also frees its memory
