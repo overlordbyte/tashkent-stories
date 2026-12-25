@@ -54,8 +54,9 @@ Qoidalari, narxlari va joylari Windows versiyasiniki bilan bir xil (`windows/REA
 
 - `phone/`: telefon (T): taksi chaqirish, taksi haydovchisi yoki kuryer boʻlish, kamera, xabarlar, bank. Boshqa plagin oʻz sahifasini `game.phone.add` bilan qoʻshadi.
 - `places/`: kiyim doʻkoni, sartaroshxona, oshxona, uy va biznes. Eshik oldida E. Somsa xaltadan B bilan yeyiladi. Sotuvchiga qurol oʻqtalsangiz, kassani beradi va politsiya chaqiriladi.
+- `bank/`: «Yostiq bank» (toʻqima bank): eshigida E, ichida zal, kassirlar va seyf. Qurol oʻqtalsangiz, signal chalinadi, 3 yulduz: seyf eshigiga E ni bosib turib parma oʻrnating (45 soniya, tiqilib qolsa yana E), bogʻlamlarni xaltaga soling, eshikdan chiqib politsiyadan qutuling. Pul (150 000 dan 600 000 soʻmgacha) yulduzlar oʻchgandagina tushadi, qoʻlga tushsangiz yoki oʻlsangiz xalta ketdi. Keyin bank 30 daqiqa oʻyin vaqti yopiq. `course.js` borishi, `spot.js` joyi, `build.js` binosi. Sinovi: `node --experimental-default-type=module scripts/bank.test.mjs`.
 - `craft/`: suzish, qayiq (Anhor va koʻl), vertolyot (uchta maydoncha) va parashyut (havoda boʻsh joy).
-- `feats/`: 50 ta oltin piyola, 12 ta tramplin, 34 ta yutuq va statistika.
+- `feats/`: 50 ta oltin piyola, 12 ta tramplin, 35 ta yutuq va statistika.
 - `extras/save.js`: shu qismlarning saqlanadigan holati va narxlari. Server uni `lib/progress.js` da tekshiradi, pul `missions/rewards.json` dagidan ortiq boʻla olmaydi.
 
 Xaritadagi joylar roʻyxati endi odamni koʻchirmaydi, belgi qoʻyadi: u yerga haydab yoki taksida boriladi.
