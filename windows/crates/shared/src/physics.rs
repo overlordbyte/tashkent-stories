@@ -18,6 +18,9 @@ const SCRUB: f64 = 0.7;
 /// Heavier than this is a lorry or a bus
 const HEAVY: f64 = 5000.0;
 /// In a drift: the sideways grip, the largest angle of the tail (rad), and how much more wheelspin traction control allows
+/// How much wider a front-driven car runs on full gas. A strong rear-driven one steps out instead: `POWER` is the share of a drift's angle
+const WIDE: f64 = 0.13;
+const POWER: f64 = 0.42;
 const DRIFT_GRIP: f64 = 1.12;
 const DRIFT_ANGLE: f64 = 0.58;
 const DRIFT_SPIN: f64 = 1.0;
@@ -386,6 +389,12 @@ pub struct Car {
     pub drift: f64,
     lean: f64,
     drifting: bool,
+    /// What the foot asks for before the lift in a bend, for how long it has asked for all of it on full lock (s), whether that alone began the slide, and what it leaves of the rear grip
+    want: f64,
+    wish: f64,
+    eager: f64,
+    pushed: bool,
+    ease: f64,
     air_time: f64,
     tilted: bool,
     brake_released: bool,
@@ -448,7 +457,7 @@ impl Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
             impacts: Vec::new(), felled: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
-            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, air_time: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, want: 0.0, wish: 0.0, eager: 0.0, pushed: false, ease: 1.0, air_time: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
         car.reset(world, x, z, heading, 1e3);
         car
@@ -475,6 +484,7 @@ impl Car {
         (self.asked, self.side, self.bite, self.scrub, self.grasp, self.slide) = (0.0, s.side_grip, 1.0, 1.0, G, 0.0);
         (self.cut_tc, self.stiff) = (1.0, 0.0);
         (self.drifty, self.drift, self.lean, self.drifting) = (s.drift(), 0.0, 0.0, false);
+        (self.want, self.wish, self.eager, self.pushed, self.ease) = (0.0, 0.0, 0.0, false, 1.0);
         self.air_time = 0.0;
         self.impacts.clear();
         self.felled.clear();
@@ -554,10 +564,11 @@ impl Car {
         for i in 0..self.points.len() {
             let k = self.points[i];
             let a = self.dir([k.x, k.y, k.z]);
-            self.points[i].h = if self.tilted {
+            let w = &self.wheels[if k.z > 0.0 { 0 } else { 2 } + if k.x > 0.0 { 0 } else { 1 }];
+            // the slope of a kerb ends after a hand's breadth, the body must not climb on along it
+            self.points[i].h = if self.tilted || w.kerb {
                 world.height_at(self.p[0] + a[0], self.p[2] + a[2], self.p[1] + a[1] + 0.3)
             } else {
-                let w = &self.wheels[if k.z > 0.0 { 0 } else { 2 } + if k.x > 0.0 { 0 } else { 1 }];
                 w.h + w.gx * (self.p[0] + a[0] - w.sx) + w.gz * (self.p[2] + a[2] - w.sz)
             };
         }
@@ -775,7 +786,7 @@ impl Car {
         let s = self.spec;
         self.scrub = 1.0 + SCRUB * (self.slide * 2.0).min(1.0) * (1.0 - self.drift);
         self.side = s.side_grip * (1.0 + TOWN * if s.mass > HEAVY { 0.5 } else { 1.0 } * ((26.0 - v.abs()) / 14.0).clamp(0.0, 1.0)) * self.scrub;
-        if self.drift > 0.0 { self.side += (DRIFT_GRIP - self.side) * self.drift; }
+        if self.drift > 0.0 { self.side += (DRIFT_GRIP - self.side) * self.drift * if self.pushed { POWER * 0.7 } else { 1.0 }; }
         self.bite = 1.0 + (s.brake_grip - 1.0) * self.brake;
         let (side, lock) = (self.side, s.steer_lock * if s.mass > HEAVY { 1.0 } else { 1.14 });
         let w = &self.wheels;
@@ -785,7 +796,8 @@ impl Car {
         let tip = 1.0 - 0.6 * (((left - right).abs() / (left + right).max(1.0) - 0.74) / 0.26).clamp(0.0, 1.0);
         let most = if v < 0.0 { 0.35 } else { 1.0 } * (1.0 + s.calm) / 2.0 * tip * 0.93 * s.mu * side * road * (G + s.downforce * v * v / s.mass);
         let (push, way) = (self.steer.abs(), sign(self.steer));
-        let part = push * (2.0 - push);
+        let front = if s.mass > HEAVY || s.front <= 0.0 { 0.0 } else if s.front < 1.0 { 0.4 } else { 1.0 };
+        let part = push * (2.0 - push) * (1.0 - WIDE * self.wish * ((v - 6.0) / 6.0).clamp(0.0, 1.0) * front);
         let slow = way * (lock * push).min((l * most * part / (v * v).max(1.0)).atan() + 0.03 * push);
         let k = ((v - 3.0) / 4.0).clamp(0.0, 1.0);
         let mut rate = way * (v.abs() * (lock * push).tan() / l).min(most * part / v.abs().max(1.0));
@@ -793,7 +805,7 @@ impl Car {
         self.grasp = most;
         if k == 0.0 { return slow; }
         let tail = (lateral - yaw * b).atan2(v);
-        let room = s.peak_angle * (1.05 + 9.0 * self.handbrake);
+        let room = s.peak_angle * (1.05 + if self.drifty > 0.0 { 9.0 } else { 6.0 } * self.handbrake);
         if tail.abs() > room {
             let back = rate + 6.0 * (tail - sign(tail) * room);
             // after a handbrake turn the player who still holds the key wants the nose to stay round
@@ -820,6 +832,7 @@ impl Car {
         let av = v.abs();
         let pedal = |now: f64, want: f64, on: f64, off: f64| approach(now, want.clamp(0.0, 1.0), h * if want > now { on } else { off });
         self.throttle = pedal(self.throttle, ctl.throttle, 5.0, 8.0);
+        self.wish = approach(self.wish, self.want, h * 5.0);
         self.brake = pedal(self.brake, ctl.brake, 11.0, 12.0);
         self.slide = if ctl.handbrake > 0.0 && self.steer != 0.0 { 1.2 } else { (self.slide - h).max(0.0) };
         self.handbrake = pedal(self.handbrake, ctl.handbrake, 9.0, 9.0);
@@ -831,12 +844,21 @@ impl Car {
         if self.drifty > 0.0 { // a pull at the handbrake in a bend starts a drift, the throttle holds it
             let pull = ctl.handbrake > 0.0;
             let straight = self.steer.abs() < 0.2 && self.lean.abs() < 0.05 && yaw.abs() < 0.15;
-            if pull && self.steer != 0.0 && v > 7.0 { self.drifting = true; }
+            // and so does full gas on full lock in a strong car with rear-wheel drive, by less
+            let gas = self.drifty > 0.4 && s.front <= 0.0 && self.want > 0.9 && self.steer.abs() > 0.85 && v > 9.0 && v < 32.0;
+            self.eager = if gas { self.eager + h } else { 0.0 };
+            if pull && self.steer != 0.0 && v > 7.0 { (self.drifting, self.pushed) = (true, false); }
+            else if !self.drifting && self.eager > 0.3 { (self.drifting, self.pushed) = (true, true); }
             else if !pull && (self.throttle < 0.3 || straight) || v < 4.0 || ctl.brake > 0.1 { self.drifting = false; }
-            let angle = self.drifty * DRIFT_ANGLE * (1.35 - av / 60.0).clamp(0.4, 1.0);
+            let angle = self.drifty * DRIFT_ANGLE * if self.pushed { POWER } else { 1.0 } * (1.35 - av / 60.0).clamp(0.4, 1.0);
             self.drift = approach(self.drift, if self.drifting { 1.0 } else { 0.0 }, h * if self.drifting { 5.0 } else { 1.4 });
             self.lean = approach(self.lean, if self.drifting { -self.steer * angle } else { 0.0 }, h * 1.5);
         }
+        // the power breaks the rear tyres loose until the tail is where it should be
+        self.ease = if self.pushed && self.drift > 0.0 {
+            let tail = (lateral + yaw * self.wheels[2].z).atan2(v.max(3.0));
+            1.0 - self.drift * 0.32 * (1.0 + if self.steer < 0.0 { -1.0 } else { 1.0 } * tail / self.lean.abs().max(0.05)).clamp(0.0, 1.0)
+        } else { 1.0 };
         let hands = self.hands(v, lateral, yaw);
         self.steer_angle = approach(self.steer_angle, hands, h * 7.0);
         let d = self.steer_angle;
@@ -876,6 +898,7 @@ impl Car {
             let o = self.wheels[i ^ 1];
             let mut w = self.wheels[i];
             let a = if w.front { 0 } else { 1 };
+            let side = self.side * if w.front { 1.0 } else { self.ease };
             let at = self.dir([w.x, w.rest + w.y, w.z]);
             let (cx, cy, cz) = (p[0] + at[0], p[1] + at[1], p[2] + at[2]);
             let (sf_mu, sf_roll, rough, wave) = w.surface.values();
@@ -956,20 +979,20 @@ impl Car {
                 let mu = s.mu * if w.front { 1.0 } else { s.rear_grip } * sf_mu * (1.0 - s.load_sens * (load / (2900.0 * lk) - 1.0)).max(0.6) * (1.0 - soft * 0.30 - bare * 0.28);
                 let q = if sl > 1e-6 { mu * load * grip(sl) / sl } else { 0.0 };
                 fx = a1 * q * if a1 * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
-                let mut fy = a2 * q * self.side;
+                let mut fy = a2 * q * side;
                 let still = (1.0 - avx / 2.5).max(0.0); // tyre rubber damping, needed near standstill
                 if still > 0.0 {
                     fx += sx * 900.0 * lk * still;
                     fy += sy * 1500.0 * lk * still;
                     let (t, m) = (fx.hypot(fy), mu * load);
-                    let m = m * self.side;
+                    let m = m * side;
                     if t > m { fx *= m / t; fy *= m / t; }
                 }
                 w.slip = sl;
                 w.slip_speed = sx.hypot(vy);
                 w.power = fx.hypot(fy) * w.slip_speed;
                 let bite = if fx * vx < 0.0 { self.bite * self.scrub } else { 1.0 };
-                let (fo, ho) = (fy / self.side, fx / bite); // the tyre's own share acts at the road, the extra at the height of the centre of mass
+                let (fo, ho) = (fy / side, fx / bite); // the tyre's own share acts at the road, the extra at the height of the centre of mass
                 let (fe, he) = (fy - fo, fx - ho);
                 add([hd[0] * ho + ld[0] * fo, hd[1] * ho + ld[1] * fo, hd[2] * ho + ld[2] * fo], foot);
                 let k = dot(foot, u);
@@ -1071,6 +1094,7 @@ impl Car {
         }
         let (throttle, brake) = if self.gear < 0 { (back, if v > 0.6 { go.max(back) } else { go }) } else { (go, back) };
         if throttle > 0.03 || v.abs() > 0.6 { self.hold = false; } else if v.abs() < 0.25 && length(self.v) < 0.5 { self.hold = true; }
+        self.want = if self.gear > 0 { throttle * (1.0 - (brake * 1.5).min(1.0)) } else { 0.0 };
         // the brake wins over the throttle: a player often keeps W down while braking; and a car held on full lock lifts off by itself
         let throttle = if self.gear > 0 && v > 0.6 {
             let near = (((v * self.w[1]).abs() / self.grasp - 0.55) / 0.3).clamp(0.0, 1.0) * (1.0 - self.drift) * ((30.0 - v) / 8.0).clamp(0.0, 1.0);
@@ -1209,6 +1233,30 @@ mod tests {
         fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { if z > 100.0 && z < 130.0 { (z - 100.0) * 0.1 } else { 0.0 } }
         fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
         fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+    }
+
+    #[test]
+    fn a_kerb_lifts_a_car_by_a_kerb() {
+        struct Kerb;
+        impl World for Kerb {
+            fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+            fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+            fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+            fn kerb_at(&self, _: f64, z: f64, _: f64) -> f64 { 0.13 * ((0.36 - (z - 30.0).abs()) / 0.2).clamp(0.0, 1.0) }
+        }
+        for id in ["cobalt", "tico", "burgut", "bus"] {
+            for k in [8.0, 12.0, 20.0, 40.0, 80.0] {
+                let mut c = Car::new(&Kerb, &car(id).spec, 0.0, 10.0, 0.0);
+                let mut top: f64 = 0.0;
+                for _ in 0..1800 {
+                    let go = c.speed() * 3.6 < k;
+                    c.step(&Kerb, 1.0 / 60.0, &Controls { throttle: if go { 0.6 } else { 0.0 }, ..Default::default() });
+                    if c.origin()[2] > 22.0 { top = top.max(c.origin()[1]); }
+                    if c.origin()[2] > 45.0 { break; }
+                }
+                assert!(c.origin()[2] > 40.0 && top < 0.2, "{id} at {k} km/h rose {top:.2} m, now at {:.0}", c.origin()[2]);
+            }
+        }
     }
 
     #[test]
