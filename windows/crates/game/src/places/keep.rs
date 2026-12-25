@@ -98,7 +98,7 @@ pub const CLOSED: f64 = 900.0;
 pub struct Kept { pub wear: Attire, has: Vec<String>, pub snacks: u8, /// the last one bought is the last here
     pub homes: Vec<u8>, /// the game begins at the home bought last
     pub begin: bool, pub firms: Vec<Firm>, /// seconds played, and until when the robbed shops are shut
-    clock: f64, shut: BTreeMap<String, f64> }
+    pub clock: f64, shut: BTreeMap<String, f64> }
 
 fn id(i: usize) -> String { format!("{}-{}", format!("{:?}", ALL[i].kind).to_lowercase(), ALL[i].n) }
 fn home(n: u8) -> Option<usize> { ALL.iter().position(|s| s.kind == Kind::Home && s.n == n as usize) }

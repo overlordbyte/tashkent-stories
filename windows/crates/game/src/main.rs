@@ -4,6 +4,7 @@
 
 mod arms;
 mod badge;
+mod balls;
 mod atlas;
 mod bc;
 mod boot;
@@ -69,6 +70,7 @@ use std::num::NonZero;
 /// --feat cup,N or ramp,N or show (beside this golden piyola; before this ramp in a car; a prize is shown),
 /// --match 0,3,1 (a match with friends: number of the mode, then the places of the choices; whoever is asked says yes, and it plays itself as far as it can),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
+/// --balls penalty,2,win,5000,again (at this ring of the ball games, 1..3, with money that is not saved: card, play, win or lose, a stake, and after two balls leave, walk, police, fall or die; armed: with a weapon in the hands),
 /// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
 /// --velo (gets on a bicycle and rides it by itself),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --plane fly, land, jump, crash, stall, tour or an own plan (1/fly: the one at Tuzel), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
@@ -87,6 +89,7 @@ fn main() {
     let mut place = (None, places::Drill::None);
     let (mut swim, mut air) = (false, craft::Trial::default());
     let mut feat = feats::Trial::default();
+    let mut yard = balls::Trial::default();
     let mut folk = String::new();
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
@@ -124,6 +127,7 @@ fn main() {
             "--feat" => { let v = value(); let (a, b) = v.split_once(',').unwrap_or((&v, "0")); feat = feats::Trial::read(a, b.parse().unwrap_or(0)); at = feat.start(); }
             "--tone" => tone = true,
             "--match" => party = games::Trial::read(&value()),
+            "--balls" => { yard = balls::Trial::read(&value()); at = yard.start(); }
             "--job" => ring.job = Some(value()),
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
@@ -185,6 +189,7 @@ fn main() {
     app.insert_resource(trial);
     app.insert_resource(ring);
     app.insert_resource(feat);
+    app.insert_resource(yard);
     app.insert_resource(shop);
     app.world_mut().resource_mut::<police::Police>().trial = stars;
     { let mut m = app.world_mut().resource_mut::<medics::Medics>(); (m.trial, m.trick, m.film) = (help, trick, help.is_some()); }
@@ -195,6 +200,7 @@ fn main() {
     boot::begin(&mut app);
     // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
+    app.add_plugins(balls::BallsPlugin);
     traffic::plugin(&mut app);
     shade::plugin(&mut app);
     minds::plugin(&mut app);

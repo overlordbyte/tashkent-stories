@@ -142,7 +142,8 @@ pub struct Body {
     /// What the hands do with a weapon
     pub hold: Option<Box<Hold>>, /// a place in the world that the right hand is held to, with a telephone
     pub reach: Option<DVec3>, /// both hands in the air, 0 to 1, and no weapon touches them: somebody who sells things
-    pub yields: f32, pub spared: bool, /// the way the last blow went
+    pub yields: f32, /// kicks, throws or keeps a goal (balls/poses.rs)
+    pub play: Option<crate::balls::poses::Play>, pub spared: bool, /// the way the last blow went
     pub blow: Vec3,
     /// The person in the seat that this one walks to, if they may be pulled out; set anew before every step (theft.rs)
     pub grip: Option<Grip>, /// somebody is certainly in there, but not on the stage yet
@@ -171,7 +172,7 @@ impl Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None, care: None, bed: None, waits: false,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], tilt: [0.0; 2], slope: 0.0, aims: false, look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, saddle: default(), leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, swim: default(), table: default(), carry: None, grips: None, reach: None, yields: 0.0, spared: false, blow: Vec3::ZERO,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, saddle: default(), leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, swim: default(), table: default(), carry: None, grips: None, reach: None, yields: 0.0, play: None, spared: false, blow: Vec3::ZERO,
         };
         b.standing(0.0);
         b.shown = [b.pose.clone(), b.pose.clone()];
@@ -246,6 +247,7 @@ impl Body {
         }
         if let Some(p) = self.reach && self.mode == Mode::Walk { let to = self.root.1.inverse() * (p - self.root.0).as_vec3(); self.hand(1, to, 1.0, None); }
         if self.yields > 0.0 && self.mode == Mode::Walk { let w = ss(0.0, 1.0, self.yields); for s in 0..2 { let x = if s == 0 { 0.27 } else { -0.27 }; let to = self.shape.p[HEAD] + self.shape.d[SPINE2] * Vec3::new(x, 0.13 * w, 0.12); self.hand(s, to, w, None); } }
+        if let Some(p) = &mut self.play && self.mode == Mode::Walk && self.alive { p.layer(&self.rig, &mut self.pose, &mut self.shape); }
         let Some(mut h) = self.hold.take() else { return };
         let seat = self.seat.filter(|_| self.mode == Mode::Seat).map(|s| s.n);
         if matches!(self.mode, Mode::Walk | Mode::ToCar) || seat.is_some() && h.arm().short() {
