@@ -108,9 +108,10 @@ pub struct Told(pub Vec<(u8, VehicleState, Instant)>);
 #[derive(Resource, Default)]
 pub struct Trial { on: Option<usize>, plan: Vec<(f32, Step)>, t: f32, next: usize, said: f32, now: Stick }
 #[derive(Clone, Copy)]
-enum Step { Fly(Stick), Use, Jump, View }
+enum Step { Fly(Stick), Use, Jump, View, /// puts a plane into the air there: x, height, z, heading
+    Put([f64; 4]) }
 impl Trial {
-    /// "auto", "land", "jump", "crash", "boat" or an own plan "1:1,0,0,0 9:0,0,1,0 20:use"; `n`: which one
+    /// "auto", "land", "jump", "crash", "boat" or an own plan "1:1,0,0,0 9:0,0,1,0 20:use"; `n`: which one; "5:put,X,HEIGHT,Z,HEADING" begins a plane in the air
     pub fn read(s: &str) -> Trial { Trial::plan(s, None) }
     /// The same for the plane at the airport, or 1/ the one at Tuzel: "fly", "land", "jump", "crash", "stall", "tour" or an own plan
     pub fn plane(s: &str) -> Trial { Trial::plan(s, Some(places::PADS.len() + places::PIERS.len())) }
@@ -135,7 +136,7 @@ impl Trial {
         Trial { on: Some(first.map_or(n, |f| Some(f + n.unwrap_or(0))).unwrap_or(if s == "boat" { places::PADS.len() } else { 1 })), plan: plan.split_whitespace().filter_map(|p| {
             let (t, k) = p.split_once(':')?;
             let v: Vec<f64> = k.split(',').filter_map(|v| v.parse().ok()).collect();
-            Some((t.parse().ok()?, match k { "use" => Step::Use, "jump" => Step::Jump, "view" => Step::View, _ => Step::Fly(Stick { up: *v.first()?, yaw: *v.get(1)?, ahead: *v.get(2)?, side: *v.get(3)? }) }))
+            Some((t.parse().ok()?, match k { "use" => Step::Use, "jump" => Step::Jump, "view" => Step::View, _ if k.starts_with("put,") => Step::Put([*v.first()?, *v.get(1)?, *v.get(2)?, *v.get(3)?]), _ => Step::Fly(Stick { up: *v.first()?, yaw: *v.get(1)?, ahead: *v.get(2)?, side: *v.get(3)? }) }))
         }).collect(), ..default() }
     }
 }
@@ -264,7 +265,8 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
     if let Some(n) = trial.on && !paused.0 && c.list.len() > n { // the drill
         if trial.t == 0.0 && c.mine.is_none() && !town.city.water.is_empty() { let k = &c.list[n]; let at = ashore(&town, k.place() + DVec3::Y * 0.1, 2.2, 6.0).unwrap_or(k.place()); b.stand(at, 0.0); act = true; info!("tries craft {n} at {:.0}, {:.0}", at.x, at.z); }
         if c.mine.is_some() || trial.t > 0.0 { trial.t += time.delta_secs(); }
-        while let Some((_, s)) = trial.plan.get(trial.next).copied().filter(|s| s.0 < trial.t) { trial.next += 1; match s { Step::Fly(s) => trial.now = s, Step::Use => act = true, Step::Jump => p.want.jump = true, Step::View => c.view.kind = (c.view.kind + 1) % 3 } }
+        while let Some((_, s)) = trial.plan.get(trial.next).copied().filter(|s| s.0 < trial.t) { trial.next += 1; match s { Step::Fly(s) => trial.now = s, Step::Use => act = true, Step::Jump => p.want.jump = true, Step::View => c.view.kind = (c.view.kind + 1) % 3,
+            Step::Put([x, y, z, h]) => if let Ship::Plane(a) = &mut c.list[n].ship { *a = Plane::new([x, y, z], h); (a.v, a.gas, a.rotor, a.ground) = ([h.sin() * 45.0, 0.0, h.cos() * 45.0], 1.0, 1.0, false); } } }
         let b = &p.body;
         if trial.t > trial.said { trial.said += 2.0; info!("{:.0} s: {:?} at {:.0}, {:.1}, {:.0}, {:.1} m/s, up {:.1}, health {:.0}, {}", trial.t, b.mode, b.place.x, b.place.y, b.place.z, c.mine.map_or(b.speed, |n| c.list[n].speed().with_y(0.0).length()), c.mine.map_or(b.up_speed, |n| c.list[n].speed().y), b.health, match &c.list[n].ship { Ship::Heli(h) => format!("helicopter {:.0} %, rotor {:.2}, wreck {}, {:.1} m up", h.health, h.rotor, h.wreck, h.above), Ship::Boat(b) => format!("boat {:.1} m/s", b.speed()), Ship::Plane(a) => format!("plane {:.0} %, gas {:.1}, wreck {}, {:.1} m up, nose {:.2}, bank {:.2}{}{}", a.health, a.gas, a.wreck, a.above, -a.pitch, a.roll, if a.stall { ", STALL" } else { "" }, if a.turns { ", turns back" } else { "" }) }); }
     }
