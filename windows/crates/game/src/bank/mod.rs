@@ -509,7 +509,7 @@ impl Bank {
             }
             (false, _) => { // a robber who gets away is one whom the trial lets go after a while
                 if self.bag > 0 && what == Trial::Rob && t.step < 90 { t.step = 90; t.t = 0.0; }
-                if t.step == 90 { go = Some(street([14.0, 16.0])); run = true; if t.t > 9.0 { t.step = 91; info!("bank: the trial calls the police off, {} stars", d.police.stars); d.police.clear(); } }
+                if t.step == 90 { go = Some(street([14.0, 16.0])); run = true; if t.t > 2.5 { t.step = 91; info!("bank: the trial calls the police off, {} stars", d.police.stars); d.police.clear(); } }
                 if self.bag > 0 && what == Trial::Caught && let (Ok(mut p), Ok(mut f)) = (s.people.get_mut(hero), d.fighters.get_mut(hero)) && d.hand.armed { d.hand.away(&mut f, &mut p.body); }
             }
         }
