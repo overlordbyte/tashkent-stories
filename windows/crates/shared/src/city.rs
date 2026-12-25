@@ -14,6 +14,32 @@ pub struct Road {
     pub one_way: bool,
 }
 
+/// How high a famous building is over every square of its ground: its walls are only those at the street, the domes and towers stand on them
+#[derive(Clone, Debug)]
+pub struct Dome { low: [f64; 2], wide: usize, tops: Vec<f32> }
+impl Dome {
+    const CELL: f64 = 1.5;
+    /// From the triangles of its picture, corners x, y, z
+    pub fn new(low: [f32; 2], high: [f32; 2], triangles: impl Iterator<Item = [[f32; 3]; 3]>) -> Dome {
+        let low = low.map(|v| v as f64);
+        let [wide, deep] = [0, 1].map(|i| ((high[i] as f64 - low[i]) / Self::CELL) as usize + 1);
+        let mut d = Dome { low, wide, tops: vec![0.0; wide * deep] };
+        for [a, b, c] in triangles {
+            if a[1].max(b[1]).max(c[1]) < 3.0 { continue; }
+            let len = |p: [f32; 3], q: [f32; 3]| ((p[0] - q[0]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+            let n = (len(a, b).max(len(b, c)).max(len(c, a)) / 0.9).ceil().max(1.0) as usize;
+            for i in 0..=n { for j in 0..=n - i {
+                let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
+                let p: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * v);
+                if let Some(k) = d.cell(p[0] as f64, p[2] as f64) { d.tops[k] = d.tops[k].max(p[1]); }
+            } }
+        }
+        d
+    }
+    fn cell(&self, x: f64, z: f64) -> Option<usize> { let (i, j) = ((x - self.low[0]) / Self::CELL, (z - self.low[1]) / Self::CELL); if i < 0.0 || j < 0.0 || i as usize >= self.wide { return None; } let k = j as usize * self.wide + i as usize; (k < self.tops.len()).then_some(k) }
+    fn at(&self, x: f64, z: f64) -> f64 { self.cell(x, z).map_or(0.0, |k| self.tops[k] as f64) }
+}
+
 /// A jetty: its middle, the way it points, half its length and width, height
 #[derive(Clone, Copy, Debug)]
 pub struct Deck { pub at: [f64; 2], pub along: [f64; 2], pub half: [f64; 2], pub high: f64 }
@@ -46,7 +72,7 @@ pub struct City {
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
-    pub water: crate::water::Water, pub decks: Vec<Deck>,
+    pub water: crate::water::Water, pub decks: Vec<Deck>, pub domes: Vec<Dome>,
 }
 
 /// Nearest point of a line to a point: share of the way along it, and the distance
@@ -59,7 +85,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default(), decks: Vec::new() }
+        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new() }
     }
 
     /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
@@ -147,8 +173,9 @@ impl City {
             }
             for v in &mut votes { v.2 += v.1; v.1 = 0; }
         }
-        votes.iter().filter(|o| o.2 >= 3).map(|o| f32::from_bits(o.0) as f64).fold(0.0, f64::max)
+        votes.iter().filter(|o| o.2 >= 3).map(|o| f32::from_bits(o.0) as f64).fold(self.dome(x, z), f64::max)
     }
+    fn dome(&self, x: f64, z: f64) -> f64 { self.domes.iter().map(|d| d.at(x, z)).fold(0.0, f64::max) }
     /// A wall at any height, for whoever flies
     pub fn wall_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
         let mut best: Option<(f64, Hit)> = None;
@@ -159,6 +186,12 @@ impl City {
             let d = nx.hypot(nz);
             if d >= r || d < 1e-6 || best.is_some_and(|b| b.0 <= d) { continue; }
             best = Some((d, Hit { x: x + nx / d * (r - d), z: z + nz / d * (r - d), nx: nx / d, nz: nz / d }));
+        }
+        if best.is_none() && y > 2.0 && !self.domes.is_empty() { // the side of a dome: away from where it is higher than this
+            let (mut gx, mut gz, mut n) = (0.0, 0.0, 0);
+            for k in 0..12 { let (s, c) = (k as f64 * 0.5236).sin_cos(); if self.dome(x + s * r, z + c * r) > y { (gx, gz, n) = (gx - s, gz - c, n + 1); } }
+            let l = f64::hypot(gx, gz);
+            if n > 0 && l > 0.1 { let (nx, nz) = (gx / l, gz / l); return Some(Hit { x: x + nx * 0.12, z: z + nz * 0.12, nx, nz }); }
         }
         best.map(|b| b.1)
     }

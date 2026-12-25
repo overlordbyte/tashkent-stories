@@ -187,6 +187,20 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: Re
 #[derive(Component)]
 struct Ring;
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn famous_buildings_are_solid_to_the_top() {
+        let (city, ..) = crate::city::ground();
+        for i in 0..18 {
+            let (c, h) = crate::city::landmark(i);
+            let mut top = 0.0f64; let mut n = 0;
+            for a in -4..=4 { for b in -4..=4 { let r = city.roof_at((c.x + h.x * a as f32 / 5.0) as f64, (c.z + h.z * b as f32 / 5.0) as f64); top = top.max(r); n += (r > 0.0) as i32; } }
+if c.x.abs() < 2950.0 && c.z.abs() < 2950.0 { println!("landmark {i}: {:.0} m high, felt as {top:.0} m, {n} of 81", c.y + h.y); assert!(top > (c.y + h.y) as f64 * 0.6, "{i}"); }
+        }
+    }
+}
+
 fn before_eye(camera: Query<&Transform, (With<Camera3d>, Without<Sample>)>, mut all: Query<&mut Transform, With<Sample>>) { if let Ok(c) = camera.single() { for mut t in &mut all { t.translation = c.translation + c.forward() * 2.0; } } }
 
 // ---------- getting in and out
@@ -483,7 +497,7 @@ fn look(time: Res<Time>, town: Res<Town>, settings: Res<Settings>, buttons: Res<
     let want = [if heli { 11.5 } else { 7.2 }, if heli { 19.0 } else { 12.0 }][w.kind.min(1) as usize] + speed * 0.05;
     let mut free = want;
     let mut d = 3.0;
-    while d < want { let a = focus + back * d; if a.y < 60.0 && (town.city.roof_at(a.x as f64, a.z as f64) as f32 + 0.3 > a.y || town.city.wall_at(a.x as f64, a.z as f64, 0.35, a.y as f64).is_some()) { free = (d - 0.6).max(2.5); break; } d += 0.8; }
+    while d < want { let a = focus + back * d; if a.y < 60.0 && (a.y < 16.0 && heli && town.air.touches(a.as_dvec3().to_array(), 1.3).is_some_and(|s| s.0 == Snag::Tree) || town.city.roof_at(a.x as f64, a.z as f64) as f32 + 0.3 > a.y || town.city.wall_at(a.x as f64, a.z as f64, 0.35, a.y as f64).is_some()) { free = (d - 0.6).max(2.5); break; } d += 0.8; }
     w.away = if free < w.away { free } else { w.away + (free - w.away) * ease(2.5) };
     let mut at = focus + back * w.away;
     at.y = at.y.max(town.city.top_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.45);

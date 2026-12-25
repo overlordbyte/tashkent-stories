@@ -53,6 +53,8 @@ pub trait Sky {
     /// Highest ground, roof or water that is not above `y`; and whether it is water
     fn floor(&self, x: f64, z: f64, y: f64) -> (f64, bool);
     fn wall(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
+    /// How deep somebody is in the last stretch before the end of the city, towards its middle
+    fn edge(&self, _x: f64, _z: f64) -> [f64; 2] { [0.0; 2] }
     fn snag(&self, p: V3, r: f64) -> Option<(Snag, V3)>;
 }
 impl Sky for (&City, &Aloft) {
@@ -63,10 +65,9 @@ impl Sky for (&City, &Aloft) {
         if h.max(r) <= 0.0 && self.0.water.depth(x, z) > 0.5 { (0.0, true) } else { (h.max(r).max(0.0), false) }
     }
     fn wall(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
-        let (cx, cz) = (x.clamp(self.0.low[0] + r, self.0.high[0] - r), z.clamp(self.0.low[1] + r, self.0.high[1] - r));
-        if (cx, cz) != (x, z) { let l = (cx - x).hypot(cz - z); return Some(Hit { x: cx, z: cz, nx: (cx - x) / l, nz: (cz - z) / l }); }
         self.0.wall_at(x, z, r, y)
     }
+    fn edge(&self, x: f64, z: f64) -> [f64; 2] { let of = |v: f64, lo: f64, hi: f64| (lo + RIM - v).max(0.0) - (v - hi + RIM).max(0.0); [of(x, self.0.low[0], self.0.high[0]), of(z, self.0.low[1], self.0.high[1])] }
     fn snag(&self, p: V3, r: f64) -> Option<(Snag, V3)> { self.1.touches(p, r) }
 }
 
@@ -76,6 +77,8 @@ pub struct Stick { pub up: f64, pub yaw: f64, pub ahead: f64, pub side: f64 }
 
 /// Metres a second that the skids take without harm
 pub const SOFT: f64 = 3.2;
+/// So far before the end of the city whoever flies is pushed back
+const RIM: f64 = 130.0;
 /// Nothing flies higher
 pub const CEILING: f64 = 420.0;
 
@@ -146,6 +149,9 @@ impl Heli {
         self.v[0] += (fa * sn - fr * cs - self.v[0] * drag + wx) * dt;
         self.v[2] += (fa * cs + fr * sn - self.v[2] * drag + wz) * dt;
         self.v[1] += ay * dt;
+        // the city ends: a wind that nobody flies against brings everything back
+        let e = sky.edge(self.p[0], self.p[2]);
+        for (i, e) in [(0, e[0]), (2, e[1])] { if e != 0.0 { self.v[i] += (e * 0.32 - if e * self.v[i] > 0.0 { self.v[i] * 0.5 } else { 0.0 }) * dt; } }
         for i in 0..3 { self.p[i] += self.v[i] * dt; }
 
         // houses: the rotor reaches 4 m to every side
@@ -252,6 +258,14 @@ mod tests {
     fn fly(h: &mut Heli, s: Stick, seconds: f64) { for _ in 0..(seconds / DT) as usize { h.step(&Field, DT, Some(s)); assert!(h.p.iter().chain(&h.v).chain([&h.yaw, &h.pitch, &h.roll]).all(|v| v.is_finite()) && h.pitch.abs() < 1.2 && h.roll.abs() < 1.2, "{h:?}"); } }
     fn risen(y: f64) -> Heli { let mut h = Heli::new([0.0; 3], 0.0); fly(&mut h, Stick::default(), 3.5); while h.p[1] < y { fly(&mut h, Stick { up: 1.0, ..Default::default() }, 0.1); } fly(&mut h, Stick::default(), 3.0); h }
 
+    /// At full speed against the end of the world: turned round softly, nothing breaks
+    #[test]
+    fn city_ends_softly() {
+        let city = City::new([-1000.0; 2], [1000.0; 2]);
+        let mut h = risen(80.0);
+        let air = Aloft::default();
+        for i in 0..60 * 60 { h.step(&(&city, &air), DT, Some(Stick { ahead: 1.0, ..Default::default() })); assert!(h.p[2] < 990.0 && h.health == 100.0, "{i} {:?}", h.p); }
+    }
     #[test]
     fn hovers_without_hands() {
         let mut h = risen(50.0);

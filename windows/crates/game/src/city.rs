@@ -202,11 +202,14 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
     let pool = AsyncComputeTaskPool::get();
     let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| { let holes = holes.clone(); pool.spawn(async move { open(&t, &holes) }) }).collect();
     commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
-    commands.insert_resource(Town { city, metro, lamps: Vec::new(), trees: default(), air: default(), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    let mut domes = Vec::new();
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
+        domes.extend(dome(&mesh, &aabb));
         commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
     }
+    city.domes = domes;
+    commands.insert_resource(Town { city, metro, lamps: Vec::new(), trees: default(), air: default(), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
     let trees = [0, 1].map(|l| [0, 1, 2, 3].map(|k| Parts::<()>::open_plain(&format!("model/tree_{l}_{k}")).model()));
     let boxes = [0, 1].map(|l| [0, 1, 2, 3].map(|k| trees[l][k].1));
     commands.insert_resource(TreeModels(trees.map(|l| l.map(|(m, _)| meshes.add(m))), boxes));
@@ -395,5 +398,17 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
         for (at, n) in [(t.trees, 11), (t.lamps, 3), (t.masts, 3), (t.posts, 3)] { things.extend(p.floats(at).chunks_exact(n).map(|v| [(v[0] + t.x) as f64, (v[1] + t.z) as f64])); }
     }
     city.water = Water::new(wets);
+    for i in 0..meta.landmarks { let (m, b) = Parts::<()>::open_plain(&format!("landmark/{i}")).model(); city.domes.extend(dome(&m, &b)); }
     (city, things, meta.names)
 }
+
+fn dome(mesh: &Mesh, b: &Aabb) -> Option<shared::city::Dome> {
+    let (Some(bevy::mesh::VertexAttributeValues::Float32x3(p)), Some(i)) = (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.indices()) else { return None };
+    let i: Vec<usize> = i.iter().collect();
+    let (c, h) = (b.center, b.half_extents);
+    Some(shared::city::Dome::new([c.x - h.x, c.z - h.z], [c.x + h.x, c.z + h.z], i.chunks_exact(3).map(|t| [p[t[0]], p[t[1]], p[t[2]]])))
+}
+
+/// For tests: middle and half size of a famous building
+#[cfg(test)]
+pub fn landmark(i: usize) -> (Vec3, Vec3) { let b = Parts::<()>::open_plain(&format!("landmark/{i}")).model().1; (b.center.into(), b.half_extents.into()) }
