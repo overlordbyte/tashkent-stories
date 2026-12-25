@@ -190,7 +190,7 @@ mod tests {
     use super::*;
     #[test]
     fn light_lies_under_the_head_of_a_lamp() {
-        let p = paint(&[[-100.0, 50.0, 0.0, 0.0]], 1.0);
+        let p = paint(&[[-100.0, 50.0, 0.0, 0.0, 0.0]], 1.0);
         let at = |x: f32, z: f32| p[((z / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize * SIDE + ((x / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize];
         assert!(at(-97.7, 50.0) > 150 && at(-97.7, 62.0) < at(-97.7, 50.0) && at(-60.0, 50.0) == 0);
     }
