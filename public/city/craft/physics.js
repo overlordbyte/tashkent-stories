@@ -1,4 +1,4 @@
-// How a small helicopter and a motor boat move (shared/src/craft.rs of the Windows game, same numbers; no three.js here): easy to steer rather than exact, but with weight, wind and damage.
+// How a small helicopter, a propeller plane and a motor boat move (shared/src/craft.rs of the Windows game, same numbers; no three.js here): easy to steer rather than exact, but with weight, wind and damage.
 // A sky says what a helicopter meets: floor(x, z, y): highest ground, roof or water not above y, and sets `sky.wet`; wall(x, z, r, y): { x, z, nx, nz } or null; edge(x, z): [x, z] or null; snag(x, y, z, r): { what, at } or null.
 const G = 9.81, H = 1 / 120, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), at3 = (p) => [p[0], p[1], p[2]];
 export const SOFT = 3.2, RIM = 130, CEILING = 420, HULL = [5.2, 0.95]; // m/s the skids take without harm; pushed back so far before the end of the city; nothing flies higher; length and half width of the boat
@@ -48,6 +48,65 @@ export class Heli {
       p[1] = floor; const down = -v[1];
       if (!this.ground) { const slide = Math.max(0, this.flat - 5), hard = Math.max(0, down - SOFT) + slide * 0.5; if (hard > 0) this.hurt(p, down + slide * 0.5, hard * hard * 4.5 + slide * 1.2, null); else if (down > 0.4) this.knocks.push({ at: at3(p), power: 0.3, snag: null }); }
       v[1] = Math.max(0, v[1]); this.ground = climb <= 0.05 || lift < 1; const k = 1 - Math.min(1, dt * 3); if (this.ground) { v[0] *= k; v[2] *= k; } if (wet) this.wet = true;
+    } else if (p[1] > floor + 0.08) this.ground = this.wet = false;
+    if (this.wet) this.health = Math.max(0, this.health - dt * 9);
+    if (this.health < 20 && !this.wreck) this.health = Math.max(0, this.health - dt * 1.8);
+    if (this.health <= 0) this.wreck = true;
+  }
+}
+
+export const STALL = 22, WHEELS = 3.4; // m/s: slower than that the wing carries nothing; sinking that the wheels take without harm
+const LIFT = 0.01308, PULL = 4.2, FASTEST = 83.7, turnTo = (a) => Math.atan2(Math.sin(a), Math.cos(a)), BODY = [5.2, 2.1, 1.5, 1.1], BALLS = [0, 2.4, 0, 1.6, 4.2, 0.4, 0, 0.9, -4.2, 0.4, 0, 0.9]; // walls: radius and height of wings and body; trees: aside, ahead and radius of balls
+/** A propeller plane: whoever lets go of the stick flies level, at 90 km/h it takes off, too slow with the nose up it stalls. The fields that a helicopter has mean the same here; rotor: the propeller */
+export class Plane {
+  constructor(p, yaw) { this.p = at3(p); this.v = [0, 0, 0]; this.yaw = yaw; this.pitch = this.roll = 0; this.spin = [0, 0, 0]; this.gas = this.rotor = 0; this.health = 100; this.ground = true; this.wet = this.wreck = this.stall = this.turns = false; this.knocks = []; this.time = this.rest = this.wait = this.above = this.load = 0; } // p: on the ground between the wheels; stall: the wing has let go; turns: the end of the city turns it round
+  get flat() { return Math.hypot(this.v[0], this.v[2]); }
+  hurt(at, power, harm, snag) { this.health = Math.max(0, this.health - harm); this.knocks.push({ at: at3(at), power, snag }); }
+  /** stick { up: throttle, brakes, yaw: to the left, ahead: nose down, side: to the right }; null: nobody holds it and the engine stops */
+  step(sky, dt, stick) { this.rest = Math.min(0.5, this.rest + dt); while (this.rest >= H) { this.rest -= H; this.tick(sky, H, stick); } }
+  tick(sky, dt, stick) {
+    this.time += dt; this.wait -= dt; const p = this.p, v = this.v, w = this.spin, on = !!stick && !this.wreck && this.health > 0 && !this.wet, s = on ? stick : NONE;
+    this.gas = on ? clamp(this.gas + s.up * dt * 0.55, 0, 1) : 0; this.rotor += ((on ? 0.25 + 0.75 * this.gas : 0) - this.rotor) * dt * (on ? 1.6 : 0.6); const power = on ? Math.min(this.gas, clamp((this.rotor - 0.2) / 0.8, 0, 1)) : 0;
+    const under = sky.floor(p[0], p[2], p[1]), wet = sky.wet, h = p[1] - under, near = clamp(1 - h / 7, 0, 1); this.above = h;
+    let sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), ahead = v[0] * sn + v[2] * cs, side = -v[0] * cs + v[2] * sn;
+    // the wing
+    const up = -this.pitch, path = Math.atan2(v[1], Math.max(ahead, 1)), at = clamp(up - path, -0.6, 0.6) * clamp(ahead / 8, 0, 1), q = Math.max(ahead, 0) ** 2, cr = Math.cos(this.roll);
+    if (!this.stall) this.stall = !this.ground && (at > 0.25 || ahead < STALL); else if (this.ground || (ahead > 26 && at < 0.2)) this.stall = false;
+    let cl = clamp(0.35 + 5 * at, -0.8, 1.6); if (this.stall) cl = Math.min(cl, 0.9);
+    const lift = clamp(LIFT * q * cl * (1 + 0.15 * near), -12, 34), drag = q * (3.92e-4 + 1.09e-3 * cl * cl * (1 - 0.45 * near)), pull = PULL * power * Math.max(0, 1 - ahead / FASTEST); this.load = power;
+    // what the nose and the wings are to do. Hands off: level, and with little gas a slope on which it does not get too slow
+    const room = clamp((CEILING - p[1]) / 60, 0, 1), need = clamp((G / (LIFT * Math.max(q, 300) * Math.max(0.5, cr)) - 0.35) / 5, -0.1, 0.2); let nose, bank = 0; const hand = -s.ahead;
+    if (this.ground) nose = hand > 0 ? 0.2 * hand * clamp((ahead - 12) / 10, 0, 1) : ahead > 29 && hand === 0 ? 0.09 : 0;
+    else {
+      if (this.stall) nose = -0.28;
+      else if (hand > 0) { nose = 0.32 * hand * room; if (this.gas > 0.5) nose = Math.min(nose, path + 0.2); }
+      else if (hand < 0) nose = 0.35 * hand * (0.3 + 0.7 * clamp(h / 30, 0, 1));
+      else { let to = (this.gas > 0.55 && h < 40 ? 2.5 * room : 0) / Math.max(ahead, 10) - clamp((33 - ahead) * 0.025, 0, 0.16) * (1 - 0.9 * power); if (h < 5 && v[1] < -1) to = Math.max(to, -1.2 / Math.max(ahead, 10)); nose = Math.min(need + to + clamp(to - path, -0.15, 0.15) * 0.6, path + 0.2); }
+      const hold = clamp(ahead / 24, 0, 1) ** 2; nose = nose * hold - 0.35 * (1 - hold); bank = clamp(s.side - s.yaw, -1, 1) * 0.9 * (0.3 + 0.7 * clamp(h / 6, 0, 1)); if (!on) { nose = Math.min(nose, -0.25); bank = 0.12; }
+    }
+    if (this.wet) { nose = -0.06; bank = 0.1; }
+    // the city ends: seven seconds ahead of that it turns round by itself
+    this.turns = false; const e = on && !this.ground && sky.edge?.(p[0] + v[0] * 7, p[2] + v[2] * 7); if (e && (e[0] !== 0 || e[1] !== 0)) { this.turns = true; const off = turnTo(Math.atan2(e[0], e[1]) - this.yaw); bank = Math.abs(off) > 2.4 ? (this.roll < 0 ? -0.9 : 0.9) : clamp(-off * 1.6, -0.9, 0.9); }
+    if (this.stall) bank *= 0.5;
+    w[1] += ((-nose - this.pitch) * 9 - w[1] * 5.4) * dt; this.pitch += w[1] * dt; w[2] += ((bank - this.roll) * 8 - w[2] * 5) * dt; this.roll += w[2] * dt;
+    const turn = this.ground ? clamp(s.yaw - s.side, -1, 1) * clamp(ahead / 5, -0.5, 1) * 0.9 / (1 + Math.max(ahead, 0) * 0.06) : -1.3 * G * Math.tan(clamp(this.roll, -1.1, 1.1)) / Math.max(ahead, 20); w[0] += (turn - w[0]) * dt * 3; this.yaw += w[0] * dt;
+    // forces: along the nose, aside, up
+    const cp = Math.cos(path), sp = Math.sin(path); ahead += (pull * Math.cos(up) - drag * cp - lift * cr * sp) * dt; v[1] += (lift * cr * cp + pull * Math.sin(up) - drag * sp - G) * dt; side *= 1 - Math.min(1, dt * (this.ground ? 6 : 2.2));
+    if (this.ground) { const back = s.up < 0 && this.gas <= 0; if (back && ahead < 0.5) ahead += (-1.6 - ahead) * dt * 0.8; else { const f = (0.3 + (back ? 5 : on ? 0 : 3)) * dt; ahead = Math.abs(ahead) <= f ? 0 : ahead - Math.sign(ahead) * f; } } // S: brakes, and then it is pushed back slowly
+    if (this.wet) { const k = 1 - Math.min(1, dt * 1.8); ahead *= k; side *= k; }
+    sn = Math.sin(this.yaw); cs = Math.cos(this.yaw); v[0] = sn * ahead - cs * side; v[2] = cs * ahead + sn * side;
+    const b = this.ground ? null : sky.edge?.(p[0], p[2]); if (b) for (let i = 0; i < 2; i++) v[i * 2] += b[i] * 0.05 * dt;
+    for (let i = 0; i < 3; i++) p[i] += v[i] * dt;
+    for (let i = 0; i < 4; i += 2) { const r = BODY[i], y = BODY[i + 1], c = sky.wall(p[0], p[2], r, p[1] + y); if (!c) continue; const into = -(v[0] * c.nx + v[2] * c.nz); p[0] = c.x; p[2] = c.z; if (into > 0) { v[0] += c.nx * into * 1.2; v[2] += c.nz * into * 1.2; }
+      if (this.wait <= 0 && into > 0.6) { this.wait = 0.25; this.hurt([p[0] - c.nx * r, p[1] + y, p[2] - c.nz * r], into, (r > 3 ? 3 : 0) + into * into * 0.7, null); } }
+    const speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (speed > 1) for (let i = 0; i < BALLS.length; i += 4) { const x = BALLS[i], z = BALLS[i + 1], c = sky.snag(p[0] + cs * x + sn * z, p[1] + 1.7 + Math.sin(this.roll) * x, p[2] - sn * x + cs * z, BALLS[i + 3]); if (!c) continue;
+      const k = 1 - Math.min(0.5, DRAG[c.what] * dt * 1.5); v[0] *= k; v[1] *= k; v[2] *= k; if (this.wait <= 0) { this.wait = 0.35; this.hurt(c.at, Math.max(speed, 1), c.what === TREE ? 2 + speed * 1.1 : c.what === POST ? 4 + speed * 2 : 10 + speed, c.what); } break; }
+    const floor = sky.floor(p[0], p[2], Math.max(p[1], under)); // the ground, a roof, the water
+    if (p[1] <= floor) {
+      p[1] = floor; const down = -v[1];
+      if (!this.ground) { const hard = Math.max(0, down - WHEELS), harm = hard * hard * 4.5 + Math.max(0, Math.abs(this.roll) - 0.3) * 60 + Math.max(0, this.pitch - 0.16) * 6 * Math.max(0, ahead) + (wet ? Math.max(0, ahead - 20) * 1.2 : 0); if (harm > 0) this.hurt(p, Math.max(1, down + harm * 0.1), harm, null); else if (down > 0.3 || wet) this.knocks.push({ at: at3(p), power: wet ? 2 : 0.3, snag: null }); }
+      v[1] = Math.max(0, v[1]); this.ground = true; if (wet) this.wet = true;
     } else if (p[1] > floor + 0.08) this.ground = this.wet = false;
     if (this.wet) this.health = Math.max(0, this.health - dt * 9);
     if (this.health < 20 && !this.wreck) this.health = Math.max(0, this.health - dt * 1.8);

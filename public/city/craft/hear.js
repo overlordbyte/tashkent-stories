@@ -11,7 +11,7 @@ export function createHear({ THREE: T, game, list, swim, seatOf, place, mine, lo
   }
   function tell(k, manned) {
     const s = k.ship, n = k.pos; ids.length = 0; for (const [id, g] of ghosts() || []) { const a = g.person?.position; if (a && Math.hypot(a.x - n.x, a.z - n.z) < SEE) ids.push(id); } if (!ids.length) return;
-    game.online.send(ids.slice(0, 7), { g: 'craft', n: k.n, k: manned ? 1 : 0, p: [r2(s.p[0]), r2(s.p[1]), r2(s.p[2])], q: [r4(k.q.x), r4(k.q.y), r4(k.q.z), r4(k.q.w)], v: [r2(k.vel.x), r2(k.vel.y), r2(k.vel.z)], s: r2(k.heli ? s.spin[0] : s.spin), h: k.heli ? Math.round(s.health) : 100, r: r2(k.heli ? s.rotor : s.gas), l: r2(k.heli ? s.load : s.steer), w: k.heli && s.wreck ? 1 : 0, d: r2(k.sunk) });
+    game.online.send(ids.slice(0, 7), { g: 'craft', n: k.n, k: manned ? 1 : 0, p: [r2(s.p[0]), r2(s.p[1]), r2(s.p[2])], q: [r4(k.q.x), r4(k.q.y), r4(k.q.z), r4(k.q.w)], v: [r2(k.vel.x), r2(k.vel.y), r2(k.vel.z)], s: r2(k.air ? s.spin[0] : s.spin), h: k.air ? Math.round(s.health) : 100, r: r2(k.air ? s.rotor : s.gas), l: r2(k.air ? s.load : s.steer), w: k.air && s.wreck ? 1 : 0, d: r2(k.sunk) });
   }
   let plug = null; const ghosts = () => (plug ||= game.plugins.find((p) => p.ghosts?.list))?.ghosts.list;
   return {
@@ -19,7 +19,7 @@ export function createHear({ THREE: T, game, list, swim, seatOf, place, mine, lo
     follow(k, dt) {
       const n = k.news, s = k.ship; if (!n) return; const age = Math.min(0.35, (performance.now() - k.guest.t) / 1000), a = 1 - Math.exp(-dt * 8), b = 1 - Math.exp(-dt * 10); let far = 0; for (let i = 0; i < 3; i++) far += (n.p[i] - s.p[i]) ** 2;
       for (let i = 0; i < 3; i++) { const to = n.p[i] + n.v[i] * age; if (far > 144) s.p[i] = to; else { s.p[i] += n.v[i] * dt; s.p[i] += (to - s.p[i]) * a; } } e.setFromQuaternion(q.set(...n.q).normalize()); s.yaw += wrap(e.y + n.s * age - s.yaw) * b; s.pitch += wrap(e.x - s.pitch) * b; s.roll += wrap(e.z - s.roll) * b; k.sunk = n.d;
-      if (k.heli) { s.v[0] = n.v[0]; s.v[1] = n.v[1]; s.v[2] = n.v[2]; s.rotor = n.r; s.load = n.l; s.health = n.h; s.wreck = n.w; s.ground = Math.hypot(...n.v) < 0.1; s.wet = n.d > 0; } else { s.v[0] = n.v[0]; s.v[1] = n.v[2]; s.gas = n.r; s.steer = n.l; }
+      if (k.air) { s.v[0] = n.v[0]; s.v[1] = n.v[1]; s.v[2] = n.v[2]; s.rotor = n.r; s.load = n.l; s.health = n.h; s.wreck = n.w; s.ground = Math.hypot(...n.v) < 0.1; s.wet = n.d > 0; if (k.plane) { s.gas = n.l; s.above = Math.max(0, s.p[1]); } } else { s.v[0] = n.v[0]; s.v[1] = n.v[2]; s.gas = n.r; s.steer = n.l; }
     },
     step(dt) {
       if (game.online !== on) { off?.(); on = game.online; off = on ? on.listen({ message }) : null; } if (!on) return; const G = ghosts(); if (!G?.size) return;
