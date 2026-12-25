@@ -198,8 +198,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: Re
         commands.spawn((Mesh3d(pad.clone()), MeshMaterial3d(ground.clone()), at, NotShadowCaster, near.clone(), Pin { name: p.name.into(), icon: Icon::Star, colour: 0x2f8fd0, at: None }));
         commands.spawn((Mesh3d(ring.clone()), MeshMaterial3d(glow.clone()), at, NotShadowCaster, near.clone(), Ring));
     }
-    for (f, n) in places::FIELDS.iter().zip([["08", "26"]; 2]) {
-        let (tar, lamps) = model::runway(places::RUN[0] as f32, places::RUN[1] as f32, n);
+    for f in places::FIELDS {
+        let (tar, lamps) = model::runway(f.long as f32, places::WIDE as f32, f.numbers);
         let at = Transform::from_xyz(f.x as f32, 0.0, f.z as f32).with_rotation(Quat::from_rotation_y(f.heading as f32));
         let near = bevy::camera::visibility::VisibilityRange::abrupt(0.0, 2600.0);
         commands.spawn((Mesh3d(meshes.add(tar.mesh())), MeshMaterial3d(ground.clone()), at, NotShadowCaster, near.clone()));

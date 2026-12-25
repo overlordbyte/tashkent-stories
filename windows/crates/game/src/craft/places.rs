@@ -9,10 +9,11 @@ pub const PADS: [Pad; 3] = [Pad { name: "Vertolyot: markaz", x: -12.0, z: 92.0, 
 
 /// A runway of one of the two airfields of the city, where its map has nothing but open ground: middle, the way it points, and so far along from there a plane waits
 #[derive(Clone, Copy, Debug)]
-pub struct Field { pub name: &'static str, pub x: f64, pub z: f64, pub heading: f64, pub stand: f64 }
-pub const FIELDS: [Field; 2] = [Field { name: "Samolyot: aeroport", x: -151.0, z: 6109.0, heading: 1.7148, stand: -900.0 }, Field { name: "Samolyot: Tuzel", x: 9691.0, z: -207.0, heading: 1.7148, stand: -600.0 }];
-/// Length and width of a runway
-pub const RUN: [f64; 2] = [2400.0, 40.0];
+pub struct Field { pub name: &'static str, pub x: f64, pub z: f64, pub heading: f64, pub long: f64, pub stand: f64, pub numbers: [&'static str; 2] }
+/// The runway of Tuzel ends before the city does, and leads away from there
+pub const FIELDS: [Field; 2] = [Field { name: "Samolyot: aeroport", x: -151.0, z: 6109.0, heading: 1.7148, long: 2400.0, stand: -900.0, numbers: ["08", "26"] }, Field { name: "Samolyot: Tuzel", x: 9592.0, z: -193.0, heading: -1.4268, long: 1500.0, stand: -680.0, numbers: ["26", "08"] }];
+/// Width of a runway
+pub const WIDE: f64 = 40.0;
 impl Field { pub fn at(&self, far: f64, side: f64) -> [f64; 2] { let (s, c) = self.heading.sin_cos(); [self.x + s * far + c * side, self.z + c * far - s * side] } }
 
 /// A jetty: a point just off the bank, and the way to the land
@@ -42,8 +43,9 @@ mod tests {
             assert!((0..8).all(|k| { let a = k as f64 * 0.785; city.water.off(p.x + a.sin() * 8.0, p.z + a.cos() * 8.0) == 0.0 }), "{p:?}");
             assert!(crate::tuning::places::ALL.iter().all(|g| (g.x - p.x).hypot(g.z - p.z) > 25.0), "{p:?}");
         }
-        for f in FIELDS { // 1100 m to take off, and as much as that behind the plane too
-            let (low, high) = (f.stand - 250.0, f.stand + 1100.0);
+        for f in FIELDS { // the whole of it
+            let (low, high) = (-f.long / 2.0, f.long / 2.0);
+            for e in [-0.5, 0.5] { let [x, z] = f.at(f.long * e, 0.0); assert!(x < city.high[0] - 50.0 && z < city.high[1] - 50.0 && x > city.low[0] && z > city.low[1], "{f:?}"); }
             for t in &things { let (dx, dz) = (t[0] - f.x, t[1] - f.z); let (s, c) = f.heading.sin_cos(); let (u, v) = (dx * s + dz * c, dx * c - dz * s); assert!(!(low..high).contains(&u) || v.abs() > 16.0, "{f:?} {u:.0} {v:.0}"); }
             let mut u = low;
             while u < high { for side in [-14.0, -7.0, 0.0, 7.0, 14.0] {
