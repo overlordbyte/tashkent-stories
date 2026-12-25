@@ -67,7 +67,7 @@ impl Ride {
     /// A driver of the street sits in it, as a person or only drawn
     pub fn manned(&self) -> bool { self.driver().is_none() && (self.rpm > 0.0 || self.at_wheel.is_some()) }
     /// Its door can be opened and its driver reached
-    pub fn reachable(&self) -> bool { !crate::car::KINDS[self.kind as usize].entry.street.as_ref().is_some_and(|s| s.bus) }
+    pub fn reachable(&self) -> bool { self.cabin.bike.is_none() && !crate::car::KINDS[self.kind as usize].entry.street.as_ref().is_some_and(|s| s.bus) }
 }
 /// Whether this is somebody who plays, not somebody of the street
 pub fn plays(me: &Me, e: Entity, guest: Option<&Guest>) -> bool { e == me.hero || guest.is_some_and(|g| !g.name.is_empty()) }

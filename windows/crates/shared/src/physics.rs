@@ -6,6 +6,9 @@
 use serde::Deserialize;
 use std::sync::LazyLock;
 
+mod bike;
+pub use bike::{Balance, Bike};
+
 pub const G: f64 = 9.81;
 pub const H: f64 = 1.0 / 480.0;
 const SAMPLE: u64 = 4;
@@ -169,6 +172,9 @@ pub struct Spec {
     /// How far the body has been lowered onto its wheels, metres
     #[serde(default)]
     pub drop: f64,
+    /// Two wheels, and a rider who holds it up
+    #[serde(default)]
+    pub bike: Option<Bike>,
 }
 
 /// One entry of `cars.json`, which `tools/cars.mjs` writes from the browser game's own files
@@ -244,7 +250,7 @@ pub struct VoiceOf {
     pub whine: Option<f64>, pub diesel: Option<f64>, pub turbo: Option<f64>, pub burble: Option<f64>, pub top: Option<f64>,
 }
 
-/// All four-wheeled vehicles. The place in this list is what computers on the network call a model by.
+/// All vehicles of the road. The place in this list is what computers on the network call a model by.
 pub static CARS: LazyLock<Vec<Entry>> = LazyLock::new(|| serde_json::from_str(include_str!("cars.json")).expect("cars.json"));
 pub fn car(id: &str) -> &'static Entry { CARS.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no car {id}")) }
 
@@ -409,6 +415,8 @@ pub struct Car {
     brake_released: bool,
     stopped: f64,
     pub grounded: u32,
+    /// Only motorcycles have one
+    pub balance: Option<Box<Balance>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -466,8 +474,9 @@ impl Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
             impacts: Vec::new(), felled: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
-            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, want: 0.0, wish: 0.0, eager: 0.0, pushed: false, ease: 1.0, air_time: 0.0, landed: 9.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, want: 0.0, wish: 0.0, eager: 0.0, pushed: false, ease: 1.0, air_time: 0.0, landed: 9.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4, balance: Balance::of(spec),
         };
+        if car.is_bike() { car.two_wheels(); }
         car.reset(world, x, z, heading, 1e3);
         car
     }
@@ -501,10 +510,12 @@ impl Car {
         self.to_matrix();
         self.sample(world);
         self.settle(world);
+        self.upright(world);
     }
 
     /// Lays the car on the slope it was placed on.
     fn settle(&mut self, world: &dyn World) {
+        if self.is_bike() { return self.settle_bike(world); }
         let w = &self.wheels;
         let (l, t) = (self.spec.wheelbase, self.spec.half_track * 2.0);
         let pitch = (-(w[0].h + w[1].h - w[2].h - w[3].h) / (2.0 * l)).clamp(-0.5, 0.5);
@@ -540,9 +551,10 @@ impl Car {
     /// Forward speed, m/s
     pub fn speed(&self) -> f64 { self.r[2] * self.v[0] + self.r[5] * self.v[1] + self.r[8] * self.v[2] }
     pub fn heading(&self) -> f64 { self.r[2].atan2(self.r[8]) }
-    pub fn upside_down(&self) -> bool { self.r[4] < 0.35 }
+    pub fn upside_down(&self) -> bool { !self.is_bike() && self.r[4] < 0.35 }
 
     fn sample(&mut self, world: &dyn World) {
+        if self.is_bike() { return self.sample_bike(world); }
         const E: f64 = 0.13;
         for i in 0..4 {
             let w = self.wheels[i];
@@ -585,6 +597,7 @@ impl Car {
 
     /// Impulse (N s) at an arm from the centre of mass, world axes
     pub fn kick(&mut self, j: V3, r: V3) {
+        let r = if self.is_bike() { self.braced(j, r) } else { r };
         let t = self.local(cross(r, j));
         let i = self.spec.inertia;
         let d = self.dir([t[0] / i[0], t[1] / i[1], t[2] / i[2]]);
@@ -1128,6 +1141,7 @@ impl Car {
     }
     /// `seconds`: how long the air takes to leave; a cut is slow, a burst is instant
     pub fn puncture(&mut self, i: usize, seconds: f64) {
+        let i = if self.is_bike() { i & 2 } else { i };
         let w = &mut self.wheels[i];
         if w.flat >= 1.0 { return; }
         if w.leak == 0.0 || seconds < 1.0 && w.leak < 1.0 { self.pops.push(Pop { wheel: i, burst: seconds < 1.0, rim: false }); }
@@ -1142,6 +1156,7 @@ impl Car {
     pub fn foot(&self, i: usize) -> V3 { let w = &self.wheels[i]; let a = self.dir([w.x, w.rest + w.y - w.ride, w.z]); std::array::from_fn(|k| self.p[k] + a[k]) }
 
     pub fn step(&mut self, world: &dyn World, dt: f64, input: &Controls) {
+        if self.is_bike() { return self.step_bike(world, dt, input); }
         let ctl = self.pedals(input, dt);
         self.scrape *= (-dt * 14.0).exp();
         self.acc = (self.acc + dt).min(0.1);
@@ -1184,7 +1199,7 @@ mod tests {
     }
     const FREE: Flat = Flat { wall: None };
     const GO: Controls = Controls { throttle: 1.0, brake: 0.0, steer: 0.0, handbrake: 0.0 };
-    fn run(car: &mut Car, world: &Flat, seconds: f64, c: Controls) { for _ in 0..(seconds * 60.0) as usize { car.step(world, 1.0 / 60.0, &c); } }
+    fn run(car: &mut Car, world: &dyn World, seconds: f64, c: Controls) { for _ in 0..(seconds * 60.0) as usize { car.step(world, 1.0 / 60.0, &c); } }
 
     /// Seconds out of three for which the tail stays out after a short pull at the handbrake in a bend at 60 km/h, and the speed after them
     fn drift(id: &str) -> (f64, f64) {
@@ -1412,6 +1427,81 @@ mod tests {
             }).collect()
         }).collect();
         std::fs::write("/tmp/drive-trace.json", serde_json::to_vec(&all).unwrap()).unwrap();
+    }
+
+    fn jawa(w: &dyn World, z: f64, kmh: f64) -> Car { let mut b = Car::new(w, &car("jawa").spec, 0.0, z, 0.0); b.launch(kmh / 3.6); b }
+    #[test]
+    fn a_motorcycle_is_held_by_its_rider() {
+        let w = Flat { wall: None };
+        let mut b = jawa(&w, 0.0, 0.0);
+        run(&mut b, &w, 3.0, Controls::default());
+        assert!(b.leans().abs() < 0.03 && b.speed().abs() < 0.05 && !b.lies(), "{} {}", b.leans(), b.speed());
+        // leans into a bend and comes upright again, never further than its rider would
+        run(&mut b, &w, 6.0, Controls { throttle: 1.0, ..Default::default() });
+        let mut most = 0.0f64;
+        for _ in 0..120 { b.step(&w, 1.0 / 60.0, &Controls { throttle: 0.5, steer: 1.0, ..Default::default() }); most = most.max(b.leans()); }
+        assert!((0.2..0.5).contains(&most) && b.ridden(), "{most}");
+        run(&mut b, &w, 2.0, Controls { throttle: 0.5, ..Default::default() });
+        assert!(b.leans().abs() < 0.08);
+        run(&mut b, &w, 5.0, Controls { brake: 1.0, ..Default::default() });
+        assert!(b.ridden() && !b.lies(), "braking must not drop it");
+        // left alone it stands on its stand, a little to the left
+        run(&mut b, &w, 2.0, Controls { handbrake: 1.0, ..Default::default() });
+        b.ride(false);
+        run(&mut b, &w, 5.0, Controls { handbrake: 1.0, ..Default::default() });
+        assert!((0.1..0.25).contains(&b.leans()) && !b.lies() && length(b.v) < 0.05, "{} {:?}", b.leans(), b.v);
+        assert_eq!(b.spec.mass, 165.0);
+        b.ride(true);
+        run(&mut b, &w, 2.0, Controls::default());
+        assert!(b.leans().abs() < 0.04 && b.spec.mass == 245.0);
+    }
+    #[test]
+    fn a_hard_hit_takes_the_rider_off() {
+        let w = Flat { wall: Some(60.0) };
+        let mut b = jawa(&w, 0.0, 60.0);
+        let mut thrown = None;
+        for _ in 0..480 { b.step(&w, 1.0 / 60.0, &Controls { throttle: 0.5, ..Default::default() }); thrown = thrown.or(b.take_thrown()); }
+        let v = thrown.expect("the rider flies on");
+        assert!(v[2] > 7.0 && v[1] > 0.5, "{v:?}");
+        assert!(b.lies() && !b.ridden() && b.p.iter().all(|v| v.is_finite()), "it falls over: {} {} {:?}", b.leans(), b.speed(), b.p);
+        // lifted again
+        b.pick_up(&w, 0.95);
+        run(&mut b, &w, 1.2, Controls::default());
+        assert!(!b.lies() && b.leans().abs() < 0.3, "{}", b.leans());
+        b.ride(true);
+        run(&mut b, &w, 1.0, Controls::default());
+        assert!(b.leans().abs() < 0.05);
+        // a slow touch only stops it
+        let mut b = jawa(&w, 52.0, 9.0);
+        run(&mut b, &w, 5.0, Controls::default());
+        assert!(b.ridden() && !b.lies());
+    }
+    #[test]
+    fn a_motorcycle_lands_a_jump() {
+        for kmh in [40.0, 60.0, 80.0, 95.0, 110.0] {
+            let mut b = jawa(&Ramp, 20.0, kmh);
+            let mut air = 0.0f64;
+            for _ in 0..600 { b.step(&Ramp, 1.0 / 60.0, &Controls { throttle: 1.0, ..Default::default() }); air = air.max(b.air_time); }
+            println!("{kmh}: {air:.2} s in the air, {:?} lean {:.2} {}", b.p, b.leans(), b.ridden());
+            assert!(b.ridden() && !b.lies(), "{kmh}");
+        }
+    }
+    #[test]
+    fn a_kerb_does_not_drop_a_motorcycle() {
+        struct Edge;
+        impl World for Edge {
+            fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+            fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+            fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+            fn kerb_at(&self, _: f64, z: f64, _: f64) -> f64 { 0.13 * ((0.36 - (z - 30.0).abs()) / 0.2).clamp(0.0, 1.0) }
+        }
+        for kmh in [8.0, 20.0, 40.0, 70.0] { for turn in [0.0, 0.7, 1.1] {
+            let mut b = jawa(&Edge, 30.0 - 6.0 * f64::cos(turn), kmh);
+            b.reset(&Edge, -6.0 * f64::sin(turn), 30.0 - 6.0 * f64::cos(turn), turn, 1.0);
+            b.launch(kmh / 3.6);
+            run(&mut b, &Edge, 4.0, Controls { throttle: 0.6, ..Default::default() });
+            assert!(b.ridden() && !b.lies(), "{kmh} {turn}");
+        } }
     }
 
     /// Spikes in the road: the car goes on, but slower and lower

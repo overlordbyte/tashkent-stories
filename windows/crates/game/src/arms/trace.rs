@@ -95,7 +95,7 @@ fn triangles(file: &str) -> Vec<Triangle> {
     let mut out = Vec::new();
     for n in j["nodes"].as_array().expect("nodes") {
         let Some(m) = n["mesh"].as_u64() else { continue };
-        if matches!(n["name"].as_str(), Some("wheel" | "wheelR" | "steer")) { continue; }
+        if matches!(n["name"].as_str(), Some("wheel" | "wheelF" | "wheelR" | "steer" | "fork")) { continue; }
         let vec = |v: &Value, or: f32| Vec3::from_array(std::array::from_fn(|i| v[i].as_f64().map_or(or, |a| a as f32)));
         let (scale, at) = (vec(&n["scale"], 1.0), vec(&n["translation"], 0.0));
         for p in j["meshes"][m as usize]["primitives"].as_array().expect("primitives") {
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(cuboid(Vec3::new(0.0, 0.0, -5.0), Vec3::Z, Vec3::ONE, 50.0), Some((4.0, -Vec3::Z)));
         for k in KINDS.iter() {
             let list = triangles(k.entry.file());
-            assert!(list.len() > 500 && (k.entry.file() == "boron" || list.iter().any(|t| t.glass)), // the open Boron has no windows
+            assert!(list.len() > 500 && (k.entry.file() == "boron" || k.cabin.bike.is_some() || list.iter().any(|t| t.glass)), // the open Boron has no windows
                  "{}: {} triangles", k.entry.file(), list.len());
             let high = list.iter().map(|t| t.a.y).fold(0.0, f32::max);
             assert!((high - k.cabin.size.z).abs() < 0.2, "{} is {high} m high", k.entry.file());

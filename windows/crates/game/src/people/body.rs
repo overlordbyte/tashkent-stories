@@ -2,6 +2,7 @@
 //! which moves its people the same way. Nothing here knows about the screen: `step` moves the person, `shape` then holds the bones.
 
 mod care;
+mod saddle;
 pub use care::{Bed, Care, REACH, Task};
 
 use super::doors;
@@ -143,7 +144,7 @@ pub struct Body {
     /// The person in the seat that this one walks to, if they may be pulled out; set anew before every step (theft.rs)
     pub grip: Option<Grip>, /// somebody is certainly in there, but not on the stage yet
     pub soon: bool,
-    pub swim: swim::Swim, /// the place at the floor of a boat or a helicopter where this person sits, and where the hands are, seen from there
+    saddle: saddle::Saddle, pub swim: swim::Swim, /// the place at the floor of a boat or a helicopter where this person sits, and where the hands are, seen from there
     pub carry: Option<(DVec3, Quat)>, pub grips: Option<[Vec3; 2]>,
 }
 
@@ -167,7 +168,7 @@ impl Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, by: 0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None, care: None, bed: None, waits: false,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, foot_h: [0.0; 2], tilt: [0.0; 2], slope: 0.0, aims: false, look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, swim: default(), carry: None, grips: None, reach: None, yields: 0.0, spared: false, blow: Vec3::ZERO,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), feet: default(), rising: default(), fresh: 0.0, balls: default(), leans: 1.0, cutting: None, shut: false, fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, saddle: default(), leap: None, source: Source::Stand, walker: default(), glide: default(), shown: default(), shown_dt: 0.0, style, accel: Vec2::ZERO, was_go: Vec2::ZERO, settle: 0.0, down: [true; 2], down_t: [0.0; 2], off: Vec2::ZERO, off_yaw: 0.0, hold: None, swim: default(), carry: None, grips: None, reach: None, yields: 0.0, spared: false, blow: Vec3::ZERO,
         };
         b.standing(0.0);
         b.shown = [b.pose.clone(), b.pose.clone()];
@@ -1082,6 +1083,7 @@ impl Body {
     pub fn grasp(&self) -> Grip { [UPPER_ARM, FOREARM, SPINE2].map(|b| self.shape.p[b]) }
 
     fn begin_enter(&mut self, r: &Ride) {
+        self.saddle = default();
         let q = ry(-r.vehicle.heading) * self.root.1;
         self.snap = self.pose.clone();
         self.snap.hips = q * self.snap.hips + r.vehicle.inside(self.root.0);
@@ -1116,6 +1118,7 @@ impl Body {
         self.look.x += (r.steer * 0.45 * self.alive as u8 as f32 - self.look.x) * (dt * 4.0).min(1.0);
         self.idle_t += dt;
         self.join += dt;
+        if let Some(k) = r.cabin.bike { return self.astride(dt, want, city, r, k); }
         match self.mode {
             Mode::Pull => { self.by = n; self.pull(dt, want, city, r, n) },
             Mode::Pulled => self.dragged(r, n),

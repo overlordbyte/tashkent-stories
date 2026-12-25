@@ -55,17 +55,19 @@ pub struct Cabin { /// width, length, height
     pub mid: f32, /// the driver's first, then one on the right, one on the left and so on
     pub seats: &'static [Vec3], pub wheel: Vec3, pub wheel_r: f32, /// how far the steering wheel leans back
     pub tilt: f32, /// no roof
-    pub open: bool }
+    pub open: bool, /// two wheels: where its rider holds on
+    pub bike: Option<&'static shared::physics::Bike> }
 impl Cabin {
     /// 1 on the left, -1 on the right
     pub fn side(&self, n: u8) -> f32 { self.seats.get(n as usize).map_or(1.0, |s| s.x.signum()) }
     /// The seat as if it were on the left
     pub fn place_of(&self, n: u8) -> Vec3 {
         let s = self.seats[(n as usize).min(self.seats.len() - 1)];
+        if self.bike.is_some() { return s; }
         Vec3::new(s.x.abs(), s.y, if n == 0 { (self.wheel.z - 0.62).min(s.z + 0.14).max(s.z) } else { s.z })
     }
-    pub fn door_x(&self) -> f32 { self.size.x / 2.0 + 0.5 }
-    pub fn door_z(&self, n: u8) -> f32 { self.place_of(n).z - 0.12 }
+    pub fn door_x(&self) -> f32 { if self.bike.is_some() { 0.62 } else { self.size.x / 2.0 + 0.5 } }
+    pub fn door_z(&self, n: u8) -> f32 { self.place_of(n).z + if self.bike.is_some() { 0.02 } else { -0.12 } }
     /// Where to stand to get in
     pub fn door(&self, n: u8) -> Vec3 { Vec3::new(self.door_x() * self.side(n), 0.0, self.door_z(n)) }
 }
@@ -124,6 +126,10 @@ pub struct Ride {
     pub at_wheel: Option<Entity>,
 }
 impl Ride {
+    /// A motorcycle that has fallen over
+    pub fn lies(&self) -> bool { self.cabin.bike.is_some() && (self.turn * Vec3::Y).y < 0.5 }
+    /// How a motorcycle turns its handlebars and front wheel: about the slanting head of the fork
+    pub fn bars(&self, k: &shared::physics::Bike) -> (Vec3, Quat) { let (s, c) = (k.rake as f32).sin_cos(); (Vec3::from_array(k.head.map(|v| v as f32)), Quat::from_axis_angle(Vec3::new(0.0, c, -s), self.steer * self.spec().steer_lock as f32)) }
     pub fn driver(&self) -> Option<Entity> { self.people[0] }
     pub fn at(key: Key, kind: u8, colour: u8, plate: u32, place: Vec3, turn: Quat) -> Ride {
         let kind = (kind as usize % KINDS.len()) as u8; // whatever another computer says
@@ -169,12 +175,18 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
                 let half = if i < 2 { c.half_track } else { c.half_track_rear } as f32;
                 (Vec3::new(half * side, c.wheel_radius as f32 + drop, c.wheelbase as f32 / 2.0 * if i < 2 { 1.0 } else { -1.0 }), if i < 2 { angle } else { 0.0 }, s.spin, 0.0)
             };
+            if let Some(k) = r.cabin.bike {
+                let (head, q) = if i == 0 { r.bars(k) } else { (Vec3::ZERO, Quat::IDENTITY) };
+                put(*w, Transform::from_translation(head + q * (at - head)).with_rotation(q * Quat::from_rotation_x(spin)));
+                continue;
+            }
             put(*w, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_z(-side * (0.012 + up * 0.35)) * Quat::from_rotation_x(spin)));
         }
-        let manned = r.rpm > 0.0 && r.driver().is_none() && r.at_wheel.is_none();
+        let manned = r.cabin.bike.is_none() && r.rpm > 0.0 && r.driver().is_none() && r.at_wheel.is_none();
         if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
         { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
+        let turns = r.cabin.bike.map_or(turns, |k| [Quat::IDENTITY, r.bars(k).1]);
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
         garage::lamps(&mut s, &garage, r.rpm > 0.0, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
     }
@@ -203,9 +215,11 @@ impl Mine {
     }
     fn pushed(&mut self, push: [f64; 3], at: [f64; 3]) {
         let car = &mut self.car;
+        let before = car.v;
         car.kick(push, std::array::from_fn(|i| (at[i] - car.p[i]).clamp(-2.5, 2.5)));
         let l = push.iter().map(|v| v * v).sum::<f64>().sqrt();
         let (dv, o) = (l / car.spec.mass, car.origin());
+        car.unseat(before, dv);
         self.crash.push(dv as f32);
         self.still = 0.0;
         // whoever gave the blow is heard already, so this one has no speed
@@ -229,6 +243,10 @@ impl Mine {
         let v = &r.vehicle;
         let mut car = Car::new(&town.city, r.tuned(), v.place.x, v.place.z, v.heading as f64);
         car.reset(&town.city, v.place.x, v.place.z, v.heading as f64, v.place.y + 0.5);
+        if car.is_bike() { // whoever wants to ride it still has to sit down
+            car.ride(false);
+            car.laid(&town.city, v.place.to_array(), r.turn.to_array().map(f64::from));
+        }
         car.v = v.speed.to_array().map(f64::from);
         car.w[1] = r.spin.y as f64;
         let roll = v.speed.dot(r.turn * Vec3::Z) as f64 / car.spec.wheel_radius;
@@ -280,7 +298,8 @@ pub fn put(commands: &mut Commands, town: &Town, numbers: &mut Numbers, kind: u8
 /// One of the player's own, as it left the garage
 pub fn put_own(commands: &mut Commands, town: &Town, numbers: &mut Numbers, own: &Own, at: [f64; 3]) -> (Entity, Ride) { place(commands, town, numbers, (own.kind(), OWN_COLOUR, 0, Some(own.style())), at) }
 fn place(commands: &mut Commands, town: &Town, numbers: &mut Numbers, (kind, colour, plate, style): (u8, u8, u32, Option<Style>), [x, z, h]: [f64; 3]) -> (Entity, Ride) {
-    let car = Car::new(&town.city, style.as_ref().map_or(KINDS[kind as usize].spec, |s| style::tuned(KINDS[kind as usize].entry, s)), x, z, h);
+    let mut car = Car::new(&town.city, style.as_ref().map_or(KINDS[kind as usize].spec, |s| style::tuned(KINDS[kind as usize].entry, s)), x, z, h);
+    car.ride(false); // a motorcycle waits on its stand
     let number = numbers.next();
     let mut ride = Ride::at(Key { owner: 0, number }, kind, colour, plate, Vec3::from_array(car.origin().map(|v| v as f32)), Quat::from_array(car.q.map(|v| v as f32)));
     ride.style = style;
@@ -427,7 +446,8 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
             let v = o.speed + o.spin.cross(at - o.place);
             let before = car.v;
             let hard = car.bounce(n, arm, 0.3, o.mass, v.to_array().map(f64::from));
-            let push = std::array::from_fn(|i| (before[i] - car.v[i]) * car.spec.mass);
+            let push: [f64; 3] = std::array::from_fn(|i| (before[i] - car.v[i]) * car.spec.mass);
+            car.unseat(before, hard);
             if o.mine { back.push((o.e, e, push, at)); }
             else if o.key.owner != id && hard > 0.4 && clock - touched.get(&o.e).copied().unwrap_or(-9.0) > 0.12 && let Some(c) = &mut net.client { c.bump(o.key, push.map(|v| v as f32), at.to_array()); }
             touched.insert(o.e, clock);

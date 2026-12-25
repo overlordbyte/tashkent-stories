@@ -349,7 +349,11 @@ impl Chase {
                 // whoever looks back leans to the middle, past the headrest
                 of(kind.entry.eye) + own + Vec3::new(-(kind.entry.eye[0] as f32 + own.x).signum() * 0.12 * ((side.abs() - 1.3) / 0.9).clamp(0.0, 1.0), 0.0, 0.0)
             };
-            return Transform::from_translation(v.place.as_vec3() + ride.turn * at + shake * 0.15).looking_to(ride.turn * look, ride.turn * Vec3::Y);
+            // over the handlebar of a motorcycle the head stays more upright than the machine
+            let bike = kind.cabin.bike.is_some();
+            let turn = if bike { ride.turn.slerp(Quat::from_rotation_y(heading), 0.5) } else { ride.turn };
+            let at = at + if bike && c.drive == 3 { Vec3::new(0.0, -0.04, 0.13) } else { Vec3::ZERO };
+            return Transform::from_translation(v.place.as_vec3() + ride.turn * at + shake * 0.15).looking_to(turn * look, turn * Vec3::Y);
         }
         let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
         c.height = Some(y);

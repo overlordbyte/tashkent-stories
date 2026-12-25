@@ -177,6 +177,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
             // here a driver may be out of the seat a moment before the game that moves them has heard of it
             (Mode::Seat, Some((seat, _))) if (!b.in_car() || b.seat != Some(seat)) && (b.mode != Mode::Fall || g.apart > 1.0) => b.sit(seat),
             (Mode::Pulled, Some(_)) => { b.pulled(); }
+            (Mode::Fall, _) if b.mode == Mode::Seat && b.seat.and_then(|s| rides.get(s.car).ok()).is_some_and(|r| r.1.cabin.bike.is_some()) => { let r = rides.get(b.seat.unwrap().car).unwrap().1; b.thrown(r, speed); }
             (Mode::Fall, _) if b.mode == Mode::Seat && g.apart > 0.4 => { b.pulled(); }
             (Mode::Exit, Some((seat, _))) if b.mode == Mode::Seat && b.seat == Some(seat) => { b.climb_out(); }
             _ => {}

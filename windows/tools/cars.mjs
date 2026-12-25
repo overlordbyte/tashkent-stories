@@ -1,4 +1,4 @@
-// Writes crates/shared/src/cars.json: how every four-wheeled vehicle of the browser game drives, sounds and seats people, taken from the
+// Writes crates/shared/src/cars.json: how every vehicle of the browser game drives, sounds and seats people, taken from the
 // browser game's own files. The order is what computers on the network call the vehicles by, so new ones only ever go to the end.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +9,11 @@ for (const f of ['physics', 'bike-physics', 'kinds', 'supercars', 'catalog']) { 
   const s = readFileSync(here(CITY + `car/${f}.js`), 'utf8').replace(/from '\.\/([\w-]+)\.js'/g, (_, n) => { if (!urls[n]) throw new Error(`${f}.js needs ${n}.js`); return `from '${urls[n]}'`; });
   urls[f] = 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
 }
-const P = await import(urls.physics), { CATALOG } = await import(urls.catalog);
+const P = await import(urls.physics), { JAWA } = await import(urls['bike-physics']), { CATALOG } = await import(urls.catalog);
 // car.js holds the cars that came first; it needs a browser, so its table is read on its own
 const src = readFileSync(here(CITY + 'car/car.js'), 'utf8'), table = src.slice(src.indexOf('export const CARS = {') + 20, src.indexOf('...BIKES')) + '}';
 const FIRST = new Function('COBALT', 'TICO', 'NEXIA', 'CHAZOR', 'BUS', 'return ' + table)(P.COBALT, P.TICO, P.NEXIA, P.CHAZOR, P.BUS);
-// the Chazor's licence forbids earning money with it, so it stays out here; motorcycles drive by rules of their own
+// the Chazor's licence forbids earning money with it, so it stays out here
 const LEFT_OUT = ['chazor', 'matiz'];
 
 // how common each one is in the street, its colours there and, for those without them in catalog.js, the places of the plates
@@ -50,5 +50,24 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
 // the police drive a Cobalt of their own livery, with lights on its roof (garage.rs dresses it) and a stronger engine
 const cobalt = list.find((c) => c.id === 'cobalt');
 list.push({ ...cobalt, spec: { ...cobalt.spec, peakTorque: cobalt.spec.peakTorque * 1.3 }, id: 'ppx', name: 'PPX Cobalt', type: 'politsiya', price: 0, paint: '#ffffff', street: null });
+// the motorcycle: bike.js needs a browser too. It keeps its place after the cars; its rules are in physics/bike.rs
+const bikes = readFileSync(here(CITY + 'car/bike.js'), 'utf8'), first = bikes.indexOf('export const BIKES = {') + 21, B = new Function('JAWA', 'return ' + bikes.slice(first, bikes.indexOf('\n};', first) + 2))(JAWA).jawa;
+{
+  const s = B.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine;
+  list.push({
+    id: 'jawa', name: B.name, type: 'mototsikl', top: 0, price: 0, tough: 1, paint: '#e76930', seats: [B.seat], eye: B.eye, wheel: { x: 0, y: B.head[1], z: B.head[2], r: B.grips.L[0] }, steerTilt: s.rake, hood: B.hood, roof: false,
+    plates: null, spoiler: null, street: null, fit: null, axles: [], lampY: B.head[1], fire: [0, .5, .05], air: false,
+    voice: { cylinders: B.cylinders, twoStroke: B.voice.stroke === 2, top: e.redline, tone: B.voice.tone, rough: B.voice.rough, horn: B.voice.horn },
+    spec: {
+      mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter, inertia: s.inertia, wheelbase: s.wheelbase, halfTrack: 0, halfTrackRear: 0, bodyCentre: 0,
+      length: z.length, width: z.width, height: z.height, wheelRadius: w.radius, wheelMass: w.mass, wheelInertia: w.inertia, tyreStiffness: w.stiffness, tyreDamping: w.damping,
+      spring: s.spring, bump: s.bump, rebound: s.rebound, antiRoll: s.antiRoll, travel: s.travel, mu: t.mu, loadSens: t.loadSens, peakSlip: t.peakSlip, peakAngle: t.peakAngle, relaxX: t.relaxX, relaxY: t.relaxY,
+      steerLock: s.steerLock, tyreDrop: s.tyreDrop, burstLoad: s.burstLoad, brakeTorque: s.brakeTorque, brakeFront: s.brakeFront, handbrakeTorque: s.handbrakeTorque, dragArea: s.dragArea, rolling: s.rolling,
+      engineInertia: e.inertia, idle: e.idle, redline: e.redline, cut: e.cut, curve: e.curve, electric: null, cvt: null, gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
+      front: 0, lsd: 1, tc: 0, vector: 0, calm: 1, rearGrip: 1, downforce: 0, downFront: .5, sideGrip: 1, brakeGrip: 1, implicit: false,
+      bike: { rake: s.rake, maxLean: s.maxLean, crown: w.crown, ownMass: s.ownMass, grip: B.grips.L, peg: B.pegs.L, head: B.head },
+    },
+  });
+}
 writeFileSync(here('../crates/shared/src/cars.json'), '[\n' + list.map((c) => JSON.stringify(c, (_, v) => (typeof v === 'number' ? +v.toPrecision(15) : v))).join(',\n') + '\n]\n');
 console.log(`${list.length} vehicles`);

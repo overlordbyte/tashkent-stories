@@ -547,10 +547,69 @@ pub mod tests {
         }
     }
 
+    /// Onto a motorcycle, one that stands and one that lies, the hands and feet where they belong, and off again; thrown off, the rider flies on and gets up
+    #[test]
+    fn rides_a_motorcycle() {
+        use motion::bone::{FOOT, HAND, HEAD, HIPS, side};
+        let kind = crate::car::kind("jawa");
+        let k = &KINDS[kind as usize];
+        let bike = k.cabin.bike.unwrap();
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let seat = Seat { car: Entity::PLACEHOLDER, n: 0 };
+        for lies in [false, true] {
+            let mut b = somebody();
+            let mut ride = Ride::test(vehicle, kind);
+            let lean = |a: f32| Quat::from_rotation_y(0.4) * Quat::from_rotation_z(-a);
+            ride.turn = lean(if lies { 1.45 } else { 0.17 });
+            b.stand(ride.vehicle.outside(k.cabin.door(0) * 2.2), 0.0);
+            assert!(b.enter(seat, &ride));
+            let (mut t, mut up, mut jump, mut was) = (0.0, None, 0.0f32, b.joint(HEAD));
+            while b.mode != Mode::Seat {
+                if b.picks_up() { up = Some(t); }
+                if lies { ride.turn = lean(1.45 * (1.0 - up.map_or(0.0, |u: f32| ((t - u) / 0.95).min(1.0)))); }
+                b.step(DT, &default(), &Flat, &[vehicle], Some(&ride));
+                whole(&b);
+                jump = jump.max(b.joint(HEAD).distance(was) as f32 / DT);
+                was = b.joint(HEAD);
+                t += DT;
+                assert!(t < 5.0, "{:?}", b.mode);
+            }
+            println!("lies {lies}: rides after {t:.2} s, the head at most {jump:.1} m/s");
+            assert!(up.is_some() == lies && jump < 4.0);
+            // rolling, leaning to the left with turned bars
+            ride.vehicle.speed = Quat::from_rotation_y(0.4) * Vec3::Z * 12.0;
+            (ride.turn, ride.steer) = (lean(0.35), 0.2);
+            for _ in 0..90 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); }
+            let inside = |k: usize| ride.turn.inverse() * (b.joint(k) - ride.vehicle.place).as_vec3();
+            let (head, q) = ride.bars(bike);
+            for (s, m) in [(0, 1.0f32), (1, -1.0)] {
+                let grip = head + q * (Vec3::new(m * bike.grip[0] as f32, bike.grip[1] as f32, bike.grip[2] as f32) - head);
+                assert!(inside(side(HAND, s)).distance(grip) < 0.13, "hand {s}: {} {grip}", inside(side(HAND, s)));
+                assert!((inside(side(FOOT, s)).y - 0.37).abs() < 0.08 && inside(side(FOOT, s)).x * m > 0.15, "foot {s}: {}", inside(side(FOOT, s)));
+            }
+            assert!(inside(HIPS).x.abs() < 0.05 && inside(HEAD).y > 1.3, "{} {}", inside(HIPS), inside(HEAD));
+            if lies { // thrown off
+                b.thrown(&ride, ride.vehicle.speed);
+                let from = b.place;
+                for _ in 0..60 * 12 { b.step(DT, &default(), &Flat, &[], None); whole(&b); }
+                println!("lay {:.1} m further, health {:.0}", b.place.distance(from), b.health);
+                assert!(b.alive && b.mode == Mode::Walk && b.place.distance(from) > 3.0);
+            } else {
+                (ride.vehicle.speed, ride.turn, ride.steer) = (Vec3::ZERO, lean(0.0), 0.0);
+                for _ in 0..60 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); }
+                assert!(b.joint(side(FOOT, 0)).y < 0.14, "the left foot is on the road: {} {:?} at {}, stretched {:.2}", b.joint(side(FOOT, 0)), b.root, b.joint(side(motion::bone::THIGH, 0)), b.joint(side(FOOT, 0)).distance(b.joint(side(motion::bone::THIGH, 0))));
+                assert!(b.leave(&ride));
+                let mut t = 0.0;
+                while b.mode != Mode::Walk { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); t += DT; }
+                assert!((1.0..1.5).contains(&t) && b.place.distance(vehicle.outside(k.cabin.door(0))) < 0.1, "{t}");
+            }
+        }
+    }
+
     /// One opens the door, drags the driver out and sits down in their place, as theft.rs has it; in a low car as well as in a lorry
     #[test]
     fn drags_a_driver_out_and_drives_off() {
-        for (kind, k) in KINDS.iter().enumerate().filter(|(_, k)| !k.entry.street.as_ref().is_some_and(|s| s.bus)) {
+        for (kind, k) in KINDS.iter().enumerate().filter(|(_, k)| k.cabin.bike.is_none() && !k.entry.street.as_ref().is_some_and(|s| s.bus)) {
             let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
             let ride = Ride::test(vehicle, kind as u8);
             let seat = Seat { car: Entity::PLACEHOLDER, n: 0 };

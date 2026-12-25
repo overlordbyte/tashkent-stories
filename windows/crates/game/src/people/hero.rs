@@ -1,6 +1,6 @@
 //! The player: keys and stick to what the hero does, the way into a car and out of it, and coming back after death.
 
-use super::body::{Event, HERO, Mode, Pace, Seat, Want};
+use super::body::{Body, Event, HERO, Mode, Pace, Seat, Want};
 use super::crowd::Passer;
 use super::theft::{Folk, Locked};
 use super::{Happened, Moves, People, Person, Ride, looks::Model, pavement, spawn};
@@ -35,7 +35,8 @@ pub struct Me {
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
 #[derive(Clone, Copy, Debug)]
 pub enum Step { Go(f32, f32, Pace), Use, Jump, Call, /// to the closest car that is not the own one
-    Friend, Knock, Die, Crowd, /// to the closest car that waits with its driver in it
+    Friend, /// to the own one, wherever it stands or lies
+    Own, Knock, Die, Crowd, /// to the closest car that waits with its driver in it
     Steal, /// the same with the closest patrol car, which he stops by standing in front of it
     Rob, /// stays close behind another player and looks on
     Watch }
@@ -48,7 +49,7 @@ impl Plan {
     pub fn read(text: &str) -> Plan {
         Plan(text.split_whitespace().filter_map(|p| {
             let (t, s) = p.split_once(':')?;
-            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "knock" => Step::Knock, "die" => Step::Die, "crowd" => Step::Crowd, "steal" => Step::Steal, "rob" => Step::Rob, "watch" => Step::Watch, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
+            let step = match s { "use" => Step::Use, "jump" => Step::Jump, "call" => Step::Call, "friend" => Step::Friend, "own" => Step::Own, "knock" => Step::Knock, "die" => Step::Die, "crowd" => Step::Crowd, "steal" => Step::Steal, "rob" => Step::Rob, "watch" => Step::Watch, _ => { let v: Vec<f32> = s.split(',').filter_map(|v| v.parse().ok()).collect(); Step::Go(*v.first()?, *v.get(1)?, [Pace::Walk, Pace::Run, Pace::Sprint][v.get(2).copied().unwrap_or(1.0).clamp(0.0, 2.0) as usize]) } };
             Some((t.parse().ok()?, step))
         }).collect(), 0.0, 0, None, false)
     }
@@ -102,10 +103,10 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
         call |= g.just_pressed(GamepadButton::DPadDown);
     }
     call &= !me.armed;
-    let mut friend = false;
+    let (mut friend, mut own) = (false, false);
     if !plan.0.is_empty() {
         plan.1 += time.delta_secs();
-        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Steal => plan.3 = Some((Entity::PLACEHOLDER, 0.0)), Step::Rob => (plan.3, plan.4) = (Some((Entity::PLACEHOLDER, 0.0)), true), Step::Watch => {}, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
+        while let Some((_, s)) = plan.0.get(plan.2).filter(|s| s.0 <= plan.1) { match s { Step::Use => act = true, Step::Jump => jump = true, Step::Call => call = true, Step::Friend => friend = true, Step::Own => own = true, Step::Steal => plan.3 = Some((Entity::PLACEHOLDER, 0.0)), Step::Rob => (plan.3, plan.4) = (Some((Entity::PLACEHOLDER, 0.0)), true), Step::Watch => {}, Step::Knock => p.body.knock(Vec3::new(3.0, 1.0, 2.0)), Step::Die => p.body.hurt(1000.0, Vec3::X), Step::Crowd => { let (at, h) = (p.body.place, p.body.heading); commands.queue(move |w: &mut World| gather(w, at, h)); } _ => {} } plan.2 += 1; }
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
     if paused.0 || chart.open || me.hold || me.caught { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
@@ -115,6 +116,7 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
     p.want = Want { go: Vec2::new(s * stick.y - k * stick.x, k * stick.y + s * stick.x), pace, jump, face: None, look_at: None };
 
     let b = &mut p.body;
+    if own && let Ok((_, r, _)) = rides.get(me.own) { b.stand(r.vehicle.outside(r.cabin.door(0) + Vec3::X * 0.8), 0.0); act = true; }
     if friend && let Some((_, r, _)) = rides.iter().filter(|r| r.0 != me.own).min_by(|a, c| a.1.vehicle.place.distance(b.place).total_cmp(&c.1.vehicle.place.distance(b.place))) {
         let n = r.driver().is_some() as u8;
         let at = r.cabin.door(n);
@@ -144,7 +146,7 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
                 let (_, ride, locked) = rides.get(seat.car).unwrap();
                 let locked = locked.filter(|_| seat.n == 0 && ride.manned());
                 let police = KINDS[ride.kind as usize].entry.police();
-                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() && police { "F: politsiyachini tushirib, mashinani olish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else if police { "F: politsiya mashinasiga o‘tirish" } else { "F: mashinaga o‘tirish" });
+                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() && police { "F: politsiyachini tushirib, mashinani olish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else if ride.cabin.bike.is_some() { if ride.lies() { "F: mototsiklni ko‘tarib minish" } else { "F: mototsiklga minish" } } else if police { "F: politsiya mashinasiga o‘tirish" } else { "F: mashinaga o‘tirish" });
                 if act { if locked.is_none() { b.enter(seat, ride); } me.act = false; }
             }
             if call && b.place.y > -0.5 { // the own car comes to the street nearby, wherever it was left
@@ -169,12 +171,19 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
 }
 
 /// In the car: who drives it moves it, blows are felt, and getting out waits until it stands
-fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<Net>, mut numbers: ResMut<Numbers>, mut people: Query<&mut Person>, rides: Query<(&Ride, Option<&Mine>, Has<crate::traffic::Passing>)>) {
+fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<Net>, mut numbers: ResMut<Numbers>, mut people: Query<&mut Person>, mut rides: Query<(&Ride, Option<&mut Mine>, Has<crate::traffic::Passing>)>) {
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     let b = &mut p.body;
     me.rides = b.seat.filter(|_| b.in_car()).map(|s| s.car);
     me.drives = None;
     if b.mode == Mode::Pull && b.has_won() && let Some(seat) = b.seat && let Ok((ride, None, false)) = rides.get(seat.car) { take(&mut commands, &town, &mut numbers, seat.car, ride); }
+    if let Some(seat) = b.seat && matches!(b.mode, Mode::Enter | Mode::Seat | Mode::Exit) && let Ok((ride, mine, _)) = rides.get_mut(seat.car) && ride.cabin.bike.is_some() {
+        match mine {
+            None if ride.people[0].is_none_or(|e| e == me.hero) => take(&mut commands, &town, &mut numbers, seat.car, ride), // it has to be lifted and held from the first moment on
+            None => {}
+            Some(mut m) => if saddle(b, ride, &mut m, &town) { me.leaving = false; (me.rides, me.drives) = (None, None); return; },
+        }
+    }
     let (Mode::Seat, Some(seat)) = (b.mode, b.seat) else { me.leaving = false; return };
     let Ok((ride, mine, _)) = rides.get(seat.car) else { me.leaving = false; return };
     let other = ride.people[0].is_some_and(|e| e != me.hero);
@@ -185,6 +194,19 @@ fn after(mut commands: Commands, town: Res<Town>, mut me: ResMut<Me>, net: Res<N
     }
     if let Some(m) = mine { for dv in &m.crash { b.crash(*dv); } }
     if me.leaving && ride.vehicle.speed.length() < 1.5 && b.leave(ride) { me.leaving = false; }
+}
+
+/// What the rider and the motorcycle do to each other; true once they have parted
+fn saddle(b: &mut Body, ride: &Ride, m: &mut Mine, town: &Town) -> bool {
+    let v = |v: [f64; 3]| Vec3::from_array(v.map(|v| v as f32));
+    if let Some(way) = m.car.take_thrown() { for dv in &m.crash { b.crash(*dv); } b.thrown(ride, v(way)); info!("thrown off at {:.0} km/h", ride.vehicle.speed.length() * 3.6); return true; }
+    match b.mode {
+        Mode::Enter => { m.still = 0.0; if b.picks_up() { m.car.pick_up(&town.city, 0.95); } }
+        Mode::Exit => if b.off_saddle() && m.car.ridden() { m.still = 0.0; m.car.ride(false); },
+        _ if m.car.lies() || !b.alive => { m.car.ride(false); b.thrown(ride, ride.vehicle.speed); return true; }
+        _ => if !m.car.ridden() { m.car.ride(true); },
+    }
+    false
 }
 
 /// From now on this game moves the vehicle

@@ -57,9 +57,8 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, open.after(crate::city::start)).add_systems(Startup, lamps_made.after(crate::look::setup)).add_systems(Update, (kerb, posts, shine).chain().in_set(crate::people::People::After));
 }
 
-fn open(mut commands: Commands, town: Res<Town>) {
+fn lanes(low: [f64; 2], high: [f64; 2]) -> Network {
     let mut net = Network::default();
-    let (low, high) = (town.city.low, town.city.high);
     let mut squares: Vec<([i32; 2], &str)> = pak::names("nav/").into_iter().filter_map(|n| { let (i, j) = n.strip_prefix("nav/")?.strip_suffix(".json")?.split_once('_')?; Some(([i.parse().ok()?, j.parse().ok()?], n)) }).collect();
     squares.sort_unstable(); // the same numbers for the same roads in every game
     for ([i, j], name) in squares {
@@ -67,6 +66,10 @@ fn open(mut commands: Commands, town: Res<Town>) {
         if x > high[0] || x + 6000.0 < low[0] || z > high[1] || z + 6000.0 < low[1] { continue; }
         if let Err(e) = net.add([i, j], &pak::read(name), low.map(|v| v + 25.0), high.map(|v| v - 25.0)) { error!("the lanes {i} {j} cannot be read: {e}"); }
     }
+    net
+}
+fn open(mut commands: Commands, town: Res<Town>) {
+    let net = lanes(town.city.low, town.city.high);
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, jolts: Vec::new(), taken: HashSet::new(), on: true });
 }
@@ -285,23 +288,26 @@ fn row(net: &mut Network, e: usize, dir: i8) -> Vec<Spot> {
         let which = car::kind(KINDS_AT_KERB[pick(dice.roll(), KINDS_AT_KERB.iter().map(|k| k.1))].0);
         let len = KINDS[which as usize].spec.length;
         let r: [f64; 5] = std::array::from_fn(|_| dice.roll());
+        let id_here = mix(mix(id, (dir as i32 + 7) as u32), k + 1).max(1);
+        let bike = id_here % 12 == 5; // one place in twelve holds a motorcycle; the dice of the cars stay as they were
         k += 1;
         if gap > 0 { gap -= 1; } else if r[0] < if kind == Park::Full { 0.1 } else { 0.4 } { gap = if kind == Park::Full { (r[1] * 2.0) as i32 } else { 1 + (r[1] * 4.0) as i32 }; }
         else if !l.bus.iter().any(|b| s > b - 22.0 && s < b + 14.0) {
             let at = l.line.at(s + len / 2.0);
-            out.push(Spot { gid: mix(mix(id, (dir as i32 + 7) as u32), k).max(1), kind: which, colour: car::shade(PAINT[pick(r[4], PAINT.iter().map(|p| p.1))].0), lane: l.clone(), s: s + len / 2.0, side: (r[2] - 0.5) * 0.18, turn: (r[3] - 0.5) * 0.05, at: [at.x, at.z], free: None, here: None });
+            out.push(Spot { gid: id_here, kind: if bike { car::kind("jawa") } else { which }, colour: if bike { car::OWN_COLOUR } else { car::shade(PAINT[pick(r[4], PAINT.iter().map(|p| p.1))].0) }, lane: l.clone(), s: s + len / 2.0, side: (r[2] - 0.5) * 0.18, turn: (r[3] - 0.5) * 0.05, at: [at.x, at.z], free: None, here: None });
         }
         s += len + 1.35 + r[1];
     }
     out
 }
 /// Only beside houses, and never in a wall, a tree, a side street or on a bridge: x, height, z, heading
-fn look(net: &Network, town: &Town, p: &Spot) -> Option<[f64; 4]> {
+fn look(net: &Network, city: &shared::city::City, p: &Spot) -> Option<[f64; 4]> {
+    use shared::physics::World as _;
     let (o, half) = (p.lane.line.at(p.s), KINDS[p.kind as usize].spec.length / 2.0);
     let (rx, rz, q) = (-o.dz, o.dx, EDGE - 0.2 + p.side);
     let (x, z) = (o.x + rx * q, o.z + rz * q);
-    let y = town.city.height_at(x, z, 1.0);
-    if y.abs() > 0.15 || [-half + 0.6, 0.0, half - 0.6].iter().any(|d| town.city.collide(x + o.dx * d, z + o.dz * d, 0.75, 0.0).is_some()) { return None; }
+    let y = city.height_at(x, z, 1.0);
+    if y.abs() > 0.15 || [-half + 0.6, 0.0, half - 0.6].iter().any(|d| city.collide(x + o.dx * d, z + o.dz * d, 0.75, 0.0).is_some()) { return None; }
     for e in net.around(x, z, 14.0).filter(|e| *e != p.lane.edge) {
         let e = &net.edges[e];
         for w in e.points.windows(2) {
@@ -310,7 +316,7 @@ fn look(net: &Network, town: &Town, p: &Spot) -> Option<[f64; 4]> {
             if (x - w[0][0] - dx * u).hypot(z - w[0][1] - dz * u) < e.width / 2.0 + half + 1.5 { return None; }
         }
     }
-    (1..12).any(|i| { let d = i as f64 * 4.0; town.city.collide(x + rx * d, z + rz * d, 2.2, 0.5).is_some() }).then_some([x, y, z, o.dx.atan2(o.dz) + p.turn])
+    (1..12).any(|i| { let d = i as f64 * 4.0; city.collide(x + rx * d, z + rz * d, 2.2, 0.5).is_some() }).then_some([x, y, z, o.dx.atan2(o.dz) + p.turn])
 }
 
 fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, parked: Query<Entity, With<Parked>>, passing: Query<Entity, With<Passing>>, borrowed: Query<(Entity, &Ride), (With<Borrowed>, With<Mine>)>) {
@@ -345,13 +351,14 @@ fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res
         let key = Key { owner: KERB, number: (p.gid ^ (p.gid >> 16)) as u16 };
         if used.contains(&p.gid) || taken.contains(&key) { used.insert(p.gid); if let Some(e) = p.here.take() && parked.contains(e) { commands.entity(e).despawn(); } continue; }
         if d > SEE || n >= most { if let Some(e) = p.here.take() { commands.entity(e).try_despawn(); } continue; }
-        if p.free.is_none() { if looked > 24 { continue; } looked += 1; p.free = Some(look(net, &town, p)); }
+        if p.free.is_none() { if looked > 24 { continue; } looked += 1; p.free = Some(look(net, &town.city, p)); }
         let Some(Some([x, y, z, h])) = p.free else { continue };
         n += 1;
         if let Some(e) = p.here { if parked.contains(e) { continue; } used.insert(p.gid); p.here = None; continue; } // somebody got in
         garage.get(p.kind);
-        let mut r = Ride::at(key, p.kind, p.colour, p.gid, Vec3::new(x as f32, y as f32, z as f32), Quat::from_rotation_y(h as f32));
+        let mut r = Ride::at(key, p.kind, p.colour, p.gid, Vec3::new(x as f32, y as f32, z as f32), Quat::from_rotation_y(h as f32) * Quat::from_rotation_z(if KINDS[p.kind as usize].cabin.bike.is_some() { -0.17 } else { 0.0 })); // a motorcycle leans on its stand
         r.steer = ((p.gid >> 4) % 7) as f32 * 0.08 - 0.24;
+        if r.cabin.bike.is_some() { debug!("a motorcycle waits at {x:.0}, {z:.0}"); }
         let e = car::show(&mut commands, r);
         commands.entity(e).insert(Parked);
         p.here = Some(e);
@@ -440,5 +447,26 @@ fn shine(streets: Res<Streets>, posts: Res<Posts>, mut heads: Query<(&mut Head, 
     for (mut h, mut mesh, mut skin) in &mut heads {
         let now = match h.light.phase(streets.traffic.clock, h.group) { Phase::Red => 0, Phase::Yellow => 1, Phase::Green => 2 };
         if h.shows != now { h.shows = now; mesh.0 = posts.lamps[now].clone(); skin.0 = posts.glow[now].clone(); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Motorcycles stand at the kerb among the cars, one of them not far from where everybody starts
+    #[test]
+    fn motorcycles_wait_at_the_kerb() {
+        let (city, ..) = crate::city::ground();
+        let mut net = lanes(city.low, city.high);
+        let (mut cars, mut bikes) = (0, Vec::new());
+        for e in net.around(8.8, 129.4, 1500.0).collect::<Vec<_>>() {
+            for dir in [1, -1] { for p in row(&mut net, e, dir) {
+                if look(&net, &city, &p).is_none() { continue; }
+                if KINDS[p.kind as usize].cabin.bike.is_some() { bikes.push(((p.at[0] - 8.8).hypot(p.at[1] - 129.4), p.at, p.gid % 12)); } else { cars += 1; }
+            } }
+        }
+        bikes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("{cars} cars, {} motorcycles, the nearest {:.0?}", bikes.len(), &bikes[..bikes.len().min(6)]);
+        assert!(bikes.len() * 30 > cars && bikes.len() * 6 < cars && bikes[0].0 < 400.0);
     }
 }

@@ -260,8 +260,8 @@ fn gather(e: &Entry, apart: bool) -> (Vec<Lod<Heap>>, Raw, Vec<[Vec3; PARTS]>, [
         for n in j["nodes"].as_array().expect("nodes") {
             let Some(mesh) = n["mesh"].as_u64() else { continue };
             let (scale, at) = (vec(&n["scale"], 1.0), vec(&n["translation"], 0.0));
-            let part = match n["name"].as_str() { Some("wheel") => WHEEL, Some("wheelR") => REAR, Some("doorFL") => DOOR, Some("steer") => STEER, Some("bonnet") if apart => LIDS, Some("boot") if apart => LIDS + 1, Some("bumpF") if apart => LIDS + 2, Some("bumpR") if apart => LIDS + 3, _ => BODY };
-            let part = if lod == 2 && part == STEER || lod == 2 && part == DOOR { BODY } else { part };
+            let part = match n["name"].as_str() { Some("wheel" | "wheelF") => WHEEL, Some("wheelR") => REAR, Some("doorFL") => DOOR, Some("steer" | "fork") => STEER, Some("bonnet") if apart => LIDS, Some("boot") if apart => LIDS + 1, Some("bumpF") if apart => LIDS + 2, Some("bumpR") if apart => LIDS + 3, _ => BODY };
+            let part = if lod == 2 && part == STEER && e.spec.bike.is_none() || lod == 2 && part == DOOR { BODY } else { part };
             for p in j["meshes"][mesh as usize]["primitives"].as_array().expect("primitives") {
                 let m = p["material"].as_u64().unwrap() as usize;
                 let Some((skin, colour, spot, textured)) = skins[m] else { continue };
@@ -310,7 +310,7 @@ fn gather(e: &Entry, apart: bool) -> (Vec<Lod<Heap>>, Raw, Vec<[Vec3; PARTS]>, [
         if lod < 2 { fit_out(e, &mut parts); }
         if apart { for h in parts.iter_mut().flat_map(|p| p.values_mut()) { h.give.resize(h.p.len(), 255); } }
         let middle = |k: usize| (around[k].0 + around[k].1) / 2.0;
-        let steer = if e.fit.is_some() { Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32) } else if steering.0.x < 1e9 { middle(STEER) } else { Vec3::ZERO };
+        let steer = if e.fit.is_some() || e.spec.bike.is_some() { Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32) } else if steering.0.x < 1e9 { middle(STEER) } else { Vec3::ZERO };
         let door = if around[DOOR].0.x < 1e9 { Vec3::new(around[DOOR].0.x + 0.12, 0.0, around[DOOR].1.z) } else { Vec3::ZERO };
         let axles = [middle(WHEEL), middle(REAR)];
         let off: [Vec3; PARTS] = std::array::from_fn(|k| match k { DOOR => door, STEER => steer, WHEEL..LIDS => axles[(k - WHEEL) % 2], _ => Vec3::ZERO });
@@ -484,13 +484,13 @@ impl Garage {
 }
 
 /// Behind the loading screen one vehicle of each make stands before the camera, so that no street has to wait for a shader:
-/// a plain car, a bus and a car with pictures, and the paint and the rims that only a tuned one wears
+/// a plain car, a bus, a car with pictures and the motorcycle with its cut out ones, and the paint and the rims that only a tuned one wears
 #[derive(Component)]
 pub struct Dummy;
 pub fn warm(mut commands: Commands, mode: Res<State<Mode>>, mut garage: ResMut<Garage>, mut store: ResMut<Assets<Solid>>, mut coats: ResMut<Assets<Coat>>, camera: Query<&Transform, With<Camera3d>>, dummies: Query<Entity, With<Dummy>>, mut done: Local<u8>) {
     if *mode.get() != Mode::Loading { for e in &dummies { commands.entity(e).despawn(); } return; }
     let Ok(c) = camera.single() else { return };
-    for (i, id) in ["cobalt", "bus", "tico"].into_iter().enumerate() {
+    for (i, id) in ["cobalt", "bus", "tico", "jawa"].into_iter().enumerate() {
         if *done & 1 << i != 0 { continue; }
         let kind = KINDS.iter().position(|k| k.entry.id == id).unwrap_or(0);
         let Some(model) = garage.get(kind as u8) else { continue };
@@ -539,7 +539,7 @@ impl Garage {
     }
 }
 /// Whether this model can carry such a part at all
-pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
+pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; if e.spec.bike.is_some() { return false; } match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
 
 /// Models that have been read go to the graphics card, one in a picture
 pub fn arrive(time: Res<Time<Real>>, mode: Res<State<Mode>>, rides: Query<&Ride>, mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
@@ -651,10 +651,11 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
                 if matches!(k, Skin::Tail(_) | Skin::Brake | Skin::Head(_)) { lamps.push((c.id(), k)); }
             };
             for (k, m) in &d.parts[BODY] { put(*k, m, e, 0.0, BODY, 0); }
-            for (w, to) in wheels.iter().enumerate() {
+            let bike = ride.cabin.bike.is_some();
+            for (w, to) in wheels.iter().enumerate().filter(|w| !bike || w.0 % 2 == 0) {
                 let rear = if w < 4 { w > 1 } else { kind.entry.axles[(w - 4) / 2].rear != Some(false) };
                 let axle = (rear && !d.parts[REAR].is_empty()) as usize;
-                let turn = if w % 2 == 0 { PI } else { 0.0 };
+                let turn = if w % 2 == 0 && !bike { PI } else { 0.0 };
                 let other = worn.as_ref().filter(|_| i < 2 && (style[Part::Rim] > 0 || style[Part::RimColour] > 0));
                 let drawn = other.and_then(|o| o.rims[axle][i].clone());
                 let set = if drawn.is_some() { TYRE } else if other.is_some() { REST } else { WHEEL } + axle;
@@ -688,7 +689,7 @@ pub fn lamps(s: &mut Shown, garage: &Garage, on: bool, braking: bool, left: bool
 pub fn cabin(e: &'static Entry) -> Cabin {
     let v = |a: [f64; 3]| Vec3::from_array(a.map(|v| v as f32));
     let seats: Vec<Vec3> = e.seats.iter().map(|s| v(*s)).collect();
-    Cabin { size: Vec3::new(e.spec.width as f32, e.spec.length as f32, e.spec.height as f32), mid: e.spec.body_centre as f32, seats: seats.leak(), wheel: Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32), wheel_r: e.wheel.r as f32, tilt: e.steer_tilt as f32, open: !e.roof }
+    Cabin { size: Vec3::new(e.spec.width as f32, e.spec.length as f32, e.spec.height as f32), mid: e.spec.body_centre as f32, seats: seats.leak(), wheel: Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32), wheel_r: e.wheel.r as f32, tilt: e.steer_tilt as f32, open: !e.roof, bike: e.spec.bike.as_ref() }
 }
 
 #[cfg(test)]

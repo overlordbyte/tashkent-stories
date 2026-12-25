@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const P = await import('data:text/javascript;base64,' + readFileSync(process.env.PHYSICS || here('../../public/city/car/physics.js')).toString('base64'));
+const text = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64'), first = text(readFileSync(process.env.PHYSICS || here('../../public/city/car/physics.js')));
+const P = await import(first), B = await import(text(readFileSync(here('../../public/city/car/bike-physics.js'), 'utf8').replace("'./physics.js'", `'${first}'`)));
 const list = JSON.parse(readFileSync(here('../crates/shared/src/cars.json')));
 // Uneven ground with grass on one side. --rough adds a kerb and a wall: every knock there multiplies the last digits, in which two
 // languages' sines always differ, so after some seconds the ways part although the rules are the same; that run is only to be looked at.
@@ -23,7 +24,7 @@ const SECONDS = 60, back = (s) => { // cars.json as physics.js wants it
     drive: s.front === 1 ? 'front' : s.front === 0 ? 'rear' : 'all', driveFront: s.front, electric: e && { power: e[0], topRpm: e[1] }, engine: e ? undefined : { inertia: s.engineInertia, idle: s.idle, redline: s.redline, cut: s.cut, curve: s.curve } };
 };
 const js = list.map((c) => {
-  const car = new P.CarPhysics(world, back(c.spec)), out = []; car.reset(0, 0, .02);
+  const car = c.spec.bike ? new B.BikePhysics(world, B.JAWA) : new P.CarPhysics(world, back(c.spec)), out = []; car.reset(0, 0, .02);
   for (let i = 0; i < SECONDS * 60; i++) { const [, throttle, brake, steer, handbrake] = PLAN.findLast(([t]) => i / 60 >= t); car.step(1 / 60, { throttle, brake, steer, handbrake }); if (i % 30 === 29) out.push([...car.origin(), car.speed, car.heading, car.rpm]); }
   return out;
 });

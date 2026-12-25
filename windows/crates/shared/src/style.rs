@@ -157,7 +157,7 @@ mod tests {
     }
     #[test]
     fn a_lowered_car_stands_lower_and_stays_calm() {
-        for e in CARS.iter() {
+        for e in CARS.iter().filter(|e| e.spec.bike.is_none()) {
             let stand = |s: &Style| { let mut c = Car::new(&Flat, tuned(e, s), 0.0, 0.0, 0.0); let first = c.origin()[1]; for _ in 0..180 { c.step(&Flat, 1.0 / 60.0, &Controls { handbrake: 1.0, ..Default::default() }); } (first, c.origin()[1], c.wheel_centre(0)[1] + c.origin()[1]) };
             let (a, b) = (stand(&Style::default()), stand(&with(Part::Ride, 3)));
             assert!((a.1 - b.1 - 0.062).abs() < 0.004 && (b.0 - b.1).abs() < 0.03 && (a.2 - b.2).abs() < 0.004, "{}: {a:?} {b:?}", e.id);
