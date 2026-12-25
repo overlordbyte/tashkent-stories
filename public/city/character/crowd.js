@@ -76,7 +76,8 @@ export function createCrowd({ THREE: T, GLTFLoader, clone, scene, city, base = '
     clock += dt; frame++; camera.updateMatrixWorld(); fr.setFromProjectionMatrix(M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     if ((wait -= dt) <= 0 && list.length < me.count) { const first = clock < 4; wait = add(center, first) ? (first ? 0.05 : 0.35) : 0.3; }
     for (const p of [...list]) { if (!p.ok) continue; const c = p.c, pos = c.position, d = Math.hypot(pos.x - center.x, pos.z - center.z);
-      if (!p.guest && (d > far * 1.25 || (d > 30 && !seen(pos.x, pos.z) && (!c.alive || d > far)))) { drop(p); continue; } if (!p.guest && !c.alive && (p.gone += dt) > 60 && !seen(pos.x, pos.z)) { drop(p); continue; }
+      if (c.alive) p.gone = 0; if (p.bed) { c.step(Math.min(dt, 0.1)); c.updateDetail(camera); continue; } /* on the stretcher, medics/ */
+      if (!p.guest && !p.claimed && (d > far * 1.25 || (d > 30 && !seen(pos.x, pos.z) && (!c.alive || d > far)))) { drop(p); continue; } if (!p.guest && !p.claimed && !c.alive && (p.gone += dt) > 60 && !seen(pos.x, pos.z)) { drop(p); continue; }
       // far or hidden people move just as well, but are worked out less often
       p.dt += dt; const vis = seen(pos.x, pos.z), every = c.mode === 'ragdoll' || c.car ? 1 : !vis ? 6 : d > 45 ? 3 : d > 25 ? 2 : 1; if ((frame + list.indexOf(p)) % every) continue; const t = Math.min(p.dt, 0.1); p.dt = 0;
       if (p.guest) { me.share.follow(p, t, cars); c.updateDetail(camera); continue; }

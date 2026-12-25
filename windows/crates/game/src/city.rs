@@ -23,9 +23,9 @@ struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: us
 struct Part { mat: String, far: f32, at: usize }
 
 /// The model of a tree, a lamp or a pole as plain numbers
-struct Model { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u16> }
+pub struct Model { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u16> }
 impl Model {
-    fn open(name: &str) -> Self {
+    pub fn open(name: &str) -> Self {
         let p = Parts::<()>::open_plain(name);
         Model { places: p.floats(0).as_chunks().0.to_vec(), normals: p.bytes(1).to_vec(), colours: p.bytes(2).to_vec(), uv: p.floats(3), index: bytemuck::pod_collect_to_vec(p.bytes(4)) }
     }
@@ -33,9 +33,9 @@ impl Model {
 
 /// Many copies of models as one mesh
 #[derive(Default)]
-struct Pile { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u32> }
+pub struct Pile { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u32> }
 impl Pile {
-    fn put(&mut self, m: &Model, at: [f32; 2], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
+    pub fn put(&mut self, m: &Model, at: [f32; 2], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
         let start = self.places.len() as u32;
         let (s, c) = turn.sin_cos();
         for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, p[1] * scale.y, at[1] - x * s + z * c]); }
@@ -47,17 +47,23 @@ impl Pile {
         for q in m.uv.as_chunks::<2>().0 { self.uv.extend(uv(*q)); }
         self.index.extend(m.index.iter().map(|i| start + *i as u32));
     }
-    fn mesh(self) -> (Mesh, Aabb) { pak::build(self.places, &self.normals, &self.colours, self.uv, self.index) }
+    pub fn mesh(self) -> (Mesh, Aabb) { pak::build(self.places, &self.normals, &self.colours, self.uv, self.index) }
 }
 
-struct Tree { size: [f32; 2], at: [f32; 2], turn: f32, scale: Vec3, kind: usize, tint: u32 }
+pub struct Tree { pub size: [f32; 2], pub at: [f32; 2], pub turn: f32, pub scale: Vec3, pub kind: usize, pub tint: u32 }
+/// Models of lamps, tall lamps and wire poles, and their colour
+pub const ROWS: [(&str, [u8; 3]); 3] = [("model/lamp", [116, 121, 123]), ("model/mast", [116, 121, 123]), ("model/post", [70, 65, 55])];
+/// Lamps or poles that are one mesh: place in the tile and turn of each. `first`: the number of the first one among the posts of the city
+#[derive(Component)]
+pub struct Row { pub kind: usize, pub first: u32, pub items: Vec<[f32; 3]> }
+
 /// Trees of one square: all as full models when close, otherwise all as pictures in one mesh
 struct Grove { far: (Mesh, Aabb), trees: Vec<Tree> }
 
 struct Opened {
     at: Vec3,
     parts: Vec<(String, f32, Mesh, Aabb)>,
-    street: Vec<(Mesh, Aabb)>,
+    street: Vec<((Mesh, Aabb), Row)>,
     wires: Option<(Mesh, Aabb)>,
     groves: Vec<Grove>,
     dress: Vec<(String, Vec3, f32)>,
@@ -105,11 +111,11 @@ fn open(name: &str, holes: &Holes) -> Opened {
 
     let [lamp, mast, post, card] = ["model/lamp", "model/mast", "model/post", "model/tree_far"].map(Model::open);
     let mut street = Vec::new();
-    for (list, model, colour) in [(p.floats(t.lamps), &lamp, [116u8, 121, 123]), (p.floats(t.masts), &mast, [116, 121, 123]), (p.floats(t.posts), &post, [70, 65, 55])] {
+    for (kind, list, model) in [(0, p.floats(t.lamps), &lamp), (1, p.floats(t.masts), &mast), (2, p.floats(t.posts), &post)] {
         for cell in squares(&list, 3, 300.0) {
             let mut o = Pile::default();
-            for l in cell { o.put(model, [l[0], l[1]], l[2], Vec3::ONE, colour, |uv| uv); }
-            street.push(o.mesh());
+            for l in &cell { o.put(model, [l[0], l[1]], l[2], Vec3::ONE, ROWS[kind].1, |uv| uv); }
+            street.push((o.mesh(), Row { kind, first: 0, items: cell.into_iter().map(|l| [l[0], l[1], l[2]]).collect() }));
         }
     }
     let w: Vec<[f32; 3]> = p.floats(t.wires).as_chunks().0.to_vec();
@@ -155,14 +161,15 @@ impl Loading {
 
 /// Meshes that wait for their turn to be sent to the graphics card
 struct Waiting { mesh: Mesh, aabb: Aabb, at: Vec3, what: What }
-enum What { Part(String, f32), Street, Wires, Far(Vec<Tree>), }
+enum What { Part(String, f32), Street(Row), Wires, Far(Vec<Tree>, u32), }
 
 /// How far a thing can be seen at the "high" level; 0: up to the edge of view
 #[derive(Component)]
 struct Far(f32);
 
 #[derive(Component)]
-struct GroveHere { centre: Vec3, trees: Vec<Tree>, near: Vec<Entity> }
+pub struct GroveHere { centre: Vec3, pub trees: Vec<Tree>, /// two for each tree: from near and from further off
+    pub near: Vec<Entity>, pub first: u32 }
 
 #[derive(Resource, Default)]
 struct Dress { list: Vec<DressCell>, tasks: Vec<(usize, Task<[Option<(Mesh, Aabb)>; 2]>)> }
@@ -171,7 +178,7 @@ struct Front { walls: bool, sign: bool }
 struct DressCell { name: String, centre: Vec3, r: f32, tile: Vec3, here: Option<Entity>, asked: bool }
 
 #[derive(Resource)]
-struct TreeModels([[Handle<Mesh>; 4]; 2], [[Aabb; 4]; 2]);
+pub struct TreeModels(pub [[Handle<Mesh>; 4]; 2], [[Aabb; 4]; 2]);
 
 /// Where the player looks from; set by the camera
 #[derive(Resource, Default)]
@@ -234,9 +241,15 @@ fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMu
         lawns.tiles.insert(((o.at.x / size).round() as i32, (o.at.z / size).round() as i32), o.lawn);
         let at = o.at;
         for (mat, far, mesh, aabb) in o.parts { queue.push_back(Waiting { mesh, aabb, at, what: What::Part(mat, far) }); }
-        for (mesh, aabb) in o.street { queue.push_back(Waiting { mesh, aabb, at, what: What::Street }); }
+        for ((mesh, aabb), mut row) in o.street {
+            row.first = town.city.plant(&row.items.iter().map(|l| crate::posts::pole(row.kind, at.x + l[0], at.z + l[1])).collect::<Vec<_>>());
+            queue.push_back(Waiting { mesh, aabb, at, what: What::Street(row) });
+        }
         if let Some((mesh, aabb)) = o.wires { queue.push_back(Waiting { mesh, aabb, at, what: What::Wires }); }
-        for g in o.groves { queue.push_back(Waiting { mesh: g.far.0, aabb: g.far.1, at, what: What::Far(g.trees) }); }
+        for g in o.groves {
+            let first = town.city.plant(&g.trees.iter().map(|t| crate::posts::tree(t, at)).collect::<Vec<_>>());
+            queue.push_back(Waiting { mesh: g.far.0, aabb: g.far.1, at, what: What::Far(g.trees, first) });
+        }
         if *open == *all { let w = std::mem::take(&mut *wets); *bed = Some(AsyncComputeTaskPool::get().spawn(async move { Water::new(w) })); }
         dress.list.extend(o.dress.into_iter().map(|(name, centre, r)| DressCell { name, centre, r, tile: at, here: None, asked: false }));
         false
@@ -253,7 +266,7 @@ fn range(far: f32, aabb: &Aabb, quality: Quality) -> VisibilityRange {
 fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, sea: Res<crate::water::Sheet>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
     let n = loading.queue.len().min(400);
     for w in loading.queue.drain(..n) {
-        let far = match &w.what { What::Part(_, f) => *f, What::Street => 520.0, What::Wires => 260.0, What::Far(_) => 0.0 };
+        let far = match &w.what { What::Part(_, f) => *f, What::Street(_) => 520.0, What::Wires => 260.0, What::Far(..) => 0.0 };
         let mut e = commands.spawn((Mesh3d(meshes.add(w.mesh)), w.aabb, Transform::from_translation(w.at), range(far, &w.aabb, *quality), Far(far)));
         match w.what {
             What::Part(mat, _) => match mat.as_str() {
@@ -265,9 +278,9 @@ fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, 
                 "deck" => { e.insert(MeshMaterial3d(look.deck.clone())); }
                 _ => { e.insert((MeshMaterial3d(look.ground.clone()), NotShadowCaster)); }
             },
-            What::Street => { e.insert(MeshMaterial3d(look.metal.clone())); }
+            What::Street(row) => { e.insert((MeshMaterial3d(look.metal.clone()), row)); }
             What::Wires => { e.insert((MeshMaterial3d(look.wire.clone()), NotShadowCaster)); }
-            What::Far(trees) => { e.insert((MeshMaterial3d(look.leaf_far.clone()), NotShadowCaster, MeshTag::new(u32::MAX), GroveHere { centre: w.at + Vec3::from(w.aabb.center), trees, near: Vec::new() })); }
+            What::Far(trees, first) => { e.insert((MeshMaterial3d(look.leaf_far.clone()), NotShadowCaster, MeshTag::new(u32::MAX), GroveHere { centre: w.at + Vec3::from(w.aabb.center), trees, near: Vec::new(), first })); }
         }
     }
 }
@@ -277,15 +290,16 @@ fn ranges(quality: Res<Quality>, mut all: Query<(&Far, &Aabb, &mut VisibilityRan
 }
 
 /// Full models of trees around the player, pictures of trees further off
-fn groves(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, models: Res<TreeModels>, look: Res<Look>, mut all: Query<(&mut GroveHere, &Transform, &mut Visibility)>) {
+fn groves(mut commands: Commands, town: Res<Town>, eye: Res<Eye>, quality: Res<Quality>, models: Res<TreeModels>, look: Res<Look>, mut all: Query<(&mut GroveHere, &Transform, &mut Visibility)>) {
     if !eye.is_changed() && !quality.is_changed() { return; }
     let v = quality.0.values();
     let fine = v.trees * 0.35;
     for (mut g, at, mut seen) in &mut all {
         let d = g.centre.xz().distance(eye.0.xz()) - GROVE * 0.7;
         if g.near.is_empty() && d < v.trees {
-            let near = g.trees.iter().flat_map(|t| [0, 1].map(|lod| {
-                commands.spawn((Mesh3d(models.0[lod][t.kind].clone()), models.1[lod][t.kind], MeshMaterial3d(look.leaf.clone()), MeshTag::new(t.tint),
+            let near = g.trees.iter().zip(g.first..).flat_map(|(t, id)| [0, 1].map(|lod| {
+                let up = if town.city.stands(id) { Visibility::Inherited } else { Visibility::Hidden };
+                commands.spawn((up, Mesh3d(models.0[lod][t.kind].clone()), models.1[lod][t.kind], MeshMaterial3d(look.leaf.clone()), MeshTag::new(t.tint),
                     if lod == 0 { VisibilityRange::abrupt(0.0, fine) } else { VisibilityRange::abrupt(fine, 5000.0) },
                     Transform { translation: at.translation + Vec3::new(t.at[0], 0.0, t.at[1]), rotation: Quat::from_rotation_y(t.turn), scale: t.scale })).id()
             })).collect();

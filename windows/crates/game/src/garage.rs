@@ -6,6 +6,7 @@ use crate::car::{Cabin, KINDS, Ride};
 use crate::look::{Solid, solid, with_mips};
 use crate::tuning::dress::{self, Coat, Paint};
 use crate::pak;
+use crate::ui::Mode;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -22,6 +23,8 @@ use std::sync::Arc;
 
 /// Metres from the eye at which the lighter copies take over
 pub const NEAR: [f32; 4] = [0.0, 28.0, 90.0, 700.0];
+/// Seconds after which a model that nobody drives any more gives its memory back
+const IDLE: f32 = 60.0;
 
 /// What a mesh is covered with. The lamps are parted into left and right, for the indicators
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -91,7 +94,8 @@ pub struct Model { details: Vec<Detail>, hinge: [Vec3; 2], paint: StandardMateri
 /// All vehicles that have been needed so far, in the order of `KINDS`
 #[derive(Resource)]
 pub struct Garage {
-    models: Vec<Option<Arc<Model>>>, tasks: HashMap<usize, Task<Raw>>, aparts: HashMap<usize, Arc<Apart>>, taking: HashMap<usize, Task<Apart>>, /// what a burnt-out wreck is covered with
+    models: Vec<Option<Arc<Model>>>, /// seconds since a vehicle of this kind was last there
+    idle: Vec<f32>, tasks: HashMap<usize, Task<Raw>>, aparts: HashMap<usize, Arc<Apart>>, taking: HashMap<usize, Task<Apart>>, /// what a burnt-out wreck is covered with
     pub burnt: Handle<Solid>,
     figures: [Handle<Mesh>; 2], plain: Handle<Solid>, /// off, on, braking, indicator
     tail: [Handle<Solid>; 5], head: [Handle<Solid>; 3], paints: HashMap<(usize, u32), Handle<Solid>>, same: HashMap<[u32; 9], Handle<Solid>>, bar: Bar,
@@ -124,6 +128,7 @@ fn picture(bytes: &[u8], grey: Option<&[[f32; 2]]>) -> Image {
     out.data = Some(data);
     out.texture_descriptor.mip_level_count = mips;
     out.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() });
+    crate::bc::press(&mut out, 1, false);
     out
 }
 
@@ -436,7 +441,7 @@ impl Garage {
         let burnt = store.add(solid(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.038, 0.033), perceptual_roughness: 0.95, reflectance: 0.2, ..two.clone() }));
         let plain = store.add(solid(StandardMaterial { perceptual_roughness: 1.0, metallic: 1.0, metallic_roughness_texture: Some(images.add(table)), ..two }));
         let bar = Bar::new(store, images, meshes);
-        Garage { bar, burnt, aparts: HashMap::new(), taking: HashMap::new(), figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new(), coats: HashMap::new(), metals: HashMap::new(), tints: HashMap::new(), rims: HashMap::new(), wings: HashMap::new() }
+        Garage { bar, burnt, aparts: HashMap::new(), taking: HashMap::new(), figures: [false, true].map(|bus| meshes.add(figure(bus))), models: KINDS.iter().map(|_| None).collect(), idle: vec![0.0; KINDS.len()], tasks: HashMap::new(), plain, tail, head, paints: HashMap::new(), same: HashMap::new(), coats: HashMap::new(), metals: HashMap::new(), tints: HashMap::new(), rims: HashMap::new(), wings: HashMap::new() }
     }
     /// The model, if it has been read; if not, it will be before long
     pub fn get(&mut self, kind: u8) -> Option<Arc<Model>> {
@@ -460,6 +465,47 @@ impl Garage {
         // models that differ in nothing but shape share their paint
         let group = if model.paint.base_color_texture.is_some() { kind } else { 1000 + (model.paint.perceptual_roughness * 100.0) as usize + (model.paint.metallic * 100.0) as usize * 1000 };
         self.paints.entry((group, colour)).or_insert_with(|| store.add(solid(StandardMaterial { base_color: Color::srgb_u8((colour >> 16) as u8, (colour >> 8) as u8, colour as u8), ..model.paint.clone() }))).clone()
+    }
+}
+
+impl Garage {
+    /// Meshes and pictures of a kind go with the last handle to them. What several kinds share (groups from 1000 on) stays
+    fn release(&mut self, k: usize) {
+        self.models[k] = None;
+        self.paints.retain(|p, _| p.0 != k);
+        self.coats.retain(|p, _| p.0 != k);
+        self.tints.retain(|p, _| p.0 != k);
+        self.rims.retain(|p, _| p.0 as usize != k);
+        self.wings.retain(|p, _| p.0 as usize != k);
+        debug!("{} is not needed any more", KINDS[k].entry.id);
+    }
+}
+
+/// Behind the loading screen one vehicle of each make stands before the camera, so that no street has to wait for a shader:
+/// a plain car, a bus and a car with pictures, and the paint and the rims that only a tuned one wears
+#[derive(Component)]
+pub struct Dummy;
+pub fn warm(mut commands: Commands, mode: Res<State<Mode>>, mut garage: ResMut<Garage>, mut store: ResMut<Assets<Solid>>, mut coats: ResMut<Assets<Coat>>, camera: Query<&Transform, With<Camera3d>>, dummies: Query<Entity, With<Dummy>>, mut done: Local<u8>) {
+    if *mode.get() != Mode::Loading { for e in &dummies { commands.entity(e).despawn(); } return; }
+    let Ok(c) = camera.single() else { return };
+    for (i, id) in ["cobalt", "bus", "tico"].into_iter().enumerate() {
+        if *done & 1 << i != 0 { continue; }
+        let kind = KINDS.iter().position(|k| k.entry.id == id).unwrap_or(0);
+        let Some(model) = garage.get(kind as u8) else { continue };
+        *done |= 1 << i;
+        let at = Transform::from_translation(c.translation + c.forward() * 16.0 + c.right() * (i as f32 * 4.0 - 4.0) - Vec3::Y);
+        let mut put = |m: &Handle<Mesh>, k: Skin, p: &Paint| { let mut e = commands.spawn((Dummy, Mesh3d(m.clone()), at, VisibilityRange::abrupt(NEAR[0], NEAR[1]))); p.put(&mut e); if !matches!(k, Skin::Paint | Skin::Plain | Skin::Metal) { e.insert(NotShadowCaster); } };
+        let paint = Paint::Plain(garage.paint(kind, &model, 0xffffff, &mut store));
+        for (k, m) in model.details[0].parts.iter().flatten() {
+            match k {
+                Skin::Paint => { put(m, *k, &paint); if i == 0 { for f in 0..4 { put(m, *k, &Paint::new(f, Color::WHITE, &model.paint, &mut store, &mut coats)); } } }
+                Skin::Plain => { put(m, *k, &Paint::Plain(garage.plain.clone())); if i == 0 { put(m, *k, &Paint::Plain(store.add(dress::rim_metal(0)))); } }
+                Skin::Tail(_) | Skin::Brake => put(m, *k, &Paint::Plain(garage.tail[0].clone())),
+                Skin::Head(_) => put(m, *k, &Paint::Plain(garage.head[0].clone())),
+                Skin::Own(n) => put(m, *k, &Paint::Plain(model.own[*n].clone())),
+                Skin::Metal => {}
+            }
+        }
     }
 }
 
@@ -494,8 +540,15 @@ impl Garage {
 pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
 
 /// Models that have been read go to the graphics card, one in a picture
-pub fn arrive(mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
+pub fn arrive(time: Res<Time<Real>>, mode: Res<State<Mode>>, rides: Query<&Ride>, mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
     let g = &mut *garage;
+    let playing = *mode.get() == Mode::Playing;
+    for r in &rides { g.idle[r.kind as usize % KINDS.len()] = 0.0; }
+    for k in 0..KINDS.len() {
+        if g.models[k].is_none() || !playing { continue; }
+        g.idle[k] += time.delta_secs();
+        if g.idle[k] > IDLE { g.release(k); }
+    }
     let Some((k, raw)) = g.tasks.iter_mut().find_map(|(k, t)| block_on(poll_once(t)).map(|r| (*k, r))) else { return };
     g.tasks.remove(&k);
     let own = raw.own.into_iter().map(|(mut m, im)| {
@@ -508,6 +561,7 @@ pub fn arrive(mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut 
     paint.base_color_texture = raw.paint_picture.map(|i| images.add(i));
     let hinge = raw.lods[0].hinge;
     let details = raw.lods.into_iter().map(|l| Detail { parts: l.parts.map(|p| p.into_iter().map(|(s, m)| (s, meshes.add(m))).collect()) }).collect();
+    g.idle[k] = 0.0;
     g.models[k] = Some(Arc::new(Model { details, hinge, paint, own, glass: raw.glass, tyres: raw.tyres }));
 }
 

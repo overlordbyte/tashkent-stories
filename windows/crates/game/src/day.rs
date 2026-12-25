@@ -152,7 +152,7 @@ fn bake(day: Res<Day>, sky: Res<SkyLight>, mut baking: ResMut<Baking>, mut image
     }
     let l = day.light;
     if b.has.is_some_and(|h| h.near(&l)) { return; }
-    b.task = Some((l, AsyncComputeTaskPool::get().spawn(async move { look::light_of(64, 64, &|v| look::sky(v, &l)) })));
+    b.task = Some((l, AsyncComputeTaskPool::get().spawn(async move { look::sky_pair(&l) })));
 }
 
 /// How strong the ready-made light of the sky has to be now: it was worked out a moment ago

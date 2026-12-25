@@ -1,6 +1,6 @@
 //! The ground, streets and walls of the city as the car feels them (the queries of the browser game's `city.js`).
 
-use crate::physics::{Hit, Surface, World};
+use crate::physics::{Hit, Post, Surface, World};
 use std::collections::HashMap;
 
 /// A stretch of street: x, z, height at both ends, width, rank (-1 railway, 0 path .. 6 motorway), one way
@@ -69,6 +69,10 @@ pub struct City {
     roads: Vec<Road>,
     wall_grid: Grid,
     road_grid: Grid,
+    /// Trees, lamps, signs and so on, and which of them lie on the ground
+    posts: Vec<Post>,
+    down: Vec<bool>,
+    post_grid: Grid,
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
@@ -85,7 +89,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new() }
+        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), posts: Vec::new(), down: Vec::new(), post_grid: Grid::new(12.0), low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new() }
     }
 
     /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
@@ -101,6 +105,23 @@ impl City {
             self.roads.push(road);
         }
     }
+
+    /// The number of the first one
+    pub fn plant(&mut self, posts: &[Post]) -> u32 {
+        let first = self.posts.len() as u32;
+        for p in posts {
+            let at = [p.x as f32, p.z as f32];
+            self.post_grid.put(at, at, 10.0, self.posts.len() as u32);
+            self.posts.push(*p);
+            self.down.push(false);
+        }
+        first
+    }
+    pub fn post(&self, id: u32) -> Post { self.posts[id as usize] }
+    pub fn stands(&self, id: u32) -> bool { !self.down[id as usize] }
+    /// False if it lay already
+    pub fn fell(&mut self, id: u32) -> bool { !std::mem::replace(&mut self.down[id as usize], true) }
+    pub fn stand(&mut self, id: u32) { self.down[id as usize] = false; }
 
     /// Calls `f` with each street near a point: the street, distance from its middle, height there
     fn near(&self, x: f64, z: f64, mut f: impl FnMut(&Road, f64, f64)) {
@@ -232,6 +253,24 @@ impl World for City {
         a / b
     }
 
+    /// The kerbs that `tiles.js` draws beside every proper street on the ground: 13 cm high, open where another street joins
+    fn kerb_at(&self, x: f64, z: f64, y: f64) -> f64 {
+        if y > 1.6 { return 0.0; }
+        let (mut edge, mut rank) = (f64::MAX, 0);
+        self.near(x, z, |r, d, h| {
+            let e = d - r.width as f64 / 2.0;
+            if r.rank > 0 && h < 0.1 && (e < edge - 1e-6 || (e < edge + 1e-6 && r.rank > rank)) { (edge, rank) = (e, r.rank); }
+        });
+        if rank < 2 { 0.0 } else { 0.13 * ((0.36 - (edge - 0.13).abs()) / 0.2).clamp(0.0, 1.0) }
+    }
+
+    fn posts(&self, x: f64, z: f64, r: f64, f: &mut dyn FnMut(u32, &Post)) {
+        for &i in self.post_grid.at(x, z) {
+            let p = &self.posts[i as usize];
+            if !self.down[i as usize] && (p.x - x).hypot(p.z - z) < r + p.r { f(i, p); }
+        }
+    }
+
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
         let (mut px, mut pz) = (x, z);
         let mut hit = None;
@@ -281,6 +320,16 @@ mod tests {
         assert!((h.z - 19.0).abs() < 1e-6 && h.nz < 0.0);
         assert!(city().collide(0.0, 10.0, 1.0, 0.0).is_none());
         assert!(city().collide(499.9, 100.0, 1.0, 0.0).unwrap().x <= 499.0);
+    }
+
+    #[test]
+    fn kerbs_stand_beside_the_street() {
+        let mut c = City::new([-500.0; 2], [500.0; 2]);
+        c.add(&[], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 80.0, 0.0, 6.0, 3.0, 0.0, 0.0]);
+        assert_eq!(c.kerb_at(50.0, 3.0, 0.3), 0.0);
+        assert_eq!(c.kerb_at(50.0, 6.13, 0.3), 0.13);
+        assert_eq!(c.kerb_at(50.0, 8.0, 0.3), 0.0);
+        assert_eq!(c.kerb_at(0.5, 6.13, 0.3), 0.0, "open where a street joins");
     }
 
     #[test]

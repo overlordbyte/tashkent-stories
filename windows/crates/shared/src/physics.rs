@@ -17,6 +17,12 @@ const SWING: f64 = 1.9;
 const SCRUB: f64 = 0.7;
 /// Heavier than this is a lorry or a bus
 const HEAVY: f64 = 5000.0;
+/// In a drift: the sideways grip, the largest angle of the tail (rad), and how much more wheelspin traction control allows
+const DRIFT_GRIP: f64 = 1.12;
+const DRIFT_ANGLE: f64 = 0.58;
+const DRIFT_SPIN: f64 = 1.0;
+/// How fast a car in the air stops tumbling, 1/s: a little help, as in any driving game
+const AIR: f64 = 1.3;
 
 type V3 = [f64; 3];
 
@@ -53,6 +59,10 @@ pub struct Hit {
 pub trait World {
     /// Height of the ground below a point at height `y`.
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64;
+    /// How far the kerb of a street stands above the ground there: only wheels feel it
+    fn kerb_at(&self, _x: f64, _z: f64, _y: f64) -> f64 { 0.0 }
+    /// Trees, posts and fences that stand near a place, with the number of each
+    fn posts(&self, _x: f64, _z: f64, _r: f64, _f: &mut dyn FnMut(u32, &Post)) {}
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
     /// How deep the water is around somebody at height `y`; the ground below it is that much under 0
@@ -60,6 +70,18 @@ pub trait World {
     /// Walls of houses at any height, for whoever falls or flies past them
     fn side_at(&self, _x: f64, _z: f64, _r: f64, _y: f64) -> Option<Hit> { None }
 }
+
+/// Something thin that stands: the place of its foot, radius and height. `kind`: 0 fixed (thick trees, bollards), 1 thin tree, 2 traffic light,
+/// 3 lamp or wire post, 4 sign, 5 piece of a fence, 6 bin or bench, 7 hedge
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Post { pub x: f64, pub z: f64, pub r: f64, pub h: f64, pub kind: u8 }
+impl Post {
+    /// Joules that break it; 0: nothing does
+    pub fn cost(&self) -> f64 { if self.kind == 1 { 6e7 * self.r.powi(3) } else { [0.0, 0.0, 26000.0, 45000.0, 5000.0, 6000.0, 2500.0, 900.0][self.kind.min(7) as usize] } }
+}
+/// A car has broken a post: its number, how fast it was hit, and how the car goes on
+#[derive(Clone, Copy, Debug)]
+pub struct Fell { pub post: u32, pub speed: f64, pub v: V3 }
 
 /// How a vehicle drives, with its driver in it
 #[derive(Deserialize, Debug, Clone)]
@@ -281,7 +303,8 @@ pub struct Wheel {
     /// Height of the middle of the wheel above the road
     pub ride: f64,
     /// 0 full of air, 1 empty; share of it that leaves in a second; on the bare rim; how much of an empty tyre is worn away
-    pub flat: f64, pub leak: f64, pub rim: bool, pub worn: f64,
+    pub flat: f64, pub leak: f64, pub rim: bool, pub worn: f64, /// on or beside a kerb
+    pub kerb: bool,
     /// Bent out of line, radians, and how much it rubs
     pub toe: f64, pub drag: f64,
     /// What sliding turns into heat, W, and how hot that has made the tyre
@@ -356,8 +379,16 @@ pub struct Car {
     /// What traction control leaves of the torque, and how stiffly the driveline answers wheel speed
     cut_tc: f64,
     stiff: f64,
+    /// Posts this car has broken since the game last looked
+    pub felled: Vec<Fell>,
     /// Seconds for which a handbrake turn still has an effect
     slide: f64,
+    /// How far this car can be drifted, 0 to 1, how much of a drift it is in now, the angle of the tail the hands hold, and whether the player keeps it going
+    drifty: f64,
+    pub drift: f64,
+    lean: f64,
+    drifting: bool,
+    air_time: f64,
     tilted: bool,
     brake_released: bool,
     stopped: f64,
@@ -374,6 +405,16 @@ impl Circles {
 }
 
 impl Spec {
+    /// How far a car can be drifted, 0 to 1: power on the rear wheels decides, weight takes it away. Front-wheel drive, ordinary cars
+    /// and lorries: 0, a short handbrake turn is all they do. More power from the garage raises it by itself.
+    pub fn drift(&self) -> f64 {
+        let turn = std::f64::consts::PI / 30.0;
+        let watt = self.electric.map_or_else(|| self.curve.iter().map(|(n, t)| n * t).fold(0.0, f64::max) * turn, |e| e.0);
+        let rear = if self.front > 0.0 { 1.2 * (1.0 - self.front) } else { 1.0 };
+        let d = ((watt / 735.5 / (self.mass / 1000.0) - 60.0) / 170.0).clamp(0.0, 1.0) * rear * ((2900.0 - self.mass) / 900.0).clamp(0.0, 1.0);
+        if d < 0.3 { 0.0 } else { d.min(1.0) }
+    }
+
     /// Circles along the car, used against walls and other cars: radius and places along the car's length
     pub fn circles(&self) -> Circles {
         let r = self.width / 2.0 - 0.02;
@@ -407,9 +448,9 @@ impl Car {
         });
         let mut car = Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
-            impacts: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
+            impacts: Vec::new(), felled: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
-            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, air_time: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
         car.reset(world, x, z, heading, 1e3);
         car
@@ -435,7 +476,10 @@ impl Car {
         (self.engine_load, self.scrape, self.acc, self.tick) = (0.0, 0.0, 0.0, 0);
         (self.asked, self.side, self.bite, self.scrub, self.grasp, self.slide) = (0.0, s.side_grip, 1.0, 1.0, G, 0.0);
         (self.cut_tc, self.stiff) = (1.0, 0.0);
+        (self.drifty, self.drift, self.lean, self.drifting) = (s.drift(), 0.0, 0.0, false);
+        self.air_time = 0.0;
         self.impacts.clear();
+        self.felled.clear();
         self.pops.clear();
         self.to_matrix();
         self.sample(world);
@@ -487,13 +531,16 @@ impl Car {
             let w = self.wheels[i];
             let a = self.dir([w.x, w.rest + w.y, w.z]);
             let (x, y, z) = (self.p[0] + a[0], self.p[1] + a[1], self.p[2] + a[2]);
-            let h = world.height_at(x, z, y);
+            let on = |x: f64, z: f64| world.height_at(x, z, y) + world.kerb_at(x, z, y);
+            let plain = world.height_at(x, z, y);
+            let h = plain + world.kerb_at(x, z, y);
             let (fx, fz) = (self.r[2] * E, self.r[8] * E);
             let l = fx.hypot(fz).max(1e-6);
-            let f = world.height_at(x + fx, z + fz, y);
-            let b = world.height_at(x - fx, z - fz, y);
-            let s = world.height_at(x + fz, z - fx, y);
-            let g = ((f - b) / (2.0 * l)).clamp(-0.7, 0.7); // slope along and across the car
+            let f = on(x + fx, z + fz);
+            let b = on(x - fx, z - fz);
+            let s = on(x + fz, z - fx);
+            let mut g = ((f - b) / (2.0 * l)).clamp(-0.7, 0.7); // slope along and across the car
+            if g.abs() > 0.4 && g * self.speed() < 0.0 { g = 0.0; } // a tyre rolls off an edge, it is not thrown forward by it
             let c = ((s - h) / l).clamp(-0.7, 0.7);
             let surface = ((self.tick / SAMPLE + if w.front { 0 } else { 6 }) % 12 < 1).then(|| world.surface_at(x, z, y));
             let w = &mut self.wheels[i];
@@ -501,6 +548,7 @@ impl Car {
             w.gz = (g * fz - c * fx) / l;
             // a tyre rides on the highest part of a sharp kerb, not only the point under its centre
             w.h = h.max((f + b) / 4.0 + h * 0.5);
+            w.kerb = w.h - plain > 0.02;
             (w.sx, w.sz) = (x, z);
             if let Some(s) = surface { w.surface = s; }
         }
@@ -576,6 +624,54 @@ impl Car {
             self.p[0] += c.x - x;
             self.p[2] += c.z - zz;
             self.bounce([nx, 0.0, nz], arm, 0.38, f64::INFINITY, [0.0; 3]);
+        }
+    }
+
+    /// A blow stronger than a post can take breaks it: the car loses only what that cost, and `felled` tells the game to let it fall.
+    /// Anything else stops the car dead.
+    fn posts(&mut self, world: &dyn World) {
+        let s = self.spec;
+        let r = self.r;
+        let low = self.p[1] - self.cg[1];
+        if r[4] < 0.2 || low > 2.5 { return; }
+        let (hw, hl) = (s.width / 2.0 - 0.04, s.length / 2.0 - 0.04);
+        let (mut near, mut n) = ([(0u32, Post { x: 0.0, z: 0.0, r: 0.0, h: 0.0, kind: 0 }); 12], 0);
+        let felled = &self.felled;
+        world.posts(self.p[0], self.p[2], hl + 1.2, &mut |i, p| if n < near.len() && low <= p.h && !felled.iter().any(|f| f.post == i) { near[n] = (i, *p); n += 1; });
+        let k = 1.0 / r[2].hypot(r[8]).max(1e-9);
+        let (fx, fz, off) = (r[2] * k, r[8] * k, s.body_centre - self.cg[2]);
+        for (id, post) in &near[..n] {
+            let (dx, dz) = (post.x - self.p[0], post.z - self.p[2]);
+            let (a, b) = (dx * fx + dz * fz - off, dx * fz - dz * fx); // ahead of the middle of the body, and to its left
+            let (mut ta, mut tb) = (a.clamp(-hl, hl), b.clamp(-hw, hw));
+            let (mut na, mut nb) = (ta - a, tb - b);
+            let mut d = na.hypot(nb);
+            let mut deep = post.r - d;
+            if deep <= 0.0 { continue; }
+            if d < 1e-6 { // its middle is inside: out through the nearest side
+                if hl - a.abs() < hw - b.abs() { na = if a > 0.0 { -1.0 } else { 1.0 }; nb = 0.0; ta = -hl * na; deep = post.r + hl - a.abs(); }
+                else { nb = if b > 0.0 { -1.0 } else { 1.0 }; na = 0.0; tb = -hw * nb; deep = post.r + hw - b.abs(); }
+                d = 1.0;
+            }
+            (na, nb) = (na / d, nb / d);
+            let n = [fx * na + fz * nb, 0.0, fz * na - fx * nb];
+            let arm = [fx * (ta + off) + fz * tb, -0.05, fz * (ta + off) - fx * tb];
+            let vn = -dot(self.point_velocity(arm), n);
+            let (cost, m) = (post.cost(), self.effective_mass(n, arm));
+            let left = vn * vn - 2.0 * cost / m;
+            if cost > 0.0 && vn > 0.0 && left > 0.0 {
+                let j = m * (vn - left.sqrt());
+                self.kick([n[0] * j, 0.0, n[2] * j], arm);
+                if self.felled.len() < 32 { self.felled.push(Fell { post: *id, speed: vn, v: self.v }); }
+                if j / s.mass > 0.15 && self.impacts.len() < 16 {
+                    let l = self.local(arm);
+                    self.impacts.push(Impact { dv: j / s.mass, speed: vn, point: std::array::from_fn(|i| l[i] + self.cg[i]), dir: self.local(n), ground: false });
+                }
+            } else {
+                self.p[0] += n[0] * deep;
+                self.p[2] += n[2] * deep;
+                self.bounce(n, arm, 0.35, f64::INFINITY, [0.0; 3]);
+            }
         }
     }
 
@@ -679,8 +775,9 @@ impl Car {
     /// at speed it is what the tyres can hold. The hands ease off before the front pushes wide and catch the tail when it steps out.
     fn hands(&mut self, v: f64, lateral: f64, yaw: f64) -> f64 {
         let s = self.spec;
-        self.scrub = 1.0 + SCRUB * (self.slide * 2.0).min(1.0);
-        self.side = s.side_grip * (1.0 + TOWN * ((26.0 - v.abs()) / 14.0).clamp(0.0, 1.0)) * self.scrub;
+        self.scrub = 1.0 + SCRUB * (self.slide * 2.0).min(1.0) * (1.0 - self.drift);
+        self.side = s.side_grip * (1.0 + TOWN * if s.mass > HEAVY { 0.5 } else { 1.0 } * ((26.0 - v.abs()) / 14.0).clamp(0.0, 1.0)) * self.scrub;
+        if self.drift > 0.0 { self.side += (DRIFT_GRIP - self.side) * self.drift; }
         self.bite = 1.0 + (s.brake_grip - 1.0) * self.brake;
         let (side, lock) = (self.side, s.steer_lock * if s.mass > HEAVY { 1.0 } else { 1.14 });
         let w = &self.wheels;
@@ -703,6 +800,11 @@ impl Car {
             let back = rate + 6.0 * (tail - sign(tail) * room);
             // after a handbrake turn the player who still holds the key wants the nose to stay round
             rate = if self.slide > 0.0 && way * back < way * rate * 0.3 { rate * 0.3 } else { back };
+        }
+        if self.drift > 0.0 { // the hands hold the tail at the angle that the key asks for, and countersteer by themselves
+            let held = (self.steer * most * 0.8 / v.max(5.0) + 5.0 * (tail - self.lean)).clamp(-2.4, 2.4);
+            rate += (held - rate) * self.drift;
+            self.asked = rate;
         }
         let grips = s.mu * side * road * (w[0].load + w[1].load);
         let need = (s.mass * b / l * v * rate + s.inertia[1] * 7.0 * (rate - yaw) / a) / grips.max(s.mass);
@@ -728,6 +830,15 @@ impl Car {
         let r = self.r;
         let lateral = self.v[0] * r[0] + self.v[1] * r[3] + self.v[2] * r[6];
         let yaw = self.w[0] * r[1] + self.w[1] * r[4] + self.w[2] * r[7];
+        if self.drifty > 0.0 { // a pull at the handbrake in a bend starts a drift, the throttle holds it
+            let pull = ctl.handbrake > 0.0;
+            let straight = self.steer.abs() < 0.2 && self.lean.abs() < 0.05 && yaw.abs() < 0.15;
+            if pull && self.steer != 0.0 && v > 7.0 { self.drifting = true; }
+            else if !pull && (self.throttle < 0.3 || straight) || v < 4.0 || ctl.brake > 0.1 { self.drifting = false; }
+            let angle = self.drifty * DRIFT_ANGLE * (1.35 - av / 60.0).clamp(0.4, 1.0);
+            self.drift = approach(self.drift, if self.drifting { 1.0 } else { 0.0 }, h * if self.drifting { 5.0 } else { 1.4 });
+            self.lean = approach(self.lean, if self.drifting { -self.steer * angle } else { 0.0 }, h * 1.5);
+        }
         let hands = self.hands(v, lateral, yaw);
         self.steer_angle = approach(self.steer_angle, hands, h * 7.0);
         let d = self.steer_angle;
@@ -740,9 +851,9 @@ impl Car {
         let mut esc = 0.0;
         if s.tc > 0.0 { // traction control eases the engine when driven wheels spin or the tail steps out
             let spin = self.wheels.iter().filter(|w| if w.front { front > 0.0 } else { front < 1.0 }).fold(0.0f64, |a, w| a.max((w.omega * w.ride - av) / av.max(4.0)));
-            let tail = if av > 6.0 { ((lateral + yaw * self.wheels[2].z).atan2(av).abs() - 0.09).max(0.0) * 3.0 } else { 0.0 };
+            let tail = if av > 6.0 { ((lateral + yaw * self.wheels[2].z).atan2(av).abs() - 0.09).max(0.0) * 3.0 * (1.0 - self.drift) } else { 0.0 };
             if tail > 0.0 && av > 8.0 { esc = (tail * 1.6).clamp(0.0, 1.0) * sign(yaw) * s.tc; }
-            self.cut_tc = approach(self.cut_tc, (1.0 - (spin - 0.10) * 5.0 - tail).clamp(1.0 - s.tc, 1.0), h * if spin > 0.1 || tail > 0.0 { 14.0 } else { 2.5 });
+            self.cut_tc = approach(self.cut_tc, (1.0 - (spin - 0.10 - DRIFT_SPIN * self.drift) * 5.0 - tail).clamp(1.0 - s.tc, 1.0), h * if spin > 0.1 || tail > 0.0 { 14.0 } else { 2.5 });
             if axle > 0.0 { axle *= self.cut_tc; }
         }
 
@@ -758,7 +869,7 @@ impl Car {
         let p = self.p;
         let press = s.downforce * v * v;
         let down = [press * s.down_front, press * (1.0 - s.down_front)];
-        if press > 0.0 {
+        if press > 0.0 && self.air_time <= 0.1 {
             for (w, n) in [(0, down[0]), (2, down[1])] { let z = self.wheels[w].z; add([-u[0] * n, -u[1] * n, -u[2] * n], [r[2] * z, r[5] * z, r[8] * z]); }
         }
         let lk = s.mass / 1180.0;
@@ -787,7 +898,11 @@ impl Car {
             let pv = self.point_velocity(foot);
             let up = dot(n, u);
             let mut load: f64 = 0.0;
-            if pen > 0.0 && up > 0.15 { load = (s.tyre_stiffness * pen - s.tyre_damping * (dot(pv, n) + w.vy * up)).max(0.0); }
+            if pen > 0.0 && up > 0.15 {
+                // squeezed flat, it gives back only a part of the blow
+                let out = dot(pv, n) + w.vy * up;
+                load = (s.tyre_stiffness * pen * (1.0 - 0.6 * out.clamp(0.0, 1.0) * ((pen - 0.03) / 0.03).clamp(0.0, 1.0)) - s.tyre_damping * out).max(0.0);
+            }
             load = load.min(26000.0 * lk);
             // suspension
             let x = w.y;
@@ -797,21 +912,24 @@ impl Car {
             let mut fs = w.preload + down[a] / 2.0 + s.spring[a] * x + c * fast + s.anti_roll[a] * (x - o.y);
             if x > s.travel[1] {
                 let b = x - s.travel[1];
-                fs += lk * (60000.0 * b + 2.6e6 * b * b + if w.vy > 0.0 { 2500.0 * w.vy } else { 0.0 });
+                // the stop gives back only a part of what it took, or the car would jump again after every landing
+                fs += lk * (60000.0 * b + 2.6e6 * b * b) * (1.0 - 0.65 * (-w.vy / 0.3).clamp(0.0, 1.0)) + if w.vy > 0.0 { lk * 2500.0 * w.vy } else { 0.0 };
             }
             if x <= s.travel[0] && fs < 0.0 { fs = 0.0; }
             fs = fs.max(if x < s.travel[0] + 0.02 { 0.0 } else { -1500.0 * lk });
             w.vy += ((load * up - fs) / s.wheel_mass - G * u[1]) * h;
             w.y += w.vy * h;
             if w.y < s.travel[0] { w.y = s.travel[0]; w.vy = w.vy.max(0.0); } else if w.y > 0.13 { w.y = 0.13; w.vy = w.vy.min(0.0); }
-            if load > s.burst_load && w.flat == 0.0 && w.leak == 0.0 && av > 7.0 { // pinched between a kerb and the rim
+            if load > s.burst_load && w.flat == 0.0 && w.leak == 0.0 && av > if w.kerb { 25.0 } else { 7.0 } { // pinched between a kerb and the rim
                 let burst = load > 25500.0 * lk;
                 w.leak = if burst { 4.0 } else { 0.2 };
                 self.pops.push(Pop { wheel: i, burst, rim: false });
             }
             w.hit = (w.hit * 0.996).max((load - 9000.0 * lk) / (14000.0 * lk));
             w.load += (load - w.load) * 0.35;
-            let sup = fs + s.wheel_mass * G * u[1];
+            // a wheel at the end of its travel hangs on the body: nothing pushes off from the air
+            let hangs = fs + (s.wheel_mass * G * u[1]).min(load);
+            let sup = if w.y <= s.travel[0] { hangs.min(load) } else { hangs };
             add([u[0] * sup, u[1] * sup, u[2] * sup], at);
             // tyre
             w.steer = if w.front { d * (1.0 + 0.11 * w.side * sign(d) * (d.abs() * 2.0).min(1.0)) } else { 0.0 } + w.toe;
@@ -899,7 +1017,7 @@ impl Car {
                 self.impacts.push(Impact { dv: -u[1] * 0.4, speed: -u[1], point: [k.x, k.y + self.cg[1], k.z + self.cg[2]], dir: self.local([0.0, 1.0, 0.0]), ground: true });
             }
             self.points[i].was = true;
-            let load = (110000.0 * pen - if u[1] < 0.0 { 9000.0 } else { 2500.0 } * u[1]).clamp(0.0, 60000.0) * lk;
+            let load = (110000.0 * pen * (1.0 - 0.6 * (u[1] / 0.5).clamp(0.0, 1.0)) - if u[1] < 0.0 { 9000.0 } else { 2500.0 } * u[1]).clamp(0.0, 60000.0) * lk;
             let t = u[0].hypot(u[2]);
             let m = (0.42 * load).min(t * 4000.0 * lk) / t.max(0.01);
             add([-u[0] * m, load, -u[2] * m], at);
@@ -910,10 +1028,10 @@ impl Car {
         if self.grounded > 2 && av > 4.0 {
             let hb = self.handbrake * if s.mass > HEAVY { 0.4 } else { 1.0 };
             let whirl = self.steer * hb * SWING * ((av - 4.0) / 4.0).clamp(0.0, 1.0);
-            let aid = s.vector + hb;
+            let aid = s.vector + hb * (1.0 - self.drift) + self.drift * 0.9;
             let most = s.mu * s.mass * G * s.half_track * 0.55 * aid * (1.0 + hb);
-            let rate = (if hb > 0.1 { whirl } else { self.asked } * sign(v)).clamp(-2.2, 2.2);
-            let m = if hb > 0.1 && self.steer == 0.0 { 0.0 } else { ((rate - yaw) * s.inertia[1] * 7.0 * aid).clamp(-most, most) };
+            let rate = (if hb > 0.1 && self.drift < 0.5 { whirl } else { self.asked } * sign(v)).clamp(-2.2, 2.2);
+            let m = if hb > 0.1 && self.steer == 0.0 && self.drift == 0.0 { 0.0 } else { ((rate - yaw) * s.inertia[1] * 7.0 * aid).clamp(-most, most) };
             for k in 0..3 { t[k] += u[k] * m; }
         }
 
@@ -921,6 +1039,8 @@ impl Car {
         let i = s.inertia;
         for k in 0..3 { self.v[k] += f[k] / s.mass * h; }
         let (mut lw, lt) = (self.local(self.w), self.local(t));
+        self.air_time = if self.grounded > 0 { 0.0 } else { self.air_time + h };
+        if self.air_time > 0.1 { lw[0] -= lw[0] * AIR * h; lw[2] -= lw[2] * AIR * h; }
         lw[0] += (lt[0] - (i[2] - i[1]) * lw[1] * lw[2]) / i[0] * h;
         lw[1] += (lt[1] - (i[0] - i[2]) * lw[2] * lw[0]) / i[1] * h;
         lw[2] += (lt[2] - (i[1] - i[0]) * lw[0] * lw[1]) / i[2] * h;
@@ -955,7 +1075,7 @@ impl Car {
         if throttle > 0.03 || v.abs() > 0.6 { self.hold = false; } else if v.abs() < 0.25 && length(self.v) < 0.5 { self.hold = true; }
         // the brake wins over the throttle: a player often keeps W down while braking; and a car held on full lock lifts off by itself
         let throttle = if self.gear > 0 && v > 0.6 {
-            let near = (((v * self.w[1]).abs() / self.grasp - 0.55) / 0.3).clamp(0.0, 1.0) * ((30.0 - v) / 8.0).clamp(0.0, 1.0);
+            let near = (((v * self.w[1]).abs() / self.grasp - 0.55) / 0.3).clamp(0.0, 1.0) * (1.0 - self.drift) * ((30.0 - v) / 8.0).clamp(0.0, 1.0);
             throttle * (1.0 - (brake * 1.5).min(1.0)) * (1.0 - 0.8 * near * self.steer.abs().min(1.0))
         } else { throttle };
         Controls { throttle, brake, steer: input.steer, handbrake: input.handbrake }
@@ -996,8 +1116,9 @@ impl Car {
         while self.acc >= H {
             if self.tick % SAMPLE == 0 {
                 self.walls(world);
+                self.posts(world);
                 self.sample(world);
-            } else if self.tick % 2 == 0 && self.speed().abs() > 55.0 { self.walls(world); } // above 200 km/h a lamp post passes in a few milliseconds
+            } else if self.tick % 2 == 0 && self.speed().abs() > 55.0 { self.walls(world); self.posts(world); } // above 200 km/h a lamp post passes in a few milliseconds
             self.substep(&ctl);
             self.tick += 1;
             self.acc -= H;
@@ -1032,6 +1153,82 @@ mod tests {
     const FREE: Flat = Flat { wall: None };
     const GO: Controls = Controls { throttle: 1.0, brake: 0.0, steer: 0.0, handbrake: 0.0 };
     fn run(car: &mut Car, world: &Flat, seconds: f64, c: Controls) { for _ in 0..(seconds * 60.0) as usize { car.step(world, 1.0 / 60.0, &c); } }
+
+    /// Seconds out of three for which the tail stays out after a short pull at the handbrake in a bend at 60 km/h, and the speed after them
+    fn drift(id: &str) -> (f64, f64) {
+        let mut c = Car::new(&FREE, &car(id).spec, 0.0, 0.0, 0.0);
+        c.launch(60.0 / 3.6);
+        run(&mut c, &FREE, 0.4, Controls { steer: 1.0, handbrake: 1.0, ..GO });
+        let mut out = 0.0;
+        for _ in 0..180 {
+            c.step(&FREE, 1.0 / 60.0, &Controls { steer: 1.0, ..GO });
+            let tail = (c.v[0] * c.r[0] + c.v[2] * c.r[6] + c.w[1] * c.wheels[2].z).atan2(c.speed());
+            if tail.abs() > 0.2 { out += 1.0 / 60.0; }
+        }
+        (out, length(c.v) * 3.6)
+    }
+
+    #[test]
+    fn sports_cars_drift_and_others_only_slide_for_a_moment() {
+        for id in ["arslon", "lochin", "suvori", "burgut", "alp", "ajdar", "tofon", "humo", "semurg", "yashin"] { let (t, v) = drift(id); assert!(t > 2.6 && v > 25.0, "{id}: {t:.1} s, {v:.0} km/h"); }
+        for id in ["cobalt", "tico", "nexia", "chinor", "qoplon", "bus", "samosval"] { let (t, _) = drift(id); assert!(t < 0.7, "{id}: {t:.1} s"); }
+    }
+
+    struct Stands { post: Post, up: bool }
+    impl World for Stands {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn posts(&self, _: f64, _: f64, _: f64, f: &mut dyn FnMut(u32, &Post)) { if self.up { f(0, &self.post); } }
+    }
+
+    #[test]
+    fn a_thick_tree_stops_a_car_and_a_post_falls() {
+        let hit = |id: &str, kind: u8, r: f64, kmh: f64| {
+            let mut w = Stands { post: Post { x: 0.3, z: 20.0, r, h: 6.0, kind }, up: true };
+            let mut c = Car::new(&w, &car(id).spec, 0.0, 10.0, 0.0);
+            c.launch(kmh / 3.6);
+            let (mut fell, mut dv) = (false, 0.0f64);
+            for _ in 0..90 {
+                c.step(&w, 1.0 / 60.0, &Controls::default());
+                if c.felled.pop().is_some() { (fell, w.up) = (true, false); }
+                for i in c.impacts.drain(..) { dv = dv.max(i.dv); }
+            }
+            (fell, dv, length(c.v) * 3.6)
+        };
+        let (fell, dv, v) = hit("cobalt", 0, 0.3, 60.0);
+        assert!(!fell && dv > 14.0 && v < 15.0, "tree: {dv:.1} m/s, goes on at {v:.0} km/h");
+        let (fell, dv, v) = hit("cobalt", 3, 0.12, 60.0);
+        assert!(fell && (1.5..5.0).contains(&dv) && v > 40.0, "lamp: {dv:.1} m/s, goes on at {v:.0} km/h");
+        assert!(!hit("cobalt", 3, 0.12, 20.0).0, "a lamp stands a slow blow");
+        assert!(hit("bus", 3, 0.12, 20.0).0, "but not from a bus");
+        assert!(hit("tico", 4, 0.04, 30.0).0 && hit("tico", 7, 0.4, 25.0).0);
+    }
+
+    /// A ramp 30 m long and 3 m high that ends in the air
+    struct Ramp;
+    impl World for Ramp {
+        fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { if z > 100.0 && z < 130.0 { (z - 100.0) * 0.1 } else { 0.0 } }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+    }
+
+    #[test]
+    fn a_jump_ends_on_the_wheels() {
+        for id in ["cobalt", "tico", "burgut", "bus", "samosval"] {
+            for from in [70.0, 0.0, -100.0, -250.0] {
+                let (mut c, mut nose, mut flown) = (Car::new(&Ramp, &car(id).spec, 0.0, from, 0.0), 0.0f64, 0);
+                for _ in 0..30 * 60 {
+                    let z = c.origin()[2];
+                    c.step(&Ramp, 1.0 / 60.0, &Controls { throttle: if z > 130.0 { 0.0 } else { 1.0 }, ..GO });
+                    if c.grounded == 0 { flown += 1; }
+                    nose = nose.max(c.r[5].abs());
+                    assert!(c.p[1] < 9.0, "{id} from {from}: thrown up");
+                }
+                assert!(flown > 20 && c.r[4] > 0.95 && nose < 0.55, "{id} from {from}: up {:.2}, nose {nose:.2}, {flown} pictures in the air", c.r[4]);
+            }
+        }
+    }
 
     #[test]
     fn stands_still() {

@@ -262,7 +262,7 @@ impl Plugin for CarPlugin {
         app.init_resource::<Paused>().init_resource::<Auto>().init_resource::<Numbers>()
             .add_systems(Startup, |mut commands: Commands, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, save: Res<crate::missions::save::Save>| { let mut g = Garage::new(&mut store, &mut images, &mut meshes); g.get(save.garage.own().kind()); commands.insert_resource(g); })
             .add_systems(Update, fleet.run_if(resource_exists::<Fleet>).run_if(in_state(crate::ui::Mode::Playing)))
-            .add_systems(PreUpdate, (garage::arrive, garage::dress).chain())
+            .add_systems(PreUpdate, (garage::arrive, garage::dress, garage::warm).chain())
             .add_systems(Update, (seats, controls, crate::traffic::run, crate::water::cars, drive, crate::damage::work).chain().run_if(resource_exists::<Me>).in_set(Driving))
             .add_systems(Update, (stage, garage::beacons).chain().after(People::Move).in_set(People::After));
     }
