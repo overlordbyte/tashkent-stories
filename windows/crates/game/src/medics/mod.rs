@@ -51,16 +51,17 @@ struct Unit {
     /// at the wheel, and the doctor
     crew: [Option<Entity>; 2], step: Step, t: f32, patient: Option<Entity>, /// where they lie: chest, and the way from head to feet
     lies: (DVec3, f32), side: f32, save: bool, /// somebody shoots at them
-    fear: f32, from: DVec3,
+    fear: f32, from: DVec3, near: f32, idle: f32,
 }
 
 #[derive(Resource)]
 pub struct Medics { pub enabled: bool, /// for trying it out: after so many seconds two people nearby need help
-    pub trial: Option<f32>, /// ... and the camera watches
+    pub trial: Option<f32>, /// ... and what the player then does to the crew
+    pub trick: Trick, /// ... and the camera watches
     pub film: bool, clock: f32, wait: f32, dice: Dice, down: HashMap<Entity, f32>, unit: Option<Unit>, /// without a van
     strays: Vec<(Entity, f32)>, }
 impl Default for Medics {
-    fn default() -> Self { let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos()); Medics { enabled: true, trial: None, film: false, clock: 0.0, wait: 0.0, dice: Dice::new(seed), down: HashMap::new(), unit: None, strays: Vec::new() } }
+    fn default() -> Self { let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos()); Medics { enabled: true, trial: None, trick: Trick::None, film: false, clock: 0.0, wait: 0.0, dice: Dice::new(seed), down: HashMap::new(), unit: None, strays: Vec::new() } }
 }
 
 type Cars<'w, 's> = Query<'w, 's, (Entity, &'static mut Ride, Option<&'static mut Robot>, Has<Remote>)>;
@@ -110,6 +111,7 @@ impl Plugin for MedicsPlugin {
             .add_systems(Update, crew::work.in_set(People::Think))
             .add_systems(Update, watch.in_set(People::After).after(People::Move).after(crate::arms::Fight));
         app.add_systems(Update, film.in_set(People::After).run_if(|m: Res<Medics>| m.film));
+        app.add_systems(Update, play.before(People::Think).run_if(|m: Res<Medics>| m.trick != Trick::None));
         props::plugin(app);
     }
 }
@@ -156,7 +158,35 @@ fn watch(time: Res<Time>, me: Option<Res<Me>>, mut m: ResMut<Medics>, mut base: 
     base.commands.entity(car).insert((Beat, Robot::default())).entry::<Mine>().and_modify(|mut m| m.launch(12.0));
     let crew = [0, 1].map(|i| base.medic(i, Seat { car, n: i as u8 }, ride.vehicle.place, ride.vehicle.heading));
     info!("medics: an ambulance comes from {:.0} m along the streets", way.length());
-    m.unit = Some(Unit { halt: halt(&way, to), car, at: ride.vehicle, speed: 12.0, job: Job::Come, pilot: Chaser::default(), route: Some(way), route_t: 6.0, age: 0.0, held: 0.0, lost: 0.0, crew, step: Step::Home, t: 0.0, patient: None, lies: (to, 0.0), side: 1.0, save: false, fear: 0.0, from: to });
+    m.unit = Some(Unit { halt: halt(&way, to), car, at: ride.vehicle, speed: 12.0, job: Job::Come, pilot: Chaser::default(), route: Some(way), route_t: 6.0, age: 0.0, held: 0.0, lost: 0.0, crew, step: Step::Home, t: 0.0, patient: None, lies: (to, 0.0), side: 1.0, save: false, fear: 0.0, from: to, near: f32::MAX, idle: 0.0 });
+}
+
+/// For trying it out: what the player does while the crew is at work
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Trick { #[default] None, /// takes the van
+    Steal, /// shoots the doctor, and later the driver in the moving van
+    Shoot }
+
+fn play(mut m: ResMut<Medics>, me: Option<Res<Me>>, rides: Query<&Ride>, mut people: Folk, mut keys: ResMut<ButtonInput<KeyCode>>, mut fights: MessageWriter<Violence>) {
+    let (Some(me), m) = (me, &mut *m) else { return };
+    let Some(u) = &m.unit else { return };
+    let (working, away) = (u.job == Job::Work && u.step == Step::Treat && u.t > 2.0, u.job == Job::Leave && u.age > 4.0);
+    match m.trick {
+        Trick::Steal if working && let Ok(r) = rides.get(u.car) && let Ok(mut q) = people.get_mut(me.hero) => {
+            info!("medics: trial, the player takes the van");
+            q.1.body.stand(r.vehicle.outside(r.cabin.door(0)), r.vehicle.heading);
+            keys.press(KeyCode::KeyF);
+            (m.trick, m.film) = (Trick::None, false);
+        }
+        Trick::Shoot if working || away => {
+            let Some(e) = u.crew[working as usize] else { return };
+            info!("medics: trial, {} is shot", if working { "the doctor" } else { "the driver" });
+            if let Ok(mut q) = people.get_mut(e) { q.1.body.wound(200.0, Vec3::X); }
+            fights.write(Violence { by: me.hero, to: Some(e), dead: true });
+            if away { m.trick = Trick::None; }
+        }
+        _ => {}
+    }
 }
 
 /// For trying it out: a camera beside whatever they are doing, also beside the crew of a friend's game

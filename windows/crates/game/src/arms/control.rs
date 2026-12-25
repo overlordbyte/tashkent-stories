@@ -103,7 +103,7 @@ fn all() -> Fighter { let mut f = Fighter::default(); for (i, w) in ARMS.iter().
 #[derive(SystemParam)]
 struct Keys<'w, 's> { keys: Res<'w, ButtonInput<KeyCode>>, mouse: Res<'w, ButtonInput<MouseButton>>, wheel: Res<'w, AccumulatedMouseScroll>, pads: Query<'w, 's, &'static Gamepad> }
 
-fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Paused>, screen: Res<State<Screen>>, bench: Res<Bench>, town: Res<Town>, shells: Res<Shells>,
+fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), screen: Res<State<Screen>>, bench: Res<Bench>, town: Res<Town>, shells: Res<Shells>,
     mut me: Option<ResMut<Me>>, mut hand: ResMut<Hand>, mut drill: ResMut<Drill>, mut chase: ResMut<Chase>, mut fx: ResMut<Fx>, camera: Query<&Transform, With<Camera3d>>,
     (mut people, mut fighters, rides, mut seen, street): (Query<(Entity, &mut Person)>, Query<&mut Fighter>, Query<(Entity, &Ride)>, Query<&mut Visibility, With<Person>>, Query<(&Ride, Has<Parked>), Or<(With<Parked>, With<Passing>)>>)) {
     let Keys { keys, mouse, wheel, pads } = input;
@@ -113,16 +113,16 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
     (hand.eye, hand.ahead) = (camera.translation, *camera.forward());
     let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, ..default() }; return };
     let f = &mut *f;
-    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !me.caught && !hand.held; // the click that ends a talk is no shot
-    hand.held = me.hold;
+    let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !me.caught && !chart.open && !hand.held; // the click that ends a talk or closes the plan of the metro is no shot
+    hand.held = me.hold || chart.open;
     hand.list -= dt;
 
     // what the keys, the mouse and the stick say
     let (mut aim, mut fire, mut now, mut load, mut punch) = (mouse.pressed(MouseButton::Right), mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left), keys.just_pressed(KeyCode::KeyR), keys.just_pressed(KeyCode::KeyE));
-    let mut quick = keys.just_pressed(KeyCode::KeyQ);
     let mut by = -(wheel.delta.y.signum() * (wheel.delta.y != 0.0) as u8 as f32) as i32;
     let mut slot = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6].iter().position(|k| keys.just_pressed(*k)).map(|i| i as u8 + 1);
     let Ok((_, mut p)) = people.get_mut(me.hero) else { return };
+    let mut quick = keys.just_pressed(KeyCode::KeyQ) && !p.body.in_car(); // there it turns the radio
     for g in &pads {
         if p.body.in_car() { continue; } // there the triggers are the pedals
         aim |= g.pressed(GamepadButton::LeftTrigger2);
@@ -130,7 +130,7 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, paused: Res<Pau
         now |= g.just_pressed(GamepadButton::RightTrigger2);
         load |= g.just_pressed(GamepadButton::West);
         punch |= g.just_pressed(GamepadButton::West) && !hand.armed;
-        by += g.just_pressed(GamepadButton::DPadRight) as i32 - g.just_pressed(GamepadButton::DPadLeft) as i32;
+        by += g.just_pressed(GamepadButton::RightTrigger) as i32 - g.just_pressed(GamepadButton::LeftTrigger) as i32;
     }
     let (mut take, mut near, mut go) = (None, None, None);
     if !drill.steps.is_empty() {

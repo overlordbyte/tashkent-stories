@@ -2,7 +2,7 @@
 //! The city is drawn into a picture of its own size and shown on the window; the text above it always has full sharpness.
 
 use crate::car::{KINDS, Mine, Paused, Ride};
-use crate::people::{People, Person, body::Mode as Body, hero::Me};
+use crate::people::{People, Person, body::Mode as Body, hero::Me, motion::bone::HEAD};
 use crate::city::{Eye, Loading, Town};
 use crate::look::{self, Level, Quality, SkyLight};
 use crate::ui::{Mode, Settings};
@@ -43,7 +43,8 @@ impl Default for Pace { fn default() -> Self { Pace { scale: 0.8, sum: 0.0, n: 0
 pub struct Screen { material: Handle<ScreenMaterial> }
 
 #[derive(Resource)]
-pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
+pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was: f32, pub kind: u8, /// in a vehicle: from behind, from further behind, on the bonnet, through the driver's eyes
+    pub drive: u8, head: Option<f32>, wide: f32, height: Option<f32>, bump: f32, focus: Vec3, in_car: bool, glide: f32, from: (Vec3, Quat), /// looks from this side only, for trying the game out
     pub fixed: Option<[f32; 2]>, /// stands at the first three numbers and looks at the last three
     pub post: Vec<[f32; 6]>, /// looks over a weapon at the shoulder, 0 to 1
     pub zoom: f32, /// through a scope of this magnification
@@ -51,8 +52,8 @@ pub struct Chase { yaw: f32, pitch: f32, still: f32, reach: f32, surge: f32, was
     pub deep: f32, /// set from outside for a talk; afterwards the camera glides back
     pub scene: Option<Transform>, /// goes round the player from this side, as during an arrest
     pub orbit: Option<f32> }
-impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, orbit: None } } }
-impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
+impl Default for Chase { fn default() -> Self { Chase { yaw: 0.0, pitch: 0.15, still: 9.0, reach: 5.0, surge: 0.0, was: 0.0, kind: 0, drive: 0, head: None, wide: 0.0, height: None, bump: 0.0, focus: Vec3::ZERO, in_car: false, glide: 0.0, from: (Vec3::ZERO, Quat::IDENTITY), fixed: None, post: Vec::new(), zoom: 0.0, lens: None, deep: 14.0, scene: None, orbit: None } } }
+impl Chase { pub fn behind(&mut self, heading: f32) { *self = Chase { yaw: heading, kind: self.kind, drive: self.drive, fixed: self.fixed, post: std::mem::take(&mut self.post), ..default() }; } }
 
 /// Measures the speed of this computer: every quality level, at the size of the window and at 4K
 #[derive(Resource, Default)]
@@ -71,19 +72,20 @@ impl Plugin for ViewPlugin {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
             .add_systems(PostStartup, setup)
-            .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain());
+            .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain())
+            .add_systems(Update, (headless.after(People::After), crate::garage::see_through).after(Chased));
     }
 }
 
 fn picture(size: UVec2) -> Image { Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)) }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>) {
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScreenMaterial>>, light: Res<SkyLight>, quality: Res<Quality>, day: Res<crate::day::Day>) {
     let image = images.add(picture(UVec2::new(1280, 720)));
     let material = materials.add(ScreenMaterial { sharp: Vec4::ZERO, picture: image.clone() });
     commands.spawn((
         Camera3d::default(), bevy::camera::ShadowLodOrigin, Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(image.into()),
         Projection::Perspective(PerspectiveProjection { fov: 58f32.to_radians(), near: 0.12, far: 9000.0, ..default() }),
-        Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(), light.0.clone(), look::fog(quality.0.values().view), Msaa::Off,
+        Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(1.0), light.0.clone(), look::fog(quality.0.values().view, &day.light), Msaa::Off,
         Transform::from_xyz(0.0, 40.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera));
@@ -144,24 +146,32 @@ fn turn_to(a: f32, b: f32) -> f32 { (b - a + PI).rem_euclid(TAU) - PI }
 fn smooth(k: f32) -> f32 { k * k * (3.0 - 2.0 * k) }
 
 /// Behind the car or over the shoulder, as in the browser game: swings round slowly, gives way to walls, widens with speed
-fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn chase(time: Res<Time>, clock: Res<Time<Real>>, me: Option<Res<Me>>, mode: Res<State<Mode>>, bench: Res<Bench>, (paused, chart, set): (Res<Paused>, Res<crate::metro::Chart>, Res<Settings>), town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<AccumulatedMouseMotion>, pads: Query<&Gamepad>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut c: ResMut<Chase>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>, mut eye: ResMut<Eye>) {
     let (Some(me), Ok((mut t, mut lens)), Mode::Playing, false) = (me, camera.single_mut(), mode.get(), bench.on) else { return };
     let Ok(person) = people.get(me.hero) else { return };
     let dt = time.delta_secs().min(0.1);
     if let Some(s) = c.scene { *t = s; eye.0 = s.translation; if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(44.0); } (c.glide, c.from) = (1.0, (s.translation, s.rotation)); return; }
-    if keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select)) { c.kind = (c.kind + 1) % 3; }
-    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * if c.zoom > 0.5 { 0.0014 / 0.0024 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
-    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * if c.zoom > 0.5 { 0.45 } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
+    if !paused.0 && (keys.any_just_pressed([KeyCode::KeyV, KeyCode::KeyC]) || pads.iter().any(|g| g.just_pressed(GamepadButton::Select))) {
+        if c.in_car { (c.drive, c.glide, c.from, c.still, c.pitch) = ((c.drive + 1) % 4, 0.0, (t.translation, t.rotation), 9.0, 0.1); } else { c.kind = (c.kind + 1) % 3; }
+    }
+    let (aim, over) = (set.aim as f32 / 100.0, if set.invert { -1.0 } else { 1.0 });
+    let mut look = if paused.0 || chart.open { Vec2::ZERO } else { mouse.delta * 0.0025 * (set.mouse as f32 / 100.0) * if c.zoom > 0.5 { 0.0014 / 0.0024 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)) };
+    for g in &pads { let s = g.right_stick(); if s.length() > 0.12 { look += Vec2::new(s.x, -s.y) * dt * 2.4 * (set.pad as f32 / 100.0) * if c.zoom > 0.5 { 0.45 * aim } else { 1.0 } / c.lens.map_or(1.0, |l| l.powf(0.8)); } }
     if look.length() > 0.0005 { c.still = 0.0; } else { c.still += dt; }
     c.yaw -= look.x;
-    c.pitch = (c.pitch + look.y).clamp(-0.6, 1.2);
+    c.pitch = (c.pitch + look.y * over).clamp(-0.6, 1.2);
     // the change from one to the other is a short glide, not a cut
     let car = me.rides.and_then(|e| cars.get(e).ok()).filter(|_| person.body.mode != Body::Exit);
-    if c.in_car != car.is_some() { (c.in_car, c.glide, c.from, c.height, c.reach) = (car.is_some(), 1.0, (t.translation, t.rotation), None, 2.0f32.max(c.reach.min(5.0))); }
+    if c.in_car != car.is_some() { (c.in_car, c.glide, c.from, c.height, c.reach) = (car.is_some(), if c.drive > 1 { 0.0 } else { 1.0 }, (t.translation, t.rotation), None, 2.0f32.max(c.reach.min(5.0))); } // from the seat it cuts: a glide would go through the driver's head
+    let base = set.fov.clamp(50, 75) as f32;
+    // a wide screen sees far to the sides already: there speed widens the view less, and never past 110 degrees from side to side
+    let aspect = if let Projection::Perspective(l) = &*lens { l.aspect_ratio.max(1.0) } else { 1.0 };
+    let most = ((55f32.to_radians().tan() / aspect).atan() * 2.0).to_degrees();
     let fov;
-    let at = if let Some((ride, mine)) = car { fov = 58.0 + c.wide; c.behind_car(dt, time.elapsed_secs(), ride, mine, &town) } else { fov = c.lens.map_or(58.0 - c.deep * smooth(c.zoom), |l| ((29f32.to_radians().tan() / l).atan() * 2.0).to_degrees()); c.wide *= (-dt * 3.0).exp(); c.on_foot(dt, person, &town) };
-    if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(fov); }
+    let at = if let Some((ride, mine)) = car { fov = base + (c.wide * (16.0 / 9.0 / aspect).min(1.0)).min((most - base).max(3.0)); let seat = ride.people.iter().position(|p| *p == Some(me.hero)).unwrap_or(0); c.behind_car(dt, time.elapsed_secs(), ride, seat, mine, &town) } else { fov = c.lens.map_or(base - c.deep * smooth(c.zoom), |l| (((base / 2.0).to_radians().tan() / l).atan() * 2.0).to_degrees()); c.wide *= (-dt * 3.0).exp(); c.head = None; c.on_foot(dt, person, &town) };
+    let near = if c.inside() { 0.05 } else { 0.12 };
+    if let Projection::Perspective(l) = &mut *lens { l.fov = f32::to_radians(fov); l.near = near; }
     c.glide = (c.glide - dt / 0.7).max(0.0);
     let g = c.glide * c.glide * (3.0 - 2.0 * c.glide);
     *t = if g > 0.0 { Transform::from_translation(at.translation.lerp(c.from.0, g)).with_rotation(at.rotation.slerp(c.from.1, g)) } else { at };
@@ -186,7 +196,16 @@ fn hide(c: Res<Chase>, me: Option<Res<Me>>, bench: Res<Bench>, eye: Res<Eye>, mu
     }
 }
 
+/// Whoever looks through their own eyes does not see their own head; hands on the wheel stay
+fn headless(c: Res<Chase>, me: Option<Res<Me>>, people: Query<&Person>, mut joints: Query<&mut GlobalTransform, Without<Person>>) {
+    if !c.inside() { return; }
+    let Some(p) = me.and_then(|m| people.get(m.hero).ok()) else { return };
+    if let Some(mut j) = p.joints.get(HEAD).and_then(|e| joints.get_mut(*e).ok()) { let t = j.compute_transform(); *j = GlobalTransform::from(Transform { scale: Vec3::splat(1e-4), ..t }); }
+}
+
 impl Chase {
+    /// Sees through the eyes of whoever sits in the vehicle
+    pub fn inside(&self) -> bool { self.in_car && self.drive == 3 && self.scene.is_none() && self.post.is_empty() && self.glide < 0.35 }
     pub fn yaw(&self) -> f32 { self.yaw }
     /// A shot throws the view up and a little aside
     pub fn nudge(&mut self, yaw: f32, pitch: f32) { self.yaw += yaw; self.pitch += pitch; }
@@ -261,20 +280,24 @@ impl Chase {
         Transform::from_translation(way(self.reach)).looking_to(forward, Vec3::Y)
     }
 
-    fn behind_car(&mut self, dt: f32, clock: f32, ride: &Ride, mine: Option<&Mine>, town: &Town) -> Transform {
+    fn behind_car(&mut self, dt: f32, clock: f32, ride: &Ride, seat: usize, mine: Option<&Mine>, town: &Town) -> Transform {
         let c = self;
         let v = &ride.vehicle;
         let p = v.place.as_vec3() + v.mid * Vec3::new(v.heading.sin(), 0.0, v.heading.cos());
         let (heading, speed) = (v.heading, v.speed.dot(ride.turn * Vec3::Z));
         let ease = |k: f32| 1.0 - (-dt * k).exp();
-        c.pitch = c.pitch.max(-0.15);
+        let near = c.drive >= 2;
+        // on the vehicle itself the view turns with it, so that nothing of it swims about in the picture
+        if near && let Some(was) = c.head { c.yaw += turn_to(was, heading); }
+        c.head = Some(heading);
+        c.pitch = if near { c.pitch.clamp(-0.5, 0.75) } else { c.pitch.max(-0.15) };
         if let Some([yaw, pitch]) = c.fixed { (c.yaw, c.pitch) = (heading + yaw, pitch); } else if c.still > 1.3 {
             let mut to = heading;
-            if speed > 6.0 { to += turn_to(heading, v.speed.x.atan2(v.speed.z)) * 0.45; }
-            let k = if c.kind == 2 { 9.0 } else { 1.7 + speed.abs().min(30.0) * 0.15 };
+            if speed > 6.0 && !near { to += turn_to(heading, v.speed.x.atan2(v.speed.z)) * 0.45; }
+            let k = if near { 5.0 } else { 1.7 + speed.abs().min(30.0) * 0.15 };
             let yaw = c.yaw;
             c.yaw += turn_to(yaw, to) * ease(k);
-            c.pitch += (if c.kind == 2 { 0.03 } else { 0.15 } - c.pitch) * ease(2.0);
+            c.pitch += ([0.15, 0.15, 0.06, 0.1][c.drive as usize] - c.pitch) * ease(if near { 5.0 } else { 2.0 });
         }
         let push = if dt > 0.0 { ((speed - c.was) / dt).clamp(-9.0, 9.0) } else { 0.0 };
         c.was = speed;
@@ -284,16 +307,27 @@ impl Chase {
         let shake = Vec3::new((clock * 71.0).sin(), (clock * 93.0).sin(), 0.0) * c.bump * 0.25;
         let forward = c.forward();
         let wide = (speed.abs() - 6.0).max(0.0) * 0.42;
-        c.wide += (wide.min(15.0) * if c.kind == 2 { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
-        if c.kind == 2 { // on the bonnet
+        c.wide += (wide.min(15.0) * if near { 0.5 } else { 1.0 } - c.wide) * ease(2.6);
+        if near {
             c.height = None;
-            return Transform::from_translation(p + ride.turn * if v.size.y > 6.0 { Vec3::new(0.0, KINDS[ride.kind as usize].entry.eye[1] as f32, v.size.y / 2.0 - 0.15) } else { Vec3::new(0.0, 1.35f32.max(v.size.z * 0.82), 1.0 - v.mid) }).looking_to(forward, Vec3::Y);
+            let kind = &KINDS[ride.kind as usize];
+            let of = |a: [f64; 3]| Vec3::from_array(a.map(|v| v as f32));
+            // the head turns as far as a neck allows; the vehicle's own pitch and roll carry the view along
+            let side = turn_to(heading, c.yaw).clamp(-2.2, 2.2);
+            c.yaw = heading + side;
+            let look = Quat::from_rotation_y(side) * Quat::from_rotation_x(c.pitch) * Vec3::Z;
+            let at = if c.drive == 2 { of(kind.entry.hood) } else {
+                let own = kind.cabin.seats.get(seat).copied().unwrap_or(kind.cabin.seats[0]) - kind.cabin.seats[0];
+                // whoever looks back leans to the middle, past the headrest
+                of(kind.entry.eye) + own + Vec3::new(-(kind.entry.eye[0] as f32 + own.x).signum() * 0.12 * ((side.abs() - 1.3) / 0.9).clamp(0.0, 1.0), 0.0, 0.0)
+            };
+            return Transform::from_translation(v.place.as_vec3() + ride.turn * at + shake * 0.15).looking_to(ride.turn * look, ride.turn * Vec3::Y);
         }
         let y = match c.height { Some(h) if (h - p.y).abs() < 2.5 => h + (p.y - h) * ease(9.0), _ => p.y };
         c.height = Some(y);
         let focus = Vec3::new(p.x, y + (v.size.z * 0.78).max(1.05), p.z);
-        let forward = if c.kind == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
-        let want = (v.size.y * if c.kind == 1 { 2.3 } else { 1.22 } + 0.6).max(4.1) + c.surge + speed.abs() * 0.012;
+        let forward = if c.drive == 1 { Quat::from_axis_angle(forward.cross(Vec3::Y).normalize_or(Vec3::X), -0.14) * forward } else { forward };
+        let want = (v.size.y * if c.drive == 1 { 2.3 } else { 1.22 } + 0.6).max(4.1) + c.surge + speed.abs() * 0.012;
         c.room(town, focus, forward, want, 0.4, p.y, ease(4.0));
         let mut at = focus - forward * c.reach;
         at.y = at.y.max(town.city.height_at(at.x as f64, at.z as f64, at.y as f64) as f32 + 0.35);

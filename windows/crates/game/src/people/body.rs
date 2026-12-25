@@ -4,6 +4,7 @@
 mod care;
 pub use care::{Bed, Care, REACH, Task};
 
+use super::doors;
 use super::fall::{Fall, Muscle};
 use super::moves::{Gait, Library, More};
 use super::motion::{ClipId, N, Pose, bone::{side as of, *}, lerp, ss, swap, turn_of};
@@ -787,7 +788,7 @@ impl Body {
             Mode::Enter => {
                 let t = self.t / IN;
                 let u = ((t - 0.26) / 0.56).clamp(0.0, 1.0);
-                self.doors(if t < 0.86 { ss(0.1, 0.28, t) } else { 1.0 - ss(0.88, 0.98, t) });
+                self.doors(if t < 0.86 { doors::open((t - 0.1) / 0.18) } else { doors::shut((t - 0.86) / 0.12) });
                 self.cabin(r, n, u, (ss(0.02, 0.1, t) * (1.0 - ss(0.3, 0.42, t)), 1.0 - ss(0.1, 0.28, t)), ss(0.8, 0.87, t) * (1.0 - ss(0.96, 1.0, t)));
                 if self.join < 0.3 { self.pose.blend(&self.snap, 1.0 - ss(0.0, 0.3, self.join)); self.rig.work_out(&self.pose, &mut self.shape); }
                 if t >= 1.0 { self.doors(0.0); self.events.push(Event::Seated); self.set(Mode::Seat); }
@@ -795,7 +796,7 @@ impl Body {
             Mode::Exit => {
                 let t = self.t / OUT;
                 let u = 1.0 - ((t - 0.16) / 0.6).clamp(0.0, 1.0);
-                self.doors(if t < 0.8 { ss(0.05, 0.2, t) } else { 1.0 - ss(0.84, 0.97, t) });
+                self.doors(if t < 0.8 { doors::open((t - 0.05) / 0.15) } else { doors::shut((t - 0.82) / 0.15) });
                 self.cabin(r, n, u, (ss(0.76, 0.84, t) * (1.0 - ss(0.96, 1.0, t)), 1.0 - ss(0.84, 0.97, t)), ss(0.0, 0.06, t) * (1.0 - ss(0.2, 0.32, t)));
                 if t >= 1.0 || t > 0.8 && want.go.length() > 0.3 { self.step_out(r, n, city); }
             }
@@ -819,7 +820,7 @@ impl Body {
         let g = ss(0.26, GRAB, t) * (1.0 - ss(DRAG - 0.03, DRAG + 0.12, e));
         let back = ss(0.02, DRAG, e);
         let give = back * (1.0 - ss(DRAG, CLEAR, e));
-        self.doors(ss(0.03, 0.26, t));
+        self.doors(doors::open((t - 0.03) / 0.23));
         let p = &mut self.pose;
         self.lib.motion.sample(self.idle, self.idle_t, k, p, true, false);
         p.hips = Vec3::new(x0 + 0.04 + 0.2 * give - 0.14 * g * (1.0 - back), p.hips.y - 0.1 * g - 0.05 * give, z0 - 0.36);

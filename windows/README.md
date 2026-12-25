@@ -7,7 +7,7 @@ Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa f
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M sxemani istalgan joyda koʻrish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. C kamera, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M sxemani istalgan joyda koʻrish. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -64,6 +64,41 @@ Koʻcha harakati, qurol, metro va missiyalar shu qismlar ustiga qurilgan, polits
 - **Jangni sinash:** `--fight "2:arm,9 3:aim 4:fire 5:rest"`, yaʼni soniya:ish. Hamma ishlar `arms/control.rs` da.
 - Bolalarga hech narsa zarar yetkazmaydi, ular nishon ham, haydovchi ham boʻlmaydi.
 
+## Mashina shikastlanishi
+
+Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil ishlaydi. Qoidalar `crates/shared/src/damage.rs` da (`Wear`: sogʻliq, olov, balonlar, pachoqlar, singan oynalar), test ularni sayt raqamlari bilan solishtiradi. `crates/game/src/damage.rs` zarbalarni yigʻadi, tutun, olov va ovozni chiqaradi, `crumple.rs` kuzovni egadi.
+
+- Zarba qanchalik qattiq boʻlsa, shikast shunchalik katta. Oddiy urilishdan mashina yonmaydi, superkarlar besh baravar chidamli (`tough`, `cars.json`).
+- Kuzov faqat haqiqatan urilgan va 110 m dan yaqin mashinada, faqat oʻzgargan qismlar uchun oʻz shaklini oladi. Buni boshqa oqim hisoblaydi (taxminan 10 ms), qolgan mashinalar umumiy shaklda qoladi.
+- Shikastni mashinani yurgizayotgan oʻyin hal qiladi va `WearState` paketi bilan aytadi. Boshqalar tutun, ovoz va uchqunni eski va yangi holat farqidan chiqaradi.
+- Qurollar uchun bitta joy bor: `Blows` ga mashina, nuqta va kuchni yozing. Politsiya yoki missiya ham shu orqali zarar yetkazadi. `Damage::fit()` haydovchi yoʻlida davom eta olishini aytadi.
+- R mashinani toʻliq tuzatadi. Zirh garajda sotiladi.
+- Sinash: `--hurt "3:hit 5:pop 7:burn 12:boom 19:mend"` haydalayotgan mashinaga soniya boʻyicha zarba, teshik balon, olov, portlash va tuzatish beradi (`tired`: sogʻliq 12).
+
+## Mayda ovozlar
+
+`foley.rs`: tutqich, eshik, kamar, kalit, qoʻl tormozi, uzatma, burilish chirogʻi, kiyim, qadam (asfalt, plitka, oʻt), yiqilib turish, garaj pardasi, qushlar, shamol. Motor, gʻildirak va toʻqnashuv `sound.rs` da qoladi.
+
+- Yozuvlar bitta faylda: `assets/foley.ogg` va `foley.json` (0,37 MB, hammasi CC0, roʻyxati `assets/foley-CREDITS.txt`). Ularni `python3 tools/sounds.py MANBALAR assets` yasaydi.
+- Yangi ovoz: `sounds.py` ga `put(...)`, `foley.rs` dagi `Small` va `NAMES` ga bir xil tartibda nom, keyin istalgan tizimdan `ResMut<Little>`: `say` (joyi bor), `later` (kechikib yoki boshqa balandlikda), `close` (kabina ichida).
+- Eshik ovozi koʻrinib turgan eshikdan chiqadi (`Shown.opened`), kim ochgani farqsiz. Eshik harakati `people/doors.rs` da: qulf boʻshaydi, eshik ogʻirligi bilan ochiladi, yopilishda tezlashib uriladi. Qoʻldan chiqqan eshik oʻzi yopiladi.
+- Motor `Engines` orqali haydovchi oʻtirgach yarim soniyada oʻt oladi, tushganda oʻchadi, tortib olingan mashinada ishlab turaveradi.
+- Noutbuk dinamiki 300 Hz dan pastini deyarli chiqarmaydi: test har bir ovozning shundan yuqori qismini oʻlchaydi. `FOLEY=/tmp/foley.raw cargo test everything_can` hammasini faylga yozadi.
+## Kun, tun va ob-havo
+
+`day.rs` shahar soatini yuritadi: kunduzi bir soat 132 soniya, kechasi tezroq (jami taxminan 45 daqiqa). Jadval saytdagi `game/look.js` bilan bir xil, buni test tekshiradi. Yomgʻir ham soatdan kelib chiqadi, shuning uchun lokal tarmoqda hammada vaqt va ob-havo bir xil, tarmoqdan hech narsa yuborilmaydi. Boshqa modullar `Res<Day>` dan soʻraydi: `hour`, `rain`, `wet` (yoʻl sekin quriydi), `lamps` (chiroqlar qanchalik yongan), `flash`, `flashes` va `near` (chaqmoq), `clock()` (09:05). `pass(soat)` vaqtni oldinga suradi, faqat yakka oʻyinda ishlaydi.
+
+- Osmonning yorugʻligi boshqa oqimda qayta hisoblanadi (`bake`), kadrni ushlab turmaydi. Quyosh, tuman va shaderlar `apply` da yangilanadi, yer ostida metro va garajning oʻz yorugʻligi qoladi.
+- `lamps.rs`: shahardagi hamma chiroqning yerga tushgan yorugʻligi bitta 1024 x 1024 rasmda (2 m/nuqta), u oʻyinchi bilan birga siljiydi. `city.wesl` va `solid.wesl` uni bir marta oʻqiydi, shuning uchun chiroqlar soni tezlikka taʼsir qilmaydi. Haqiqiy chiroq faqat eng yaqin mashinalarning faralarida: sifatga qarab 1, 3 yoki 5 ta.
+- `rain.rs`: 2200 ta tomchi, bitta chizish. Hoʻl asfalt va koʻlmaklar `city.wesl` da.
+- Sinash: `--hour 22` soatni, `--rain 0.9` yomgʻirni toʻxtatib qoʻyadi.
+## Radio
+Mashinada **Q** stansiyani almashtiradi (Shift+Q orqaga, geympadda D-pad yuqoriga), oxirgisidan keyin radio oʻchadi. Tanlangan stansiya va radio ovozi sozlamalarda saqlanadi. Mashinada Q endi qurolni olmaydi: buning uchun 1-6 yoki gʻildirak.
+- `crates/game/src/radio.rs`: stansiyalar roʻyxati saytdagi `public/city/vibe/radio.js` bilan bir xil (jonli “Doira FM” dan tashqari), qoʻshiqlar `public/city/vibe/music/` dan dasturning ichiga olinadi (39 MB).
+- “Doʻppi FM” kuylari shu oʻyin uchun yasalgan: `scripts/radio`. Yangi qoʻshiq oʻzgarmas bit tezligidagi MP3 boʻlishi shart, `cargo test -p toshkent radio` tekshiradi.
+- Radio tarmoqqa hech narsa yubormaydi, uni faqat mashinadagi oʻyinchining oʻzi eshitadi.
+- Sinash: `--radio 20,30` shu soniyalarda Q ni bosadi; nima yangragani jurnalda.
+
 ## Missiyalar
 
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.
@@ -82,7 +117,7 @@ Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida
 - Oʻyinchi oq Cobalt bilan boshlaydi, qolganini missiya puliga oladi. Pauzadagi “Mashinalarim” sahifasida faqat uning oʻz mashinalari turadi. Koʻchadan olingan mashinani garajda rasmiylashtirish mumkin.
 - Zal shaharning 1500 m ostida quriladi, faqat ichkarida turganda bor. Garaj ochiq payt `ui::Cover` ekrandagi yozuvlarni yashiradi va qahramonni toʻxtatadi: yangi yozuv qoʻshsangiz, unga ham qarang.
 - Uzunligi 7 m dan katta mashina eshik oldiga sigʻmaydi, u eng yaqin yoʻlga chiqadi.
-- Saytdagi zirh bu yerda sotilmaydi, chunki mashinalar hali shikast olmaydi. Shikast qoʻshilganda `screen.rs` ga qoʻshiladi, saqlash faylida joyi (`armor`) bor.
+- Zirh (`Part::Armour`) har bir zarbaning 15, 30 yoki 45 foizini oladi.
 - Joylar 6 × 6 km markaz uchun tanlangan (“Markaz” saytdagi bilan bir xil). Shahar fayli oʻzgarsa, `garages_stand_on_free_ground` testi garaj devor, daraxt yoki yoʻl ustida qolmaganini tekshiradi. Yangi joyni `cargo test -p toshkent find_places -- --ignored --nocapture` topib beradi.
 - `VehicleState.style` tarmoq xabarini oʻzgartirdi: 0.1.3 bilan birga oʻynab boʻlmaydi, chiqarishdan oldin `MAGIC` oshirilishi kerak.
 - Zalning rasmlari saytdagi kod bilan chizilgan: `public/city/garage/room.js` oʻzgarsa, `node windows/tools/garage.mjs` ni ishga tushiring.

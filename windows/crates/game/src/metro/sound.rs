@@ -5,7 +5,7 @@ use crate::car::Paused;
 use crate::city::{Eye, Town};
 use crate::synth::SR as RATE;
 use crate::ui::{Mode, Settings};
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
 use shared::metro::Place;
 use std::f32::consts::TAU;
@@ -49,8 +49,7 @@ struct Playing {
     orders: Noises, i: u32, side: Option<f32>, seed: u32, brown: f32, /// loudness of everything, echo, air, wheels, hiss, brakes, motor, whine; then Hz of wheels, motor, whine
     now: [f32; 11], to: [f32; 11], f: [Filter; 6], phase: [f32; 2], joint: f32, v: f32, near: f32, hits: Vec<(Hit, f32, f32, Filter)>, combs: [(Vec<f32>, usize, f32); 8], out: [f32; 2],
 }
-impl Decodable for Tracks {
-    type Decoder = Playing;
+impl Tracks {
     fn decoder(&self) -> Playing {
         let long = [1687, 1811, 1949, 2083, 1723, 1867, 1999, 2131].map(|n| (vec![0.0; n], 0, 0.0));
         Playing { orders: self.0.clone(), i: 0, side: None, seed: 7, brown: 0.0, now: [0.0; 11], to: [0.0; 11], f: default(), phase: [0.0; 2], joint: 0.0, v: 0.0, near: 0.0, hits: Vec::new(), combs: long, out: [0.0; 2] }
@@ -132,8 +131,9 @@ impl Source for Playing {
 
 pub fn plugin(app: &mut App) {
     let noises = Noises(Arc::new(Mutex::new(Orders::default())));
-    app.add_audio_source::<Tracks>().insert_resource(noises.clone())
-        .add_systems(Startup, move |mut commands: Commands, mut all: ResMut<Assets<Tracks>>| { commands.spawn(AudioPlayer(all.add(Tracks(noises.clone())))); })
+    let tracks = Tracks(noises.clone());
+    app.world_mut().get_resource_or_init::<crate::speaker::Speaker>().always(move || tracks.decoder());
+    app.insert_resource(noises)
         .add_systems(PostUpdate, listen);
 }
 
@@ -146,7 +146,7 @@ fn listen(noises: Res<Noises>, town: Res<Town>, here: Res<Here>, eye: Res<Eye>, 
     }).max_by(|a, b| a.0.total_cmp(&b.0)));
     {
         let mut o = noises.0.lock().unwrap_or_else(|e| e.into_inner());
-        o.volume = settings.volume as f32 / 100.0 * if paused.0 { 0.25 } else { 1.0 };
+        o.volume = settings.volume as f32 * settings.effects as f32 / 1e4 * if paused.0 { 0.25 } else { 1.0 };
         o.under = below.is_some();
         o.inside = own.is_some();
         (o.near, o.v, o.acc) = best.as_ref().map_or((0.0, 0.0, 0.0), |(n, t)| (*n, t.run.v as f32, t.run.acc as f32));

@@ -29,6 +29,8 @@ pub struct Weapon {
     pub scope: f32, pub throws: Option<Thrown>, pub radius: f32, pub lasts: f32, pub fuse: f32,
     pub muzzle: Vec3, pub support: Vec3, pub eject: Vec3,
 }
+/// What a bullet of weapon `id` does to a vehicle, as in the browser game
+pub fn joules(id: u8) -> f32 { match ARMS[id as usize % ARMS.len()].file { "pistol" => 480.0, "revolver" => 1100.0, "micro" => 450.0, "smg" => 520.0, "shotgun" => 260.0, "autoshotgun" => 240.0, "rifle" => 1000.0, "carbine" => 900.0, "bullpup" => 880.0, "dmr" => 1700.0, "sniper" => 3300.0, "lmg" => 1050.0, _ => 500.0 } }
 impl Weapon {
     pub fn melee(&self) -> bool { self.reach > 0.0 }
     /// Short enough to use from a car seat

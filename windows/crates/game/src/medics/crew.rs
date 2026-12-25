@@ -121,7 +121,10 @@ fn shift(m: &mut Medics, u: &mut Unit, dt: f32, base: &mut Base, rides: &Query<&
         u.side = if free(beside(side, 0.0, 0.62)) || !free(beside(-side, 0.0, 0.62)) { side } else { -side };
     }
     let rear = u.at.place + ahead(u.at.heading) * (u.at.mid - u.at.size.y / 2.0) as f64;
-    let load = rear - ahead(u.at.heading) * (REACH as f64 + 1.02);
+    // where they stand with the stretcher at the van: behind it, or at one of its rear corners when a car is in the way there
+    let half = u.at.size.x as f64 / 2.0;
+    let r = REACH as f64;
+    let load = [(0.0, r + 1.02), (half, r + 0.6), (-half, r + 0.6), (half + 0.8, 0.2), (-half - 0.8, 0.2)].iter().map(|(x, z)| rear + left(u.at.heading) * *x - ahead(u.at.heading) * *z).find(|p| free(*p)).unwrap_or(rear - ahead(u.at.heading) * 1.02);
     // the stretcher stands beside the patient, its foot end at their feet
     let (bed, turn) = { let c = chest + ahead(axis) * 0.38; let (a, b) = (c - left(axis) * u.side as f64 * 0.72, c + left(axis) * u.side as f64 * 0.72); let ok = |c: DVec3| free(c) && free(c - ahead(axis) * REACH as f64); (if ok(a) || !ok(b) { a } else { b }, axis) };
     let (crew, town) = (u.crew, &base.town);
@@ -139,6 +142,13 @@ fn shift(m: &mut Medics, u: &mut Unit, dt: f32, base: &mut Base, rides: &Query<&
     let (one, two) = (beside(u.side, 0.0, 0.62), beside(-u.side, 0.22, 0.66));
     let next = |u: &mut Unit, s: Step| { debug!("medics: {s:?} after {:.1} s", u.t); (u.step, u.t) = (s, 0.0); };
     let kneel = if alive { Task::Tend } else { Task::Press };
+    // no nearer for a while: something stands in the way
+    if u.t <= dt * 1.5 { (u.near, u.idle) = (f32::MAX, 0.0); }
+    if let Some((_, q, ..)) = u.crew[driver].and_then(|e| people.get(e).ok()) {
+        let d = gap(q.body.place, if u.step == Step::Roll { bed - ahead(turn) * REACH as f64 } else { load });
+        if d < u.near - 0.25 { (u.near, u.idle) = (d, 0.0); } else { u.idle += dt; }
+    }
+    let stalled = u.idle > 6.0;
     match u.step {
         Step::Home => {}
         Step::Walk => {
@@ -173,7 +183,7 @@ fn shift(m: &mut Medics, u: &mut Unit, dt: f32, base: &mut Base, rides: &Query<&
             if helper { walk(doctor, people, one, Pace::Walk, 0.14, to(one, chest), Some(Task::Press), true); }
             let stand = bed - ahead(turn) * REACH as f64;
             if u.t < 0.6 { walk(driver, people, load, Pace::Walk, 0.4, u.at.heading, Some(Task::Push), false); return true; }
-            if walk(driver, people, stand, Pace::Walk, 0.16, turn, Some(Task::Push), false) || u.t > 26.0 {
+            if walk(driver, people, stand, Pace::Walk, 0.16, turn, Some(Task::Push), false) || u.t > 26.0 || stalled {
                 info!("medics: onto the stretcher");
                 next(u, Step::Lift);
             }
@@ -182,7 +192,7 @@ fn shift(m: &mut Medics, u: &mut Unit, dt: f32, base: &mut Base, rides: &Query<&
             let lift = u.step == Step::Lift;
             if helper { let door = ride.vehicle.outside(ride.cabin.door(1)); if lift { walk(doctor, people, one, Pace::Walk, 0.14, to(one, chest), Some(Task::Tend), true); } else { walk(doctor, people, door, Pace::Walk, 0.5, u.at.heading, None, true); } }
             let done = if lift { let stand = bed - ahead(turn) * REACH as f64; walk(driver, people, stand, Pace::Walk, 0.3, turn, Some(Task::Push), false); u.t > 1.7 }
-                else { walk(driver, people, load, Pace::Walk, 0.3, u.at.heading, Some(Task::Push), false) || u.t > 30.0 };
+                else { walk(driver, people, load, Pace::Walk, 0.3, u.at.heading, Some(Task::Push), false) || u.t > 30.0 || stalled };
             // the stretcher is wherever its bar is
             let Some((at, h)) = u.crew[driver].and_then(|e| people.get(e).ok()).map(|q| (q.1.body.place, q.1.body.heading)) else { return true };
             let mut p = people.get_mut(e).unwrap().1;

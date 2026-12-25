@@ -56,6 +56,8 @@ enum Stage { #[default] Street, /// the screen grows dark
 #[derive(Resource, Default)]
 pub struct Visit { stage: Stage, dark: f32, door: Option<usize>, say: Option<(&'static str, f32)>, open: Option<Open>, ring: Option<(Entity, usize)>, look: f32 }
 impl Visit {
+    /// The shutter goes up or down
+    pub fn moves(&self) -> bool { matches!(self.stage, Stage::Closing(_) | Stage::Leaving(_)) }
     /// Garages for the small map: the nearest one always, the others when they are not far
     pub fn map(&self, at: Vec2) -> impl Iterator<Item = (Vec2, bool)> {
         let d = move |p: &Place| Vec2::new(p.x as f32, p.z as f32).distance(at);

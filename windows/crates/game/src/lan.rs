@@ -1,8 +1,9 @@
 //! The game over the local network. Every game moves its own player, the vehicles they drove last and the people in the street around them, and tells the
 //! others; here the others' things are put on the stage and kept in step with the news.
 
-use crate::car::{self, Driving, Mine, Ride, Robot};
+use crate::car::{self, Driving, Mine, MissionCar, Ride, Robot};
 use crate::city::{Eye, Town};
+use crate::damage::Damage;
 use crate::metro;
 use crate::traffic::{Parked, Passing, Streets};
 use crate::police::{Officer, Police};
@@ -54,18 +55,20 @@ fn now(s: &CarState, at: Instant, ping: f32) -> (Vec3, Quat) {
 
 /// Vehicles come, go and change hands. Whoever takes a vehicle over gives it a new name and says what it was called; everybody else then gives theirs the new name,
 /// and the game that moved it lets go of it.
-fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>)>) {
+fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<ResMut<Me>>, mut streets: ResMut<Streets>, mut cars: Query<(Entity, &mut Ride, Option<&mut Remote>, Option<&Mine>, Option<&Passing>, Has<Parked>, &mut Damage)>) {
     let Some(client) = &net.client else { for (e, _, r, ..) in &cars { if r.is_some() { commands.entity(e).despawn(); } } return };
     let (ping, id) = (client.ping(), client.id());
     let mut news: HashMap<Key, (VehicleState, Instant)> = HashMap::new();
+    let mut worn = HashMap::new();
     for (owner, o) in client.others() {
+        for (number, w) in o.wears { worn.insert(Key { owner, number }, w); }
         for (v, at, _) in o.traffic.into_values() { if Vec3::from_array(v.car.place).distance(eye.0) < 340.0 { news.insert(Key { owner, number: v.number }, (v, at)); } }
         if let Some(s) = o.state { for v in s.vehicles { news.insert(Key { owner, number: v.number }, (v, o.at)); } }
     }
     let taken: HashMap<Key, Key> = news.iter().filter_map(|(k, (v, _))| v.was.map(|w| (w, *k))).collect();
     streets.taken = taken.keys().copied().collect();
     let mut had: HashSet<Key> = HashSet::new();
-    for (e, mut ride, remote, mine, passing, parked) in &mut cars {
+    for (e, mut ride, remote, mine, passing, parked, mut damage) in &mut cars {
         // vehicles of this game: those with physics, those on rails and those that stand at the kerb of every game
         let own = mine.map(|m| (m.number, m.was)).or(passing.map(|p| (p.number, p.was)));
         if own.is_some() || parked {
@@ -83,6 +86,7 @@ fn vehicles(mut commands: Commands, net: Res<Net>, eye: Res<Eye>, me: Option<Res
         // the same vehicle twice while it changes hands: one of them goes
         let Some((v, at)) = news.get(&r.key).filter(|_| had.insert(r.key)) else { commands.entity(e).despawn(); continue };
         ride.key = r.key;
+        if let Some((w, seq)) = worn.get(&r.key) { damage.learn(r.key, w, *seq); }
         if *at != r.at { // the new truth differs a little from what was shown; the difference melts away
             let (was, was_turn) = now(&r.state, r.at, ping);
             let (p, q) = now(&v.car, *at, ping);
@@ -204,12 +208,15 @@ fn state_of(p: &Person, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> Person
 }
 
 /// Tells the others, up to 128 times a second; people in the street 20 times
-fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, (crowd, folk): (Query<(&Passer, &Person)>, Query<(&Folk, &Person)>), police: Res<Police>, officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(&Ride, &Mine), Without<Passing>>) {
+fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, people: Query<&Person>, (crowd, folk): (Query<(&Passer, &Person)>, Query<(&Folk, &Person)>), police: Res<Police>, officers: Query<(&Officer, &Person)>, rides: Query<(Entity, &Ride, Option<&Mine>)>, street: Query<(&Ride, &Passing)>, own: Query<(Entity, &Ride, &Mine, Has<MissionCar>), Without<Passing>>) {
     let (Some(me), Net { client: Some(c), sent, crowd_sent, traffic_sent, .. }) = (me, &mut *net) else { return };
     let due = |t: &Option<Instant>, rate: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0 / rate - 0.0005);
     if due(sent, RATE) && let Ok(p) = people.get(me.hero) {
         *sent = Some(Instant::now());
-        let vehicles = own.iter().map(|(r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
+        // the car they drive comes first, then the closest ones
+        let mut near: Vec<_> = own.iter().filter(|(e, .., m)| !m || me.drives == Some(*e)).map(|(e, r, m, _)| (if me.drives == Some(e) { -1.0 } else { r.vehicle.place.distance_squared(p.body.place) }, r, m)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let vehicles = near.iter().map(|(_, r, m)| r.told(m.number, m.was)).take(MAX_VEHICLES).collect();
         c.send(&PlayerState { person: PersonState { note: police.stars, ..state_of(p, &rides) }, vehicles });
         if p.body.place.y < -3.0 { c.send_ride(metro::told(&aboard, me.hero, p.body.heading)); }
     }

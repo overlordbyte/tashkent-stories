@@ -17,6 +17,8 @@ pub const CHOICES: [u8; PARTS] = [4, 7, 8, 4, 4, 4, 5, 4, 4];
 const ENGINE: [f64; 5] = [1.0, 1.12, 1.25, 1.4, 1.6];
 const GRIP: [f64; 4] = [1.0, 1.05, 1.11, 1.18];
 const BRAKE: [f64; 4] = [1.0, 1.08, 1.18, 1.3];
+/// Share of every loss in a crash that stronger bodywork takes away
+const ARMOUR: [f32; 4] = [0.0, 0.15, 0.3, 0.45];
 /// How far the body comes down, metres
 const DROP: [f64; 4] = [0.0, 0.022, 0.042, 0.062];
 pub const REGIONS: [&str; 14] = ["01", "10", "20", "25", "30", "40", "50", "60", "70", "75", "80", "85", "90", "95"];
@@ -58,6 +60,7 @@ impl Style {
         if let Some(p) = b.get(8 + SEEN..).filter(|p| plate_ok(p)) { s.plate.copy_from_slice(p); }
         s
     }
+    pub fn armour(&self) -> f32 { ARMOUR[self[Part::Armour] as usize] }
     pub fn drop(&self) -> f32 { DROP[self[Part::Ride] as usize] as f32 }
 
     pub fn to_bytes(&self) -> [u8; 16] {
