@@ -173,6 +173,7 @@ export async function create({ THREE: T, game, base }) {
       sinking = sea.cars(dt); if (h.car && sinking > FLOATS * 1.8 && game.driving) h.hurt(9 * dt, 'torso', t1.set(0, 1, 0), false); // no air left in the cabin
       if (h.swim.splash > 0) sea.splash(h.position.x + Math.sin(h.heading) * 0.4, h.position.z + Math.cos(h.heading) * 0.4, h.swim.splash);
       for (const p of game.crowd?.list || []) if (p.c.swim) { if (p.c.swim.splash > 0) { sea.splash(p.c.position.x, p.c.position.z, p.c.swim.splash); p.c.swim.splash = 0; } } else if (p.ok && p.c.position.y < -0.6 && !p.c.child) swim.attach(p.c);
+      const far = h.mode === 'craft' && mine ? mine.vel.length() : h.mode === 'swim' ? h.speed : h.mode === 'glide' ? Math.hypot(h.speed, h.vy) : 0; if (far > 0.1) game.feats?.count?.(h.mode === 'swim' ? 'swum' : h.mode === 'glide' ? 'glided' : mine.air ? 'flown' : 'sailed', far * dt);
       hear.step(dt); sea.step(dt); if ((slow += dt) > 0.1) { slow = 0; signs(); }
       stage(dt);
     },
