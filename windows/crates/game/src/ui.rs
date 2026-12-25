@@ -180,7 +180,7 @@ pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
 pub const PILL: Color = Color::srgba(0.03, 0.045, 0.07, 0.58);
 pub const SOFT: Color = Color::srgba(1.0, 1.0, 1.0, 0.84);
 pub fn pill() -> Node { Node { padding: UiRect::axes(px(12), px(6)), border_radius: BorderRadius::all(px(6)), ..default() } }
-const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
+const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; teleminora: Tashkent Tower 2.0, nuraliblender (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
 
 pub fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }

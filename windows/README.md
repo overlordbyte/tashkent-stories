@@ -2,7 +2,7 @@
 
 Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
-**Holati: sinov.** Shahar markazi (6 × 6 km), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, metro, 7 ta missiya, garaj va tyuning, lokal tarmoqda 16 kishigacha. Politsiya hali yoʻq.
+**Holati: sinov.** Shahar (21 × 21 km, oʻyinchi atrofida oʻzi ochilib-yopilib turadi), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, metro, 7 ta missiya, garaj va tyuning, lokal tarmoqda 16 kishigacha. Politsiya hali yoʻq.
 
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
@@ -28,7 +28,9 @@ node windows/tools/pack.mjs
 cd windows
 cargo build --release
 ```
-`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (77 MB), `assets/people.pak` (29 MB), `assets/cars.pak` (29 MB), `assets/arms.pak` (5 MB), `assets/metro.pak` (12 MB) hamda `assets/police.pak` (1 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
+`pack.mjs` shaharni brauzerdagi oʻyin kodining oʻzi bilan chizadi va `assets/city.pak` (203 MB), `assets/people.pak` (37 MB), `assets/cars.pak` (29 MB), `assets/arms.pak` (5 MB), `assets/metro.pak` (12 MB) hamda `assets/police.pak` (1 MB) ga yozadi, ular repoga qoʻyilmaydi. Xarita, mashinalar yoki `game/` dagi shahar kodi oʻzgarsa, qayta ishga tushiring. `cargo` ni aynan `windows/` ichida ishga tushiring: Rust versiyasi shu yerda belgilangan. Linuxdan yigʻish: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 kerak).
+
+`node windows/tools/pack-city.mjs 7 5` faqat shaharni yigʻadi (6 daqiqa): markazdan har tomonga 7 ta 1,5 km li katak, shundan 5 tasida balkon, quvur va doʻkon yozuvlari ham bor. Fayl kichikroq kerak boʻlsa, shu ikki sonni kamaytiring; oʻyin chegarasi faylning oʻzidan olinadi.
 
 Testlar: `cargo test`. Sinash uchun buyruqlar `crates/game/src/main.rs` boshida, masalan `--host`, `--join 127.0.0.1`, `--window 1280x720`, `--bench`. `--eye X,Y,Z,X,Y,Z` kamerani bir joyga qoʻyadi (qayerda turadi, qayerga qaraydi), `;` bilan bir nechta joy yozilsa, har birida 6 soniya turadi. `--walk` qahramonni oʻzi yurgizadi, `--tour 5,-1,1` metroda oʻzi sayr qiladi (bekat raqami, necha bekat, oʻtirsinmi), `--tour 5,0,20` faqat peronda turadi, `--car burgut` mashinani tanlaydi, `--fleet X,Z` hamma mashinani qatorga qoʻyadi. `--stars 5,3` 5 soniyadan keyin 3 yulduz beradi, `--cruise 90` mashinani shahar boʻylab oʻzi haydaydi (koʻpi bilan 90 km/soat), `--walk "2:use"` bilan birga ishlatiladi. `RUST_LOG=toshkent=debug` jurnalga koʻcha harakatini ham yozadi. Dvigatel ovozi `public/city/car/engine-worklet.js` bilan bir xil boʻlishi kerak: `node windows/tools/synth-check.mjs`.
 
@@ -105,7 +107,7 @@ Mashinada **Q** stansiyani almashtiradi (Shift+Q orqaga, geympadda D-pad yuqorig
 Hammasi `crates/game/src/missions/` ichida, saytdagi `public/city/missions/` bilan bir xil ishlaydi. `mod.rs` missiyalarni yuritadi, `actors.rs` missiya odamlari va oʻzi yuradigan mashinalar, `hud.rs` ekrandagi yozuvlar, `minimap.rs` kichik xarita, `marks.rs` halqa va belgilar, `save.rs` pul va bajarilgan missiyalar (`missiyalar.json`, sozlamalar yonida), `chime.rs` ohanglar. Yoʻl topish `shared/src/nav.rs` da (yoʻllar saytning `roads.bin` faylidan), mashinani oʻzi haydash `shared/src/pilot.rs` da.
 
 - Matnlar, mukofotlar va joylar saytdan olinadi: saytda oʻzgarsa, `node windows/tools/story.mjs` ni ishga tushiring, u `story.json` ni yozadi.
-- `centre.json` 6 × 6 km markaz uchun: saytdagi joyi shahardan tashqarida qolgan missiya shu yerdagi joylarda oʻynaladi. Shahar kattalashsa, sayt joylari oʻzi qaytadi.
+- `centre.json` kichik shahar uchun: saytdagi joyi shahardan tashqarida qolgan missiya shu yerdagi joylarda oʻynaladi. Hozirgi shaharda hammasi sayt joylarida.
 - Mashinalar saytdagi nomi bilan soʻraladi (`car::kind("nexia")`), yoʻq boʻlsa Cobalt chiqadi.
 - Boshqa qismlar uchun: pul `missions::save::Save` da (`earn`, `spend`, keyin `write`). Suhbat paytida `Me.hold` qahramonni toʻxtatadi, `Chase.scene` kamerani oladi.
 - Tarmoqda har kim oʻz missiyasini oʻynaydi, missiya odamlari va mashinalari faqat uning oʻzida koʻrinadi.
@@ -119,7 +121,7 @@ Mashina sotib olish, sotish va tyuning. Hammasi `crates/game/src/tuning/` ichida
 - Zal shaharning 1500 m ostida quriladi, faqat ichkarida turganda bor. Garaj ochiq payt `ui::Cover` ekrandagi yozuvlarni yashiradi va qahramonni toʻxtatadi: yangi yozuv qoʻshsangiz, unga ham qarang.
 - Uzunligi 7 m dan katta mashina eshik oldiga sigʻmaydi, u eng yaqin yoʻlga chiqadi.
 - Zirh (`Part::Armour`) har bir zarbaning 15, 30 yoki 45 foizini oladi.
-- Joylar 6 × 6 km markaz uchun tanlangan (“Markaz” saytdagi bilan bir xil). Shahar fayli oʻzgarsa, `garages_stand_on_free_ground` testi garaj devor, daraxt yoki yoʻl ustida qolmaganini tekshiradi. Yangi joyni `cargo test -p toshkent find_places -- --ignored --nocapture` topib beradi.
+- Joylar shahar markazida tanlangan (“Markaz” saytdagi bilan bir xil). Shahar fayli oʻzgarsa, `garages_stand_on_free_ground` testi garaj devor, daraxt yoki yoʻl ustida qolmaganini tekshiradi. Yangi joyni `cargo test -p toshkent find_places -- --ignored --nocapture` topib beradi.
 - `VehicleState.style` tarmoq xabarini oʻzgartirdi: 0.1.3 bilan birga oʻynab boʻlmaydi, chiqarishdan oldin `MAGIC` oshirilishi kerak.
 - Zalning rasmlari saytdagi kod bilan chizilgan: `public/city/garage/room.js` oʻzgarsa, `node windows/tools/garage.mjs` ni ishga tushiring.
 - Sinash: `--garage 0..7` shu garaj ichidan, `--door 0..7` uning eshigi oldida mashinada boshlaydi, `--car nexia` sinash uchun boshqa mashina beradi (u oʻyinchiniki boʻlmaydi): `cargo run -- --alone --window 1280x720 --quality 1 --door 1 --car arslon`.
