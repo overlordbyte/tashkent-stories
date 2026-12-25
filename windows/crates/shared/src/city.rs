@@ -18,31 +18,70 @@ pub struct Road {
 struct Wall { a: [f32; 2], b: [f32; 2], h: f32 }
 
 /// Things sorted into squares, so that only those close by are looked at
-struct Grid { size: f32, cells: HashMap<(i32, i32), Vec<u32>> }
+struct Grid { size: f32, cells: HashMap<(i32, i32), Vec<u32>>, /// the squares from the first to the last one that hold something
+    low: [i32; 2], high: [i32; 2] }
 
 impl Grid {
-    fn new(size: f32) -> Self { Grid { size, cells: HashMap::new() } }
+    fn new(size: f32) -> Self { Grid { size, cells: HashMap::new(), low: [i32::MAX; 2], high: [i32::MIN; 2] } }
     fn put(&mut self, a: [f32; 2], b: [f32; 2], pad: f32, id: u32) {
         let c = |v: f32| (v / self.size).floor() as i32;
-        for i in c(a[0].min(b[0]) - pad)..=c(a[0].max(b[0]) + pad) {
-            for j in c(a[1].min(b[1]) - pad)..=c(a[1].max(b[1]) + pad) { self.cells.entry((i, j)).or_default().push(id); }
-        }
+        let [from, to] = [[0, 1].map(|k| c(a[k].min(b[k]) - pad)), [0, 1].map(|k| c(a[k].max(b[k]) + pad))];
+        for k in 0..2 { (self.low[k], self.high[k]) = (self.low[k].min(from[k]), self.high[k].max(to[k])); }
+        for i in from[0]..=to[0] { for j in from[1]..=to[1] { self.cells.entry((i, j)).or_default().push(id); } }
     }
     fn at(&self, x: f64, z: f64) -> &[u32] {
         let c = |v: f64| (v / self.size as f64).floor() as i32;
-        self.cells.get(&(c(x), c(z))).map_or(&[], |v| v)
+        let (i, j) = (c(x), c(z));
+        if i < self.low[0] || i > self.high[0] || j < self.low[1] || j > self.high[1] { return &[]; }
+        self.cells.get(&(i, j)).map_or(&[], |v| v)
     }
 }
 
+/// What stands on one square of the city. It is sorted on another thread, and comes and goes as one
+pub struct Block { walls: Vec<Wall>, roads: Vec<Road>, wall_grid: Grid, road_grid: Grid, /// trees, lamps, signs and so on, and which of them lie on the ground
+    posts: Vec<Post>, down: Vec<bool>, post_grid: Grid }
+impl Block {
+    /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
+    pub fn new(walls: &[f32], roads: &[f32], posts: &[Post]) -> Block {
+        let mut b = Block { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), posts: Vec::new(), down: Vec::new(), post_grid: Grid::new(12.0) };
+        b.add(walls, roads);
+        b.plant(posts);
+        b
+    }
+    fn add(&mut self, walls: &[f32], roads: &[f32]) {
+        for w in walls.chunks_exact(5) {
+            let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4] };
+            self.wall_grid.put(wall.a, wall.b, 3.0, self.walls.len() as u32);
+            self.walls.push(wall);
+        }
+        for r in roads.chunks_exact(10) {
+            let road = Road { a: [r[0], r[1], r[2]], b: [r[3], r[4], r[5]], width: r[6], rank: r[7] as i8, name: r[8] as i32, one_way: r[9] != 0.0 };
+            self.road_grid.put([r[0], r[1]], [r[3], r[4]], road.width / 2.0 + 12.0, self.roads.len() as u32);
+            self.roads.push(road);
+        }
+    }
+    /// The place of the first one
+    fn plant(&mut self, posts: &[Post]) -> u32 {
+        let start = self.posts.len() as u32;
+        for p in posts {
+            let at = [p.x as f32, p.z as f32];
+            self.post_grid.put(at, at, 10.0, self.posts.len() as u32);
+            self.posts.push(*p);
+            self.down.push(false);
+        }
+        assert!(self.posts.len() < 1 << BITS);
+        start
+    }
+}
+/// The number of a post is the number of its block, then its place in there
+const BITS: u32 = 20;
+const REST: u32 = (1 << BITS) - 1;
+/// The number of the first post of a block
+pub const fn first(block: usize) -> u32 { (block as u32) << BITS }
+
 pub struct City {
-    walls: Vec<Wall>,
-    roads: Vec<Road>,
-    wall_grid: Grid,
-    road_grid: Grid,
-    /// Trees, lamps, signs and so on, and which of them lie on the ground
-    posts: Vec<Post>,
-    down: Vec<bool>,
-    post_grid: Grid,
+    /// The first one is for what always stays
+    blocks: Vec<Option<Block>>,
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
@@ -58,44 +97,38 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), posts: Vec::new(), down: Vec::new(), post_grid: Grid::new(12.0), low, high }
+        City { blocks: vec![Some(Block::new(&[], &[], &[]))], low, high }
     }
+    fn here(&self) -> impl Iterator<Item = &Block> { self.blocks.iter().flatten() }
+    fn stays(&mut self) -> &mut Block { self.blocks[0].as_mut().unwrap() }
 
-    /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
-    pub fn add(&mut self, walls: &[f32], roads: &[f32]) {
-        for w in walls.chunks_exact(5) {
-            let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4] };
-            self.wall_grid.put(wall.a, wall.b, 3.0, self.walls.len() as u32);
-            self.walls.push(wall);
-        }
-        for r in roads.chunks_exact(10) {
-            let road = Road { a: [r[0], r[1], r[2]], b: [r[3], r[4], r[5]], width: r[6], rank: r[7] as i8, name: r[8] as i32, one_way: r[9] != 0.0 };
-            self.road_grid.put([r[0], r[1]], [r[3], r[4]], road.width / 2.0 + 12.0, self.roads.len() as u32);
-            self.roads.push(road);
-        }
-    }
+    /// Walls and roads that stay, as numbers like those of a block
+    pub fn add(&mut self, walls: &[f32], roads: &[f32]) { self.stays().add(walls, roads); }
+    /// Posts that stay: the number of the first one
+    pub fn plant(&mut self, posts: &[Post]) -> u32 { self.stays().plant(posts) }
 
-    /// The number of the first one
-    pub fn plant(&mut self, posts: &[Post]) -> u32 {
-        let first = self.posts.len() as u32;
-        for p in posts {
-            let at = [p.x as f32, p.z as f32];
-            self.post_grid.put(at, at, 10.0, self.posts.len() as u32);
-            self.posts.push(*p);
-            self.down.push(false);
-        }
-        first
+    /// Puts a block from 1 on in its place
+    pub fn put(&mut self, n: usize, block: Block) {
+        if self.blocks.len() <= n { self.blocks.resize_with(n + 1, || None); }
+        self.blocks[n] = Some(block);
     }
-    pub fn post(&self, id: u32) -> Post { self.posts[id as usize] }
-    pub fn stands(&self, id: u32) -> bool { !self.down[id as usize] }
+    pub fn has(&self, n: usize) -> bool { self.blocks.get(n).is_some_and(Option::is_some) }
+    pub fn take(&mut self, n: usize) -> Option<Block> { self.blocks.get_mut(n)?.take() }
+
+    fn block(&self, id: u32) -> Option<&Block> { self.blocks.get((id >> BITS) as usize)?.as_ref() }
+    fn lies(&mut self, id: u32) -> Option<&mut bool> { self.blocks.get_mut((id >> BITS) as usize)?.as_mut()?.down.get_mut((id & REST) as usize) }
+    /// Only for one that is there
+    pub fn post(&self, id: u32) -> Post { self.block(id).expect("the block of a post").posts[(id & REST) as usize] }
+    /// One whose block is not there stands
+    pub fn stands(&self, id: u32) -> bool { !self.block(id).and_then(|b| b.down.get((id & REST) as usize)).is_some_and(|d| *d) }
     /// False if it lay already
-    pub fn fell(&mut self, id: u32) -> bool { !std::mem::replace(&mut self.down[id as usize], true) }
-    pub fn stand(&mut self, id: u32) { self.down[id as usize] = false; }
+    pub fn fell(&mut self, id: u32) -> bool { self.lies(id).is_some_and(|d| !std::mem::replace(d, true)) }
+    pub fn stand(&mut self, id: u32) { if let Some(d) = self.lies(id) { *d = false; } }
 
     /// Calls `f` with each street near a point: the street, distance from its middle, height there
     fn near(&self, x: f64, z: f64, mut f: impl FnMut(&Road, f64, f64)) {
-        for &i in self.road_grid.at(x, z) {
-            let r = &self.roads[i as usize];
+        for (b, i) in self.here().flat_map(|b| b.road_grid.at(x, z).iter().map(move |i| (b, *i))) {
+            let r = &b.roads[i as usize];
             let (u, dx, dz) = nearest(x, z, [r.a[0], r.a[1]], [r.b[0], r.b[1]]);
             f(r, dx.hypot(dz), r.a[2] as f64 + (r.b[2] - r.a[2]) as f64 * u);
         }
@@ -116,7 +149,7 @@ impl City {
     pub fn place_on_road(&self, x: f64, z: f64) -> Option<[f64; 3]> {
         let mut best = None;
         let mut low = f64::MAX;
-        for r in &self.roads {
+        for r in self.here().flat_map(|b| &b.roads) {
             if r.rank < 2 || r.a[2] != 0.0 || r.b[2] != 0.0 { continue; }
             let (dx, dz) = ((r.b[0] - r.a[0]) as f64, (r.b[1] - r.a[1]) as f64);
             let l = dx.hypot(dz);
@@ -134,7 +167,7 @@ impl City {
         best
     }
 
-    pub fn counts(&self) -> (usize, usize) { (self.walls.len(), self.roads.len()) }
+    pub fn counts(&self) -> (usize, usize) { self.here().fold((0, 0), |(w, r), b| (w + b.walls.len(), r + b.roads.len())) }
 }
 
 impl World for City {
@@ -174,9 +207,12 @@ impl World for City {
     }
 
     fn posts(&self, x: f64, z: f64, r: f64, f: &mut dyn FnMut(u32, &Post)) {
-        for &i in self.post_grid.at(x, z) {
-            let p = &self.posts[i as usize];
-            if !self.down[i as usize] && (p.x - x).hypot(p.z - z) < r + p.r { f(i, p); }
+        for (n, b) in self.blocks.iter().enumerate() {
+            let Some(b) = b else { continue };
+            for &i in b.post_grid.at(x, z) {
+                let p = &b.posts[i as usize];
+                if !b.down[i as usize] && (p.x - x).hypot(p.z - z) < r + p.r { f(first(n) + i, p); }
+            }
         }
     }
 
@@ -184,8 +220,10 @@ impl World for City {
         let (mut px, mut pz) = (x, z);
         let mut hit = None;
         for _ in 0..2 {
-            for &i in self.wall_grid.at(px, pz) {
-                let w = &self.walls[i as usize];
+            // the lists of the place where this round begins
+            let (sx, sz) = (px, pz);
+            for (b, i) in self.here().flat_map(|b| b.wall_grid.at(sx, sz).iter().map(move |i| (b, *i))) {
+                let w = &b.walls[i as usize];
                 if (w.h as f64) < y + 0.3 || y > 2.5 { continue; }
                 let (_, nx, nz) = nearest(px, pz, w.a, w.b);
                 let d = nx.hypot(nz);
@@ -229,6 +267,24 @@ mod tests {
         assert!((h.z - 19.0).abs() < 1e-6 && h.nz < 0.0);
         assert!(city().collide(0.0, 10.0, 1.0, 0.0).is_none());
         assert!(city().collide(499.9, 100.0, 1.0, 0.0).unwrap().x <= 499.0);
+    }
+
+    #[test]
+    fn blocks_come_and_go() {
+        let mut c = city();
+        let post = Post { x: 5.0, z: 5.0, r: 0.2, h: 8.0, kind: 1 };
+        let count = |c: &City| { let mut n = 0; c.posts(5.0, 5.0, 1.0, &mut |_, _| n += 1); n };
+        for _ in 0..2 {
+            c.put(7, Block::new(&[-50.0, 30.0, 50.0, 30.0, 9.0], &[0.0, -40.0, 0.0, 90.0, -40.0, 0.0, 8.0, 3.0, 0.0, 0.0], &[post]));
+            let id = first(7);
+            assert_eq!((c.has(7), count(&c), c.counts()), (true, 1, (2, 3)));
+            assert!(c.stands(id) && c.fell(id) && !c.fell(id) && count(&c) == 0);
+            assert!(c.collide(0.0, 29.5, 1.0, 0.0).is_some() && c.surface_at(50.0, -40.0, 0.0) == Surface::Asphalt);
+            assert!(c.take(7).is_some());
+            assert!(!c.has(7) && c.stands(id) && !c.fell(id) && count(&c) == 0);
+            assert!(c.collide(0.0, 29.5, 1.0, 0.0).is_none() && c.surface_at(50.0, -40.0, 0.0) == Surface::Grass);
+            assert!(c.collide(0.0, 19.5, 1.0, 0.0).is_some(), "the rest stays");
+        }
     }
 
     #[test]

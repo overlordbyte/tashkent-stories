@@ -193,7 +193,11 @@ impl Span {
 
 /// The streets as drivers see them
 #[derive(Default)]
-pub struct Network { pub edges: Vec<Edge>, out: HashMap<u32, Vec<(usize, i8)>>, lights: HashMap<u32, Light>, made: HashMap<(usize, i8, usize), Arc<Lane>> }
+pub struct Network { pub edges: Vec<Edge>, out: HashMap<u32, Vec<(usize, i8)>>, lights: HashMap<u32, Light>, made: HashMap<(usize, i8, usize), Arc<Lane>>, /// roads by squares of `SQUARE` metres
+    grid: HashMap<(i32, i32), Vec<u32>> }
+const SQUARE: f64 = 250.0;
+
+fn cell(v: f64) -> i32 { (v / SQUARE).floor() as i32 }
 
 impl Network {
     /// Takes in one block. Roads that leave the square from `low` to `high` stay out of it
@@ -214,6 +218,7 @@ impl Network {
             let k = self.edges.len();
             self.out.entry(a).or_default().push((k, 1));
             if !one_way { self.out.entry(b).or_default().push((k, -1)); }
+            for x in cell(e.low[0])..=cell(e.high[0]) { for z in cell(e.low[1])..=cell(e.high[1]) { self.grid.entry((x, z)).or_default().push(k as u32); } }
             self.edges.push(e);
         }
         Ok(())
@@ -290,7 +295,10 @@ impl Network {
 
     /// Roads that come into a square around a point
     pub fn around(&self, x: f64, z: f64, r: f64) -> impl Iterator<Item = usize> + '_ {
-        self.edges.iter().enumerate().filter(move |(_, e)| e.low[0] < x + r && e.high[0] > x - r && e.low[1] < z + r && e.high[1] > z - r).map(|(i, _)| i)
+        let mut near: Vec<u32> = (cell(x - r)..=cell(x + r)).flat_map(|i| (cell(z - r)..=cell(z + r)).map(move |j| (i, j))).filter_map(|c| self.grid.get(&c)).flatten().copied().collect();
+        near.sort_unstable();
+        near.dedup();
+        near.into_iter().map(|i| i as usize).filter(move |i| { let e = &self.edges[*i]; e.low[0] < x + r && e.high[0] > x - r && e.low[1] < z + r && e.high[1] > z - r })
     }
 
     /// The lane nearest to a place that leads roughly the same way: the lane, how far along, how far to the right of it, how badly it fits

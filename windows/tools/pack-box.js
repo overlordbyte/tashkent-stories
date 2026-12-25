@@ -13,3 +13,9 @@ export function box(head, arrays) {
 const planes = (u) => { const n = u.length, b = new Uint8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) b[k * n + i] = u[i] >>> (k * 8); return b; };
 export const packPlaces = (P) => { const u = new Uint32Array(P.length), was = [0, 0, 0]; for (let i = 0; i < P.length; i++) { const v = Math.round(P[i] * 4000), d = v - was[i % 3]; was[i % 3] = v; u[i] = (d << 1) ^ (d >> 31); } return planes(u); }; // quarter millimetres
 export const packIndex = (ix) => { const u = new Uint32Array(ix.length); let top = 0; for (let i = 0; i < ix.length; i++) { u[i] = top - ix[i]; if (ix[i] === top) top++; } return planes(u); };
+// The city keeps places coarser: 2 mm along the ground; `fine` upwards in millimetres, a quarter where thin layers lie on each other. All x, then all y, then all z.
+export const packTown = (P, fine) => {
+  const n = P.length / 3, u = new Uint32Array(P.length), out = new Uint8Array(4 + n * 12), up = Math.round(1000 / fine); new DataView(out.buffer).setUint32(0, up, true);
+  for (let c = 0; c < 3; c++) { const k = c === 1 ? up : 500; for (let i = 0, was = 0; i < n; i++) { const v = Math.round(P[i * 3 + c] * k), d = v - was; was = v; u[c * n + i] = (d << 1) ^ (d >> 31); } out.set(planes(u.subarray(c * n, (c + 1) * n)), 4 + c * n * 4); }
+  return out;
+};
