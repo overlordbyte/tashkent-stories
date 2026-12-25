@@ -98,10 +98,13 @@ struct Desk<'w, 's> {
 }
 
 const DARK: f32 = 0.42;
+/// Officers who have not come in yet are so high above the floor, over the ceiling
+const WAIT: f64 = 14.0;
 /// People in the hall are fetched when the player is so near
 const CALL: f64 = 45.0;
 
 fn who(id: &str) -> u8 { WHO.iter().position(|w| w.id == id && !w.police && !w.medic && w.age >= 18).unwrap_or(0).min(*FOLK - 1) as u8 }
+fn inside_hall(at: DVec3) -> bool { at.y < DEEP + 30.0 }
 fn deep([side, ahead]: [f64; 2]) -> DVec3 { let [x, z] = AT.point(side, ahead); DVec3::new(x, DEEP, z) }
 
 fn work(mut s: Stage, mut bank: ResMut<Bank>, mut d: Desk, rest: Rest) {
@@ -126,7 +129,7 @@ fn work(mut s: Stage, mut bank: ResMut<Bank>, mut d: Desk, rest: Rest) {
     if let Some((_, t)) = &mut v.say { *t -= dt; if *t < 0.0 { v.say = None; } }
 
     // ---------- taken away from the hall by something else: death, arrest
-    if v.course.is_some() && at.y > DEEP + 30.0 {
+    if v.course.is_some() && !inside_hall(at) {
         info!("bank: taken out of the hall");
         let lost = v.course.as_ref().is_some_and(|c| !c.taken.is_empty());
         v.quit(&mut s, &mut d, sky);
@@ -368,7 +371,7 @@ impl Bank {
                 d.voice.say(&mut d.show, "Kassir", words::ALARM[k], 4.0);
                 s.tune(Tune::Warn);
                 for i in 0..self.crew.len() { let w = if self.crew[i].what == What::Guard { self.between(1.4, 2.2) + (i % 2) as f32 * 0.9 } else { self.between(0.0, 0.5) }; self.crew[i].wait = w; }
-                for i in 0..2 { self.crew.push(One { what: What::Cop, body: None, look: *OFFICER, at: deep(ENTRY[i]) - DVec3::Y * 9.0, turn: AT.heading as f32 + PI, seed: 90 + i as u32, wait: 1.0, aside: DVec3::ZERO, up: 0.0, grab: 0.0, here: false }); }
+                for i in 0..2 { self.crew.push(One { what: What::Cop, body: None, look: *OFFICER, at: deep(ENTRY[i]) + DVec3::Y * WAIT, turn: AT.heading as f32 + PI, seed: 90 + i as u32, wait: 1.0, aside: DVec3::ZERO, up: 0.0, grab: 0.0, here: false }); }
             }
             News::Set => { s.tune(Tune::Wrench); d.voice.tip(&mut d.show, "Parma tiqilib qolsa, E bilan bo‘shating", 5.0); }
             News::Jam => s.tune(Tune::No),
@@ -410,7 +413,7 @@ impl Bank {
             let p = &mut *p;
             p.want = Want { pace: Pace::Walk, ..default() };
             let b = &mut p.body;
-            if q.what == What::Cop && !q.here { b.pinned = true; continue; } // they wait under the floor
+            if q.what == What::Cop && !q.here { (b.pinned, b.place.y, b.up_speed) = (true, DEEP + WAIT, 0.0); continue; } // they wait above the ceiling
             if q.what == What::Cop { b.pinned = false; }
             if !b.alive || b.mode != Moving::Walk { if let Ok(mut f) = d.fighters.get_mut(e) { f.face = None; hold_of(b).aiming = false; } continue; }
             let place = b.place;
@@ -461,6 +464,7 @@ impl Bank {
         if what == Trial::Stand { return (false, false); }
         let t = &mut self.tried;
         t.t += dt;
+        if (what == Trial::Rob || what != Trial::Die && inside_hall(at)) && let Ok(mut p) = s.people.get_mut(hero) { p.body.health = 100.0; } // it plays with few pictures a second
         let began = t.t;
         let next = |t: &mut Tried| { info!("bank: the trial goes on to step {} after {began:.1} s", t.step + 1); t.step += 1; t.t = 0.0; };
         let street = |p: [f64; 2]| { let [x, z] = AT.point(p[0], p[1]); DVec3::new(x, 0.0, z) };
@@ -468,7 +472,7 @@ impl Bank {
         let phase = self.course.as_ref().map_or(Phase::Calm, |c| c.phase);
         let (mut go, mut tap, mut hold, mut run) = (None, false, false, false);
         match (inside, t.step) {
-            (false, 0) => { if !t.begun { t.begun = true; s.chase.behind(AT.heading as f32 + PI); if d.save.money == 0 { d.save.trial(1000); } } go = Some(street([0.0, 0.8])); if flat(at, street([0.0, 0.8])) < 0.5 { tap = true; } }
+            (false, 0) => { if !t.begun { t.begun = true; s.chase.behind(AT.heading as f32 + PI); if let Ok(mut p) = s.people.get_mut(hero) { p.body.stand(street([0.0, 9.0]), AT.heading as f32 + PI); } if d.save.money == 0 { d.save.trial(1000); } } go = Some(street([0.0, 0.8])); if flat(at, street([0.0, 0.8])) < 0.5 { tap = true; } }
             (true, 0) => next(t),
             (true, 1) => { if what == Trial::Look { go = Some(deep([0.6, -9.7])); if flat(at, deep([0.6, -9.7])) < 0.9 { tap = t.t % 3.0 < dt; if t.t > 11.0 { next(t); t.step = 9; } } } else { go = Some(deep([0.0, -4.0])); if flat(at, deep([0.0, -4.0])) < 0.5 { next(t); } } }
             (true, 2) => { // the guards
@@ -480,7 +484,9 @@ impl Bank {
                     if f.id != PISTOL { f.equip(PISTOL); }
                     let way = foe - at;
                     f.face = Some((way.x as f32).atan2(way.z as f32));
-                    s.chase.behind(f.face.unwrap());
+                    let to = foe - d.hand.eye.as_dvec3(); // the crosshair of the camera on the chest
+                    s.chase.look((to.x as f32).atan2(to.z as f32), -(to.y as f32).atan2(to.xz().length() as f32));
+                    if t.t % 5.0 < dt { f.give(PISTOL); }
                     let h = hold_of(&mut p.body);
                     (h.target, h.aiming) = (foe, true);
                     f.trigger = t.t > 1.2 && t.t % 0.35 < dt;
