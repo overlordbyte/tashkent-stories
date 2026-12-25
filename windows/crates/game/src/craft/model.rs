@@ -298,6 +298,48 @@ pub fn jetty(half: f32, wide: f32, high: f32) -> Clay {
     o
 }
 
+/// A ramp of planks on a steel frame: it begins at the origin and climbs along z
+pub fn ramp(long: f32, wide: f32, high: f32, bend: f32) -> Clay {
+    let mut o = Clay::default();
+    let h = |t: f32| high * t.max(0.0).powf(bend);
+    let n = (long.hypot(high) / 0.3) as usize;
+    for k in 0..n {
+        let t = (k as f32 + 0.5) / n as f32;
+        // yellow and black near the lip, planks before it
+        let c = if t > 0.86 { if k % 2 == 0 { AMBER } else { DARK } } else { WOOD.map(|v| v * (0.85 + 0.35 * ((k * 7919 % 13) as f32 / 13.0))) };
+        let (a, b) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
+        let (dy, dz) = (h(b) - h(a), long * (b - a));
+        o.slab(Vec3::new(0.0, (h(a) + h(b)) / 2.0 - 0.03, long * t), Quat::from_rotation_x(-dy.atan2(dz)), Vec3::new(wide / 2.0, 0.03, dy.hypot(dz) / 2.0 - 0.008), c);
+    }
+    for s in [1.0f32, -1.0] {
+        let x = s * (wide / 2.0 - 0.06);
+        o.tube(&(0..9).map(|k| { let t = 0.2 + 0.79 * k as f32 / 8.0; Vec3::new(x, h(t) - 0.1, long * t) }).collect::<Vec<_>>(), 0.05, STEEL, 8);
+        for t in [0.35f32, 0.6, 0.8, 0.99] { o.tube(&[Vec3::new(x, 0.0, long * t), Vec3::new(x, h(t) - 0.1, long * t)], 0.045, STEEL, 8); }
+        for (a, b) in [(0.35f32, 0.6f32), (0.6, 0.8), (0.8, 0.99)] { o.tube(&[Vec3::new(x, 0.05, long * a), Vec3::new(x, h(b) - 0.12, long * b)], 0.03, STEEL, 6); }
+        // an arrow on each side of the way up
+        for k in 0..2 { let z = long * (0.3 + 0.25 * k as f32); let y = |z: f32| h(z / long) + 0.015; let q = |x: f32, z: f32| Vec3::new(x, y(z), z); if s > 0.0 { o.quad([q(0.0, z + 0.9), q(0.7, z), q(0.7, z - 0.4), q(0.0, z + 0.5)], WHITE); } else { o.quad([q(0.0, z + 0.5), q(-0.7, z - 0.4), q(-0.7, z), q(0.0, z + 0.9)], WHITE); } }
+    }
+    for t in [0.6f32, 0.99] { o.tube(&[Vec3::new(-wide / 2.0, h(t) - 0.12, long * t), Vec3::new(wide / 2.0, h(t) - 0.12, long * t)], 0.045, STEEL, 8); }
+    o
+}
+
+/// A piyola, half a metre across so that it is seen: its outline turned around y
+pub fn cup() -> Clay {
+    const LINE: [[f32; 2]; 13] = [[0.0, 0.0], [0.115, 0.0], [0.12, 0.035], [0.1, 0.05], [0.17, 0.085], [0.225, 0.15], [0.25, 0.23], [0.262, 0.29], [0.25, 0.292], [0.238, 0.23], [0.212, 0.155], [0.15, 0.1], [0.0, 0.085]];
+    const N: u32 = 40;
+    let mut o = Clay::default();
+    for k in 0..LINE.len() - 1 {
+        let (a, b) = (LINE[k], LINE[k + 1]);
+        let n = Vec2::new(b[1] - a[1], a[0] - b[0]).normalize();
+        let first = o.p.len() as u32;
+        // a painted belt outside, as on the blue ones
+        let c = if k == 5 { [0.02, 0.1, 0.42] } else { [1.0, 0.66, 0.16] };
+        for s in 0..=N { let (sn, cs) = (s as f32 / N as f32 * TAU).sin_cos(); for p in [a, b] { o.corner(Vec3::new(p[0] * sn, p[1], p[0] * cs), Vec3::new(n.x * sn, n.y, n.x * cs), c, 1.0); } }
+        for s in 0..N { let q = first + s * 2; o.i.extend([q, q + 2, q + 1, q + 1, q + 2, q + 3]); }
+    }
+    o
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,7 +349,8 @@ mod tests {
         let (h, b, c) = (heli(), boat(), canopy());
         println!("helicopter {} triangles, boat {}, canopy {}", h.triangles(), b.triangles(), c.triangles());
         assert!((3000..8000).contains(&h.triangles()) && b.triangles() < 3000 && c.triangles() < 3000);
-        for m in [&h.paint, &h.dull, &h.glass, &h.spin, &h.disc, &b.paint, &b.dull, &c] { assert!(m.p.iter().flatten().chain(m.n.iter().flatten()).all(|v| v.is_finite()) && m.i.iter().all(|i| (*i as usize) < m.p.len())); }
+        let (r, k) = (ramp(10.0, 4.6, 1.9, 1.8), cup());
+        for m in [&r, &k, &h.paint, &h.dull, &h.glass, &h.spin, &h.disc, &b.paint, &b.dull, &c] { assert!(m.p.iter().flatten().chain(m.n.iter().flatten()).all(|v| v.is_finite()) && m.i.iter().all(|i| (*i as usize) < m.p.len())); }
         // the skids stand on the ground, nothing hangs lower
         let low = [&h.paint, &h.dull].iter().flat_map(|m| &m.p).fold(9.0f32, |a, p| a.min(p[1]));
         assert!(low.abs() < 0.02, "{low}");

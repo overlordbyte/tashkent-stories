@@ -495,7 +495,13 @@ impl Jobs {
             t.t = 0.0;
             let goal = self.actor.as_ref().map_or(to.at(), |a| a.at);
             let v = (goal - now.at).with_y(0.0);
-            if v.length() > 2.0 { let q = now.at + v / v.length() * (v.length() - 1.6).min(6.0); let q = s.ground(q.x, q.z); if let Ok(mut h) = s.people.get_mut(now.hero) { h.body.stand(q, 0.0); } }
+            if v.length() > 2.0 {
+                // never into a building: over it instead
+                let end = v.length() - 1.6;
+                let step = (1..40).map(|i| (i as f64 * 6.0).min(end)).find(|d| { let q = now.at + v / v.length() * *d; *d == end || !s.town.city.inside(q.x, q.z) }).unwrap_or(end);
+                let q = now.at + v / v.length() * step;
+                let q = s.ground(q.x, q.z); if let Ok(mut h) = s.people.get_mut(now.hero) { h.body.stand(q, 0.0); }
+            }
             return;
         }
         if !now.seated { return; }

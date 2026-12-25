@@ -5,7 +5,7 @@
 //!
 //! Between computers a craft travels as a vehicle of a `model` that no car has (from `MODEL` on), so that the messages stay as they are: `told` and `hear`.
 
-mod model;
+pub mod model;
 pub mod places;
 mod sound;
 
@@ -76,6 +76,8 @@ pub struct Crafts { list: Vec<Craft>, /// the one that the player sits in
 #[derive(Default)]
 struct View { yaw: f32, pitch: f32, still: f32, kind: u8, away: f32, head: Option<f32>, high: f32, wide: f32 }
 impl Crafts {
+    /// The player sits in a boat, not in a helicopter
+    pub fn sails(&self) -> bool { self.mine.is_some_and(|n| matches!(self.list[n].ship, Ship::Boat(_))) }
     /// What the others have to know: of the one that is flown, and of those that this player left somewhere
     pub fn told(&self) -> impl Iterator<Item = VehicleState> + '_ {
         self.list.iter().enumerate().filter(|(n, c)| c.own || self.mine == Some(*n)).map(|(n, c)| {

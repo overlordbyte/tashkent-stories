@@ -13,7 +13,7 @@ pub struct Pier { pub name: &'static str, pub at: [f64; 2], pub land: [f64; 2] }
 pub const PIERS: [Pier; 2] = [Pier { name: "Qayiq: Anhor", at: [-538.0, -2589.0], land: [-0.862, -0.507] }, Pier { name: "Qayiq: ko‘l", at: [-2613.0, -579.0], land: [-0.282, -0.959] }];
 impl Pier {
     fn out(&self, far: f64, side: f64) -> [f64; 2] { let [a, b] = self.land; [self.at[0] - a * far - b * side, self.at[1] - b * far + a * side] }
-    pub fn deck(&self) -> Deck { Deck { at: self.out(1.6, 0.0), along: self.land, half: [3.0, 0.75], high: 0.3 } }
+    pub fn deck(&self) -> Deck { Deck { at: self.out(1.6, 0.0), along: self.land, half: [3.0, 0.75], high: 0.3, low: 0.3, bend: 1.0 } }
     /// Where the boat lies, and which way it looks: out onto the water
     pub fn berth(&self) -> ([f64; 2], f64) { (self.out(4.4, 1.95), (-self.land[0]).atan2(-self.land[1])) }
 }

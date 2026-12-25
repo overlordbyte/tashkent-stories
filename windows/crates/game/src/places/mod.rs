@@ -254,6 +254,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
                     s.tune(Tune::Cash);
                     voice.say(&mut show, "Sotuvchi", if sum > 110_000 { "Mana hammasi! Endi soliqqa nima deyman?" } else { "Bor-yo‘g‘i shu. Kechqurun kelsangiz, ko‘proq bo‘lardi..." }, 5.0);
                     police.crime(if sum > 100_000 { 3.0 } else { 2.0 }, if sum > 100_000 { 3 } else { 2 }, "Do‘kon tunaldi");
+                    save.feats.robbed += 1;
                     info!("robbed {}: {sum}, {} stars", ALL[r.i].name, police.stars);
                     r.done = Some(0.0);
                 }
@@ -379,6 +380,7 @@ fn munch(v: &mut Shops, save: &mut Save, show: &mut Show, voice: &mut Voice, hea
     if save.shops.snacks == 0 { voice.tip(show, "Xaltada yeydigan narsa yo‘q. Oshxonada yo‘lga somsa olish mumkin", 3.0); return; }
     if health >= 99.5 { voice.tip(show, "Qorin to‘q, somsa tursin", 2.5); return; }
     save.shops.snacks -= 1;
+    save.feats.eaten += 1;
     save.write();
     v.eat = Some(Eat { t: 0.0, good: SNACK });
     voice.tip(show, &format!("Somsa yeyildi, xaltada yana {} ta", save.shops.snacks), 3.0);

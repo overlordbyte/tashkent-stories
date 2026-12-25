@@ -403,7 +403,8 @@ pub struct Car {
     eager: f64,
     pushed: bool,
     ease: f64,
-    air_time: f64,
+    air_time: f64, /// seconds since it came down from a jump that tyres can take
+    landed: f64,
     tilted: bool,
     brake_released: bool,
     stopped: f64,
@@ -465,7 +466,7 @@ impl Car {
             spec, cg: [0.0, spec.cg_height, cz], p: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], r: [0.0; 9], wheels, points,
             impacts: Vec::new(), felled: Vec::new(), pops: Vec::new(), power: 1.0, misfire: 0.0, alive: true, dice: 4711, rpm: spec.idle, we: 0.0, gear: 1, ratio: 0.0, from: 0.0, shift: 0.0, since_shift: 9.0, throttle: 0.0, brake: 0.0,
             handbrake: 0.0, steer: 0.0, steer_angle: 0.0, air: 0.0, lock: 0.0, hold: true, is_cut: false, engine_load: 0.0, scrape: 0.0, acc: 0.0,
-            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, want: 0.0, wish: 0.0, eager: 0.0, pushed: false, ease: 1.0, air_time: 0.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
+            tick: 0, asked: 0.0, side: spec.side_grip, bite: 1.0, scrub: 1.0, grasp: G, slide: 0.0, drifty: 0.0, drift: 0.0, lean: 0.0, drifting: false, want: 0.0, wish: 0.0, eager: 0.0, pushed: false, ease: 1.0, air_time: 0.0, landed: 9.0, cut_tc: 1.0, stiff: 0.0, tilted: false, brake_released: true, stopped: 0.0, grounded: 4,
         };
         car.reset(world, x, z, heading, 1e3);
         car
@@ -493,7 +494,7 @@ impl Car {
         (self.cut_tc, self.stiff) = (1.0, 0.0);
         (self.drifty, self.drift, self.lean, self.drifting) = (s.drift(), 0.0, 0.0, false);
         (self.want, self.wish, self.eager, self.pushed, self.ease) = (0.0, 0.0, 0.0, false, 1.0);
-        self.air_time = 0.0;
+        (self.air_time, self.landed) = (0.0, 9.0);
         self.impacts.clear();
         self.felled.clear();
         self.pops.clear();
@@ -949,7 +950,7 @@ impl Car {
             w.vy += ((load * up - fs) / s.wheel_mass - G * u[1]) * h;
             w.y += w.vy * h;
             if w.y < s.travel[0] { w.y = s.travel[0]; w.vy = w.vy.max(0.0); } else if w.y > 0.13 { w.y = 0.13; w.vy = w.vy.min(0.0); }
-            if load > s.burst_load && w.flat == 0.0 && w.leak == 0.0 && av > if w.kerb { 25.0 } else { 7.0 } { // pinched between a kerb and the rim
+            if load > s.burst_load && w.flat == 0.0 && w.leak == 0.0 && (w.kerb || self.landed > 1.0) && !(0.25..2.6).contains(&self.air_time) && av > if w.kerb { 25.0 } else { 7.0 } { // pinched between a kerb and the rim
                 let burst = load > 25500.0 * lk;
                 w.leak = if burst { 4.0 } else { 0.2 };
                 self.pops.push(Pop { wheel: i, burst, rim: false });
@@ -1068,6 +1069,7 @@ impl Car {
         let i = s.inertia;
         for k in 0..3 { self.v[k] += f[k] / s.mass * h; }
         let (mut lw, lt) = (self.local(self.w), self.local(t));
+        self.landed = if self.grounded > 0 && (0.25..2.6).contains(&self.air_time) { 0.0 } else { self.landed + h };
         self.air_time = if self.grounded > 0 { 0.0 } else { self.air_time + h };
         if self.air_time > 0.1 { lw[0] -= lw[0] * AIR * h; lw[2] -= lw[2] * AIR * h; }
         lw[0] += (lt[0] - (i[2] - i[1]) * lw[1] * lw[2]) / i[0] * h;
@@ -1233,6 +1235,25 @@ mod tests {
         assert!(!hit("cobalt", 3, 0.12, 20.0).0, "a lamp stands a slow blow");
         assert!(hit("bus", 3, 0.12, 20.0).0, "but not from a bus");
         assert!(hit("tico", 4, 0.04, 30.0).0 && hit("tico", 7, 0.4, 25.0).0);
+    }
+
+    /// A ramp for jumps, as in the game (feats/spots.rs): 1.9 m high after 10 m
+    struct Jump;
+    impl World for Jump {
+        fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { let t = (z - 100.0) / 10.0; if (0.0..=1.0).contains(&t) { 1.9 * t.powf(1.8) } else { 0.0 } }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+    #[test]
+    fn tyres_outlive_a_jump() {
+        for id in ["cobalt", "tico"] { for from in [60.0, 0.0] {
+            let mut c = Car::new(&Jump, &car(id).spec, 0.0, from, 0.0);
+            let (mut far, mut had) = (0.0f64, 0);
+            for _ in 0..60 * 14 { let on = c.p[2] < 150.0; c.step(&Jump, 1.0 / 60.0, &Controls { throttle: on as u8 as f64, brake: if on { 0.0 } else { 0.6 }, ..Default::default() }); if c.grounded == 0 { far = far.max(c.p[2] - 110.0); }
+                if c.pops.len() > had { had = c.pops.len(); println!("  at {:.1}, {:.0} km/h, landed {:.2} s ago", c.p[2], c.speed() * 3.6, c.landed); } }
+            println!("{id} from {from}: {far:.1} m, {} pops, up {:.2}", c.pops.len(), c.r[4]);
+            assert!(c.pops.is_empty() && c.r[4] > 0.9 && far > 5.0, "{id} from {from}: {far:.1} m, {} pops", c.pops.len());
+        } }
     }
 
     /// A ramp 30 m long and 3 m high that ends in the air
