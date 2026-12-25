@@ -39,18 +39,18 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
     let wide = |top: Val| Node { position_type: PositionType::Absolute, width: percent(100), top, justify_content: JustifyContent::Center, column_gap: px(5), ..default() };
     let end = TextLayout::justify(Justify::End);
     let middle = TextLayout::justify(Justify::Center);
-    commands.spawn((Part::Dark, Visibility::Hidden, GlobalZIndex(4), BackgroundColor(Color::NONE), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
-    commands.spawn((Part::Root, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
-        p.spawn((right(80.0), Part::Star(0), Visibility::Hidden, BackgroundColor(PILL))).with_children(|p| for i in 0..5 {
+    commands.spawn((Part::Dark, Visibility::Hidden, GlobalZIndex(6), BackgroundColor(Color::NONE), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
+    commands.spawn((Part::Root, Visibility::Hidden, GlobalZIndex(7), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
+        p.spawn((right(98.0), Part::Star(0), Visibility::Hidden, BackgroundColor(PILL))).with_children(|p| for i in 0..5 {
             // a dark copy a little larger lies underneath
             p.spawn((Part::Star(i), Visibility::Hidden, ImageNode::new(star.clone()).with_color(Color::srgba(0.04, 0.08, 0.18, 0.6)), Node { width: px(34), height: px(34), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
                 p.spawn((Part::Star(i + 10), Visibility::Inherited, ImageNode::new(star.clone()), Node { width: px(26), height: px(26), ..default() }));
             });
         });
-        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, end, BackgroundColor(PILL), right(124.0)));
-        p.spawn((Part::Say, Text::new(""), font(&face, 18.0), shadow, end, BackgroundColor(PILL), right(156.0)));
-        p.spawn((Part::Title, Text::new(""), font(&face, 64.0), shadow, middle, wide(percent(36))));
-        p.spawn((Part::Note, Text::new(""), font(&face, 22.0), shadow, middle, wide(percent(52))));
+        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, end, BackgroundColor(PILL), right(142.0)));
+        p.spawn((Part::Say, Text::new(""), font(&face, 18.0), shadow, end, BackgroundColor(PILL), right(172.0)));
+        p.spawn((Part::Title, Text::new(""), font(&face, 64.0), shadow, middle, wide(percent(19))));
+        p.spawn((Part::Note, Text::new(""), font(&face, 22.0), shadow, middle, wide(percent(33))));
     });
 }
 

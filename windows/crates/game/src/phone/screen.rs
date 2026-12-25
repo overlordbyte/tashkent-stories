@@ -70,7 +70,7 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
             p.spawn(Node { height: px(30), flex_shrink: 0.0, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() }).with_children(|p| { p.spawn((Bit::Hint, Text::new(""), font(&face, 12.5), TextColor(DIM))); });
         });
     });
-    commands.spawn((Bit::Toast, GlobalZIndex(8), BackgroundColor(PANEL), Node { display: Display::None, position_type: PositionType::Absolute, right: px(36), bottom: px(150), width: px(340), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::axes(px(18), px(12)), border: UiRect::left(px(4)), border_radius: BorderRadius::all(px(8)), ..default() }, BorderColor::all(ACCENT))).with_children(|p| {
+    commands.spawn((Bit::Toast, GlobalZIndex(8), BackgroundColor(PANEL), Node { display: Display::None, position_type: PositionType::Absolute, right: px(36), bottom: px(188), width: px(340), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::axes(px(18), px(12)), border: UiRect::left(px(4)), border_radius: BorderRadius::all(px(8)), ..default() }, BorderColor::all(ACCENT))).with_children(|p| {
         p.spawn((Bit::ToastWho, Text::new(""), font(&face, 15.0), TextColor(ACCENT)));
         p.spawn((Bit::ToastText, Text::new(""), font(&face, 16.0)));
         p.spawn((Text::new("T: telefon"), font(&face, 12.5), TextColor(DIM)));
