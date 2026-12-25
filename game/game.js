@@ -28,7 +28,7 @@ const HTML = `
   <button id="tg-more" aria-label="Menyu">${ICON.menu}</button>
   <p class="tg-keys"></p><div class="tg-land" aria-hidden="true"><b>Toshkent</b><span></span></div>
   <div class="tg-foot"><div id="tg-stick"><i></i></div><div><button data-k="run" aria-label="Yugurish">${ICON.run}</button><button data-k="hand" aria-label="Sakrash">${ICON.jump}</button></div></div>
-  <div class="tg-touch"><div><button data-k="left" aria-label="Chapga">${ICON.left}</button><button data-k="right" aria-label="Oʻngga">${ICON.right}</button></div><div><button data-k="down" aria-label="Tormoz">${ICON.brake}</button><button data-k="up" aria-label="Gaz">${ICON.gas}</button></div></div>
+  <div class="tg-touch"><div><button data-k="left" aria-label="Chapga">${ICON.left}</button><button data-k="right" aria-label="Oʻngga">${ICON.right}</button></div><div><button data-k="run" id="tg-sprint" hidden aria-label="Tez haydash">${ICON.run}</button><button data-k="down" aria-label="Tormoz">${ICON.brake}</button><button data-k="up" aria-label="Gaz">${ICON.gas}</button></div></div>
 </div>
 <div class="tg-start"><h1>${NAME}</h1><p>Butun Toshkent sizniki. Koʻchasi haqiqiy, qoidasi oʻzingizniki.</p><button id="tg-go" disabled><i></i><span>Shahar yuklanmoqda</span></button><p id="tg-err" role="alert"></p></div>
 <div class="tg-big" hidden role="dialog" aria-modal="true" aria-label="Menyu">
@@ -86,7 +86,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
   const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish'], ['B', 'xaltadagi somsani yeyish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_VELO = [['W A S D', 'haydash'], ['Shift', 'tez haydash'], ['Boʻshliq', 'keskin tormoz'], ['F', 'tushish'], ['H', 'qoʻngʻiroq']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish'], ['B', 'xaltadagi somsani yeyish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
@@ -151,7 +151,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const release = (c) => { for (const l of [parked, cars]) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } }, shed = (c) => { release(c); if (c !== car) c.dispose?.(); }; // a mode takes its own car out of the city again; shed also frees its memory
   const closest = () => { let b = null, d = 1e9; for (const c of cars) if (!c.locked) { const e = c.position.distanceTo(hero.position); if (e < d && hero.canEnter(c)) { d = e; b = c; } } return b; };
   // a plugin may take over F and its button: onUse() -> true when it did something, useHint() -> text, '' for no button, null for the usual one
-  const use = () => { if (!hero || !hero.alive || locked() || plugins.some((p) => p.onUse?.())) return; if (hero.mode === 'seat') { if (!hero.exit()) say('Avval mashinani toʻxtating'); } else { const c = closest(); if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
+  const use = () => { if (!hero || !hero.alive || locked() || plugins.some((p) => p.onUse?.())) return; if (hero.mode === 'seat') { if (!hero.exit()) say(car.pedal ? 'Avval toʻxtang' : 'Avval mashinani toʻxtating'); } else { const c = closest(); if (c) { if (c !== car) take(c); hero.enter(c); return; } } if (hero.mode === 'move') say('Mashinaga yaqinroq boring'); };
   on($('#tg-use'), 'click', () => { use(); view.focus(); });
   const setTab = menu.tab('settings', { title: 'Sozlamalar', order: 50, show: () => paintSpeed() }), set = document.createElement('div'); set.className = 'tg-set'; setTab.pane.append(set); menu.settings = set;
   let want_ = quality; const mute = () => { if (held) { held = false; car.start?.(); voice?.unlock(); } else quiet = !quiet; car.audio?.mute(quiet); voice?.volume(quiet ? 0 : 0.9); };
@@ -163,7 +163,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   menu.row(set, { id: 'tg-time', label: 'Kun vaqti', value: () => { const h = clock.hour; return h < 5 || h >= 20.5 ? 'Tun' : h < 10 ? 'Ertalab' : h < 16.5 ? 'Kunduzi' : 'Kechqurun'; }, turn(by) { const P = [8, 12.5, 18, 22], h = clock.hour, i = h < 5 || h >= 20.5 ? 3 : h < 10 ? 0 : h < 16.5 ? 1 : 2; clock.hour = P[(i + by + 4) % 4]; clock.run(0, true); } });
   menu.row(set, { id: 'tg-fix', label: 'Mashinani yoʻlga qaytarish', turn() { fix(); menu.close(); } });
   { const b = document.createElement('button'), k = document.createElement('div'); b.id = 'tg-apply'; b.type = 'button'; b.hidden = true; b.textContent = 'Yangi sifat uchun sahifani yangilash'; on(b, 'click', () => location.reload()); $('#tg-q').after(b);
-    k.className = 'tg-help'; k.innerHTML = [['Mashinada', KEYS_CAR], ['Piyoda', KEYS_FOOT], ['Har doim', KEYS_ALL]].map(([h, l]) => `<div><h3>${h}</h3><p>${keyRows(l)}</p></div>`).join(''); setTab.pane.append(k); }
+    k.className = 'tg-help'; k.innerHTML = [['Mashinada', KEYS_CAR], ['Velosipedda', KEYS_VELO], ['Piyoda', KEYS_FOOT], ['Har doim', KEYS_ALL]].map(([h, l]) => `<div><h3>${h}</h3><p>${keyRows(l)}</p></div>`).join(''); setTab.pane.append(k); }
   let turn = null; on(view, 'contextmenu', (e) => e.preventDefault());
   on(view, 'pointerdown', (e) => { turn = [e.pointerId, e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
   on(view, 'pointermove', (e) => { if (!turn || turn[0] !== e.pointerId) return; yaw -= (e.clientX - turn[1]) * 0.0055; pitch = Math.min(1.1, Math.max(-0.12, pitch + (e.clientY - turn[2]) * 0.004)); turn = [e.pointerId, e.clientX, e.clientY]; drift = 0; });
@@ -247,7 +247,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   function play(dt) {
     if (hero && car.physics && !car.wrecked) car.physics.engineOn = seated() && !car.drowned;
     const hold = locked() || !!drop || !!veil;
-    car.step(dt, driving() ? hold ? { throttle: 0, brake: 0, steer: 0, handbrake: 0 } : { throttle: keys.up ? 1 : 0, brake: keys.down ? 1 : 0, steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0), handbrake: keys.hand ? 1 : 0, horn: !!keys.horn } : { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+    car.step(dt, driving() ? hold ? { throttle: 0, brake: 0, steer: 0, handbrake: 0 } : { throttle: keys.up ? 1 : 0, brake: keys.down ? 1 : 0, steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0), handbrake: keys.hand ? 1 : 0, horn: !!keys.horn, sprint: !!keys.run && !hero?.exhausted } : { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     for (const c of parked) if (c !== car) { if (c.physics && !c.wrecked) c.physics.engineOn = false; c.step(dt, { throttle: 0, brake: 0, steer: 0, handbrake: 1 }); }
     for (const p of plugins) p.step?.(dt);
     if (!hero) return;
@@ -259,12 +259,12 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const FIX = touch ? 'Menyu, Sozlamalar: yoʻlga qaytarish' : 'R: yoʻlga qaytarish';
   function status() {
     const sit = seated(), w = (id, v) => $(id).style.setProperty('--v', Math.max(0, v) / 100), hud = $('.tg-hud'), b = $('#tg-use'); w('#tg-cp', car.health ?? 100);
-    if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; keysT = 0.01; if (!taught[sit]) { taught[sit] = 1; $('.tg-keys').innerHTML = keyRows((sit ? KEYS_CAR : KEYS_FOOT).slice(0, 5)); keysT = 8; $('.tg-keys').classList.add('on'); } } // the keys are shown once; later they are in the menu
+    if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; keysT = 0.01; $('#tg-sprint').hidden = !(sit && car.pedal); const how = sit ? car.pedal ? KEYS_VELO : KEYS_CAR : KEYS_FOOT; if (!taught[how[1][1]]) { taught[how[1][1]] = 1; $('.tg-keys').innerHTML = keyRows(how.slice(0, 5)); keysT = 8; $('.tg-keys').classList.add('on'); } } // the keys are shown once; later they are in the menu
     held = !quiet && car.audio?.state === 'blocked'; if (!hero) { $('#tg-life').hidden = true; return; }
     w('#tg-hp', hero.health); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
-    let near, hint = null; for (const p of plugins) hint ??= p.useHint?.() ?? null; const t = !hero.alive ? '' : hint !== null ? hint : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t && b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = (touch ? '' : '<b>F</b>') + t; }
+    let near, hint = null; for (const p of plugins) hint ??= p.useHint?.() ?? null; const t = !hero.alive ? '' : hint !== null ? hint : hero.mode === 'seat' ? (Math.abs(car.speed) < 1 ? (car.pedal ? 'Velosipeddan tushish' : car.bike ? 'Mototsikldan tushish' : 'Mashinadan tushish') : '') : hero.mode === 'move' && !locked() && (near = closest()) ? (near.pedal ? near.down ? 'Velosipedni koʻtarib minish' : 'Velosiped minish' : near.bike ? 'Mototsiklga oʻtirish' : 'Mashinaga oʻtirish') : ''; b.hidden = !t; if (t && b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = (touch ? '' : '<b>F</b>') + t; }
     if (keysT > 0 && !drop && (keysT -= 0.05) <= 0) $('.tg-keys').classList.remove('on');
-    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. ' + FIX : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. ' + FIX : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
+    if (msgT <= 0) $('#tg-msg').textContent = sit && car.wrecked ? 'Mashina yonib boʻldi. ' + FIX : sit && car.burning ? 'Dvigatel yonyapti, toʻxtab uzoqlashing' : sit && car.flipped && !car.bike ? 'Mashina agʻdarildi. ' + FIX : sit && car.pedal && hero.exhausted ? 'Charchadingiz. Biroz sekin haydang' : sit && car.flats?.some((f) => f > 0.5) ? 'Balon teshilgan' : '';
   }
   // The car and the person are separate modules with their own files; without them the map still works with a simple car.
   // While a new version goes online a file can be missing for a moment: ask again after a while. The query is there because a browser may remember that a module failed.

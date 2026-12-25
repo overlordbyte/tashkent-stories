@@ -7,7 +7,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + 
 /** mine(): my own id, for others who sit in my car; look(id): who somebody chose to be, 'm7', or 'm7-' without the doppi */
 export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mine = () => null, look = () => null }) {
   const { scene, city } = game, root = new URL('../', new URL(base, document.baseURI)).href;
-  const [{ CARS }, { CarAudio }, { createEffects }, { createCharacter }, { HEIGHT, farLods, gaitOf, known, wearOf }] = await Promise.all(['car/car.js', 'car/audio.js', 'car/effects.js', 'character/character.js', 'character/roster.js'].map((f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + f)));
+  const [{ CARS }, { CarAudio }, { createEffects }, { createCharacter }, { HEIGHT, farLods, gaitOf, known, wearOf }, { pedalsAt }] = await Promise.all(['car/car.js', 'car/audio.js', 'car/effects.js', 'character/character.js', 'character/roster.js', 'car/pedal.js'].map((f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + f)));
   const people = []; // the characters alone, for other plugins
   const list = new Map(), files = new Map(), loader = new GLTFLoader(), eye = new T.Vector3(), tmp = new T.Vector3();
   let fx = null;
@@ -21,9 +21,9 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
       if (m.name === 'glass') Object.assign(c, { transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.6 }); if (m.name === 'paint' && color && color !== '#ppx') c.color.set(color.slice(0, 7)); if (/^(tail|brake|lampsR)/.test(m.name)) { c.emissive = new T.Color('#ff1503'); c.emissiveIntensity = 0; } } return c; };
     src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) { o.material = own(o.material); o.castShadow = !/glass|lens/.test(o.material.name); o.receiveShadow = true; } });
     if (cfg.bike) { // the front fork and wheel turn with the bars
-      const part = {}, H = new T.Vector3(...cfg.pivots.steer); for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR']) { const n = src.getObjectByName(k), g = (part[k] = new T.Group()); if (!n) continue; const at = new T.Vector3(...cfg.pivots[k]); n.removeFromParent(); n.position.sub(at); g.add(n); g.position.copy(at); }
-      part.fork.position.set(0, 0, 0); part.wheelF.position.sub(H); part.steer.add(part.fork, part.wheelF); view.add(part.body, part.steer, part.swing, part.wheelR); wheels.push({ spin: part.wheelF }, { spin: part.wheelR });
-      return { view, wheels, bars: part.steer, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } };
+      const part = {}, H = new T.Vector3(...cfg.pivots.steer); for (const k of ['body', 'steer', 'fork', 'swing', 'wheelF', 'wheelR', ...(cfg.pedal ? ['crank'] : [])]) { const n = src.getObjectByName(k), g = (part[k] = new T.Group()); if (!n) continue; const at = new T.Vector3(...cfg.pivots[k]); n.removeFromParent(); n.position.sub(at); g.add(n); g.position.copy(at); }
+      part.fork.position.set(0, 0, 0); part.wheelF.position.sub(H); part.steer.add(part.fork, part.wheelF); view.add(part.body, part.steer, part.swing, part.wheelR); if (part.crank) view.add(part.crank); wheels.push({ spin: part.wheelF }, { spin: part.wheelR });
+      return { view, wheels, bars: part.steer, crank: part.crank, mats: [...mats.values()], free() { for (const m of mats.values()) m.dispose(); } };
     }
     const hub = (name) => { const n = src.getObjectByName(name); if (!n) return null; const g = new T.Group(), c = new T.Box3().setFromObject(n).getCenter(new T.Vector3()); n.removeFromParent(); n.position.sub(c); g.add(n); return g; };
     const front = hub('wheel'), rear = hub('wheelR') || front; view.add(src);
@@ -50,12 +50,13 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
       } }; return me;
   }
   function createGhostCar(id, model, color) {
-    const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, dead = false, burnt = false, puff = 0, audio = null;
+    const cfg = CARS[model] || CARS.cobalt, S = cfg.spec, object = new T.Group(), views = [], asked = []; object.name = model; scene.add(object); let level = -1, roll = 0, pace = 0, dead = false, burnt = false, puff = 0, audio = null;
     const c = { object, position: object.position, velocity: new T.Vector3(), heading: 0, speed: 0, steer: 0, size: S.size, mass: S.mass, centre: S.bodyCentre || 0, seat: new T.Vector3(...cfg.seat), eye: new T.Vector3(...cfg.eye), wheel: cfg.wheel, health: 100, burning: false, wrecked: false, horn: false, braking: false, engine: false, remote: true, locked: true, onCrash: null, hitT: 0,
       setDoor() {}, applyImpulse() {}, shot: () => 'body', model, color, distance: 1e9 };
     if (cfg.bike) { // what character.js reads to sit a rider on it
       const v = (a) => new T.Vector3(...a), head = v(cfg.head), axis = new T.Vector3(0, Math.cos(S.rake), -Math.sin(S.rake)), now = { L: v([0, 0, 0]), R: v([0, 0, 0]) };
       Object.assign(c, { bike: true, rider: false, down: false, lifting: 0, standing: 1, lean: 0, axis, grips: { L: v(cfg.grips.L), R: v(cfg.grips.R) }, pegs: { L: v(cfg.pegs.L), R: v(cfg.pegs.R) }, pickUp() {}, gripsNow() { for (const k of ['L', 'R']) now[k].copy(c.grips[k]).sub(head).applyAxisAngle(axis, c.steer * S.steerLock).add(head); return now; } });
+      if (cfg.pedal) { const feet = { L: v([0, 0, 0]), R: v([0, 0, 0]) }; Object.assign(c, { pedal: true, tiring: 0, crank: 0, pedalsNow: () => pedalsAt(cfg.crank, c.crank, feet) }); }
     }
     const tow = cfg.trailer && createTrailer(cfg, object); if (tow) c.trailer = tow;
     c.step = (dt) => {
@@ -65,6 +66,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
       const show = views[want] ? want : views[1] ? 1 : views.findIndex(Boolean); if (show >= 0 && show !== level) { if (views[level]) object.remove(views[level].view); object.add(views[show].view); level = show; }
       const v = views[level]; if (v) {
         if (v.bars) { v.bars.quaternion.setFromAxisAngle(c.axis, c.steer * S.steerLock); c.standing = clamp(1.6 - Math.abs(c.speed) / 1.5, 0, 1); c.lean = -Math.asin(clamp(tmp.set(1, 0, 0).applyQuaternion(object.quaternion).y, -1, 1)); }
+        if (v.crank) { const u = Math.abs(c.speed); pace += (u - pace) * Math.min(1, dt * 3); if (u > 0.5 && u > pace - 0.4) c.crank = (c.crank + u * dt / S.wheel.radius / S.legs.ratio) % (Math.PI * 2); c.tiring = clamp((u - 7.4) / 2, 0, 1); v.crank.rotation.x = c.crank; } // nobody sends the pedals: they turn unless it slows down
         roll += c.speed * dt / S.wheel.radius; for (const w of v.wheels) { w.spin.rotation.x = roll; if (w.front) w.steer.rotation.y = c.steer * S.steerLock; }
         for (const m of v.mats) if (/^(tail|brake|lampsR)/.test(m.name)) m.emissiveIntensity = c.wrecked ? 0 : c.braking ? 2.4 : game.time === 'day' ? 0 : 0.5;
         if (c.wrecked !== burnt) { burnt = c.wrecked; if (burnt) for (const q of views) for (const m of q?.mats || []) { m.color.set('#0c0b0b'); m.roughness = 0.95; } else { for (const q of views) { if (q) object.remove(q.view); q?.free(); } views.length = asked.length = 0; level = -1; } } // repaired: start from clean copies
@@ -77,7 +79,7 @@ export async function createGhosts({ THREE: T, GLTFLoader, clone, game, base, mi
     let rpm = 0, was = 0, muted = null; function sound() {
       if (muted !== game.quiet) { muted = game.quiet; audio.mute(muted); } if (!audio.ready) return; const v = Math.abs(c.speed), e = S.engine, cap = e ? e.redline : S.electric.topRpm, wheel = v / S.wheel.radius * 9.549 * S.finalDrive; let r = 0; for (const g of S.gears) { r = wheel * g; if (r < cap * 0.6) break; }
       const pull = clamp((v - was) * 6, 0, 1); was += (v - was) * 0.1; rpm += (Math.max(e ? e.idle : 0, r) - rpm) * 0.12; const run = c.engine && !c.wrecked;
-      audio.update({ rpm, load: run ? 0.15 + pull * 0.7 : 0, throttle: pull, on: run ? 1 : 0, speed: v, gearHz: v * 24, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: 1, scrape: 0, inside: 0, fire: c.burning ? 0.6 : 0, steam: 0, horn: c.horn ? 1 : 0, misfire: 0, flat: 0, wheelHz: v / (6.283 * S.wheel.radius), rim: 0, hissAir: 0 }, c.distance, 0);
+      audio.update({ rpm: c.pedal ? 0 : rpm, load: run ? 0.15 + pull * 0.7 : 0, throttle: pull, on: run && !c.pedal ? 1 : 0, speed: v, gearHz: v * 24, skidF: 0, skidR: 0, slideF: 0, slideR: 0, loose: 0, roll: c.pedal ? 0.2 : 1, scrape: 0, inside: 0, fire: c.burning ? 0.6 : 0, steam: 0, horn: c.horn && !c.pedal ? 1 : 0, misfire: 0, flat: 0, wheelHz: v / (6.283 * S.wheel.radius), rim: 0, hissAir: 0 }, c.distance, 0);
     }
     c.dispose = () => { dead = true; c.listen(false); scene.remove(object); for (const v of views) v?.free(); tow?.free(); const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); };
     game.cars.push(c); c.playerId = id; return c;

@@ -18,6 +18,18 @@ export const JAWA = {
   gears: [3.16, 1.92, 1.33, 1], reverse: 3.2, finalDrive: 5.1, drive: 'rear',
 };
 
+// A bicycle: the same two wheels, light, without springs to speak of and without an engine. legs: how hard the rider pushes (N) and the speed (m/s) at which
+// the legs can no longer follow, pedalling calmly and standing on the pedals; ratio: turns of the wheel for one of the pedals. The gas goes from 0 to CALM for calm
+// pedalling and on to 1 for a sprint.
+export const CALM = .6;
+export const CHIGIRTKA = {
+  ...JAWA, mass: 95, ownMass: 15, cgHeight: .80, frontWeight: .42, wheelbase: 1.06, rake: .314, trail: .06, inertia: [15, 10, 9],
+  size: { length: 1.80, width: .60, height: 1.05 }, wheel: { radius: .34, mass: 3, inertia: .16, stiffness: 70000, damping: 260, crown: .017 },
+  spring: [42000, 48000], bump: [620, 700], rebound: [700, 800], travel: [-.02, .02], tyre: { ...JAWA.tyre, mu: .95 },
+  steerLock: .85, maxLean: .40, tyreDrop: .02, brakeTorque: 260, brakeFront: .6, handbrakeTorque: 60, burstLoad: 1e9, dragArea: .55, rolling: .011,
+  legs: { push: [130, 200], end: [7.8, 13.75], ratio: 2.7 }, peakTorque: 0, converter: 0, engine: { inertia: .03, idle: 0, redline: 100, cut: 100, curve: [[0, 0], [100, 0]] }, gears: [1], reverse: 1, finalDrive: 1,
+};
+
 export class BikePhysics extends CarPhysics {
   constructor(world, spec = JAWA) {
     super(world, { ...spec }); this.full = spec; const s = this.spec, cz = this.cg[2], w0 = this.wheels[0], w2 = this.wheels[2];
@@ -27,7 +39,7 @@ export class BikePhysics extends CarPhysics {
     const kx = s.size.width / JAWA.size.width, ky = s.size.height / JAWA.size.height, kz = s.size.length / JAWA.size.length; this.end = .78 * kz;
     this.points = [[.36, 1.04, .24], [-.36, 1.04, .24], [.25, .30, -.15], [-.25, .30, -.15], [.17, .82, .2], [-.17, .82, .2], [.10, .74, -.60], [-.10, .74, -.60], [.09, .88, .62], [-.09, .88, .62], [.16, .22, -.05], [-.16, .22, -.05], [0, .82, -.3], [0, 1.06, .33]]
       .map(([x, y, z]) => ({ x: x * kx, y: y * ky - s.cgHeight, z: z * kz - cz, h: 0, was: false }));
-    this.rider = true; this.reset(0, 0, 0);
+    this.crank = 0; this.touch = Math.min(1, s.mass / 100) /* a light one is not thrown up by the road it lies on */; this.rider = true; this.reset(0, 0, 0);
   }
 
   set rider(on) { on = !!on; if (this.on === on) return; this.on = on; this.park = !on && !this.fallen && Math.abs(this.speed) < 3 && Math.abs(this.lean) < .5 ? 2.5 : 0; // getting off while it still rolls: brake and put the side stand down
@@ -73,7 +85,7 @@ export class BikePhysics extends CarPhysics {
 
   substep(ctl) {
     const s = this.spec, W = this.wheels, R = this.R, h = H, p = this.p, v = this.speed, av = Math.abs(v), on = this.on && !this.fallen;
-    this.throttle = approach(this.throttle, on ? clamp(ctl.throttle || 0, 0, 1) : 0, h * 6); this.brake = approach(this.brake, on ? clamp(ctl.brake || 0, 0, 1) : 0, h * 5); this.handbrake = approach(this.handbrake, clamp(ctl.handbrake || 0, 0, 1), h * 9);
+    this.throttle = approach(this.throttle, on ? clamp(ctl.throttle || 0, 0, 1) : 0, h * 6); this.brake = approach(this.brake, on ? s.legs ? Math.max(.6 * clamp(ctl.brake || 0, 0, 1), clamp(ctl.handbrake || 0, 0, 1)) /* both levers */ : clamp(ctl.brake || 0, 0, 1) : 0, h * 5); this.handbrake = approach(this.handbrake, clamp(ctl.handbrake || 0, 0, 1), h * 9);
     this.steer = approach(this.steer, on ? clamp(ctl.steer || 0, -1, 1) : 0, h * (Math.abs(ctl.steer || 0) < .05 ? 3.6 : 2.6));
 
     // ---- the rider's balance
@@ -84,10 +96,12 @@ export class BikePhysics extends CarPhysics {
     let d; if (on) { const turn = s.wheelbase / vs2 * (G * Math.tan(clamp(phi, -1.1, 1.1)) * Math.min(1, v * v / 12) + (34 * err + 8.5 * roll)) * quick, slow = Math.atan(k * s.wheelbase) * (1 - quick); d = clamp(turn * dirv + slow, -s.steerLock, s.steerLock); } else d = clamp(phi * .32, -.5, .5) * Math.min(1, av / 3) + noise(this.time * 2.3, 7.7) * .02; // riderless: caster alone, steady at speed, then it wobbles and falls
     this.steerAngle = approach(this.steerAngle, d, h * (on ? 9 : 4)); this.foot = on ? clamp(1 - (av - .5) / 1.6, 0, 1) : 0;
 
-    // ---- engine
-    const dA = 1; let axle = this.engineTorque(W[1].omega, h) * (on ? 1 : 0); if (this.gear < 0) axle = on && this.throttle > .05 ? clamp((-1.3 - v) * 260, -90, 90) : 0; // no reverse gear: the rider paddles back with the feet
+    // ---- engine, or the legs of the rider: their push fades as the pedals run away from the feet
+    const L = s.legs, dA = 1; let axle = L ? 0 : this.engineTorque(W[1].omega, h) * (on ? 1 : 0);
+    if (L) { const u = clamp((this.throttle - CALM) / (1 - CALM), 0, 1), end = L.end[0] + (L.end[1] - L.end[0]) * u, turns = on && this.gear > 0 && this.throttle > .02; this.we = this.rpm = 0; axle = turns ? (L.push[0] + (L.push[1] - L.push[0]) * u) * Math.min(1, this.throttle / CALM) * clamp(1 - (Math.max(v, 0) / end) ** 2, 0, 1) * s.wheel.radius : 0; if (turns) this.crank = (this.crank + Math.max(v, 1.2) / s.wheel.radius / L.ratio * h) % (Math.PI * 2); else if (on && av > 1) { const u = this.crank % Math.PI; if (u) this.crank = Math.PI - u < h * 3 ? 0 : this.crank + h * 3; } } // freewheeling: the pedals come level
+    if (this.gear < 0) axle = on && this.throttle > .05 ? clamp((-1.3 - v) * 260, L ? -40 : -90, L ? 40 : 90) : 0; // no reverse gear: the rider paddles back with the feet
 
-    const coast = on && this.throttle < .02 && this.gear > 0 ? clamp((6.5 - av) / 2.5, 0, 1) : 0; if (axle > 0 && on && this.throttle < .02) axle = 0; // clutch in: it rolls out and stops, a motorcycle does not creep
+    const coast = on && this.throttle < .02 && this.gear > 0 ? L ? .25 * clamp(1.6 - av, 0, 1) : clamp((6.5 - av) / 2.5, 0, 1) : 0; if (axle > 0 && on && this.throttle < .02) axle = 0; // clutch in: it rolls out and stops, a motorcycle does not creep
     if (this.park > 0) this.park = this.fallen || av > 3.6 ? 0 : this.park - h;
 
     const share = on ? Math.sqrt(Math.max(.12, 1 - (Math.tan(Math.min(1, Math.abs(phi))) / (s.tyre.mu * road)) ** 2)) : 1; // what the bend leaves of the grip: a rider brakes and opens the gas less while leaning
@@ -134,7 +148,7 @@ export class BikePhysics extends CarPhysics {
       w.hit = Math.max(w.hit * .996, load > 3200 ? (load - 3200) / 5000 : 0); w.load += (load - w.load) * .35;
       const fs = f + s.wheel.mass * G * uy; add(ux * fs + CX - ux * along, uy * fs + CY - uy * along, uz * fs + CZ - uz * along, ax, ay, az);
       w.ride = rad; w.px = qx; w.py = qy; w.pz = qz; w.nx = nx; w.ny = ny; w.nz = nz;
-      const I = s.wheel.inertia + (i === dA ? .12 : 0); w.omega += ((i === dA ? axle : 0) - Fx * re) / I * h;
+      const I = s.wheel.inertia + (i === dA && !L ? .12 : 0); w.omega += ((i === dA ? axle : 0) - Fx * re) / I * h;
       const slipR = (w.omega * re - vx) / Math.max(avx, 1); if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.10 * share ? Math.max(.1, w.abs - h * 16) : Math.min(1, w.abs + h * 5); else w.abs = 1; // a rider who does not lock the front
       let tb = this.brake * Math.min(share * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront), on ? bite(i, i ? .5 : .7) : 1e4) * w.abs + (i ? this.handbrake * share * share * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * sf.rolling + soft * .05) * load * re + w.drag * 40;
       const stop = tb / I * h; w.omega = Math.abs(w.omega) <= stop ? 0 : w.omega - Math.sign(w.omega) * stop; w.angle = (w.angle + w.omega * h) % (Math.PI * 2);
@@ -157,7 +171,7 @@ export class BikePhysics extends CarPhysics {
     for (const k of this.points) {
       const rx = R[0] * k.x + R[1] * k.y + R[2] * k.z, ry = R[3] * k.x + R[4] * k.y + R[5] * k.z, rz = R[6] * k.x + R[7] * k.y + R[8] * k.z, pen = k.h - (p[1] + ry); if (pen <= 0) { k.was = false; continue; }
       const u = this.pointVelocity([rx, ry, rz]); if (!k.was && u[1] < -1.2) this.events.push({ type: 'impact', ground: true, speed: -u[1], dv: -u[1] * .4, impulse: -u[1] * s.mass * .3, point: [k.x, k.y + this.cg[1], k.z + this.cg[2]], dir: this.local([0, 1, 0]), slide: Math.hypot(u[0], u[2]) }); k.was = true;
-      const N = clamp(26000 * pen - (u[1] < 0 ? 1500 : 500) * u[1], 0, 9000), t = Math.hypot(u[0], u[2]), m = Math.min(.46 * N, t * 700) / Math.max(t, .01); add(-u[0] * m, N, -u[2] * m, rx, ry, rz); this.scrape = Math.max(this.scrape, Math.min(1, t / 8) * Math.min(1, N / 900));
+      const N = clamp(26000 * pen - (u[1] < 0 ? 1500 : 500) * u[1], 0, 9000) * this.touch, t = Math.hypot(u[0], u[2]), m = Math.min(.46 * N, t * 700 * this.touch) / Math.max(t, .01); add(-u[0] * m, N, -u[2] * m, rx, ry, rz); this.scrape = Math.max(this.scrape, Math.min(1, t / 8) * Math.min(1, N / 900));
     }
     if (!this.fallen && Math.abs(phi) > 1.12 || uy < .3) { if (!this.fallen) { this.fallen = true; this.hold = false; this.events.push({ type: 'down', speed: sp }); } }
 
