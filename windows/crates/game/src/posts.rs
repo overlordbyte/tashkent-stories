@@ -13,8 +13,8 @@ use bevy::prelude::*;
 use shared::physics::{Post, World as _};
 use std::f32::consts::FRAC_PI_2;
 
-/// A lamp, a tall lamp of the median or a wire pole as something to drive into
-pub fn pole(kind: usize, x: f32, z: f32) -> Post { Post { x: x as f64, z: z as f64, r: [0.13, 0.16, 0.15][kind], h: 8.5, kind: 3 } }
+/// A lamp, a tall lamp of the median or a wire pole as something to drive into. The wire poles stand fast: their wires could not follow them
+pub fn pole(kind: usize, x: f32, z: f32) -> Post { Post { x: x as f64, z: z as f64, r: [0.13, 0.16, 0.15][kind], h: 8.5, kind: [3, 3, 0][kind] } }
 /// Trunks after SHAPE in trees.js, as thick as they are half a metre above the ground. The thinner ones can be broken
 pub fn tree(t: &Tree, tile: Vec3) -> Post {
     let r = [0.34, 0.2, 0.2, 0.16][t.kind] * 1.15 * t.scale.x as f64;
