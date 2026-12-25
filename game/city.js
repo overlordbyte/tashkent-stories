@@ -61,7 +61,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mesh = (r, mat, parent, uv) => meshes(r, mat, parent, uv).next().value;
 
   // ---------- trees and lamps
-  const trees = createTrees({ THREE, q, look, uni, renderer, base }), detail = createDetail({ THREE, look, q, mesh, dress: (near) => (crew ? crew.work({ near }) : Promise.resolve().then(() => mine().dress(near))) });
+  const trees = createTrees({ THREE, q, look, uni, renderer, base }), detail = createDetail({ THREE, look, q, mesh, dress(near, t) { const fronts = models.filter((m) => m.wide).map((m) => ({ x: m.x - t.X, z: m.z - t.Z, wide: m.wide })); return crew ? crew.work({ near, fronts }) : Promise.resolve().then(() => mine().dress(near, fronts)); } });
   scene.add(trees.group); if (detail.grass) scene.add(detail.grass);
   const merge = (list) => { const P = [], N = []; for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return o; };
   const arm = (x0, y0, x1, y1, r) => { const L = Math.hypot(x1 - x0, y1 - y0); return new THREE.CylinderGeometry(r, r, L, 6, 1, true).translate(0, L / 2, 0).rotateZ(-Math.atan2(x1 - x0, y1 - y0)).translate(x0, y0, 0); };
@@ -79,7 +79,8 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const teaFloor = (x, z) => { for (const s of tea) { const dx = x - s.x, dz = z - s.z; if (dx * dx + dz * dz > 40) continue; const c = Math.cos(s.heading), n = Math.sin(s.heading), X = dx * c - dz * n, Z = dx * n + dz * c; if (Math.abs(Z) < SORI.half && Math.abs(X) < SORI.half || Math.abs(Z - 0.2) < SORI.half && Math.abs(X - 3.7) < SORI.half) return SORI.top; } return 0; };
   const places = createLandmarks({ THREE, GLTFLoader, base, parent: root, uni, shadows, radius });
   let version = 0;
-  const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; if (t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] !== 1) return false; const a = x - t.X, b = z - t.Z; if (a > 14 && b > 14 && a < TS - 14 && b < TS - 14) return true; let ok = true; near(x, z, (r, d) => { if (d < r[6] / 2 + (r[7] > 2 ? 2.8 : 0.9)) ok = false; }); return ok; }; // at the seam the streets of the next tile count too
+  const bare = []; // where plugins laid something flat and no blade may stick through: { x, z, r }
+  const green = (x, z) => { for (const b of bare) if ((x - b.x) ** 2 + (z - b.z) ** 2 < b.r * b.r) return false; const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; if (t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] !== 1) return false; const a = x - t.X, b = z - t.Z; if (a > 14 && b > 14 && a < TS - 14 && b < TS - 14) return true; let ok = true; near(x, z, (r, d) => { if (d < r[6] / 2 + (r[7] > 2 ? 2.8 : 0.9)) ok = false; }); return ok; }; // at the seam the streets of the next tile count too
 
   // ---------- a finished tile becomes meshes, a little in every frame
   const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat, street: mStreet, letters: mLetters }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], mast: [mastGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
@@ -343,7 +344,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     quality: q, uni, look, trees, detail, sun,
     progress() { let n = 0, d = 0; for (const t of tiles.values()) { n++; if (t.done) d++; } return n ? d / n : 0; },
     loaded(x, z) { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); return !!t && t.done; },
-    addModel(m) { models.push(m); }, deckAt,
+    addModel(m) { models.push(m); }, deckAt, bare,
     dispose() { crew?.end(); for (const [k, t] of [...tiles]) drop(k, t); scene.remove(root, ground, bed, sky, hemi, sun, sun.target, trees.group); if (detail.grass) scene.remove(detail.grass); trees.dispose(); detail.dispose(); scene.remove(milliy.group, signs.group); milliy.dispose(); signs.dispose(); mStreet.map.dispose(); mStreet.dispose(); places.dispose(); look.dispose(); envRT?.dispose(); pm?.dispose(); noise.dispose(); },
   };
 }

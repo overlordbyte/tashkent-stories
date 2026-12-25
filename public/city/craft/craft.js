@@ -40,6 +40,7 @@ export async function create({ THREE: T, game, base }) {
   for (const p of PIERS) { const d = p.deck, a = new M.Clay(); M.jetty(a, d.long, d.wide, d.y, m4.makeRotationY(Math.atan2(-d.ax, -d.az))); const g = new T.Group(); g.add(mesh(a, MAT.ground, true)); g.position.set(d.x, 0, d.z); spots.push({ g }); city.decks.push({ at: [d.x, d.z], along: [d.ax, d.az], half: [d.long, d.wide], high: d.y, low: d.y, bend: 1 }); }
   const canopy = mesh(M.canopy(), MAT.cloth, true); canopy.visible = false; for (const s of spots) { s.g.visible = false; s.g.traverse((o) => { o.updateMatrix(); }); scene.add(s.g); } scene.add(canopy);
   const black = new T.Mesh(kinds[0].paint, MAT.burnt); black.visible = false; scene.add(black); // here only so that its shader is ready before the first fire
+  city.bare.push(...PADS.map((p) => ({ x: p.x, z: p.z, r: 7.5 })));
   const pins = [...PADS.map((p) => ({ x: p.x, z: p.z, color: '#2f8fd0', label: p.name, far: true })), ...PIERS.map((p) => ({ x: p.x, z: p.z, color: '#2a9d9a', label: p.name, far: true }))]; game.markers.push(...pins);
 
   // ---------- the signs

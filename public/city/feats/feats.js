@@ -30,7 +30,7 @@ export async function create({ THREE: T, game, base }) {
   const state = () => ({ x: X(), money, times: (id) => done[id]?.times || 0, of }), look = () => { const p = M()?.progress?.(); if (p) { done = p.done; money = p.money; } };
 
   // ---------- things in the city
-  for (const r of RAMPS) city.decks?.push(deckOf(r)); city.addModel({ x: -238.3, z: -264.3, rot: 0, clear: 3, state: 1 }); // a tree in the run-up of one ramp
+  for (const r of RAMPS) { city.decks?.push(deckOf(r)); city.bare?.push({ x: r.x, z: r.z, r: 5.2 }); } city.addModel({ x: -238.3, z: -264.3, rot: 0, clear: 3, state: 1 }); // a tree in the run-up of one ramp
   const wood = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: T.DoubleSide }), gold = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.28, emissive: new T.Color(0.16, 0.09, 0.012), side: T.DoubleSide });
   const plank = ramp(T), ramps = RAMPS.map((r) => { const m = new T.Mesh(plank, wood); m.position.set(r.x, 0, r.z); m.rotation.y = r.heading; m.castShadow = m.receiveShadow = true; m.visible = false; m.updateMatrix(); m.matrixAutoUpdate = false; scene.add(m); return m; });
   const piyola = new T.Mesh(cup(T), gold); piyola.visible = false; scene.add(piyola); let near = -1;

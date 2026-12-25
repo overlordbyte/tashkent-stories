@@ -36,7 +36,7 @@ export function createDetail({ THREE, look, q, mesh, dress }) {
       for (const [k, o] of live) if (o.t.dead || Math.hypot(o.x - x, o.z - z) > q.detail + 90) { for (const m of o.m) { m.removeFromParent(); m.geometry.dispose(); } live.delete(k); }
       if (busy) return true; let best = null, bd = q.detail + 45; for (const t of tiles) if (t.done) { const r = Math.ceil(bd / G); for (let i = Math.floor(x / G) - r; i <= Math.floor(x / G) + r; i++) for (let j = Math.floor(z / G) - r; j <= Math.floor(z / G) + r; j++) { const k = i + ',' + j, d = Math.hypot((i + 0.5) * G - x, (j + 0.5) * G - z); if (d >= bd || !t.near[k] || live.has(t.i + '_' + t.j + ':' + k)) continue; best = { t, k, x: (i + 0.5) * G, z: (j + 0.5) * G }; bd = d; } }
       if (!best) return false; const o = { t: best.t, x: best.x, z: best.z, m: [] }, key = best.t.i + '_' + best.t.j + ':' + best.k; live.set(key, o); busy = true;
-      dress(best.t.near[best.k]).then(([a, b]) => { if (o.t.dead || live.get(key) !== o) return; o.m = [a && mesh(a, look.walls, o.t.group), b && mesh(b, signMat, o.t.group, true)].filter(Boolean); for (const m of o.m) { m.castShadow = q.shadow > 0; m.updateMatrixWorld(true); } }).catch(() => live.delete(key)).finally(() => { busy = false; });
+      dress(best.t.near[best.k], best.t).then(([a, b]) => { if (o.t.dead || live.get(key) !== o) return; o.m = [a && mesh(a, look.walls, o.t.group), b && mesh(b, signMat, o.t.group, true)].filter(Boolean); for (const m of o.m) { m.castShadow = q.shadow > 0; m.updateMatrixWorld(true); } }).catch(() => live.delete(key)).finally(() => { busy = false; });
       return true;
     },
     dispose() { tex.dispose(); signMat.dispose(); if (grass) { grass.geometry.dispose(); grass.material.map.dispose(); grass.dispose(); } },

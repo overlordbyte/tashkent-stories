@@ -371,7 +371,9 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
   }
   /** balconies, pipes and signs of one square of walls (tile.near): [what, shop signs], each as in `out` or undefined */
   const wall = createWalls(rgb);
-  function dress(near) { const B = new Buf(), S = new Buf(), a = [], b = []; for (const w of unbox(near)) if (B.v < 160000) wall(B, S, w); B.pack(a, 'walls'); S.pack(b, 'signs'); return [a[0], b[0]]; }
+  /** The stretch of a wall behind the shop front of a plugin (fronts: { x, z, wide } on the tile). Asked for only now, because the first tiles are there before the plugins are */
+  const taken = (w, fronts) => { for (const f of fronts) { const x = f.x - w.x, z = f.z - w.z, a = x * w.tx + z * w.tz, h = f.wide / 2 + 0.2; if (Math.abs(x * w.nx + z * w.nz) < 2 && a > -h && a < w.L + h) return { from: a - h, to: a + h }; } return { from: 0, to: 0 }; };
+  function dress(near, fronts = []) { const B = new Buf(), S = new Buf(), a = [], b = []; for (const w of unbox(near)) if (B.v < 160000) wall(B, S, Object.assign(w, taken(w, fronts))); B.pack(a, 'walls'); S.pack(b, 'signs'); return [a[0], b[0]]; }
   return { build, dress };
 }
 

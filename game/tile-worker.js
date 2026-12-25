@@ -10,7 +10,7 @@ onmessage = async ({ data: { setup, id, job } }) => {
   }
   try {
     let done;
-    if (job.near) done = make.dress(job.near);
+    if (job.near) done = make.dress(job.near, job.fronts);
     else { const r = await fetch(job.url); if (!r.ok) throw new Error(r.status); const g = make.build(job, await r.json()); let s; do s = g.next(); while (!s.done); done = s.value; }
     postMessage({ id, done }, buffers(done));
   } catch (e) { postMessage({ id, error: String(e?.message || e) }); }
