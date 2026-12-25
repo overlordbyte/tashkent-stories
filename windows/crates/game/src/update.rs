@@ -21,6 +21,8 @@ fn ours(url: &str) -> bool {
     url.strip_prefix(FROM).is_some_and(|rest| TRIAL.is_some() || rest.split_once('/').is_some_and(|(repo, file)| !repo.is_empty() && file.starts_with("releases/download/")))
 }
 const MOST: u64 = 1 << 30;
+/// What of a release is for this system
+const KIND: &str = if cfg!(target_os = "macos") { ".dmg" } else { ".exe" };
 
 /// Read by tools/release.sh, so that a file never goes out under another number
 #[used]
@@ -48,7 +50,7 @@ fn newest(list: &[u8], than: Version) -> Option<New> {
     let list: Vec<Release> = serde_json::from_slice(list).ok()?;
     list.into_iter().filter(|r| !r.draft && !r.prerelease).filter_map(|r| {
         let version = version(&r.tag_name).filter(|v| *v > than)?;
-        let a = r.assets.into_iter().find(|a| a.name.ends_with(".exe") && a.size < MOST && ours(&a.browser_download_url))?;
+        let a = r.assets.into_iter().find(|a| a.name.ends_with(KIND) && a.size < MOST && ours(&a.browser_download_url))?;
         let sha256 = a.digest?.strip_prefix("sha256:").filter(|h| h.len() == 64)?.to_ascii_lowercase();
         let notes = r.body.unwrap_or_default().lines().map(|l| l.trim_start_matches(['#', ' '])).filter(|l| !l.is_empty()).take(8).map(|l| l.chars().take(160).collect::<String>()).collect::<Vec<_>>().join("\n");
         Some(New { version, notes, size: a.size, url: a.browser_download_url, sha256 })
@@ -89,10 +91,10 @@ impl Update {
         self.lock().0 = State::Fetching(0);
         let to = self.clone();
         std::thread::spawn(move || {
-            let end = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| {
+            let end = program().and_then(|exe| {
                 let file = beside(&exe, "new");
-                let r = download(&new, &file, &to).and_then(|()| swap(&exe, &file));
-                if r.is_err() { let _ = fs::remove_file(&file); }
+                let r = download(&new, &file, &to).and_then(|()| unpack(&file)).and_then(|()| swap(&exe, &file));
+                if r.is_err() { remove(&file); }
                 r
             });
             to.lock().0 = match end {
@@ -104,7 +106,41 @@ impl Update {
     }
 }
 
+/// What an update replaces: the program's file, on a Mac the whole folder `Tashkent Stories.app`
+#[cfg(not(target_os = "macos"))]
+fn program() -> Result<PathBuf, String> { std::env::current_exe().map_err(|e| e.to_string()) }
+#[cfg(target_os = "macos")]
+fn program() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // an app opened straight from the downloads or from the .dmg runs from a place that cannot be written to
+    if exe.components().any(|c| c.as_os_str() == "AppTranslocation") || exe.starts_with("/Volumes") { return Err("O‘yinni Applications papkasiga ko‘chirib, o‘sha yerdan oching".into()); }
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Into::into).ok_or_else(|| "O‘yin papkasi topilmadi".into())
+}
+fn remove(p: &Path) { let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }; }
+
+/// On Windows the downloaded file is the program. On a Mac it is a disk image that holds the app, which takes the image's place
+#[cfg(not(target_os = "macos"))]
+fn unpack(_: &Path) -> Result<(), String> { Ok(()) }
+#[cfg(target_os = "macos")]
+fn unpack(file: &Path) -> Result<(), String> {
+    use std::process::Command;
+    let run = |c: &mut Command| { let o = c.output().map_err(|e| e.to_string())?; if o.status.success() { Ok(()) } else { Err(format!("Yangi versiyani ochib bo‘lmadi ({})", String::from_utf8_lossy(&o.stderr).trim())) } };
+    let (disk, app) = (std::env::temp_dir().join(format!("tashkent-stories-{}", std::process::id())), beside(file, "app"));
+    fs::create_dir_all(&disk).map_err(|e| e.to_string())?;
+    remove(&app);
+    let end = run(Command::new("/usr/bin/hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&disk).arg(file)).and_then(|()| {
+        let end = run(Command::new("/usr/bin/ditto").arg(disk.join("Tashkent Stories.app")).arg(&app)).and_then(|()| run(Command::new("/usr/bin/codesign").arg("--verify").arg(&app)));
+        let _ = Command::new("/usr/bin/hdiutil").args(["detach", "-force"]).arg(&disk).output();
+        end
+    });
+    let _ = fs::remove_dir(&disk);
+    end.and_then(|()| { remove(file); fs::rename(&app, file).map_err(|e| e.to_string()) }).inspect_err(|_| remove(&app))
+}
+
 /// Starts the file that now stands in the place of this one
+#[cfg(target_os = "macos")]
+pub fn restart() -> std::io::Result<()> { std::process::Command::new("/usr/bin/open").arg("-n").arg(program().map_err(std::io::Error::other)?).spawn().map(drop) }
+#[cfg(not(target_os = "macos"))]
 pub fn restart() -> std::io::Result<()> { std::process::Command::new(std::env::current_exe()?.with_file_name(name())).spawn().map(drop) }
 /// The name this file had when it was started: Linux follows a renamed file
 fn name() -> std::ffi::OsString {
@@ -161,7 +197,7 @@ fn beside(exe: &Path, end: &str) -> PathBuf {
 /// Windows lets a running program be renamed but not overwritten
 fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     let old = beside(exe, "old");
-    let _ = fs::remove_file(&old);
+    remove(&old);
     name();
     fs::rename(exe, &old).map_err(|e| format!("Eski faylni almashtirib bo‘lmadi ({e})"))?;
     fs::rename(new, exe).map_err(|e| { let _ = fs::rename(&old, exe); format!("Yangi faylni o‘rniga qo‘yib bo‘lmadi ({e})") })
@@ -169,14 +205,15 @@ fn swap(exe: &Path, new: &Path) -> Result<(), String> {
 
 /// Takes away the version that was replaced; it may still be closing
 fn sweep() {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = program() else { return };
     name();
     // a young one may be what another copy of the game is fetching now
     let new = beside(&exe, "new");
-    if fs::metadata(&new).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 3600)) { let _ = fs::remove_file(new); }
+    if fs::metadata(&new).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 3600)) { remove(&new); }
     let old = beside(&exe, "old");
     for _ in 0..20 {
-        if !old.exists() || fs::remove_file(&old).is_ok() { return; }
+        remove(&old);
+        if !old.exists() { return; }
         std::thread::sleep(Duration::from_millis(500));
     }
 }
@@ -185,7 +222,7 @@ fn sweep() {
 mod tests {
     use super::*;
     fn release(tag: &str, more: &str, digest: &str, url: &str) -> String {
-        format!(r#"{{"tag_name":"{tag}"{more},"body":"Yangi","assets":[{{"name":"Tashkent-Stories.exe","size":10,"browser_download_url":"{url}x.exe","digest":{digest}}}]}}"#)
+        format!(r#"{{"tag_name":"{tag}"{more},"body":"Yangi","assets":[{{"name":"Tashkent-Stories.txt","size":1,"browser_download_url":"{url}x.txt","digest":{digest}}},{{"name":"Tashkent-Stories{KIND}","size":10,"browser_download_url":"{url}x{KIND}","digest":{digest}}}]}}"#)
     }
     #[test]
     fn picks_the_newest_that_can_be_checked() {
@@ -224,6 +261,29 @@ mod tests {
         assert_eq!((fs::read_to_string(&exe).unwrap(), fs::read_to_string(dir.join("a.exe.old")).unwrap()), ("2".into(), "1".into()));
         assert!(swap(&exe, &new).is_err()); // nothing new there
         assert_eq!(fs::read_to_string(&exe).unwrap(), "2");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    /// A disk image as mac-app.sh makes it, with a small app, takes the place of the app before it
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_app_is_taken_out_of_its_disk_image() {
+        use std::process::Command;
+        let dir = std::env::temp_dir().join(format!("tsh-dmg-{}", std::process::id()));
+        let app = dir.join("disk/Tashkent Stories.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::copy("/bin/echo", app.join("Contents/MacOS/a")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), r#"<plist version="1.0"><dict><key>CFBundleExecutable</key><string>a</string><key>CFBundleIdentifier</key><string>a.b</string></dict></plist>"#).unwrap();
+        assert!(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app).status().unwrap().success());
+        let (mine, new) = (dir.join("Tashkent Stories.app"), dir.join("Tashkent Stories.app.new"));
+        fs::create_dir_all(&mine).unwrap(); fs::write(mine.join("before"), "1").unwrap();
+        let made = (0..4).any(|_| Command::new("hdiutil").args(["create", "-ov", "-format", "UDZO", "-srcfolder"]).arg(dir.join("disk")).arg(dir.join("a.dmg")).status().unwrap().success());
+        assert!(made);
+        fs::rename(dir.join("a.dmg"), &new).unwrap();
+        unpack(&new).unwrap();
+        swap(&mine, &new).unwrap();
+        assert!(mine.join("Contents/MacOS/a").is_file() && dir.join("Tashkent Stories.app.old/before").is_file() && !new.exists());
+        fs::write(&new, "rubbish").unwrap();
+        assert!(unpack(&new).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

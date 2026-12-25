@@ -1,0 +1,144 @@
+# Builds the Mac game, tries it on GitHub's Mac and adds Tashkent-Stories.dmg to the release that windows.yml has made for the same version.
+# It never makes a release itself. Pressed at the same time as the Windows one, it waits for that release.
+# A push to a branch macos-... only builds and tries.
+name: macOS versiyasini chiqarish
+on:
+  workflow_dispatch:
+  push:
+    branches: ['macos-*']
+permissions:
+  contents: read
+concurrency: macos-${{ github.ref }}
+jobs:
+  packs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: old
+        uses: actions/cache@v4
+        with:
+          path: windows/assets/*.pak
+          key: packs-${{ hashFiles('public/**', 'game/**', 'lib/**', 'package-lock.json', 'windows/tools/*.mjs', 'windows/tools/*.js', 'windows/crates/**/*.json') }}
+      - if: steps.old.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.old.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm install -g playwright
+          playwright install --with-deps chromium
+          node windows/tools/pack.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packs
+          path: windows/assets/*.pak
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --target ${{ matrix.target }} --no-self-update
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: mac-${{ matrix.target }}-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
+      - run: cargo build --release --target ${{ matrix.target }} -p toshkent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: windows/target/${{ matrix.target }}/release/toshkent
+          retention-days: 3
+  tests:
+    needs: packs
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packs
+          path: windows/assets
+      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --no-self-update
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: mac-tests-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
+      - run: cargo test --workspace
+  app:
+    needs: [packs, build]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packs
+          path: windows/assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          path: programs
+      - run: windows/tools/mac-app.sh "$PWD/Tashkent-Stories.dmg" programs/program-*/toshkent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: Tashkent-Stories.dmg
+          compression-level: 0
+          retention-days: 7
+      - name: Play
+        run: windows/tools/mac-try.sh Tashkent-Stories.dmg sinov
+      - name: Play as on an Intel Mac
+        if: always()
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true
+          windows/tools/mac-try.sh Tashkent-Stories.dmg sinov-intel x86_64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sinov
+          path: sinov*
+          retention-days: 7
+  release:
+    needs: [app, tests]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmg
+      - name: Add to the release
+        run: |
+          v=v$(sed -n '/workspace.package/,/^$/s/^version = "\(.*\)"/\1/p' windows/Cargo.toml)
+          for i in $(seq 90); do gh release view "$v" >/dev/null 2>&1 && break; echo "waiting for the release $v of Windows"; sleep 60; done
+          sleep 60 # release.sh is still looking its file over
+          gh release view "$v" >/dev/null || { echo "$v is not out yet: press Run workflow of the Windows version first"; exit 1; }
+          gh release upload "$v" Tashkent-Stories.dmg --clobber
+          got=$(gh api "repos/$GH_REPO/releases/tags/$v" --jq '.assets[] | select(.name == "Tashkent-Stories.dmg").digest')
+          [[ $got == "sha256:$(sha256sum Tashkent-Stories.dmg | cut -d' ' -f1)" ]] || { echo "GitHub has another file: $got"; exit 1; }

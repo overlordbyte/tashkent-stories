@@ -4937,6 +4937,7 @@ dependencies = [
  "half",
  "image",
  "lewton",
+ "memmap2",
  "rodio",
  "ruzstd",
  "serde",

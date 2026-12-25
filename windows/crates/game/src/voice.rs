@@ -158,7 +158,7 @@ fn talk(time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>, mode: Res<State<
         if v.mic.take().is_none() { v.mic = Some(Mic::open()); v.gate = default(); }
         v.note = Some((if v.mic.is_some() { "Mikrofon yoqildi" } else { "Mikrofon o‘chirildi" }, 2.5));
     }
-    if v.mic.as_ref().is_some_and(|m| m.state.load(Ordering::Relaxed) == 2) { v.mic = None; v.note = Some(("Mikrofon topilmadi. Windows sozlamalarida ruxsatni tekshiring", 6.0)); }
+    if v.mic.as_ref().is_some_and(|m| m.state.load(Ordering::Relaxed) == 2) { v.mic = None; v.note = Some((if cfg!(target_os = "macos") { "Mikrofon topilmadi. macOS sozlamalarida ruxsatni tekshiring" } else { "Mikrofon topilmadi. Windows sozlamalarida ruxsatni tekshiring" }, 6.0)); }
 
     // ---------- out
     if let Some(m) = &v.mic {

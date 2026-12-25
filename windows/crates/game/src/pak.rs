@@ -10,8 +10,22 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::LazyLock;
 
+#[cfg(not(target_os = "macos"))]
 static FILES: [&[u8]; 7] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/cars.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/arms.pak")),
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metro.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/police.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/medics.pak"))];
+/// On a Mac the packs lie in the app's folder: the program is in there twice, for Apple's and for Intel's processors, and they need to be there only once
+#[cfg(target_os = "macos")]
+static FILES: LazyLock<[&[u8]; 7]> = LazyLock::new(|| {
+    let exe = std::env::current_exe().expect("the place of the program");
+    let app = exe.parent().and_then(|d| d.parent()).map(|d| d.join("Resources")).filter(|d| d.join("city.pak").exists());
+    let dir = app.unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into());
+    ["city", "cars", "people", "arms", "metro", "police", "medics"].map(|n| {
+        let f = dir.join(n).with_extension("pak");
+        // SAFETY: nobody writes into the packs of an app; an update puts a new folder in its place and leaves this file alone
+        let m = std::fs::File::open(&f).and_then(|f| unsafe { memmap2::Mmap::map(&f) }).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        &**Box::leak(Box::new(m))
+    })
+});
 
 /// name -> which file, where it starts there, its packed length, its real length
 static INDEX: LazyLock<HashMap<String, (&'static [u8], usize, usize, bool)>> = LazyLock::new(|| {

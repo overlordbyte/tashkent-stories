@@ -48,9 +48,9 @@ pub struct Settings { pub name: String, pub colour: u8, /// which character
 impl Default for Settings {
     fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, swear: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, voice: 100, radio: 80, station: 0 } }
 }
-/// The player's own folder: %APPDATA% on Windows
+/// The player's own folder: %APPDATA% on Windows, ~/Library/Application Support on a Mac
 pub fn folder() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" })))?;
     let dir = base.join("Tashkent Stories");
     let before = base.join("GTA in Tashkent"); // the name of 0.1.0: its player keeps name and settings
     if !dir.exists() && before.is_dir() { let _ = std::fs::rename(&before, &dir); }
@@ -82,6 +82,8 @@ impl Knob {
     }
     fn share(self, s: &Settings) -> f32 { let (a, b, _) = self.range(); ((*self.of(&mut s.clone())).clamp(a, b) - a) as f32 / (b - a) as f32 }
 }
+
+const FULL_SCREEN: &str = if cfg!(target_os = "macos") { "To‘liq ekran (Cmd+F)" } else { "To‘liq ekran (F11)" };
 
 // ---------- keys or gamepad
 
@@ -294,7 +296,12 @@ fn typing(mut events: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut 
 }
 
 fn keys(mut keys: ResMut<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mode: Res<State<Mode>>, mut paused: ResMut<Paused>, mut menu: ResMut<Menu>, mut settings: ResMut<Settings>) {
-    if keys.just_pressed(KeyCode::F11) { settings.full_screen = !settings.full_screen; settings.save(); menu.fresh = true; }
+    // a Mac keeps F11 for itself, there it is Cmd+F; F alone gets into a car
+    let full = keys.just_pressed(KeyCode::F11) || cfg!(target_os = "macos") && keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]) && keys.just_pressed(KeyCode::KeyF);
+    if full {
+        keys.clear_just_pressed(KeyCode::KeyF);
+        settings.full_screen = !settings.full_screen; settings.save(); menu.fresh = true;
+    }
     let fetching = matches!(menu.news, News::Fetching(_)) && menu.page == Page::Update;
     let open = *mode.get() == Mode::Menu || *mode.get() == Mode::Playing && paused.0;
     if !fetching && (keys.just_pressed(KeyCode::Escape) || open && pads.iter().any(|p| p.just_pressed(GamepadButton::East))) || pads.iter().any(|p| p.just_pressed(GamepadButton::Start)) {
@@ -518,7 +525,7 @@ fn joining(mut g: Game, time: Res<Time<Real>>) {
         Link::Playing => { g.menu.note.clear(); g.enter(id as usize) }
         Link::Full => g.leave("O‘yin to‘la"),
         Link::Closed => g.leave("O‘yin yopilgan"),
-        _ if g.menu.since > 6.0 => g.leave("Javob yo‘q. Manzilni tekshiring; o‘yin ochgan kompyuterda Windows xavfsizlik devori (Firewall) ruxsat bergan bo‘lsin va ikkala o‘yin bir xil versiyada bo‘lsin"),
+        _ if g.menu.since > 6.0 => g.leave("Javob yo‘q. Manzilni tekshiring; o‘yin ochgan kompyuterda xavfsizlik devori (Firewall) ruxsat bergan bo‘lsin va ikkala o‘yin bir xil versiyada bo‘lsin"),
         _ => {}
     }
 }
@@ -624,7 +631,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                             head(p, "Tasvir");
                             button(p, Act::Quality, "Sifat", Some(settings.quality.name().into()), false);
                             button(p, Act::Scale, "Tasvir o‘lchami", Some(if settings.scale == 0 { "Avtomatik".into() } else { format!("{} %", settings.scale) }), false);
-                            button(p, Act::Full, "To‘liq ekran (F11)", yes(settings.full_screen), false);
+                            button(p, Act::Full, FULL_SCREEN, yes(settings.full_screen), false);
                             button(p, Act::Sync, "Ekran bilan bir maromda (VSync)", yes(settings.sync), false);
                             slider(p, Knob::Fov, "Ko‘rish burchagi");
                             slider(p, Knob::Hud, "Yozuvlar o‘lchami");
@@ -747,7 +754,7 @@ const KEYS: [&[Group]; 2] = [&[
     ("Do‘stlar bilan", &[("N", "", "mikrofonni yoqish va o‘chirish"), ("B", "View", "Seyf: do‘kon"), ("E ni bosib turish", "D-pad o‘ngni bosib turish", "zaryad, do‘stni turg‘izish"), ("7 va 8", "", "dori va choy ichish"), ("Tab", "", "jadval")]),
     ("Do‘kon, uy, biznes", &[("E", "D-pad o‘ng", "eshigi oldida: kirish"), ("G", "", "xaltadagi somsani yeyish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
-    ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
+    ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), (if cfg!(target_os = "macos") { "Fn+F3" } else { "F3" }, "", "tezlik ko‘rsatkichi"), (if cfg!(target_os = "macos") { "Cmd+F" } else { "F11" }, "", "to‘liq ekran")]),
 ]];
 
 /// The mouse takes the choice along when it moves

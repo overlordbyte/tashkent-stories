@@ -1,4 +1,4 @@
-//! Tashkent Stories for Windows: one program, no installer, no other files.
+//! Tashkent Stories for Windows and macOS: one program, no installer, no other files.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(clippy::type_complexity, clippy::too_many_arguments)] // the usual shape of Bevy systems
 
