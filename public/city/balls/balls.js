@@ -12,7 +12,7 @@ import { PEOPLE } from '../character/roster.js';
 import { freshExtras } from '../extras/save.js';
 
 export const credits = [{ title: 'Hovli toʻpi oʻyinlari: darvoza, savat va toʻplar', source: '', author: 'Tashkent Stories', license: 'MIT', licenseUrl: '' }];
-const som = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ' ') + ' soʻm', clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), pick = (l) => l[Math.floor(Math.random() * l.length)];
+const som = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u00a0') + ' soʻm', clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), pick = (l) => l[Math.floor(Math.random() * l.length)];
 const SEEN = 260, CALL = 60, REACH = 1.4, TITLE = { gate: 'Hovli penaltisi', hoop: 'Hovli basketboli' }, BOY = { gate: 'Darvozabon', hoop: 'Hovli chempioni' };
 const GOAL = ['Gol!', 'Toʻrda!', 'Darvozabon hali ham uchyapti', 'Mana bu zarba!'], SAVED = ['Ushladi!', 'Qoʻli uzun ekan', 'Darvozabon uxlamagan'], OVER = ['Osmonga!', 'Toʻp balkonga ketdi', 'Bu regbi emas'], WIDE = ['Yonidan!', 'Toʻp tarvuz sotuvchiga ketdi', 'Darvoza oʻrtada edi'], IRON = ['Toʻsin!', 'Temirga tegdi'];
 const HIT = ['Savatda!', 'Shuvillab kirdi', 'Toza!', 'Savat rahmat aytdi'], RIM = ['Halqa tupurdi', 'Sal qoldi', 'Halqa: «Bugun emas»'], AIR = ['Havo olindi', 'Toʻp shamollab keldi', 'Savatni koʻryapsizmi?'];
@@ -163,7 +163,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function teach() { const g = open.kind === 'gate'; help.innerHTML = game.touch ? (g ? 'Darvozaga bosib nishon tanlang' : 'Yashil joyda qoʻyib yuboring') : g ? '<b>Sichqoncha</b>nishon <b>Bosib turish</b>kuch <b>Esc</b>ketish' : '<b>Bosib turish</b>kuch <b>1 2 3</b>joy <b>Esc</b>ketish'; }
 
   // ---------- the camera stands behind the player and does not move, only from place to place
-  function aimEye() { const o = open, e = eye; if (o.kind === 'gate') { put(e.p, o.s, [1.25, 2.15, R.MARK + 4.8]); put(e.l, o.s, [0.1, 1.0, 0]); } else { const f = R.FROM[o.at || 0].at, dx = f[0], dz = f[1] - R.RIM.a, l = Math.hypot(dx, dz), x = dx / l, z = dz / l; put(e.p, o.s, [f[0] + x * 3 + z * 0.95, 2.05, f[1] + z * 3 - x * 0.95]); put(e.l, o.s, [0, 2.35, R.RIM.a]); } }
+  function aimEye() { const o = open, e = eye; if (o.kind === 'gate') { put(e.p, o.s, [1.25, 2.15, R.MARK + 4.8]); put(e.l, o.s, [0.1, 0, 0]); } else { const f = R.FROM[o.at || 0].at, dx = f[0], dz = f[1] - R.RIM.a, l = Math.hypot(dx, dz), x = dx / l, z = dz / l; put(e.p, o.s, [f[0] + x * 3 + z * 0.95, 2.05, f[1] + z * 3 - x * 0.95]); put(e.l, o.s, [0, 2.35, R.RIM.a]); } }
   const want = new T.Quaternion(), M4 = new T.Matrix4(), UP = new T.Vector3(0, 1, 0), now = { p: new T.Vector3(), l: new T.Vector3(), on: false };
   function camera(dt) {
     if (!open) { now.on = false; return false; } aimEye(); const k = 1 - Math.exp(-dt * 4.5); if (!now.on) { now.on = true; now.p.copy(eye.p); now.l.copy(eye.l); } else { now.p.lerp(eye.p, k); now.l.lerp(eye.l, k); if (now.p.distanceToSquared(eye.p) < 1e-6) { now.p.copy(eye.p); now.l.copy(eye.l); } }
