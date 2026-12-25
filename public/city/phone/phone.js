@@ -27,7 +27,7 @@ export async function create({ THREE, game, base }) {
     letter: (who, text) => { small.post.push([who, text]); }, say(t) { said = String(t); saidT = 4.5; screen.said(said); }, toast(m) { if (!open) { screen.toast(m); toastT = 6; } },
     book(what, sum) { sum = Math.round(sum); if (!sum) return; if (last !== null) last += sum; edit((x) => { x.book.push({ what: String(what).slice(0, 40), sum }); x.book = x.book.slice(-30); }); },
     came() { if (app?.id !== 'xabarlar') return; if (path.length) { path[0]++; was[0]++; } else at++; }, // the messages move down by one
-    show(id) { if (!open) toggle(); const a = apps.find((q) => q.id === id); if (open && a) enter(a); }, close() { if (!open) return; open = false; said = ''; camera.shut(); screen.said(''); screen.show(false); hold(false); }, again: () => { screen.again(); paint(true); },
+    show(id) { if (!open) toggle(); const a = apps.find((q) => q.id === id); if (open && a) { said = ''; screen.said(''); enter(a); } }, close() { if (!open) return; open = false; said = ''; camera.shut(); screen.said(''); screen.show(false); hold(false); }, again: () => { screen.again(); paint(true); },
   };
   const screen = createScreen({ game, base, pick: (i) => { at = i; choose(); }, back: () => back(), close: () => phone.close(), toggle: (letters) => { if (letters === true) phone.show('xabarlar'); else toggle(); view.focus(); } });
   const jobs = createJobs({ game, phone, edit });
