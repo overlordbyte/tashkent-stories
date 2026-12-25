@@ -40,7 +40,7 @@ export async function create({ THREE, GLTFLoader, game }) {
     const moto = !!CARS[p.model].bike, at = moto ? spot(p) : bay(p); if (!at) { p.tries = (p.tries || 0) + 1; p.free = p.tries < 5; return; } p.tries = 0; p.free = false; // the street may not be loaded yet: a few tries, then not until the next visit
     const bike = (p.bike = createCar({ THREE, scene: game.scene, city: game.city, GLTFLoader, carBase, model: p.model, camera: game.camera, light: true })); // the full model comes when somebody walks up to it
     if (moto) bike.rider = false; bike.object.visible = false; // not seen before it has its place
-    bike.ready.then(() => { if (gone || p.bike !== bike) return; if (moto) bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; p.age = 0; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
+    bike.ready.then(() => { if (gone || p.bike !== bike) return; if (moto ? inFront(at.x, at.z) : game.cars.some((o) => !o.traffic && Math.hypot(o.position.x - at.x, o.position.z - at.z) < 3 + CARS[p.model].spec.size.length / 2)) { drop(p); return; } /* a car came to stand there while the model was loading */ if (moto) bike.rider = false; bike.reset(at.x, at.z, at.heading, at.y + 1); bike.object.visible = true; bike.parkedAt = at; p.age = 0; game.cars.push(bike); }).catch((e) => { console.warn('bike', e.message); p.bike = null; });
   }
   function drop(p) { const b = p.bike; p.bike = null; p.free = true; if (!b) return; const i = game.cars.indexOf(b); if (i >= 0) game.cars.splice(i, 1); b.dispose(); }
 

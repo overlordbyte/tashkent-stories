@@ -10,7 +10,8 @@ const PL = 20 + SURF.plaster, CO = 20 + SURF.concrete, RO = 20 + SURF.roof, BI =
 
 // ---------- letters: seven free fonts in one picture (letters.js); the ink takes the colour of the points, everything else is a hole
 const LIKE = { 'ʼ': '’', "'": '’', '‘': 'ʻ', '`': 'ʻ', '–': '-', '—': '-', '“': '«', '”': '»', '"': '»' }; // marks the letter sheet has under another code
-const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || (c === 'ʻ' && FONTS[1][c]) || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const find = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || (c === 'ʻ' && FONTS[1][c]) || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const spot = (font, c) => { const s = find(font, c); return 'ʻʼ’‘\'`'.includes(c) ? [s[0], s[1], s[2], s[3] - s[4] * 0.2, s[4] * 0.55] : s; }; // the small marks of Oʻ and Gʻ stand close to their letter
 /** Width of a line, capitals one high */
 export const textWidth = (s, font = 0) => { let w = 0; for (const c of s) w += c === ' ' ? 9 : spot(font, c)[4]; return w / SHEET.cap; };
 
@@ -136,7 +137,7 @@ export function createFamous({ rgb, cap }) {
         for (const s of [-1, 1]) { const q = [P(s * w, 0, z), P(s * w, hh, z), P(s * w, hh, -2.2), P(s * w, 0, -2.2)]; face(b, s > 0 ? q : q.reverse(), C, PL); } face(b, [P(-w, hh, z), P(-w, hh, -2.2), P(w, hh, -2.2), P(w, hh, z)], C, PL); face(b, [P(w, H, -2.2), P(w, hh, -2.2), P(-w, hh, -2.2), P(-w, H, -2.2)], C, PL);
         box(u - aw * 0.22, u + aw * 0.22, 0.3, sp * 0.62, back, back + 0.12, rgb('#5a3a22'), PL, null, 'b'); if (d.n && !d.sy) { signY = Math.max(top_ + 0.1, hh - 2.6); signV = z + 0.08; signW = W * 0.72; }
       } else if (n === 'tower') { // little tower with a pointed or round top: u, v, half width, up to, colour of the top (2: of the whole), kind (0 tent, 1 onion, 2 flat)
-        const [u = 0, w = 0, r = 2, hh = H + 6, c = '#7d8f95', kind = 0, sides = 4] = v, [x, , z] = at(u, 0, w), k = sides === 4 ? Math.SQRT2 : 1, turn = Math.atan2(ox, oz) + (sides === 4 ? Math.PI / 4 : 0); const C = kind === 2 ? rgb(c) : wall; lathe(b, x, z, [[r * k, 0], [r * k, hh]], sides, C, PL, C, 0, turn, turn + Math.PI * 2); lathe(b, x, z, [[r * k, hh - 0.4], [r * k * 1.15, hh - 0.2], [r * k * 1.15, hh], [0.1, hh]], sides, kind === 2 ? C : trim, PL, kind === 2 ? C : trim, 0, turn, turn + Math.PI * 2);
+        const [u = 0, w = 0, r = 2, hh = H + 6, c = '#7d8f95', kind = 0, sides = 4] = v, [x, , z] = at(u, 0, w), k = sides === 4 ? Math.SQRT2 : 1, turn = Math.atan2(ox, oz) + (sides === 4 ? Math.PI / 4 : 0); const C = kind === 2 ? rgb(c) : wall; lathe(kind === 2 && sides > 9 ? walls : b, x, z, [[r * k, 0], [r * k, hh]], sides, C, PL, C, 0, turn, turn + Math.PI * 2); lathe(b, x, z, [[r * k, hh - 0.4], [r * k * 1.15, hh - 0.2], [r * k * 1.15, hh], [0.1, hh]], sides, kind === 2 ? C : trim, PL, kind === 2 ? C : trim, 0, turn, turn + Math.PI * 2);
         if (kind === 0) lathe(b, x, z, [[r * k * 1.1, hh], [0, hh + r * 2.6]], sides, rgb(c), RO, rgb(c), 0, turn, turn + Math.PI * 2); else if (kind === 1) dome(b, x, z, r * 0.8, hh, r * 1.9, rgb(c), { drum: r * 0.6, onion: 1, seg: 16, dc: wall });
       } else if (n === 'fins') { // upright blades on the front: step, depth, colour, from, to
         const [st = 1.6, dp = 0.6, c = d.a || '#efe9dc', y0 = fh, y1 = H] = v, k = Math.min(60, Math.round(EL / st)); for (let i = 0; i <= k; i++) { const u = -EL / 2 + (EL * i) / k; box(u - 0.08, u + 0.08, y0, y1, 0, dp, rgb(c), PL, null, 'tb'); }

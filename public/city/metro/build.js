@@ -101,18 +101,20 @@ export function createBuilder({ THREE: T, uni, low, tex }) {
 
   const open = createOpen({ T, rgb, mul, Buf, M, asTex, canvas, board, sign, rail_, steps, tracks, ways, low });
 
-  /** The whole station; `deep` is the part that is only drawn when the player is inside or it stands in the open. */
-  function station(L, plan) {
+  /** The whole station; `deep` is the part that is only drawn when the player is inside or it stands in the open.
+   *  Building one takes 30 to 50 ms, which would be seen as a stop: `parts` does it piece by piece, one next() per picture. */
+  const station = (L, plan) => { const w = parts(L, plan); let r; while (!(r = w.next()).done); return r.value; };
+  function* parts(L, plan) {
     const g = new T.Group(), deep = new T.Group(), top = new T.Group(); g.add(top, deep); g.position.set(L.x, 0, L.z); g.rotation.y = L.h; g.userData.own = []; deep.userData = top.userData = { own: g.userData.own, plan };
     const make = () => Object.fromEntries(['stone', 'floor', 'paint', 'metal', 'conc', 'glow', 'glass', 'shine'].map((k) => [k, new Buf()])), A = make(), D = make();
-    const tone = L.up ? open.platform(L, D, deep) : under(L, D, deep); if (L.up) { open.stairs(L, D, tone); open.pavilion(L, D, deep, tone); open.street(L, A, top, tone); } else { ways.stairs(L, D, deep, tone); ways.hall(L, D, deep, tone); ways.street(L, A, top, tone); }
-    for (const [buf, to] of [[A, top], [D, deep]]) for (const k in buf) { const m = buf[k].mesh(M[k], 0); if (!m) continue; if (k !== 'glow' && k !== 'glass' && (L.up || to === top)) shadowed(m); to.add(m); }
+    const tone = L.up ? open.platform(L, D, deep) : yield* under(L, D, deep); yield; const W = L.up ? open : ways; if (L.up) { open.stairs(L, D, tone); yield; open.pavilion(L, D, deep, tone); } else { ways.stairs(L, D, deep, tone); yield; ways.hall(L, D, deep, tone); } yield; W.street(L, A, top, tone); yield;
+    for (const [buf, to] of [[A, top], [D, deep]]) for (const k in buf) { const m = buf[k].mesh(M[k], 0); if (!m) continue; if (k !== 'glow' && k !== 'glass' && (L.up || to === top)) shadowed(m); to.add(m); if (buf[k].v > 8000) yield; }
     // signs over the platform: where each side goes; clocks above the ends
     const y = L.y + (L.up ? 3.0 : 3.1), l = L.s.l, N = l.st.length, e = L.s.e, clocks = [];
     // hanging light boxes: where each side goes, and the time until the train
     for (const dir of [1, -1]) { const dest = dir > 0 ? N - 1 : 0, x = -dir * e * 3.75, end = dest === L.s.k, m = sign(end ? 'Oxirgi bekat' : l.st[dest].name, { bg: '#0f6db3', w: 768, h: 150, sub: end ? 'Poyezd shu yerdan qaytadi' : 'tomonga', stripe: l.color }), [c, x2] = canvas(256, 96), tx = asTex(c), cm = new T.MeshBasicMaterial({ map: tx }), box = new Buf(), hang = tone.hang || 1.9;
       for (const z of [-33.6, -8, 17.6]) { box.box(x - 0.9, x + 0.9, y - 0.2, y + 0.2, z - 0.05, z + 0.05, [0.8, 0.82, 0.84], 'fb'); box.box(x - 0.3, x + 0.3, y - 0.43, y - 0.21, z - 0.045, z + 0.045, [0.03, 0.03, 0.03], 'fb'); for (const o of [-0.7, 0.7]) box.box(x + o - 0.012, x + o + 0.012, y + 0.2, y + hang, z - 0.012, z + 0.012, [0.3, 0.3, 0.3]); for (const r of [0, Math.PI]) { deep.add(board(m, 1.76, 0.36, x, y, z + (r ? -0.055 : 0.055), r)); deep.add(board(cm, 0.56, 0.21, x, y - 0.32, z + (r ? -0.05 : 0.05), r)); } }
-      deep.add(box.mesh(M.paint)); clocks.push({ dir, g: x2, tx, last: '' }); }
+      deep.add(box.mesh(M.paint)); clocks.push({ dir, g: x2, tx, last: '' }); yield; }
     g.userData.clocks = clocks; g.traverse((o) => { if (o.parent && o.matrixAutoUpdate) o.updateMatrix(); }); g.updateMatrixWorld(true); for (const o of [top, deep]) o.traverse((q) => { q.matrixAutoUpdate = false; });
     return { group: g, top, deep, clocks, tone, dispose() { g.traverse((o) => { if (!o.isMesh) return; if (!ways.own(o.geometry)) o.geometry.dispose(); if (!ways.keep(o.material) && o.material.map && !Object.values(M).includes(o.material) && o.material !== plan) { o.material.map.dispose(); o.material.dispose(); } }); } };
   }
@@ -150,5 +152,5 @@ export function createBuilder({ THREE: T, uni, low, tex }) {
 
   /** what polished stone, glass and steel reflect below ground */
   function lampRoom(renderer) { const s = new T.Scene(), add = (w, h, d, x, y, z, c, side = T.FrontSide) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: c, side })); m.position.set(x, y, z); s.add(m); }; add(16, 8, 60, 0, 1.5, 0, new T.Color('#6d655a'), T.BackSide); for (let z = -24; z <= 24; z += 6) add(3, 0.1, 1.4, 0, 5, z, new T.Color(9, 8, 6.4)); for (const x of [-7, 7]) add(0.1, 1, 50, x, 3, 0, new T.Color(1.6, 1.5, 1.3)); const pm = new T.PMREMGenerator(renderer), e = renderer.toneMappingExposure, r = pm.fromScene(s, 0.02, 0.1, 100); renderer.toneMappingExposure = e; pm.dispose(); s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); return r; }
-  return { M, Buf, rgb, mul, light, station, piece, tick, sign, canvas, asTex, board, lampRoom, rail: rail_, dispose() { ways.dispose(); for (const m of Object.values(M)) m.dispose(); for (const t of [marble, floorT, conc]) t.dispose(); } };
+  return { M, Buf, rgb, mul, light, station, parts, piece, tick, sign, canvas, asTex, board, lampRoom, rail: rail_, dispose() { ways.dispose(); for (const m of Object.values(M)) m.dispose(); for (const t of [marble, floorT, conc]) t.dispose(); } };
 }
