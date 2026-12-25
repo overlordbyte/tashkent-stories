@@ -40,9 +40,9 @@ impl Dome {
     fn at(&self, x: f64, z: f64) -> f64 { self.cell(x, z).map_or(0.0, |k| self.tops[k] as f64) }
 }
 
-/// A jetty: its middle, the way it points, half its length and width, height
+/// A jetty or a ramp: its middle, the way it points, half its length and width, height at that end and at the other one. `bend`: 1 is straight, more begins flat and gets steeper
 #[derive(Clone, Copy, Debug)]
-pub struct Deck { pub at: [f64; 2], pub along: [f64; 2], pub half: [f64; 2], pub high: f64 }
+pub struct Deck { pub at: [f64; 2], pub along: [f64; 2], pub half: [f64; 2], pub high: f64, pub low: f64, pub bend: f64 }
 
 #[derive(Clone, Copy, Debug)]
 struct Wall { a: [f32; 2], b: [f32; 2], h: f32, /// a wall that hangs in the air begins here: the edge of a bridge, the railing on it. 0: it stands on the ground
@@ -272,8 +272,14 @@ impl City {
         best.map(|b| b.1)
     }
 
-    /// Planks over the water: height, if there are some
-    fn deck(&self, x: f64, z: f64) -> Option<f64> { self.decks.iter().find(|d| { let (dx, dz) = (x - d.at[0], z - d.at[1]); (dx * d.along[0] + dz * d.along[1]).abs() < d.half[0] && (dx * d.along[1] - dz * d.along[0]).abs() < d.half[1] }).map(|d| d.high) }
+    /// Planks over the water or up a ramp: height, if there are some
+    fn deck(&self, x: f64, z: f64) -> Option<f64> {
+        self.decks.iter().find_map(|d| {
+            let (dx, dz) = (x - d.at[0], z - d.at[1]);
+            let far = dx * d.along[0] + dz * d.along[1];
+            (far.abs() < d.half[0] && (dx * d.along[1] - dz * d.along[0]).abs() < d.half[1]).then(|| d.low + (d.high - d.low) * ((far / d.half[0] + 1.0) / 2.0).powf(d.bend))
+        })
+    }
 
     pub fn counts(&self) -> (usize, usize) { self.here().fold((0, 0), |(w, r), b| (w + b.walls.len(), r + b.roads.len())) }
     /// A trunk or another thick post that hides what is behind it stands here, up to the height `y` above the ground at its foot

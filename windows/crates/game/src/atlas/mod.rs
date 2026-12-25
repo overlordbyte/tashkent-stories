@@ -190,7 +190,8 @@ fn hands(mut h: Hands, clock: Res<Time<Real>>, mut time: ResMut<Time<Virtual>>, 
     h.wheel.delta = Vec2::ZERO;
 }
 
-fn mark(a: &mut Atlas, way: &mut Way, missions: &Missions, at: Vec2, name: String) {
+/// Puts the player's mark somewhere
+pub fn mark(a: &mut Atlas, way: &mut Way, missions: &Missions, at: Vec2, name: String) {
     let at = at.as_dvec2().to_array();
     (way.mark, a.name) = (Some(at), name);
     a.end = missions.nav().snap(at[0], at[1], 2, None).map(|s| [s.x, s.z]).filter(|e| (e[0] - at[0]).hypot(e[1] - at[1]) < 60.0);

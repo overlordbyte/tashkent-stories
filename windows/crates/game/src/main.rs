@@ -10,6 +10,7 @@ mod car;
 mod city;
 mod crumple;
 mod damage;
+mod feats;
 mod foley;
 mod day;
 mod lamps;
@@ -62,6 +63,7 @@ use std::num::NonZero;
 /// --map X,Z,ZOOM (begins with the big map open; ZOOM is points for a metre, 0.14 .. 6), --mark X,Z (with a mark there),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --place 0..22 (at the door of this place with plenty of money that is not saved; 0,buy buys by itself, 7,rob robs, 0,stand waits outside),
+/// --feat cup,N or ramp,N or show (beside this golden piyola; before this ramp in a car; a prize is shown),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
@@ -77,6 +79,7 @@ fn main() {
     let mut ring = phone::Trial::default();
     let mut place = (None, places::Drill::None);
     let (mut swim, mut air) = (false, craft::Trial::default());
+    let mut feat = feats::Trial::default();
     let mut folk = String::new();
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
@@ -111,6 +114,7 @@ fn main() {
             "--map" => chart.view = <[f32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok(),
             "--mark" => chart.mark = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--place" => { let v = value(); let mut v = v.split(','); let n = v.next().and_then(|n| n.parse().ok()).unwrap_or(0).min(places::spots::ALL.len() - 1); place = (Some(n), match v.next() { Some("buy") => places::Drill::Buy, Some("rob") => places::Drill::Rob, Some("stand") => places::Drill::None, _ => places::Drill::Open }); at = Some(places::spots::ALL[n].pad()); if place.1 == places::Drill::Rob { drill = arms::Drill::read(&format!("4:arm,3 5:look,{:.3},0.03 6:aim 13:aim", places::spots::ALL[n].heading + std::f64::consts::PI)); } }
+            "--feat" => { let v = value(); let (a, b) = v.split_once(',').unwrap_or((&v, "0")); feat = feats::Trial::read(a, b.parse().unwrap_or(0)); at = feat.start(); }
             "--job" => ring.job = Some(value()),
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
@@ -145,7 +149,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin, feats::FeatsPlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -164,6 +168,7 @@ fn main() {
     app.insert_resource(tour);
     app.insert_resource(trial);
     app.insert_resource(ring);
+    app.insert_resource(feat);
     app.insert_resource(shop);
     app.world_mut().resource_mut::<police::Police>().trial = stars;
     { let mut m = app.world_mut().resource_mut::<medics::Medics>(); (m.trial, m.trick, m.film) = (help, trick, help.is_some()); }

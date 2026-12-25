@@ -13,7 +13,7 @@
 //! `say` writes a short answer on the lower edge, `letter` sends the player a message, `badge` puts a number on an app, `barred` (police and the like) stops taxis and waiting.
 //! Income and expenses appear in the bank by themselves; `save.phone.book("Uy ijarasi", -50_000)` right after the payment gives them a name.
 
-mod apps;
+pub mod apps;
 mod camera;
 pub mod jobs;
 mod screen;
