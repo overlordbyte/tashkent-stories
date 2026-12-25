@@ -99,7 +99,7 @@ struct Now { dt: f32, clock: f32, hero: Entity, at: DVec3, mode: Moving, alive: 
 struct Wheels { e: Entity, at: DVec3, heading: f64, v: Vec3, speed: f64 }
 struct Out<'a> { show: &'a mut Show, voice: &'a mut Voice, way: &'a mut Way, save: &'a mut Save }
 
-fn work(mut s: Stage, mut jobs: ResMut<Jobs>, (mut show, mut voice, mut way, mut save): (ResMut<Show>, ResMut<Voice>, ResMut<Way>, ResMut<Save>), missions: Res<Missions>, mode: Res<State<Mode>>, trial: Res<Trial>) {
+fn work(mut s: Stage, mut jobs: ResMut<Jobs>, (mut show, mut voice, mut way, mut save): (ResMut<Show>, ResMut<Voice>, ResMut<Way>, ResMut<Save>), (missions, police): (Res<Missions>, Res<crate::police::Police>), mode: Res<State<Mode>>, trial: Res<Trial>) {
     let j = &mut *jobs;
     let mut o = Out { show: &mut show, voice: &mut voice, way: &mut way, save: &mut save };
     let Some((hero, drives)) = s.me.as_ref().map(|m| (m.hero, m.drives)) else {
@@ -131,6 +131,7 @@ fn work(mut s: Stage, mut jobs: ResMut<Jobs>, (mut show, mut voice, mut way, mut
         o.voice.tip(o.show, &t, 5.0);
         return;
     }
+    if police.holds() { let t = format!("Ish to‘xtadi, hozir politsiya bilan suhbat. {}", j.total()); o.voice.tip(o.show, &t, 6.0); j.finish(&mut s, &mut o); return; }
     if !alive { let t = format!("Ish to‘xtadi, avval sog‘ayib oling. {}", j.total()); o.voice.tip(o.show, &t, 6.0); j.finish(&mut s, &mut o); return; }
     j.step(&mut s, &mut o, now, &missions.nav);
 }

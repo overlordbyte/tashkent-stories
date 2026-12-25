@@ -159,7 +159,7 @@ impl Plugin for PhonePlugin {
             .add_systems(Startup, prop)
             .add_systems(PreUpdate, (press, keys).chain().after(InputSystems))
             .configure_sets(Update, Apps.after(People::Think).after(crate::missions::play).before(People::Move).before(Control))
-            .add_systems(Update, (hold.run_if(resource_exists::<Me>).before(Apps).after(People::Think).before(Control), hush.after(Apps)))
+            .add_systems(Update, (hold.run_if(resource_exists::<Me>).before(Apps).after(People::Think).before(Control), hush.after(Apps), chased.before(Apps)))
             .add_systems(PostUpdate, in_hand.before(TransformSystems::Propagate));
         apps::plugin(app);
         jobs::plugin(app);
@@ -168,6 +168,13 @@ impl Plugin for PhonePlugin {
     }
 }
 use bevy::app::App as App_;
+
+/// No taxi comes to somebody whom the police are after
+fn chased(police: Res<crate::police::Police>, mut phone: ResMut<Phone>) {
+    const WHY: &str = "Ortingizda politsiya bor. Avval undan qutuling.";
+    let on = police.stars > 0 || police.holds();
+    if on && phone.barred.is_none() { phone.barred = Some(WHY); } else if !on && phone.barred == Some(WHY) { phone.barred = None; }
+}
 
 fn keys(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, chart, cover, bench, show): (Res<Paused>, Res<crate::metro::Chart>, Res<Cover>, Res<Bench>, Res<Show>), me: Option<Res<Me>>, people: Query<&Person>, eye: Res<camera::Camera>,
     mut phone: ResMut<Phone>, mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut wheel: ResMut<AccumulatedMouseScroll>, mut pads: Query<&mut Gamepad>, mut chimes: ResMut<Chimes>) {

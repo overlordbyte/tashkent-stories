@@ -699,12 +699,12 @@ type Group = (&'static str, &'static [(&'static str, &'static str, &'static str)
 const KEYS: [&[Group]; 2] = [&[
     ("Piyoda", &[("W A S D, strelkalar", "Chap stik", "yurish"), ("Sichqoncha", "O‘ng stik", "atrofga qarash"), ("Shift", "L3 yoki RT", "tez yugurish"), ("Alt yoki CapsLock", "", "sekin yurish"), ("Bo‘sh joy", "A", "sakrash"), ("F", "Y", "mashinaga o‘tirish"), ("R", "D-pad past", "mashinani chaqirish (qurol yashirilgan bo‘lsa)")]),
     ("Qurol", &[("1 – 6 yoki g‘ildirak", "LB va RB", "tanlash"), ("Q", "", "olish va yashirish"), ("O‘ng tugma", "LT", "nishonga olish"), ("Chap tugma", "RT", "otish, urish, uloqtirish"), ("R", "X", "o‘qlash"), ("E", "X", "qurolsiz: musht")]),
-    ("Metro", &[("M", "", "metro sxemasi"), ("E", "D-pad o‘ng", "bekat tanlab tez borish"), ("F", "Y", "vagonda o‘tirish va turish")]),
+    ("Metro", &[("M, keyin Tab", "", "metro sxemasi"), ("E", "D-pad o‘ng", "bekat tanlab tez borish"), ("F", "Y", "vagonda o‘tirish va turish")]),
 ], &[
     ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
-    ("Umumiy", &[("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
+    ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
 ]];
 
 /// The mouse takes the choice along when it moves

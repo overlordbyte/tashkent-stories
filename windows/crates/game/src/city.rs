@@ -113,7 +113,8 @@ fn open(name: &str, holes: &Holes) -> Opened {
 /// The ground, streets and walls as the cars feel them, and the names of the streets
 #[derive(Resource)]
 pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps: place, turn, and 1 for the tall ones with two arms
-    pub lamps: Vec<[f32; 4]> }
+    pub lamps: Vec<[f32; 4]>, /// how many trees stand in each square of 40 m
+    pub trees: HashMap<(i32, i32), u16> }
 impl Town {
     /// Streets, stairs, halls and trains, as somebody on foot feels them
     pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
@@ -176,7 +177,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
     let pool = AsyncComputeTaskPool::get();
     let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| { let holes = holes.clone(); pool.spawn(async move { open(&t, &holes) }) }).collect();
     commands.insert_resource(Loading { all: tasks.len(), tasks, open: 0, queue: default() });
-    commands.insert_resource(Town { city, metro, lamps: Vec::new(), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
+    commands.insert_resource(Town { city, metro, lamps: Vec::new(), trees: default(), names: meta.names.into_iter().map(|n| n.replace(['ʻ', 'ʼ'], "‘")).collect() }); // the font has no letter turned comma
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
         commands.spawn((Mesh3d(meshes.add(mesh)), aabb, MeshMaterial3d(look.landmark.clone()), Transform::default(), range(0.0, &aabb, *quality), Far(0.0)));
@@ -197,6 +198,7 @@ fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMu
         *open += 1;
         town.city.add(&o.walls, &o.roads);
         town.lamps.extend(&o.lamps);
+        for t in o.groves.iter().flat_map(|g| &g.trees) { *town.trees.entry([t.at[0] + o.at.x, t.at[1] + o.at.z].map(|v| (v / 40.0).floor() as i32).into()).or_default() += 1; }
         let size = lawns.size;
         lawns.tiles.insert(((o.at.x / size).round() as i32, (o.at.z / size).round() as i32), o.lawn);
         let at = o.at;
