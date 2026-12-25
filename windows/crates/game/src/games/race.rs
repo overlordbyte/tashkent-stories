@@ -28,7 +28,7 @@ fn types(class: i32) -> &'static [&'static str] {
 fn pool(class: i32) -> Vec<u8> {
     let t = types(class);
     let power = |k: u8| { let e = KINDS[k as usize].entry; if e.top > 0.0 { e.top } else { 150.0 } };
-    let mut all: Vec<u8> = (0..KINDS.len() as u8).filter(|k| { let e = KINDS[*k as usize].entry; !e.rescue() && (t.is_empty() || t.contains(&e.r#type.as_str())) }).collect();
+    let mut all: Vec<u8> = (0..KINDS.len() as u8).filter(|k| { let e = KINDS[*k as usize].entry; !e.rescue() && e.r#type != "velosiped" && (t.is_empty() || t.contains(&e.r#type.as_str())) }).collect();
     all.sort_by(|a, b| power(*b).total_cmp(&power(*a)));
     all
 }

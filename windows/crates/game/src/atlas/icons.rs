@@ -12,7 +12,7 @@ pub enum Icon { Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Metro, 
 use Icon::*;
 
 /// In the order in which they win a place on the map
-pub const ALL: [Icon; 2928] = [Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Gun, Home, Firm, Bank, Shop, Barber, Medic, Food, Star, Gate, Hoop, Metro, Landmark, Train, Stadium, Market, Mosque, Tea, Park, Study, Stairs];
+pub const ALL: [Icon; 30] = [Me, Mark, Goal, Job, Giver, Police, Friend, Car, Garage, Gun, Home, Firm, Bank, Shop, Barber, Medic, Food, Star, Gate, Hoop, Metro, Landmark, Train, Stadium, Market, Mosque, Tea, Park, Study, Stairs];
 
 impl Icon {
     /// For the legend

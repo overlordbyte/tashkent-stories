@@ -153,7 +153,7 @@ fn able(me: &Me, people: &Query<&crate::people::Person>) -> Result<(), &'static 
     let Ok(p) = people.get(me.hero) else { return Err("Birozdan keyin urinib ko‘ring") };
     let b = &p.body;
     if !b.alive || me.caught { return Err("Avval o‘zingizga keling"); }
-    if b.place.y < -3.0 { return Err("Avval metrodan chiqing"); }
+    if b.place.y < -3.0 { return Err("Avval ko‘chaga chiqing"); }
     if !matches!(b.mode, Moving::Walk | Moving::Seat) { return Err("Avval yerda to‘xtang"); }
     Ok(())
 }
