@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 struct Meta { ts: f64, tiles: Vec<String>, names: Vec<String>, landmarks: usize }
 
 #[derive(Deserialize)]
-struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, masts: usize, wires: usize, trees: usize, walls: usize, roads: usize, lawn: usize }
+struct Tile { x: f32, z: f32, meshes: Vec<Part>, dress: Vec<[f32; 3]>, lamps: usize, posts: usize, masts: usize, wires: usize, trees: usize, walls: usize, roads: usize, lawn: usize, things: usize }
 #[derive(Deserialize)]
 struct Part { mat: String, far: f32, at: usize }
 
@@ -33,10 +33,10 @@ impl Model {
 #[derive(Default)]
 struct Pile { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u32> }
 impl Pile {
-    fn put(&mut self, m: &Model, at: [f32; 2], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
+    fn put(&mut self, m: &Model, at: [f32; 3], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
         let start = self.places.len() as u32;
         let (s, c) = turn.sin_cos();
-        for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, p[1] * scale.y, at[1] - x * s + z * c]); }
+        for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, at[1] + p[1] * scale.y, at[2] - x * s + z * c]); }
         for n in m.normals.as_chunks::<4>().0 {
             let (x, z) = (n[0] as i8 as f32, n[2] as i8 as f32);
             self.normals.extend([(x * c + z * s).clamp(-127.0, 127.0) as i8 as u8, n[1], (z * c - x * s).clamp(-127.0, 127.0) as i8 as u8, 0]);
@@ -61,6 +61,7 @@ struct Opened {
     dress: Vec<(String, Vec3, f32)>,
     walls: Vec<f32>,
     roads: Vec<f32>,
+    things: Vec<f32>,
     lawn: Vec<u8>,
 }
 
@@ -81,9 +82,9 @@ fn open(name: &str, holes: &Holes) -> Opened {
     let [lamp, mast, post, card] = ["model/lamp", "model/mast", "model/post", "model/tree_far"].map(Model::open);
     let mut street = Vec::new();
     for (list, model, colour) in [(p.floats(t.lamps), &lamp, [116u8, 121, 123]), (p.floats(t.masts), &mast, [116, 121, 123]), (p.floats(t.posts), &post, [70, 65, 55])] {
-        for cell in squares(&list, 3, 300.0) {
+        for cell in squares(&list, 4, 300.0) {
             let mut o = Pile::default();
-            for l in cell { o.put(model, [l[0], l[1]], l[2], Vec3::ONE, colour, |uv| uv); }
+            for l in cell { o.put(model, [l[0], l[3], l[1]], l[2], Vec3::ONE, colour, |uv| uv); }
             street.push(o.mesh());
         }
     }
@@ -97,13 +98,13 @@ fn open(name: &str, holes: &Holes) -> Opened {
         let trees = cell.into_iter().map(|t| {
             let tint = [t[6], t[7], t[8]].map(|v| (v / 1.3 * 255.0).clamp(1.0, 255.0) as u8);
             let k = t[5];
-            far.put(&card, [t[0], t[1]], t[2], Vec3::new(t[3] * t[9], t[4] * t[10], t[3] * t[9]), tint, |uv| [(uv[0] + k) * 0.25, uv[1]]);
+            far.put(&card, [t[0], 0.0, t[1]], t[2], Vec3::new(t[3] * t[9], t[4] * t[10], t[3] * t[9]), tint, |uv| [(uv[0] + k) * 0.25, uv[1]]);
             Tree { at: [t[0], t[1]], turn: t[2], scale: Vec3::new(t[3], t[4], t[3]), kind: k as usize, tint: u32::from_le_bytes([tint[0], tint[1], tint[2], 255]) }
         }).collect();
         Grove { far: far.mesh(), trees }
     }).collect();
     let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(t.x + d[0], 0.0, t.z + d[1]), d[2])).collect();
-    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads), lawn: p.bytes(t.lawn).to_vec() }
+    Opened { at: Vec3::new(t.x, 0.0, t.z), parts, street, wires, groves, dress, walls: p.floats(t.walls), roads: p.floats(t.roads), things: p.floats(t.things), lawn: p.bytes(t.lawn).to_vec() }
 }
 
 // ---------- on the stage
@@ -168,7 +169,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, look: Res
     let metro = crate::metro::open(low, high);
     let holes = std::sync::Arc::new(Holes::of(&metro));
     let mut city = shared::city::City::new(low, high);
-    for s in metro.stations.iter().filter(|s| s.open) { city.add(&s.walls(), &[]); }
+    for s in metro.stations.iter().filter(|s| s.open) { city.add_walls(&s.walls()); }
     commands.insert_resource(Lawns { size: meta.ts as f32, tiles: default(), holes: holes.clone() });
     let pool = AsyncComputeTaskPool::get();
     let tasks: Vec<_> = meta.tiles.iter().cloned().map(|t| { let holes = holes.clone(); pool.spawn(async move { open(&t, &holes) }) }).collect();
@@ -193,6 +194,7 @@ fn receive(mut commands: Commands, mut loading: ResMut<Loading>, mut town: ResMu
         let Some(o) = block_on(poll_once(t)) else { return true };
         *open += 1;
         town.city.add(&o.walls, &o.roads);
+        town.city.add_posts(&o.things);
         let size = lawns.size;
         lawns.tiles.insert(((o.at.x / size).round() as i32, (o.at.z / size).round() as i32), o.lawn);
         let at = o.at;
@@ -354,7 +356,7 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
         let p = Parts::<Tile>::open(&format!("tile/{name}"));
         let t = &p.head;
         city.add(&p.floats(t.walls), &p.floats(t.roads));
-        for (at, n) in [(t.trees, 11), (t.lamps, 3), (t.masts, 3), (t.posts, 3)] { things.extend(p.floats(at).chunks_exact(n).map(|v| [(v[0] + t.x) as f64, (v[1] + t.z) as f64])); }
+        for (at, n) in [(t.trees, 11), (t.lamps, 4), (t.masts, 4), (t.posts, 4)] { things.extend(p.floats(at).chunks_exact(n).map(|v| [(v[0] + t.x) as f64, (v[1] + t.z) as f64])); }
     }
     (city, things, meta.names)
 }

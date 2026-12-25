@@ -15,7 +15,12 @@ pub struct Road {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Wall { a: [f32; 2], b: [f32; 2], h: f32 }
+struct Wall { a: [f32; 2], b: [f32; 2], h: f32, low: f32 }
+
+/// Something thin that a car can hit: a tree, a lamp, a sign. `collide` does not know them, the car decides what happens.
+/// kind: 0 stands fast, 1 thin tree, 2 traffic light, 3 street lamp, 4 sign, 5 rail, 6 bench or bin
+#[derive(Clone, Copy, Debug)]
+pub struct Post { pub at: [f32; 2], pub radius: f32, pub height: f32, pub kind: u8 }
 
 /// Things sorted into squares, so that only those close by are looked at
 struct Grid { size: f32, cells: HashMap<(i32, i32), Vec<u32>> }
@@ -39,6 +44,8 @@ pub struct City {
     roads: Vec<Road>,
     wall_grid: Grid,
     road_grid: Grid,
+    posts: Vec<Post>,
+    post_grid: Grid,
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
@@ -54,16 +61,35 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high }
+        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), posts: Vec::new(), post_grid: Grid::new(10.0), low, high }
     }
 
-    /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
-    pub fn add(&mut self, walls: &[f32], roads: &[f32]) {
-        for w in walls.chunks_exact(5) {
-            let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4] };
-            self.wall_grid.put(wall.a, wall.b, 3.0, self.walls.len() as u32);
-            self.walls.push(wall);
+    fn wall(&mut self, w: &[f32], low: f32) {
+        let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4], low };
+        self.wall_grid.put(wall.a, wall.b, 3.0, self.walls.len() as u32);
+        self.walls.push(wall);
+    }
+
+    /// Walls that stand on the ground, 5 numbers each: ends, height
+    pub fn add_walls(&mut self, walls: &[f32]) { for w in walls.chunks_exact(5) { self.wall(w, 0.0); } }
+
+    /// Posts, 5 numbers each: x, z, radius, height, kind
+    pub fn add_posts(&mut self, posts: &[f32]) {
+        for p in posts.chunks_exact(5) {
+            let post = Post { at: [p[0], p[1]], radius: p[2], height: p[3], kind: p[4] as u8 };
+            self.post_grid.put(post.at, post.at, 3.0, self.posts.len() as u32);
+            self.posts.push(post);
         }
+    }
+
+    /// The posts whose edge is within `r` metres (at most 3) of a point: number, post
+    pub fn posts_near(&self, x: f64, z: f64, r: f64) -> impl Iterator<Item = (u32, &Post)> {
+        self.post_grid.at(x, z).iter().map(|&i| (i, &self.posts[i as usize])).filter(move |(_, p)| (p.at[0] as f64 - x).hypot(p.at[1] as f64 - z) - (p.radius as f64) < r)
+    }
+
+    /// `walls`: 6 numbers each (ends, height, lower edge: 0 or the height above which a parapet of a bridge begins); `roads`: 10 numbers each, as `tiles.js` writes them
+    pub fn add(&mut self, walls: &[f32], roads: &[f32]) {
+        for w in walls.chunks_exact(6) { self.wall(w, w[5]); }
         for r in roads.chunks_exact(10) {
             let road = Road { a: [r[0], r[1], r[2]], b: [r[3], r[4], r[5]], width: r[6], rank: r[7] as i8, name: r[8] as i32, one_way: r[9] != 0.0 };
             self.road_grid.put([r[0], r[1]], [r[3], r[4]], road.width / 2.0 + 12.0, self.roads.len() as u32);
@@ -123,7 +149,7 @@ impl World for City {
         let (mut n, mut top) = (0, 0.0f64);
         self.near(x, z, |r, d, h| {
             let w = r.width as f64 / 2.0 + 0.4 - d;
-            if r.rank != 0 && w > 0.0 && h > 0.0 && h <= y + 1.3 && n < hits.len() {
+            if w > 0.0 && h > 0.0 && h <= y + 1.3 && n < hits.len() {
                 hits[n] = (h, w);
                 n += 1;
                 top = top.max(h);
@@ -147,7 +173,7 @@ impl World for City {
         for _ in 0..2 {
             for &i in self.wall_grid.at(px, pz) {
                 let w = &self.walls[i as usize];
-                if (w.h as f64) < y + 0.3 || y > 2.5 { continue; }
+                if (w.h as f64) < y + 0.3 || (if w.low != 0.0 { w.low as f64 > y + 1.5 } else { y > 2.5 }) { continue; }
                 let (_, nx, nz) = nearest(px, pz, w.a, w.b);
                 let d = nx.hypot(nz);
                 if d >= r || d < 1e-6 { continue; }
@@ -180,7 +206,7 @@ mod tests {
 
     fn city() -> City {
         let mut c = City::new([-500.0; 2], [500.0; 2]);
-        c.add(&[-50.0, 20.0, 50.0, 20.0, 9.0], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 200.0, 0.0, 0.0, 200.0, 100.0, 6.0, 8.0, 5.0, 1.0, 1.0]);
+        c.add(&[-50.0, 20.0, 50.0, 20.0, 9.0, 0.0, 194.0, 0.0, 194.0, 100.0, 6.8, 5.0], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 200.0, 0.0, 0.0, 200.0, 100.0, 6.0, 8.0, 5.0, 1.0, 1.0]);
         c
     }
 
@@ -190,6 +216,21 @@ mod tests {
         assert!((h.z - 19.0).abs() < 1e-6 && h.nz < 0.0);
         assert!(city().collide(0.0, 10.0, 1.0, 0.0).is_none());
         assert!(city().collide(499.9, 100.0, 1.0, 0.0).unwrap().x <= 499.0);
+    }
+
+    #[test]
+    fn parapets_of_bridges() {
+        let c = city();
+        assert!(c.collide(194.5, 50.0, 1.0, 6.0).is_some(), "on the bridge");
+        assert!(c.collide(194.5, 50.0, 1.0, 0.0).is_none(), "under the bridge");
+    }
+
+    #[test]
+    fn posts_are_found() {
+        let mut c = city();
+        c.add_posts(&[10.0, 10.0, 0.2, 5.0, 4.0]);
+        assert_eq!(c.posts_near(12.0, 10.0, 2.0).count(), 1);
+        assert_eq!(c.posts_near(12.5, 10.0, 2.0).count(), 0);
     }
 
     #[test]

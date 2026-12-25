@@ -81,7 +81,7 @@ impl Plugin for TuningPlugin {
 
 fn houses(mut commands: Commands, mut town: ResMut<Town>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
     let all: Vec<Place> = ALL.iter().filter(|p| p.inside(&town.city)).copied().collect();
-    for p in &all { town.city.add(&p.walls(), &[]); }
+    for p in &all { town.city.add_walls(&p.walls()); }
     hall::fronts(&mut commands, &mut meshes, &mut images, &mut store, all.into_iter().map(|p| (p, 0.0)));
 }
 
