@@ -128,6 +128,8 @@ pub struct Ride {
 impl Ride {
     /// A motorcycle that has fallen over
     pub fn lies(&self) -> bool { self.cabin.bike.is_some() && (self.turn * Vec3::Y).y < 0.5 }
+    /// What people walk and fall against is lower while it lies
+    pub fn settle(&mut self) { if self.cabin.bike.is_some() { self.vehicle.size = if self.lies() { Vec3::new(0.6, self.cabin.size.y, 0.5) } else { self.cabin.size }; } }
     /// How a motorcycle turns its handlebars and front wheel: about the slanting head of the fork
     pub fn bars(&self, k: &shared::physics::Bike) -> (Vec3, Quat) { let (s, c) = (k.rake as f32).sin_cos(); (Vec3::from_array(k.head.map(|v| v as f32)), Quat::from_axis_angle(Vec3::new(0.0, c, -s), self.steer * self.spec().steer_lock as f32)) }
     pub fn driver(&self) -> Option<Entity> { self.people[0] }
@@ -469,6 +471,7 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
         r.vehicle.heading = car.heading() as f32;
         r.vehicle.speed = Vec3::from_array(car.v.map(|v| v as f32));
         r.turn = Quat::from_array(car.q.map(|v| v as f32));
+        r.settle();
         r.spin = Vec3::from_array(car.w.map(|v| v as f32));
         r.steer = (car.steer_angle / car.spec.steer_lock) as f32;
         r.gas = car.throttle as f32;

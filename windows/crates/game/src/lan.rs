@@ -119,6 +119,7 @@ fn follow(time: Res<Time>, net: Res<Net>, mut cars: Query<(&mut Ride, &mut Remot
         let ahead = turn * Vec3::Z;
         (ride.vehicle.place, ride.vehicle.heading, ride.vehicle.speed) = ((p + r.off).as_dvec3(), ahead.x.atan2(ahead.z), s.speed.into());
         (ride.turn, ride.spin) = (turn, s.spin.into());
+        ride.settle();
         (ride.steer, ride.gas, ride.rpm, ride.load, ride.braking, ride.horn, ride.blink, ride.siren, ride.wail) = (s.steer / ride.spec().steer_lock as f32, s.load, s.rpm, s.load, s.braking, s.horn, s.blink, s.siren, s.wail);
     }
 }
