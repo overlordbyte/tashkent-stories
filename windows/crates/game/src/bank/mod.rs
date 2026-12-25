@@ -503,7 +503,7 @@ impl Bank {
             }
             (true, _) => { // back to the door
                 let to = deep([0.0, -1.3]);
-                go = Some(if s.town.vault.sees([at.x, at.z], [to.x, to.z]) && s.town.vault.local(at.x, at.z)[1] > -10.4 { to } else { at + { let w = way_to(&s.town.vault, at, to); DVec3::new(w.x as f64, 0.0, w.y as f64) } * 2.0 });
+                go = Some(at + { let w = way_to(&s.town.vault, at, to); DVec3::new(w.x as f64, 0.0, w.y as f64) } * 2.0);
                 run = true;
                 if flat(at, to) < 0.7 { tap = t.t % 1.0 < dt; }
             }
@@ -521,7 +521,7 @@ impl Bank {
 /// Straight to a place, or to the next of the points between two rooms
 fn way_to(v: &shared::vault::Vault, from: DVec3, to: DVec3) -> Vec2 {
     let mut goal = to;
-    if !v.sees([from.x, from.z], [to.x, to.z]) {
+    if !v.walks([from.x, from.z], [to.x, to.z]) {
         let (a, b) = (v.local(from.x, from.z)[1], v.local(to.x, to.z)[1]);
         let down = b < a;
         let next = |w: &&[f64; 2]| (w[1] - a) * if down { -1.0 } else { 1.0 } > 0.5 && flat(deep(**w), from) > 0.5;

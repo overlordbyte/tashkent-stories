@@ -53,9 +53,12 @@ impl Vault {
         h > 0.15 && h < top && !self.all().any(|w| h < w[4] + 0.1 && a > w[0] - 0.22 && a < w[1] + 0.22 && b > w[2] - 0.22 && b < w[3] + 0.22)
     }
     /// Nothing between two people of this height
-    pub fn sees(&self, a: [f64; 2], b: [f64; 2]) -> bool {
-        let n = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.5).ceil() as i32;
-        (1..n).all(|i| { let k = i as f64 / n as f64; self.collide(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 0.05, DEEP + 1.4).is_none() })
+    pub fn sees(&self, a: [f64; 2], b: [f64; 2]) -> bool { self.open_way(a, b, 0.05, 1.4) }
+    /// Somebody can walk straight there, past the counter too
+    pub fn walks(&self, a: [f64; 2], b: [f64; 2]) -> bool { self.open_way(a, b, 0.25, 0.5) }
+    fn open_way(&self, a: [f64; 2], b: [f64; 2], r: f64, y: f64) -> bool {
+        let n = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.4).ceil() as i32;
+        (1..n).all(|i| { let k = i as f64 / n as f64; self.collide(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, r, DEEP + y).is_none() })
     }
 }
 

@@ -113,6 +113,8 @@ mod tests {
         assert!(!way(&v));
         v.open = true;
         assert!(way(&v));
+        let walk = |from: [f64; 2], to: [f64; 2]| v.walks(v.point(from[0], from[1]), v.point(to[0], to[1]));
+        assert!(walk(INSIDE, WAY[0]) && walk(WAY[0], WAY[1]) && !walk(INSIDE, SAFE), "nobody hangs on the corner of the counter");
         for b in &p.bundles { assert!((0..40).any(|i| { let a = i as f64 * 0.157; free(&v, [b[0] + a.sin(), b[2] + a.cos()], 0.27) }), "nobody reaches {b:?}"); }
     }
 }
