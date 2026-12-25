@@ -19,14 +19,47 @@ const SR: f32 = synth::SR as f32;
 
 /// One vehicle to be heard: which one, its engine, and its loudness, side and dullness for the ear
 #[derive(Clone, Copy)]
-struct Heard { who: Entity, voice: Voice, p: Params, gain: f32, pan: f32, muffle: f32 }
+struct Heard { who: Entity, voice: Voice, p: Params, gain: f32, pan: f32, muffle: f32, /// a bicycle
+    legs: Option<Pedalled> }
+/// What is heard of a bicycle: clicks of the freewheel and links of the chain a second, and the bell while its key is down
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Pedalled { clicks: f32, links: f32, bell: bool }
+/// Chain, freewheel and bell, made as they are played
+struct Chain { click: f32, link: f32, tick: f32, chain: f32, rung: f32, was: bool, loud: [f32; 2], low: f32, r: u32 }
+impl Default for Chain { fn default() -> Self { Chain { click: 0.0, link: 0.0, tick: 0.0, chain: 0.0, rung: 9.0, was: false, loud: [0.0; 2], low: 0.0, r: 7 } } }
+impl Chain {
+    fn add(&mut self, k: &Pedalled, out: &mut [[f64; 2]]) {
+        if k.bell && !self.was { self.rung = 0.0; }
+        self.was = k.bell;
+        let (fade, ring) = ((-1.0 / (0.0018 * SR)).exp(), (-1.0 / (0.004 * SR)).exp());
+        for o in out {
+            self.r = self.r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let n = (self.r >> 8) as f32 / 8_388_608.0 - 1.0;
+            self.low += 0.3 * (n - self.low);
+            for (v, on) in self.loud.iter_mut().zip([k.clicks > 0.0, k.links > 0.0]) { *v += (on as u8 as f32 - *v) * 0.0005; }
+            self.click += k.clicks / SR;
+            self.link += k.links / SR * (1.0 + 0.4 * self.low);
+            if self.click >= 1.0 { (self.click, self.tick) = (self.click % 1.0, 1.0); }
+            if self.link >= 1.0 { (self.link, self.chain) = (self.link % 1.0, 0.6 + 0.4 * n.abs()); }
+            self.tick *= fade;
+            self.chain *= ring;
+            let mut v = (n - self.low) * (self.tick * 0.10 * self.loud[0] + self.chain * 0.05 * self.loud[1]) + self.low * 0.012 * self.loud[1];
+            if self.rung < 1.7 {
+                for (at, a) in [(0.0, 1.0), (0.13, 0.8)] { let t = self.rung - at; if t >= 0.0 { for (f, d, q) in [(2140.0, 0.30, 0.34), (2163.0, 0.26, 0.2), (4310.0, 0.16, 0.2), (6420.0, 0.07, 0.12), (5480.0, 0.10, 0.1)] { v += (TAU * (f * t).fract()).sin() * q * a * (-t / d).exp() * (t * 900.0).min(1.0) * 0.3; } } }
+                self.rung += 1.0 / SR;
+            }
+            for c in o { *c += v as f64; }
+        }
+    }
+}
 
 /// The sound of one vehicle for as long as it is near
-struct Singer { who: Entity, synth: CarSynth, p: Params, gain: [f32; 2], pan: [f32; 2], muffle: [f32; 2], air: [Low; 2] }
+struct Singer { who: Entity, synth: CarSynth, p: Params, legs: Option<Pedalled>, chain: Chain, gain: [f32; 2], pan: [f32; 2], muffle: [f32; 2], air: [Low; 2] }
 impl Singer {
     fn add(&mut self, out: &mut [[f32; 2]; BLOCK]) {
         let mut own = [[0.0; 2]; BLOCK];
         self.synth.render(&self.p, &mut own);
+        if let Some(k) = &self.legs { self.chain.add(k, &mut own); }
         for a in &mut self.air { a.set(self.muffle[0].clamp(900.0, 18000.0) as f64); }
         for (o, w) in out.iter_mut().zip(own) {
             for v in [&mut self.gain, &mut self.pan, &mut self.muffle] { v[0] += (v[1] - v[0]) * 0.0004; } // about 50 ms
@@ -172,8 +205,8 @@ impl Playing {
         for c in &mut self.cars { c.gain[1] = 0.0; }
         for h in &cars {
             let new = !self.cars.iter().any(|c| c.who == h.who && c.synth.voice == h.voice);
-            if new { self.cars.push(Singer { who: h.who, synth: CarSynth::new(h.voice, h.who.index_u32() as i32 * 7919 + 12345), p: h.p, gain: [0.0; 2], pan: [h.pan; 2], muffle: [h.muffle; 2], air: [Low::new(18000.0), Low::new(18000.0)] }); }
-            for c in self.cars.iter_mut().filter(|c| c.who == h.who && c.synth.voice == h.voice) { c.p = h.p; (c.gain[1], c.pan[1], c.muffle[1]) = (h.gain, h.pan, h.muffle); }
+            if new { self.cars.push(Singer { who: h.who, synth: CarSynth::new(h.voice, h.who.index_u32() as i32 * 7919 + 12345), p: h.p, legs: h.legs, chain: Chain::default(), gain: [0.0; 2], pan: [h.pan; 2], muffle: [h.muffle; 2], air: [Low::new(18000.0), Low::new(18000.0)] }); }
+            for c in self.cars.iter_mut().filter(|c| c.who == h.who && c.synth.voice == h.voice) { (c.p, c.legs) = (h.p, h.legs); (c.gain[1], c.pan[1], c.muffle[1]) = (h.gain, h.pan, h.muffle); }
         }
         self.cars.retain(|c| c.gain[0].max(c.gain[1]) > 0.002); // those that drove away fade out first
         for c in &mut self.cars { c.add(&mut self.block); }
@@ -288,7 +321,14 @@ fn listen(sound: Res<Sound>, mode: Res<State<Mode>>, (paused, map): (Res<Paused>
             p = Params { throttle: car.throttle, gear_hz: car.speed().abs() * 24.0 * if car.gear < 0 { 1.8 } else { 1.0 }, skid_f: skid[0], skid_r: skid[1], slide_f: slide[0], slide_r: slide[1], loose, roll: car.grounded as f64 / 4.0, scrape: if car.scrape > 0.05 { car.scrape } else { 0.0 }, misfire: car.misfire, hiss_air: car.wheels.iter().map(|w| (1.0 - w.flat) * (w.leak * 3.0).min(1.0)).fold(0.0, f64::max), ..p };
         }
         let own = me.rides == Some(e);
-        if own || on > 0.0 || speed > 0.5 || p.fire > 0.0 || p.hiss_air > 0.02 { near.push((if own { -1.0 } else { at.distance_squared(eye.0) }, Heard { who: e, voice: KINDS[r.kind as usize].voice, p, gain, pan, muffle })); }
+        let legs = r.pedals().map(|l| {
+            // no engine and no horn; thin tyres are hardly heard
+            (p.throttle, p.load, p.gear_hz, p.horn, p.misfire) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            p.roll *= 0.25;
+            let turns = if speed > 0.7 { speed / (TAU * r.spec().wheel_radius as f32) } else { 0.0 };
+            if r.load > 0.02 || r.driver().is_some() && !own { Pedalled { clicks: 0.0, links: turns / l.ratio as f32 * 46.0, bell: r.horn } } else { Pedalled { clicks: turns * 20.0, links: 0.0, bell: r.horn } }
+        });
+        if own || on > 0.0 || speed > 0.5 || p.fire > 0.0 || p.hiss_air > 0.02 { near.push((if own { -1.0 } else { at.distance_squared(eye.0) }, Heard { who: e, voice: KINDS[r.kind as usize].voice, p, gain, pan, muffle, legs })); }
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     o.cars.clear();

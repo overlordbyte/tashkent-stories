@@ -67,6 +67,7 @@ use std::num::NonZero;
 /// --feat cup,N or ramp,N or show (beside this golden piyola; before this ramp in a car; a prize is shown),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
+/// --velo (gets on a bicycle and rides it by itself),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -125,6 +126,12 @@ fn main() {
             "--swim" => swim = true,
             "--heli" | "--boat" => air = craft::Trial::read(&value()),
             "--stats" => stats = true,
+            // gets on a bicycle and rides: calmly, a turn each way, a sprint until tired, brakes, a bell is H
+            "--velo" => {
+                shop.car = Some(car::kind("chigirtka"));
+                plan = people::hero::Plan::read("2:own 60:use");
+                auto = Some([(0.0, 0.0, 0.0, 0.0), (5.0, 0.6, 0.0, 0.0), (11.0, 0.6, 0.0, 0.5), (12.5, 0.6, 0.0, -0.5), (14.0, 1.0, 0.0, 0.0), (40.0, 0.0, 0.0, 0.0), (44.0, 0.0, 1.0, 0.0), (52.0, 0.0, 0.0, 0.0)].map(|(t, throttle, brake, steer)| (t, Controls { throttle, brake, steer, handbrake: 0.0 })).to_vec());
+            }
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {
                 let (t, c) = p.split_once(':')?;

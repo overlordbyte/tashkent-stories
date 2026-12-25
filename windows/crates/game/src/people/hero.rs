@@ -146,7 +146,7 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
                 let (_, ride, locked) = rides.get(seat.car).unwrap();
                 let locked = locked.filter(|_| seat.n == 0 && ride.manned());
                 let police = KINDS[ride.kind as usize].entry.police();
-                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() && police { "F: politsiyachini tushirib, mashinani olish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else if ride.cabin.bike.is_some() { if ride.lies() { "F: mototsiklni ko‘tarib minish" } else { "F: mototsiklga minish" } } else if police { "F: politsiya mashinasiga o‘tirish" } else { "F: mashinaga o‘tirish" });
+                me.hint = Some(if let Some(l) = locked { l.0 } else if seat.n > 0 { "F: yo‘lovchi bo‘lib o‘tirish" } else if ride.manned() && police { "F: politsiyachini tushirib, mashinani olish" } else if ride.manned() { "F: haydovchini tushirib, mashinani olish" } else if ride.pedals().is_some() { if ride.lies() { "F: velosipedni ko‘tarib minish" } else { "F: velosipedga minish" } } else if ride.cabin.bike.is_some() { if ride.lies() { "F: mototsiklni ko‘tarib minish" } else { "F: mototsiklga minish" } } else if police { "F: politsiya mashinasiga o‘tirish" } else { "F: mashinaga o‘tirish" });
                 if act { if locked.is_none() { b.enter(seat, ride); } me.act = false; }
             }
             if call && b.place.y > -0.5 { // the own car comes to the street nearby, wherever it was left
@@ -166,6 +166,7 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
             }
         }
         Mode::Seat if act && b.alive => me.leaving = !me.leaving,
+        Mode::Seat if b.seat.and_then(|s| rides.get(s.car).ok()).is_some_and(|r| r.1.pedals().is_some()) => me.hint = b.pedal_tip(),
         _ => {}
     }
 }

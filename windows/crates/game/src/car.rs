@@ -13,7 +13,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use shared::net::{Bump, CarState, Client, Key, VehicleState};
 use shared::style::{self, Style};
-use shared::physics::{CARS, World, Car, Circles, Controls, Entry, Impact, Spec};
+use shared::physics::{CALM, CARS, World, Car, Circles, Controls, Entry, Impact, Spec};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -115,7 +115,8 @@ pub struct Ride {
     pub plate: u32, /// what its owner has had done to it in the garage
     pub style: Option<Style>, pub vehicle: Vehicle, pub turn: Quat, pub spin: Vec3, pub cabin: &'static Cabin,
     /// -1 to 1, and the pedal from 0 to 1
-    pub steer: f32, pub gas: f32,
+    pub steer: f32, pub gas: f32, /// how far the pedals of a bicycle have turned
+    pub crank: f32,
     /// 0 while nobody drives
     pub rpm: f32, pub load: f32, pub braking: bool, pub horn: bool, /// indicators: 1 left, 2 right, 3 both
     pub blink: u8,
@@ -126,6 +127,8 @@ pub struct Ride {
     pub at_wheel: Option<Entity>,
 }
 impl Ride {
+    /// What a bicycle has in place of an engine
+    pub fn pedals(&self) -> Option<&'static shared::physics::Legs> { self.cabin.bike.and_then(|b| b.legs.as_ref()) }
     /// A motorcycle that has fallen over
     pub fn lies(&self) -> bool { self.cabin.bike.is_some() && (self.turn * Vec3::Y).y < 0.5 }
     /// What people walk and fall against is lower while it lies
@@ -137,7 +140,7 @@ impl Ride {
         let kind = (kind as usize % KINDS.len()) as u8; // whatever another computer says
         let cabin = &KINDS[kind as usize].cabin;
         let ahead = turn * Vec3::Z;
-        Ride { key, kind, colour, plate, style: None, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, siren: false, wail: false, people: [None; 4], at_wheel: None }
+        Ride { key, kind, colour, plate, style: None, vehicle: Vehicle { place: place.as_dvec3(), heading: ahead.x.atan2(ahead.z), speed: Vec3::ZERO, size: cabin.size, mid: cabin.mid }, turn, spin: Vec3::ZERO, cabin, steer: 0.0, gas: 0.0, crank: 0.0, rpm: 0.0, load: 0.0, braking: false, horn: false, blink: 0, siren: false, wail: false, people: [None; 4], at_wheel: None }
     }
     #[cfg(test)]
     pub fn test(v: Vehicle, kind: u8) -> Ride { let mut r = Ride::at(Key::default(), kind, 0, 0, v.place.as_vec3(), Quat::from_rotation_y(v.heading)); r.vehicle = v; r }
@@ -188,9 +191,9 @@ fn stage(time: Res<Time>, garage: Res<Garage>, mut cars: Query<(&Ride, Option<&M
         if let Some((e, seen)) = &mut s.figure && *seen != manned && let Ok(mut v) = sights.get_mut(*e) { *seen = manned; *v = if manned { Visibility::Inherited } else { Visibility::Hidden }; }
         { let s = &mut *s; crate::people::doors::follow(&mut s.opened, &mut s.swing, s.door, dt); }
         let turns = [Quat::from_rotation_y(-s.opened * 1.12), Quat::from_axis_angle(Vec3::new(0.0, -r.cabin.tilt.sin(), r.cabin.tilt.cos()), -angle * 11.0)];
-        let turns = r.cabin.bike.map_or(turns, |k| [Quat::IDENTITY, r.bars(k).1]);
+        let turns = r.cabin.bike.map_or(turns, |k| [Quat::from_rotation_x(r.crank), r.bars(k).1]);
         for ((e, at), q) in s.hinged.iter().zip(turns) { put(*e, Transform::from_translation(*at).with_rotation(q)); }
-        garage::lamps(&mut s, &garage, r.rpm > 0.0, r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
+        garage::lamps(&mut s, &garage, r.rpm > 0.0 || r.pedals().is_some() && r.driver().is_some(), r.braking, flash && r.blink & 1 != 0, flash && r.blink & 2 != 0, &mut skins);
     }
 }
 
@@ -344,7 +347,7 @@ fn seats(people: Query<(Entity, &Person, Option<&crate::lan::Guest>, Has<theft::
 }
 
 /// Keys, wheel and pedals go to the vehicle that the player drives; all others stand with the handbrake on
-fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), (mut holding, mut held): (ResMut<crate::ui::Holding>, Local<f32>), mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
+fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, (paused, chart): (Res<Paused>, Res<crate::metro::Chart>), (mut holding, mut held): (ResMut<crate::ui::Holding>, Local<f32>), mut auto: ResMut<Auto>, town: Res<Town>, me: Res<Me>, people: Query<&Person>, mut cars: Query<(Entity, &mut Mine, &Ride, Option<&Robot>)>) {
     let any = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
     let mut c = Controls {
         throttle: any(KeyCode::KeyW, KeyCode::ArrowUp) as u8 as f64,
@@ -353,11 +356,15 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         handbrake: keys.pressed(KeyCode::Space) as u8 as f64,
     };
     let away = paused.0 || chart.open;
+    // a bicycle: calmly, with Shift as fast as the legs can, and a trigger does both
+    let keyed = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { c.throttle } else { c.throttle * CALM };
+    let mut push = keyed;
     let mut fix = keys.pressed(KeyCode::KeyR);
     let mut horn = keys.pressed(KeyCode::KeyH);
     for p in &pads {
         let pull = |b: GamepadButton| p.get(b).unwrap_or(0.0) as f64;
         c.throttle = c.throttle.max(pull(GamepadButton::RightTrigger2));
+        push = push.max(pull(GamepadButton::RightTrigger2));
         c.brake = c.brake.max(pull(GamepadButton::LeftTrigger2));
         let s = p.left_stick().x as f64;
         if s.abs() > 0.08 { c.steer = -s * s.abs(); }
@@ -373,14 +380,15 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
     let fix = before < 0.8 && *held >= 0.8;
     if let Auto(Some(plan), t) = &mut *auto { // the last line that has begun counts
         *t += time.delta_secs();
-        if let Some((_, k)) = plan.iter().rev().find(|(at, _)| at <= t) { c = *k; }
+        if let Some((_, k)) = plan.iter().rev().find(|(at, _)| at <= t) { c = *k; push = k.throttle; }
     }
+    if people.get(me.hero).is_ok_and(|p| p.body.spent()) { push = push.min(CALM); }
     for (e, mut m, r, robot) in &mut cars {
         let driven = me.drives == Some(e);
         let v = m.car.speed();
         m.horn = driven && horn && !away && !KINDS[r.kind as usize].entry.rescue(); // there H is the siren (police/mod.rs, medics/mod.rs)
         m.controls = if let (false, Some(robot)) = (driven, robot) { robot.0 } else if !driven { if r.driver().is_some() { PARKED } else { Controls { brake: if v.abs() > 0.5 { 0.4 } else { 0.0 }, ..PARKED } } }
-            else if away || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else { c };
+            else if away || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else if r.pedals().is_some() { Controls { throttle: push, ..c } } else { c };
         // a car on its roof is set right after a moment
         m.stuck = if m.car.upside_down() { m.stuck + time.delta_secs() } else { 0.0 };
         if driven && fix && !away && !me.caught || m.stuck > 3.0 {
@@ -463,7 +471,11 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
         m.touched.insert(from, clock);
     }
     for (_, mut r, m, robot) in &mut cars {
-        let Some(mut m) = m else { continue };
+        let Some(mut m) = m else {
+            // the pedals of a bicycle that another game moves
+            if let Some(l) = r.pedals() && r.vehicle.speed.length() > 0.7 && r.driver().is_some() { r.crank = (r.crank + r.vehicle.speed.length() / (r.spec().wheel_radius * l.ratio) as f32 * dt as f32) % std::f32::consts::TAU; }
+            continue
+        };
         m.blow = m.crash.iter().copied().fold(0.0, f32::max);
         let (car, on) = (&m.car, m.car.alive && (robot || r.driver().is_some()));
         r.key = Key { owner: id, number: m.number };
@@ -476,6 +488,7 @@ fn drive(time: Res<Time>, town: Res<Town>, mut net: ResMut<Net>, mut streets: Re
         r.steer = (car.steer_angle / car.spec.steer_lock) as f32;
         r.gas = car.throttle as f32;
         (r.rpm, r.load) = if on { (car.rpm as f32, car.engine_load as f32) } else { (0.0, 0.0) };
+        if r.pedals().is_some() { (r.crank, r.rpm, r.load) = (car.crank() as f32, 0.0, if on { car.effort() as f32 } else { 0.0 }); }
         r.braking = on && car.brake > 0.05;
         r.horn = m.horn;
     }

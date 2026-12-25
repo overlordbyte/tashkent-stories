@@ -84,6 +84,7 @@ fn page(mut phone: ResMut<Phone>, mut jobs: ResMut<Jobs>, s: Stage, missions: Re
     if kind == Kind::Taxi {
         let seats = me.drives.and_then(|c| s.rides.get(c).ok()).map(|r| r.1.cabin.seats.len());
         if seats.is_none() { phone.say("Mashinasiz taksi, bu shunchaki piyoda odam. Avval rulga o‘tiring."); return; }
+        if me.drives.and_then(|c| s.rides.get(c).ok()).is_some_and(|r| r.1.pedals().is_some()) { phone.say("Velosipedda taksi bo‘lmaydi. Mashina kerak."); return; }
         if seats < Some(2) { phone.say("Bu mashinada yo‘lovchi joyi yo‘q. Tomida o‘tirishga hech kim rozi emas."); return; }
     }
     jobs.wish = Some(Wish::Begin(kind));

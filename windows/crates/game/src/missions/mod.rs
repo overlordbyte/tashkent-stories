@@ -110,10 +110,10 @@ pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut s
     if *mode.get() != Mode::Playing { return; }
     let Ok((at, moving, alive)) = s.people.get(hero).map(|p| (p.body.place, p.body.mode, p.body.alive)) else { return };
     let dt = s.time.delta_secs();
-    if drives.is_some() { m.last_car = drives; }
+    if drives.is_some_and(|e| s.rides.get(e).is_ok_and(|r| r.1.pedals().is_none())) { m.last_car = drives; } // a bicycle is no car
     let car = drives.or(m.last_car).filter(|c| s.rides.contains(*c)).unwrap_or(own);
     let car = s.rides.get(car).ok().map(|(e, r, _)| { let v = &r.vehicle; Wheels { e, at: v.place, heading: v.heading as f64, v: v.speed, speed: v.speed.dot(r.turn * Vec3::Z) as f64 } });
-    let now = Now { dt, clock: m.clock, hero, at, mode: moving, alive, seated: drives.is_some() && moving == Moving::Seat, car };
+    let now = Now { dt, clock: m.clock, hero, at, mode: moving, alive, seated: drives.is_some_and(|e| s.rides.get(e).is_ok_and(|r| r.1.pedals().is_none())) && moving == Moving::Seat, car };
     if s.paused.0 || dt <= 0.0 { for d in m.run.iter().flat_map(|r| &r.drones) { s.hold(d); } m.board(&save, &mut show); return; }
     m.clock += dt;
     if !s.cover.0 && let Some(t) = save.note { save.note = None; m.tip(&mut show, t, 9.0); }

@@ -199,7 +199,7 @@ impl Visit {
         let Some(i) = self.door else { return };
         if !(h.keys.just_pressed(KeyCode::KeyE) || h.pads.iter().any(|g| g.just_pressed(GamepadButton::DPadRight))) { return; }
         h.keys.clear_just_pressed(KeyCode::KeyE);
-        let no = if missions.is_some_and(Missions::busy) { Some("Missiya vaqtida garaj yopiq") } else if s.police.stars > 0 { Some("Avval politsiyadan qutuling") } else if ride.as_ref().is_some_and(|(_, r, _)| KINDS[r.kind as usize].entry.police()) { Some("Garaj politsiya mashinasini olmaydi") } else if ride.is_some_and(|(_, r, _)| r.people[1..].iter().any(Option::is_some)) { Some("Avval yo‘lovchi tushsin") } else { None };
+        let no = if missions.is_some_and(Missions::busy) { Some("Missiya vaqtida garaj yopiq") } else if s.police.stars > 0 { Some("Avval politsiyadan qutuling") } else if ride.as_ref().is_some_and(|(_, r, _)| KINDS[r.kind as usize].entry.police()) { Some("Garaj politsiya mashinasini olmaydi") } else if ride.as_ref().is_some_and(|(_, r, _)| r.pedals().is_some()) { Some("Garaj velosiped olmaydi") } else if ride.is_some_and(|(_, r, _)| r.people[1..].iter().any(Option::is_some)) { Some("Avval yo‘lovchi tushsin") } else { None };
         if let Some(t) = no { self.say = Some((t, 3.5)); s.chimes.0.push(Tune::No); } else { self.stage = Stage::Closing(i); s.chimes.0.push(Tune::Tap); }
     }
 

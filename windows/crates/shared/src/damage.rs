@@ -13,6 +13,8 @@ pub const STEAM: f32 = 30.0;
 pub const SMOKE: f32 = 16.0;
 const MISFIRE: f32 = 14.0;
 const FIRE: f32 = 8.0;
+/// The frame of a bicycle can always be ridden on
+const FRAME: f32 = 40.0;
 const LAST_BLOW: f32 = 24.0;
 /// Seconds for which a fire grows before the tank goes, and for which a wreck burns
 const FUSE: f32 = 16.0;
@@ -146,7 +148,7 @@ impl Wear {
         self.lose((crash_loss(self.blow) - crash_loss(old)) * bay / tough, 1.0);
         // fire takes one very hard blow, or a hard one on a car that is already finished
         let hard = self.blow * bay.sqrt();
-        if hard > FIRE_BLOW * tough || was < FIRE && hard > LAST_BLOW * tough.sqrt() { self.ignite(((hard - 24.0) / 40.0).clamp(0.0, 1.0)); }
+        if Self::pedalled(e) { self.health = self.health.max(FRAME); } else if hard > FIRE_BLOW * tough || was < FIRE && hard > LAST_BLOW * tough.sqrt() { self.ignite(((hard - 24.0) / 40.0).clamp(0.0, 1.0)); }
 
         if sev > 0.42 { for n in 0..PANES { if pane_at(e, n).is_some_and(|c| far([c[0], c[1] * 0.6, c[2]], [d.p[0], d.p[1] * 0.6, d.p[2]]) < 0.35 + sev * 1.25) { self.broken |= 1 << n; } } }
         if front { self.loosen(BONNET, FRONT_BUMPER, sev); }
@@ -166,6 +168,8 @@ impl Wear {
         self.loose[bumper] = (self.loose[bumper] + sev * 0.8).min(1.0);
         if self.loose[bumper] > 0.95 { self.loose[bumper] = 1.0; }
     }
+    /// A bicycle has nothing that burns, and its frame stays rideable
+    pub fn pedalled(e: &Entry) -> bool { e.spec.bike.as_ref().is_some_and(|b| b.legs.is_some()) }
     fn lose(&mut self, loss: f32, least: f32) { self.health = (self.health - loss * (1.0 - self.armour.clamp(0.0, 0.5))).max(if self.wrecked { 0.0 } else { least }); }
 
     /// A bullet in the bodywork; about 90 pistol rounds stop a car. Tyres and windows are the caller's to choose: `Car::puncture`, `smash`
@@ -173,7 +177,7 @@ impl Wear {
         if self.wrecked { return; }
         let front = z - e.spec.body_centre as f32 > e.spec.length as f32 / 2.0 - 1.0;
         self.lose(1.1 / (e.tough as f32).max(1.0) * joules / 500.0 / (e.spec.mass as f32 / 1180.0).sqrt() * if front { 1.6 } else { 1.0 }, 0.0);
-        if self.health <= 0.0 { self.ignite(0.4); }
+        if Self::pedalled(e) { self.health = self.health.max(FRAME); } else if self.health <= 0.0 { self.ignite(0.4); }
     }
     pub fn smash(&mut self, pane: usize) { self.broken |= 1 << (pane % PANES); }
     /// `fierce` 0 to 1: how fast the fire grows

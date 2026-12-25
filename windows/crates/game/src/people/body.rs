@@ -252,7 +252,8 @@ impl Body {
 
     fn vitals(&mut self, dt: f32) {
         let moving = self.mode == Mode::Walk;
-        let want = if moving && self.speed > 3.0 { 0.05 + 0.3 * ss(4.0, 8.0, self.speed) } else { 0.0 };
+        let want = if moving && self.speed > 3.0 { 0.05 + 0.3 * ss(4.0, 8.0, self.speed) } else if self.mode == Mode::Seat { 0.5 * self.saddle.work } else { 0.0 };
+        if moving { self.saddle.work = 0.0; self.swim.tire(dt / 25.0); }
         self.effort += (want - self.effort) * (dt * 0.9).min(1.0);
         self.breath = (self.breath + dt * lerp(0.24, 0.78, self.effort) * self.alive as u8 as f32) % 1.0;
         if self.alive { self.regain += dt; if self.regain > 0.0 && self.health < 100.0 { self.health = (self.health + dt * if self.health < 60.0 { 1.4 } else { 0.7 }).min(100.0); } }
