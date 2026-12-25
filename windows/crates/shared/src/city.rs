@@ -116,7 +116,26 @@ pub struct City {
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
-    pub water: crate::water::Water, pub decks: Vec<Deck>, pub domes: Vec<Dome>,
+    pub water: crate::water::Water, pub decks: Vec<Deck>, pub domes: Vec<Dome>, pub floors: Vec<Floor>,
+}
+
+/// The two wide wooden seats of a choyxona, as `teaFloor` in `city.js` has them: whoever jumps up stands on them
+pub struct Floor { x: f64, z: f64, cos: f64, sin: f64 }
+impl Floor {
+    /// Half their size, and how high they are
+    const HALF: f64 = 1.35;
+    const HIGH: f64 = 0.45;
+    pub fn all() -> Vec<Floor> {
+        #[derive(serde::Deserialize)]
+        struct Tea { x: f64, z: f64, heading: f64 }
+        let all: Vec<Tea> = serde_json::from_str(include_str!("../../../../public/city/choyxona.json")).expect("choyxona.json");
+        all.into_iter().map(|t| Floor { x: t.x, z: t.z, cos: t.heading.cos(), sin: t.heading.sin() }).collect()
+    }
+    fn under(&self, x: f64, z: f64) -> bool {
+        let (dx, dz) = (x - self.x, z - self.z);
+        let (x, z) = (dx * self.cos - dz * self.sin, dx * self.sin + dz * self.cos);
+        x.abs().max(z.abs()) < Self::HALF || (x - 3.7).abs().max((z - 0.2).abs()) < Self::HALF
+    }
 }
 
 /// Nearest point of a line to a point: share of the way along it, and the distance
@@ -129,7 +148,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { blocks: vec![Some(Block::new(&[], &[], &[]))], low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new() }
+        City { blocks: vec![Some(Block::new(&[], &[], &[]))], low, high, water: Default::default(), decks: Vec::new(), domes: Vec::new(), floors: Vec::new() }
     }
     fn here(&self) -> impl Iterator<Item = &Block> { self.blocks.iter().flatten() }
     fn stays(&mut self) -> &mut Block { self.blocks[0].as_mut().unwrap() }
@@ -303,6 +322,7 @@ impl World for City {
         });
         if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 && y < r + 6.0 { top = r; } }
         if n == 0 && top == 0.0 && !self.decks.is_empty() && let Some(h) = self.deck(x, z) { return h; }
+        if n == 0 && top == 0.0 && y > 0.2 && y < 3.0 && self.floors.iter().any(|f| f.under(x, z)) { return Floor::HIGH; }
         if n == 0 && top == 0.0 && y < 1.0 && !self.water.is_empty() { return -(self.water.depth(x, z) as f64); }
         if n < 2 { return top; }
         let (mut a, mut b) = (0.0, 0.0);
@@ -458,5 +478,15 @@ mod tests {
         assert_eq!(c.surface_at(0.0, 15.0, 0.0), Surface::Grass);
         let p = c.place_on_road(10.0, 5.0).unwrap();
         assert!((p[1] - 3.0).abs() < 1e-6, "right-hand side: {p:?}");
+    }
+
+    #[test]
+    fn a_choyxona_has_a_floor() {
+        let mut c = city();
+        c.floors = Floor::all();
+        assert!(c.floors.len() > 5);
+        let (x, z, h) = (58.0, 159.0, -3.063f64); // the first of choyxona.json
+        let at = |a: f64, b: f64| (x + a * h.cos() + b * h.sin(), z - a * h.sin() + b * h.cos());
+        for (a, b, y, want) in [(0.0, 0.0, 0.5, 0.45), (1.2, -1.2, 0.5, 0.45), (3.7, 1.4, 0.5, 0.45), (0.0, 0.0, 0.0, 0.0), (2.0, 0.0, 0.5, 0.0), (0.0, 2.0, 0.5, 0.0), (0.0, 0.0, 5.0, 0.0)] { let (x, z) = at(a, b); assert_eq!(c.height_at(x, z, y), want, "{a} {b} {y}"); }
     }
 }

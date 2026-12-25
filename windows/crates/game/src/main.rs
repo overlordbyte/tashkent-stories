@@ -13,6 +13,7 @@ mod crumple;
 mod damage;
 mod feats;
 mod foley;
+mod games;
 mod day;
 mod lamps;
 mod garage;
@@ -36,6 +37,7 @@ mod shade;
 mod posts;
 mod sound;
 mod speaker;
+mod voice;
 mod street;
 mod synth;
 mod trouble;
@@ -65,6 +67,7 @@ use std::num::NonZero;
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --place 0..22 (at the door of this place with plenty of money that is not saved; 0,buy buys by itself, 7,rob robs, 0,stand waits outside),
 /// --feat cup,N or ramp,N or show (beside this golden piyola; before this ramp in a car; a prize is shown),
+/// --match 0,3,1 (a match with friends: number of the mode, then the places of the choices; whoever is asked says yes, and it plays itself as far as it can),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
@@ -78,6 +81,8 @@ fn main() {
     let mut dial = radio::Tuner::default();
     let mut chart = atlas::Trial::default();
     let mut ring = phone::Trial::default();
+    let mut party = games::Trial::default();
+    let mut tone = false;
     let mut place = (None, places::Drill::None);
     let (mut swim, mut air) = (false, craft::Trial::default());
     let mut feat = feats::Trial::default();
@@ -116,6 +121,8 @@ fn main() {
             "--mark" => chart.mark = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--place" => { let v = value(); let mut v = v.split(','); let n = v.next().and_then(|n| n.parse().ok()).unwrap_or(0).min(places::spots::ALL.len() - 1); place = (Some(n), match v.next() { Some("buy") => places::Drill::Buy, Some("rob") => places::Drill::Rob, Some("stand") => places::Drill::None, _ => places::Drill::Open }); at = Some(places::spots::ALL[n].pad()); if place.1 == places::Drill::Rob { drill = arms::Drill::read(&format!("4:arm,3 5:look,{:.3},0.03 6:aim 13:aim", places::spots::ALL[n].heading + std::f64::consts::PI)); } }
             "--feat" => { let v = value(); let (a, b) = v.split_once(',').unwrap_or((&v, "0")); feat = feats::Trial::read(a, b.parse().unwrap_or(0)); at = feat.start(); }
+            "--tone" => tone = true,
+            "--match" => party = games::Trial::read(&value()),
             "--job" => ring.job = Some(value()),
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
@@ -183,6 +190,10 @@ fn main() {
     traffic::plugin(&mut app);
     shade::plugin(&mut app);
     minds::plugin(&mut app);
+    games::plugin(&mut app);
+    voice::plugin(&mut app);
+    app.world_mut().resource_mut::<voice::Voice>().tone = tone;
+    app.insert_resource(party);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

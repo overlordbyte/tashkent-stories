@@ -366,7 +366,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
         horn |= p.pressed(GamepadButton::LeftThumb);
     }
     // back to the road only when held, so that a slip costs nothing; with a gun out R loads it
-    fix &= me.drives.is_some() && !me.armed && !me.hold && !me.caught && !away;
+    fix &= me.drives.is_some() && !me.armed && !me.tied && !me.afoot && !me.hold && !me.caught && !away;
     let before = *held;
     *held = if fix { *held + time.delta_secs() } else { 0.0 };
     if fix && before < 0.8 { holding.show("R ni bosib turing: yo‘lga qaytish", *held / 0.8); }

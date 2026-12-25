@@ -252,6 +252,12 @@ pub struct Along { pub s: f64, pub off: f64, pub left: f64 }
 pub struct Route { pub points: Vec<[f64; 2]>, pub dist: Vec<f64>, roads: Vec<On>, pub turns: Vec<Turn>, /// how long it should take
     pub seconds: f64, last: f64 }
 impl Route {
+    /// A way of its own, not looked for in the streets: a race track for whoever drives by themselves
+    pub fn line(points: Vec<[f64; 2]>, widths: &[f64]) -> Route {
+        let mut dist = vec![0.0; points.len()];
+        for i in 1..points.len() { dist[i] = dist[i - 1] + (points[i][0] - points[i - 1][0]).hypot(points[i][1] - points[i - 1][1]); }
+        Route { roads: (0..points.len()).map(|i| On { rank: 3, width: widths[i], one_way: true }).collect(), points, dist, turns: Vec::new(), seconds: 0.0, last: 0.0 }
+    }
     pub fn length(&self) -> f64 { self.dist.last().copied().unwrap_or(0.0) }
     fn piece(&self, d: f64) -> usize { self.dist.partition_point(|s| *s < d).clamp(1, self.dist.len() - 1) }
     /// Looks only a little back and further ahead, so that crossings do not confuse it

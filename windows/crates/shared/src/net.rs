@@ -18,7 +18,7 @@ pub const PORT: u16 = 27115;
 pub const MAX_PLAYERS: usize = 16;
 /// States a second that a game sends at most
 pub const RATE: f64 = 128.0;
-const MAGIC: [u8; 4] = *b"TSH\x06"; // the last byte is the version: games of different versions do not meet
+const MAGIC: [u8; 4] = *b"TSH\x07"; // the last byte is the version: games of different versions do not meet
 const SILENT: Duration = Duration::from_secs(5);
 const NAME: usize = 20;
 
@@ -41,6 +41,14 @@ const ARMED: u8 = 16;
 const DEED: u8 = 17;
 const RIDE: u8 = 18;
 const WEAR: u8 = 19;
+const GAME: u8 = 20;
+const VOICE: u8 = 21;
+/// Bytes of a match that go into one packet; a match has at most `PIECES` of them
+const PIECE: usize = 1100;
+const PIECES: usize = 4;
+pub const MOST_GAME: usize = PIECE * PIECES;
+/// Bytes of speech in one packet
+pub const MOST_VOICE: usize = 1024;
 
 // ---------- writing and reading packets
 
@@ -257,6 +265,8 @@ pub enum Deed {
     Hit { to: u16, part: u8, weapon: u8, damage: f32, push: f32, dir: [f32; 3], at: [f32; 3] },
     /// The answer: it was their last
     Down { who: u16 },
+    /// In a match with friends: a player tells the referee something, or the referee tells a player. What it means belongs to the match
+    Word { game: u32, what: u8, n: i32, at: [f32; 3] },
 }
 impl Deed {
     fn write(&self, o: Out) -> Out {
@@ -266,6 +276,7 @@ impl Deed {
             Deed::Throw { weapon, from, speed, fuse } => o.u8(2).u8(*weapon).f32s(from).f32s(speed).f32s(&[*fuse]),
             Deed::Hit { to, part, weapon, damage, push, dir, at } => o.u8(3).u16(*to).u8(*part).u8(*weapon).f32s(&[*damage, *push]).f32s(dir).f32s(at),
             Deed::Down { who } => o.u8(4).u16(*who),
+            Deed::Word { game, what, n, at } => o.u8(5).u32(*game).u8(*what).u32(*n as u32).f32s(at),
         }
     }
     fn read(i: &mut In) -> Option<Self> {
@@ -275,6 +286,7 @@ impl Deed {
             2 => { let (weapon, from, speed, [fuse]) = (i.u8()?, i.f32s()?, i.f32s()?, i.f32s()?); Deed::Throw { weapon, from, speed, fuse } }
             3 => { let (to, part, weapon, [damage, push]) = (i.u16()?, i.u8()?, i.u8()?, i.f32s()?); Deed::Hit { to, part, weapon, damage, push, dir: i.f32s()?, at: i.f32s()? } }
             4 => Deed::Down { who: i.u16()? },
+            5 => Deed::Word { game: i.u32()?, what: i.u8()?, n: i.u32()? as i32, at: i.f32s()? },
             _ => return None,
         })
     }
@@ -395,6 +407,20 @@ fn handle(b: &[u8], from: SocketAddr, guests: &mut HashMap<u8, Guest>, name: &st
         }
         RIDE => { let (seq, r) = (i.u32()?, RideState::read(&mut i)?); let o = RideState::write(r, Out::new(RIDE).u8(id).u32(seq)); for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } } }
         WEAR => { let (seq, w) = (i.u32()?, WearState::read(&mut i)?); let o = w.write(Out::new(WEAR).u8(id).u32(seq)); for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } } }
+        GAME => { // only the player who opened the game is the referee
+            let (seq, part, parts) = (i.u32()?, i.u8()?, i.u8()?);
+            if id != 0 || i.0.len() > PIECE || parts as usize > PIECES || part >= parts { return None; }
+            let mut o = Out::new(GAME).u8(id).u32(seq).u8(part).u8(parts);
+            o.0.extend(i.0);
+            for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
+        }
+        VOICE => {
+            let (seq, all) = (i.u32()?, i.u8()?);
+            if i.0.len() > MOST_VOICE { return None; }
+            let mut o = Out::new(VOICE).u8(id).u32(seq).u8(all);
+            o.0.extend(i.0);
+            for (k, g) in guests.iter() { if *k != id { send(&o, g.addr); } }
+        }
         PING => send(&Out::new(PONG).u32(i.u32()?).u32(START.elapsed().as_millis() as u32), from),
         LEAVE => { guests.remove(&id); return Some(true); }
         _ => {}
@@ -415,6 +441,10 @@ impl Other {
     pub fn ride(&self) -> Option<RideState> { self.ride.filter(|_| self.ride_seq + 12 > self.seq) }
 }
 
+/// A moment of somebody's voice. `all`: for everybody, wherever they are; otherwise only for those nearby
+#[derive(Clone, Debug, PartialEq)]
+pub struct Speech { pub from: u8, pub seq: u32, pub all: bool, pub sound: Vec<u8> }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link { Joining, Playing, Full, Lost, Closed }
 
@@ -427,6 +457,10 @@ struct Shared {
     seen: Vec<(u8, u32)>,
     deeds: Vec<(u8, Deed)>,
     done: Vec<(u8, u32)>,
+    /// The match as the referee last told it, and the pieces of a newer one that are here
+    game: Option<(u32, Arc<Vec<u8>>, Instant)>,
+    pieces: (u32, Vec<Option<Vec<u8>>>),
+    voices: Vec<Speech>,
     heard: Instant,
     /// There and back, milliseconds
     ping: f32,
@@ -446,6 +480,8 @@ pub struct Client {
     armed: u32,
     deeds: u32,
     wears: u32,
+    games: u32,
+    voices: u32,
     start: Instant,
 }
 
@@ -455,11 +491,11 @@ impl Client {
         socket.connect(host)?; // only the host's packets come through
         socket.set_read_timeout(Some(Duration::from_millis(50)))?;
         let start = Instant::now();
-        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), deeds: Vec::new(), done: Vec::new(), heard: start, ping: 0.0, clock: None }));
+        let shared = Arc::new(Mutex::new(Shared { link: Link::Joining, id: 0, key: 0, others: HashMap::new(), bumps: Vec::new(), seen: Vec::new(), deeds: Vec::new(), done: Vec::new(), game: None, pieces: (0, Vec::new()), voices: Vec::new(), heard: start, ping: 0.0, clock: None }));
         let stop = Arc::new(AtomicBool::new(false));
         let (s, sh, end, name) = (socket.try_clone()?, shared.clone(), stop.clone(), clean_name(name));
         let thread = std::thread::Builder::new().name("network".into()).spawn(move || listen(s, sh, end, name, colour, start))?;
-        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: random() / 2, crowds: 0, parts: 0, armed: 0, deeds: random() / 2, wears: 0, start }) // the others may remember what this player sent before
+        Ok(Client { socket, shared, stop, thread: Some(thread), seq: 0, bumps: random() / 2, crowds: 0, parts: 0, armed: 0, deeds: random() / 2, wears: 0, games: 0, voices: 0, start }) // the others may remember what this player sent before
     }
 
     pub fn link(&self) -> Link { lock(&self.shared).link }
@@ -524,6 +560,30 @@ impl Client {
         self.armed = (self.armed + 1).max(self.start.elapsed().as_millis() as u32 / 100);
         let _ = self.socket.send(&armed.write(Out::new(ARMED).u8(id).u32(key).u32(self.armed)).0);
     }
+    /// The referee tells everybody how the match stands. It is said again a few times a second, so a lost packet does no harm
+    pub fn send_game(&mut self, b: &[u8]) {
+        let Some((id, key)) = self.who() else { return };
+        if b.len() > MOST_GAME { return; }
+        self.games = (self.games + 1).max(self.start.elapsed().as_millis() as u32);
+        let parts = b.len().div_ceil(PIECE).max(1);
+        for n in 0..parts {
+            let mut o = Out::new(GAME).u8(id).u32(key).u32(self.games).u8(n as u8).u8(parts as u8);
+            o.0.extend(&b[n * PIECE..b.len().min((n + 1) * PIECE)]);
+            let _ = self.socket.send(&o.0);
+        }
+    }
+    /// The last news of the match, by a number that rises, and when it came
+    pub fn game(&self) -> Option<(u32, Arc<Vec<u8>>, Instant)> { lock(&self.shared).game.clone() }
+    /// A moment of this player's voice
+    pub fn speak(&mut self, all: bool, sound: &[u8]) {
+        let Some((id, key)) = self.who() else { return };
+        self.voices += 1;
+        let mut o = Out::new(VOICE).u8(id).u32(key).u32(self.voices).u8(all as u8);
+        o.0.extend(&sound[..sound.len().min(MOST_VOICE)]);
+        let _ = self.socket.send(&o.0);
+    }
+    /// What the others have said since the last call
+    pub fn voices(&self) -> Vec<Speech> { std::mem::take(&mut lock(&self.shared).voices) }
     /// A shot, a blow or a hit, to one player or to everybody else; three times like a bump, and counted once
     pub fn tell(&mut self, to: Option<u8>, deed: &Deed) {
         let Some((id, key)) = self.who() else { return };
@@ -572,7 +632,7 @@ fn listen(socket: UdpSocket, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, 
 fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
     let (kind, mut i) = In::open(b)?;
     match kind {
-        WELCOME if i.u32()? == nonce => { s.id = i.u8()?; s.key = i.u32()?; s.link = Link::Playing; }
+        WELCOME if i.u32()? == nonce => { s.id = i.u8()?; s.key = i.u32()?; s.link = Link::Playing; (s.game, s.pieces) = (None, (0, Vec::new())); }
         REFUSED if i.u32()? == nonce => s.link = Link::Full,
         UNKNOWN => return Some(s.link == Link::Playing && i.u32()? == s.key),
         LEAVE => { s.link = Link::Closed; s.others.clear(); }
@@ -587,6 +647,18 @@ fn take(b: &[u8], s: &mut Shared, nonce: u32, start: Instant) -> Option<bool> {
             let now = Instant::now();
             for v in list { if o.traffic.get(&v.number).is_none_or(|t| t.2 < seq) { o.traffic.insert(v.number, (v, now, seq)); } }
             o.traffic.retain(|_, t| now - t.1 < Duration::from_secs(1)); // whatever is no longer told of has gone
+        }
+        GAME => {
+            let (id, seq, part, parts) = (i.u8()?, i.u32()?, i.u8()? as usize, i.u8()? as usize);
+            if id != 0 || parts > PIECES || part >= parts || s.game.as_ref().is_some_and(|g| g.0 >= seq) || seq < s.pieces.0 { return None; }
+            if seq > s.pieces.0 || s.pieces.1.len() != parts { s.pieces = (seq, vec![None; parts]); }
+            s.pieces.1[part] = Some(i.0.to_vec());
+            if s.pieces.1.iter().all(Option::is_some) { s.game = Some((seq, Arc::new(s.pieces.1.drain(..).flatten().flatten().collect()), Instant::now())); }
+        }
+        VOICE => {
+            let (from, seq, all) = (i.u8()?, i.u32()?, i.u8()? != 0);
+            if s.voices.len() > 400 { s.voices.clear(); } // nobody listens
+            s.voices.push(Speech { from, seq, all, sound: i.0.to_vec() });
         }
         RIDE => {
             let (id, seq, ride) = (i.u8()?, i.u32()?, RideState::read(&mut i)?);
@@ -753,6 +825,14 @@ mod tests {
         let ride = RideState { line: 1, train: 7, car: 3, at: [-0.93, 0.0, 5.5], heading: 1.57, sits: true };
         wait("ride", || { x += 1.0; a.send(&state(x)); a.send_ride(Some(ride)); b.others()[0].1.ride() == Some(ride) });
         wait("out of the train", || { x += 1.0; a.send(&state(x)); a.send_ride(None); b.others()[0].1.ride().is_none() });
+        // a match goes from the one who opened the game to the others, and only from there; words and voices go both ways
+        let long: Vec<u8> = (0..MOST_GAME).map(|n| n as u8).collect();
+        let (first, second) = if a.id() == 0 { (&mut a, &mut b) } else { (&mut b, &mut a) };
+        second.send_game(b"no");
+        wait("match", || { first.send_game(&long); second.game().is_some_and(|g| *g.1 == long) });
+        assert!(first.game().is_none());
+        first.speak(true, &[5; MOST_VOICE]);
+        wait("voice", || second.voices() == [Speech { from: 0, seq: 1, all: true, sound: vec![5; MOST_VOICE] }]);
         a.send_ride(Some(ride));
         wait("no news of the ride for a while", || { x += 1.0; a.send(&state(x)); b.others()[0].1.ride().is_none() });
         let got = b.others()[0].1.clone();

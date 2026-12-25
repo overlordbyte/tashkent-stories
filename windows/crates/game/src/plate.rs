@@ -24,6 +24,8 @@ const TOP: usize = 212;
 const W: usize = 512;
 const H: usize = 112;
 const TALL: usize = 128;
+/// The square one of a motorcycle, with two rows of letters: how wide and tall it is, the picture is as tall as it is wide
+const SQUARE: [usize; 2] = [256, 196];
 
 /// What a player's plate is made from: their name
 pub fn of_name(name: &str) -> u32 { name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) }
@@ -47,15 +49,31 @@ fn number(id: u32, company: bool) -> String {
 fn picture(sheet: &image::RgbImage, number: &str) -> Vec<u8> {
     let mut out = vec![255; W * TALL * 4];
     for y in 0..H { for x in 0..W { out[(y * W + x) * 4..][..3].copy_from_slice(&sheet.get_pixel(x as u32, y as u32).0); } }
-    for (c, at) in number.bytes().zip(if number.as_bytes()[2].is_ascii_digit() { COMPANY } else { AT }) {
-        let n = if c.is_ascii_digit() { c - b'0' } else { c - b'A' + 10 } as usize;
-        for y in 0..CH { for x in 1..CW - 1 {
-            let ink = sheet.get_pixel((n % ROW * CW + x) as u32, (TOP + n / ROW * CH + y) as u32).0;
-            let to = &mut out[((57 - CH / 2 + y) * W + at - CW / 2 + x) * 4..][..3];
-            for i in 0..3 { to[i] = (to[i] as u32 * ink[i] as u32 / 255) as u8; }
-        } }
-    }
+    for (c, at) in number.bytes().zip(if number.as_bytes()[2].is_ascii_digit() { COMPANY } else { AT }) { write(&mut out, W, sheet, c, [at, 57]); }
     out
+}
+/// The same for a motorcycle: the plate is put together from the corners and the flag of the long one
+fn square(sheet: &image::RgbImage, number: &str) -> Vec<u8> {
+    let [w, h] = SQUARE;
+    let mut out = vec![255; w * w * 4];
+    let (over, wide) = (h - H, W - w);
+    for y in 0..h { for x in 0..w {
+        let from = (if x < 90 { x } else if x < 166 { 110 } else { x + wide }, if y < 80 { y } else if y < 80 + over { 90 } else { y - over });
+        out[(y * w + x) * 4..][..3].copy_from_slice(&sheet.get_pixel(from.0 as u32, from.1 as u32).0);
+    } }
+    let company = number.as_bytes()[2].is_ascii_digit();
+    let at: [[usize; 2]; 8] = if company { [[28, 56], [64, 56], [104, 56], [140, 56], [176, 56], [84, 144], [128, 144], [172, 144]] } else { [[40, 56], [80, 56], [142, 56], [36, 144], [78, 144], [120, 144], [174, 144], [216, 144]] };
+    for (c, at) in number.bytes().zip(at) { write(&mut out, w, sheet, c, at); }
+    out
+}
+/// One letter with its middle at a point of a picture that is `wide`
+fn write(out: &mut [u8], wide: usize, sheet: &image::RgbImage, c: u8, at: [usize; 2]) {
+    let n = if c.is_ascii_digit() { c - b'0' } else { c - b'A' + 10 } as usize;
+    for y in 0..CH { for x in 1..CW - 1 {
+        let ink = sheet.get_pixel((n % ROW * CW + x) as u32, (TOP + n / ROW * CH + y) as u32).0;
+        let to = &mut out[((at[1] - CH / 2 + y) * wide + at[0] - CW / 2 + x) * 4..][..3];
+        for i in 0..3 { to[i] = (to[i] as u32 * ink[i] as u32 / 255) as u8; }
+    } }
 }
 
 /// Metres at which a plate can be read at all; further off it is not there
@@ -64,7 +82,7 @@ const NEAR: f32 = 48.0;
 #[derive(Component)]
 pub struct Plated(pub [Option<Entity>; 2]);
 
-pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride, &Shown, Option<&Plated>, Has<crate::tuning::OnShow>)>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, Handle<Mesh>)>>) {
+pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride, &Shown, Option<&Plated>, Has<crate::tuning::OnShow>)>, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Solid>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<(image::RgbImage, [Handle<Mesh>; 2])>>) {
     let mut next: Option<(f32, Entity, &Ride)> = None;
     for (e, r, body, has, shown) in &cars {
         let d = if shown { 0.0 } else { r.vehicle.place.as_vec3().distance(eye.0) };
@@ -74,14 +92,16 @@ pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride,
     let Some((_, car, ride)) = next else { return }; // one in a picture: writing it takes about a millisecond
     let kind = KINDS[ride.kind as usize].entry;
     let (sheet, shape) = kept.get_or_insert_with(|| {
-        let mut m = Mesh::from(Rectangle::new(0.52, 0.112));
-        let v = H as f32 / TALL as f32;
-        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[1.0, 0.0], [0.0, 0.0], [0.0, v], [1.0, v]]);
-        (image::load_from_memory(include_bytes!("../../../assets/plates.jpg")).expect("the picture of the plates").into_rgb8(), meshes.add(m))
+        let mut shape = |size: [f32; 2], v: f32| { let mut m = Mesh::from(Rectangle::new(size[0], size[1])); m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[1.0, 0.0], [0.0, 0.0], [0.0, v], [1.0, v]]); meshes.add(m) };
+        let both = [shape([0.52, 0.112], H as f32 / TALL as f32), shape([0.19, 0.145], SQUARE[1] as f32 / SQUARE[0] as f32)];
+        (image::load_from_memory(include_bytes!("../../../assets/plates.jpg")).expect("the picture of the plates").into_rgb8(), both)
     });
     let mut data = Vec::new();
-    let mips = with_mips(&picture(sheet, &ride.style.filter(|s| plate_ok(&s.plate)).map_or_else(|| number(ride.plate, kind.street.as_ref().is_some_and(|s| s.company)), |s| s.plate().into())), W as u32, TALL as u32, true, &mut data);
-    let mut im = Image::new_uninit(Extent3d { width: W as u32, height: TALL as u32, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    let bike = kind.spec.bike.is_some();
+    let number: String = ride.style.filter(|s| plate_ok(&s.plate)).map_or_else(|| number(ride.plate, kind.street.as_ref().is_some_and(|s| s.company)), |s| s.plate().into());
+    let (picture, [w, h]) = if bike { (square(sheet, &number), [SQUARE[0]; 2]) } else { (picture(sheet, &number), [W, TALL]) };
+    let mips = with_mips(&picture, w as u32, h as u32, true, &mut data);
+    let mut im = Image::new_uninit(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() });
@@ -89,7 +109,7 @@ pub fn put_on(mut commands: Commands, eye: Res<Eye>, cars: Query<(Entity, &Ride,
     let mut put = |at: Option<[f64; 4]>, rear: bool| at.map(|a| {
         let [x, y, z, tilt] = a.map(|v| v as f32);
         let turn = Quat::from_rotation_y(if rear { std::f32::consts::PI } else { 0.0 }) * Quat::from_rotation_x(-tilt);
-        commands.spawn((Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), NotShadowCaster, Transform::from_xyz(x, y, z + if rear { -0.007 } else { 0.007 }).with_rotation(turn), ChildOf(car))).id()
+        commands.spawn((Mesh3d(shape[bike as usize].clone()), MeshMaterial3d(material.clone()), NotShadowCaster, Transform::from_xyz(x, y, z + if rear { -0.007 } else { 0.007 }).with_rotation(turn), ChildOf(car))).id()
     });
     let both = kind.plates.as_ref().map_or([None; 2], |p| [put(p.front, false), put(p.rear, true)]);
     commands.entity(car).try_insert(Plated(both));

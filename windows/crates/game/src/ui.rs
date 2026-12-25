@@ -43,9 +43,10 @@ pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub effects: u32, pub engines: u32, /// size of the signs while playing
     pub hud: u32, /// on a wide screen the signs stay in the middle 16:9
     pub middle: bool, /// the car radio: its loudness within the volume, and the station it is tuned to
-    pub radio: u32, pub station: u8 }
+    pub radio: u32, pub station: u8, /// how loud the friends are who talk
+    pub voice: u32 }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, swear: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, swear: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, voice: 100, radio: 80, station: 0 } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -67,10 +68,10 @@ impl Settings {
 
 /// The settings that are a number: least, most, step
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Knob { Volume, Effects, Engines, Radio, Mouse, Aim, Pad, Fov, Hud }
+enum Knob { Volume, Effects, Engines, Radio, Voice, Mouse, Aim, Pad, Fov, Hud }
 impl Knob {
-    fn range(self) -> (u32, u32, u32) { match self { Knob::Volume | Knob::Effects | Knob::Engines | Knob::Radio => (0, 100, 5), Knob::Mouse | Knob::Aim | Knob::Pad => (20, 300, 5), Knob::Fov => (50, 75, 1), Knob::Hud => (70, 130, 5) } }
-    fn of(self, s: &mut Settings) -> &mut u32 { match self { Knob::Volume => &mut s.volume, Knob::Effects => &mut s.effects, Knob::Engines => &mut s.engines, Knob::Radio => &mut s.radio, Knob::Mouse => &mut s.mouse, Knob::Aim => &mut s.aim, Knob::Pad => &mut s.pad, Knob::Fov => &mut s.fov, Knob::Hud => &mut s.hud } }
+    fn range(self) -> (u32, u32, u32) { match self { Knob::Volume | Knob::Effects | Knob::Engines | Knob::Radio | Knob::Voice => (0, 100, 5), Knob::Mouse | Knob::Aim | Knob::Pad => (20, 300, 5), Knob::Fov => (50, 75, 1), Knob::Hud => (70, 130, 5) } }
+    fn of(self, s: &mut Settings) -> &mut u32 { match self { Knob::Volume => &mut s.volume, Knob::Effects => &mut s.effects, Knob::Engines => &mut s.engines, Knob::Radio => &mut s.radio, Knob::Voice => &mut s.voice, Knob::Mouse => &mut s.mouse, Knob::Aim => &mut s.aim, Knob::Pad => &mut s.pad, Knob::Fov => &mut s.fov, Knob::Hud => &mut s.hud } }
     /// 0 to 1 along its bar; true if that changed something
     fn put(self, s: &mut Settings, share: f32) -> bool {
         let ((a, b, step), v) = (self.range(), self.of(s));
@@ -637,6 +638,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                             slider(p, Knob::Volume, "Umumiy");
                             slider(p, Knob::Effects, "Effektlar");
                             slider(p, Knob::Engines, "Mashinalar");
+                            slider(p, Knob::Voice, "Do‘stlar ovozi");
                             slider(p, Knob::Radio, "Mashina radiosi");
                             button(p, Act::Station, "Stansiya (mashinada Q)", Some(short(crate::radio::name(settings.station))), false);
                             head(p, "Boshqaruv");
@@ -740,6 +742,7 @@ const KEYS: [&[Group]; 2] = [&[
 ], &[
     ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
+    ("Do‘stlar bilan", &[("N", "", "mikrofonni yoqish va o‘chirish"), ("B", "View", "Seyf: do‘kon"), ("E ni bosib turish", "D-pad o‘ngni bosib turish", "zaryad, do‘stni turg‘izish"), ("7 va 8", "", "dori va choy ichish"), ("Tab", "", "jadval")]),
     ("Do‘kon, uy, biznes", &[("E", "D-pad o‘ng", "eshigi oldida: kirish"), ("G", "", "xaltadagi somsani yeyish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
     ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
@@ -786,7 +789,7 @@ fn cursor(mode: Res<State<Mode>>, paused: Res<Paused>, chart: Res<crate::metro::
 pub struct Stats(pub bool);
 
 #[derive(Component)]
-enum Hud { Root, Car, Speed, Gear, Rpm, StreetBox, Street, Stats, HintBox, Hint, HoldBox, Hold, HoldBar, Life, Health, Dead }
+enum Hud { Root, Car, Speed, Gear, Rpm, StreetBox, Street, Stats, HintBox, Hint, HoldBox, Hold, HoldBar, Life, Health, Armour, Dead }
 #[derive(Component)]
 struct Tag(Entity);
 
@@ -806,6 +809,7 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
         p.spawn((Hud::StreetBox, Edge::Left(36.0), BackgroundColor(PILL), Node { position_type: PositionType::Absolute, bottom: px(28), display: Display::None, ..pill() })).with_children(|p| { p.spawn((Hud::Street, Text::new(""), font(&face, 23.0), shadow)); });
         p.spawn((Hud::Life, Visibility::Hidden, Edge::Left(36.0), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)), Node { position_type: PositionType::Absolute, bottom: px(77), width: px(210), height: px(6), ..default() })).with_children(|p| { p.spawn((Hud::Health, Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.18)))); });
         let middle = |bottom: f32| Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(bottom), justify_content: JustifyContent::Center, display: Display::None, ..default() };
+        p.spawn((Hud::Armour, Edge::Left(36.0), BackgroundColor(Color::srgb(0.45, 0.68, 0.92)), Node { position_type: PositionType::Absolute, bottom: px(85), width: px(0), height: px(4), ..default() }));
         p.spawn((Hud::HintBox, middle(78.0))).with_children(|p| { p.spawn((BackgroundColor(PILL), Node { max_width: percent(52), ..pill() })).with_children(|p| { p.spawn((Hud::Hint, Text::new(""), font(&face, 20.0), TextLayout::justify(Justify::Center), shadow)); }); });
         p.spawn((Hud::HoldBox, middle(22.0))).with_children(|p| { p.spawn((BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..pill() })).with_children(|p| {
             p.spawn((Hud::Hold, Text::new(""), font(&face, 18.0)));
@@ -816,7 +820,7 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
     commands.spawn((Hud::Stats, Visibility::Hidden, GlobalZIndex(60), Text::new(""), font(&face, 15.0), shadow, BackgroundColor(PILL), Node { position_type: PositionType::Absolute, left: px(12), top: px(10), ..pill() }));
 }
 
-fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut holding): (Res<Paused>, Res<Cover>, Res<LastInput>, ResMut<Holding>), me: Option<Res<Me>>, net: Res<Net>, town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, guests: Query<&Guest>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
+fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut holding): (Res<Paused>, Res<Cover>, Res<LastInput>, ResMut<Holding>), me: Option<Res<Me>>, (net, post): (Res<Net>, Res<crate::arms::link::Post>), town: Res<Town>, bench: Res<Bench>, pace: Res<Pace>, quality: Res<Quality>, keys: Res<ButtonInput<KeyCode>>, guests: Query<&Guest>, people: Query<&Person>, cars: Query<(&Ride, Option<&Mine>)>,
     mut all: Query<(&Hud, Option<&mut Text>, Option<&mut Node>, &mut Visibility)>, mut stats: ResMut<Stats>, mut st: Local<(f32, u32, f32, f32, f32)>) {
     let stats = &mut stats.0;
     let (sum, n, worst, street, fps) = &mut *st;
@@ -848,7 +852,8 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut 
             (Hud::Car, ..) => show(car.is_some() && hero.is_some_and(|b| b.mode == crate::people::body::Mode::Seat), &mut seen),
             (Hud::Life, ..) => show(hero.is_some_and(|b| b.health < 99.5), &mut seen),
             (Hud::Health, _, Some(mut n)) => if let Some(b) = hero { let w = percent(b.health.round()); if n.width != w { n.width = w; } },
-            (Hud::Dead, ..) => show(me.as_ref().is_some_and(|m| m.dead > 1.0), &mut seen),
+            (Hud::Armour, _, Some(mut n)) => { let w = px(post.armour.round() * 2.1); if n.width != w { n.width = w; } }
+            (Hud::Dead, ..) => show(me.as_ref().is_some_and(|m| m.dead > 1.0 && !(m.fated && m.dead > 3.0)), &mut seen),
             (Hud::HintBox, _, Some(mut n)) => flex(!hint.is_empty(), &mut n),
             (Hud::Hint, Some(mut t), _) => { let s = keyed(hint, *last); if t.0 != s { t.0 = s; } }
             (Hud::HoldBox, _, Some(mut n)) => flex(holding.age < 1.0 && !holding.text.is_empty(), &mut n),
@@ -865,7 +870,7 @@ fn hud(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover, last, mut 
 }
 
 /// Names over the heads of the others
-fn tags(mut commands: Commands, cover: Res<Cover>, face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
+fn tags(mut commands: Commands, (cover, games): (Res<Cover>, Res<crate::games::Games>), face: Option<Res<Face>>, camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>, w: Query<&Window, With<PrimaryWindow>>, scale: Res<UiScale>, guests: Query<(Entity, &Guest, &Person)>, mut tags: Query<(Entity, &Tag, &mut Node, &mut Text, &mut Visibility)>) {
     let (Some(face), Ok((camera, eye)), Ok(w)) = (face, camera.single(), w.single()) else { return };
     let mut without: Vec<Entity> = guests.iter().filter(|g| !g.1.name.is_empty()).map(|g| g.0).collect();
     for (e, tag, mut node, mut text, mut seen) in &mut tags {
@@ -873,7 +878,7 @@ fn tags(mut commands: Commands, cover: Res<Cover>, face: Option<Res<Face>>, came
         without.retain(|x| *x != tag.0);
         let at = person.body.chest().as_vec3() + Vec3::Y * if person.body.in_car() { 1.1 } else { 1.05 };
         let far = eye.translation().distance(at);
-        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0 && !cover.0);
+        let p = camera.world_to_ndc(eye, at).filter(|p| p.z > 0.0 && p.z < 1.0 && p.x.abs() < 1.1 && p.y.abs() < 1.1 && far < 400.0 && !cover.0 && games.seen(r.key.owner));
         *seen = if p.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         let Some(p) = p else { continue };
         node.left = px((p.x * 0.5 + 0.5) * w.width() / scale.0 - 100.0);

@@ -9,13 +9,13 @@ pub mod fx;
 pub mod hold;
 mod hud;
 pub mod kinds;
-mod link;
-mod models;
+pub mod link;
+pub mod models;
 mod paint;
-mod throws;
+pub mod throws;
 pub mod trace;
 
-pub use control::{Drill, Hand};
+pub use control::{Drill, Hand, all};
 
 use crate::car::{Mine, Ride};
 use crate::city::Town;
@@ -158,7 +158,7 @@ fn brawl(time: Res<Time>, me: Option<Res<Me>>, mut people: Query<(Entity, &mut P
 #[derive(SystemParam)]
 struct Stage<'w, 's> {
     fx: ResMut<'w, Fx>, blood: ResMut<'w, Blood>, ears: ResMut<'w, Ears>, models: ResMut<'w, Models>, things: Things<'w, 's>, hand: ResMut<'w, Hand>, post: ResMut<'w, link::Post>,
-    streets: ResMut<'w, crate::traffic::Streets>, blows: ResMut<'w, crate::damage::Blows>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>,
+    streets: ResMut<'w, crate::traffic::Streets>, blows: ResMut<'w, crate::damage::Blows>, me: Option<Res<'w, Me>>, net: ResMut<'w, Net>, games: Res<'w, crate::games::Games>,
     people: Query<'w, 's, (Entity, &'static mut Person, Option<&'static mut Fighter>, Option<&'static mut Passer>, Option<&'static Guest>)>,
     rides: Query<'w, 's, (Entity, &'static Ride, Option<&'static mut Mine>)>, violence: MessageWriter<'w, Violence>, harm: MessageWriter<'w, Harm>, bangs: MessageWriter<'w, Bang>,
 }
@@ -384,7 +384,9 @@ impl Stage<'_, '_> {
     }
     fn wound(&mut self, by: Entity, who: Entity, part: Part, at: Vec3, damage: f32, d: Vec3, push: f32, id: u8) -> u8 {
         let hero = self.hero();
+        let owner = if Some(by) == hero { self.net.id() as i32 } else { self.people.get(by).ok().and_then(|p| p.4.map(|g| g.key.owner as i32)).unwrap_or(-1) };
         let Ok((e, mut p, f, passer, _)) = self.people.get_mut(who) else { return 0 };
+        let damage = if Some(who) == hero && p.body.alive { self.post.wounded(owner, id, part, damage) } else { damage };
         let (w, p) = (arm(id), &mut *p);
         if trace::child(p.look) { return 0; }
         if !p.body.alive { p.body.hit(d, at.as_dvec3(), push); return 0; }
@@ -580,7 +582,7 @@ impl Stage<'_, '_> {
                 Deed::Hit { to, part, weapon, damage, push, dir, at } => {
                     let who = if to == 0 { self.hero() } else { self.people.iter().find(|p| p.3.is_some_and(|w| w.number == to)).map(|p| p.0) };
                     let (Some(who), Some(part)) = (who, Part::ALL.get(part as usize)) else { continue };
-                    if to == 0 && self.post.safe > 0.0 || !(0.0..=100.0).contains(&damage) || !(0.0..=400.0).contains(&push) { continue; }
+                    if to == 0 && (self.post.safe > 0.0 || !self.games.hurts(from, self.net.id())) || !(0.0..=100.0).contains(&damage) || !(0.0..=400.0).contains(&push) { continue; }
                     let (at, d) = (Vec3::from_array(at), Vec3::from_array(dir).normalize_or(Vec3::Z));
                     // blood is drawn at the shot itself; a blow of the hand tells of it only here
                     let w = arm(weapon);
@@ -588,6 +590,7 @@ impl Stage<'_, '_> {
                     if self.wound(sender.unwrap_or(Entity::PLACEHOLDER), who, *part, at, damage, d, push, weapon) == 2 { self.post.tell(Some(from), Deed::Down { who: to }); }
                 }
                 Deed::Down { .. } => self.hand.connect = 2,
+                Deed::Word { .. } => {}
             }
         }
     }

@@ -233,7 +233,7 @@ fn shown(mut commands: Commands, a: Res<Atlas>, mode: Res<State<Mode>>, page: Re
 }
 
 /// Everything that has a symbol. While others play along the world goes on, so that this is looked at again every second
-fn gather(clock: Res<Time<Real>>, mut a: ResMut<Atlas>, me: Option<Res<Me>>, (town, names, missions, way): (Res<Town>, Res<Names>, Option<Res<Missions>>, Res<Way>), people: Query<&Person>, rides: Query<&Ride>, guests: Query<(Entity, &Guest, &Person)>, pins: Query<(Entity, &Pin, Option<&GlobalTransform>)>, marks: Query<(Entity, &Mark)>) {
+fn gather(clock: Res<Time<Real>>, mut a: ResMut<Atlas>, me: Option<Res<Me>>, (town, names, missions, way, games): (Res<Town>, Res<Names>, Option<Res<Missions>>, Res<Way>, Res<crate::games::Games>), people: Query<&Person>, rides: Query<&Ride>, guests: Query<(Entity, &Guest, &Person)>, pins: Query<(Entity, &Pin, Option<&GlobalTransform>)>, marks: Query<(Entity, &Mark)>) {
     let (Some(me), Some(missions), true) = (me, missions, a.open) else { return };
     let a = &mut *a;
     a.wait -= clock.delta_secs();
@@ -247,7 +247,7 @@ fn gather(clock: Res<Time<Real>>, mut a: ResMut<Atlas>, me: Option<Res<Me>>, (to
         put(Vec2::ZERO, "", Icon::Me, Icon::Me.colour());
         a.follow.push(me.hero);
         if me.rides != Some(me.own) && rides.contains(me.own) { put(Vec2::ZERO, "", Icon::Car, Icon::Car.colour()); a.follow.push(me.own); }
-        for (e, g, _) in &guests { if !g.name.is_empty() { put(Vec2::ZERO, &g.name, Icon::Friend, Icon::Friend.colour()); a.follow.push(e); } }
+        for (e, g, _) in &guests { if !g.name.is_empty() && games.seen(g.key.owner) { put(Vec2::ZERO, &g.name, Icon::Friend, Icon::Friend.colour()); a.follow.push(e); } }
         for (e, p, t) in &pins { if p.at.is_none() && t.is_some() { put(Vec2::ZERO, &p.name, p.icon, p.colour); a.follow.push(e); } }
         for (_, p, _) in &pins { if let Some(at) = p.at { put(at, &p.name, p.icon, p.colour); } }
         let v2 = |p: [f64; 2]| Vec2::new(p[0] as f32, p[1] as f32);

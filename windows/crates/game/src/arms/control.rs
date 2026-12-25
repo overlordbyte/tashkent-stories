@@ -27,9 +27,10 @@ pub struct Hand {
     pub haze: f32, /// what the last shot did: 1 a hit, 2 a kill
     pub connect: u8, pub mark: (f32, bool), /// where the camera stands and looks
     pub eye: Vec3, pub ahead: Vec3, /// seconds that the list of weapons is still shown
-    pub list: f32, pub kick: f32, last: u8, in_slot: [Option<u8>; 7], first: [u8; 7], pressed: bool, fill: f32,
+    pub list: f32, pub kick: f32, /// a match: nothing comes back by itself
+    pub strict: bool, last: u8, in_slot: [Option<u8>; 7], first: [u8; 7], pressed: bool, fill: f32,
 }
-impl Default for Hand { fn default() -> Self { Hand { armed: false, held: false, zoom: 0.0, lens: None, foe: false, dazzle: 0.0, haze: 0.0, connect: 0, mark: (0.0, false), eye: Vec3::ZERO, ahead: Vec3::Z, list: 0.0, kick: 0.0, last: PISTOL, in_slot: [None; 7], first: [0; 7], pressed: false, fill: 0.0 } } }
+impl Default for Hand { fn default() -> Self { Hand { armed: false, held: false, zoom: 0.0, lens: None, foe: false, dazzle: 0.0, haze: 0.0, connect: 0, mark: (0.0, false), eye: Vec3::ZERO, ahead: Vec3::Z, list: 0.0, kick: 0.0, strict: false, last: PISTOL, in_slot: [None; 7], first: [0; 7], pressed: false, fill: 0.0 } } }
 
 fn in_slot(f: &Fighter, n: u8) -> Vec<u8> { (0..ARMS.len() as u8).filter(|k| arm(*k).slot == n && f.bag[*k as usize].is_some()).collect() }
 
@@ -48,9 +49,9 @@ impl Hand {
         let next = (i + 1) % l.len();
         if next == first { self.away(f, b); } else { self.pick(f, b, l[next]); }
     }
-    fn pick(&mut self, f: &mut Fighter, b: &mut Body, k: u8) {
+    pub fn pick(&mut self, f: &mut Fighter, b: &mut Body, k: u8) {
         self.list = 2.6;
-        if !b.alive || !matches!(b.mode, Mode::Walk | Mode::Seat) || b.mode == Mode::Seat && !arm(k).short() { return; }
+        if f.bag[k as usize].is_none() || !b.alive || !matches!(b.mode, Mode::Walk | Mode::Seat) || b.mode == Mode::Seat && !arm(k).short() { return; }
         (self.armed, self.last, self.in_slot[arm(k).slot as usize]) = (true, k, Some(k));
         f.equip(k);
         f.stay = arm(k).melee();
@@ -97,7 +98,7 @@ impl Drill {
 pub fn plugin(app: &mut App) { app.init_resource::<Hand>().init_resource::<Drill>().add_systems(Update, control.in_set(Control).before(super::faces)); }
 
 /// Everything there is, for the free city
-fn all() -> Fighter { let mut f = Fighter::default(); for (i, w) in ARMS.iter().enumerate() { f.bag[i] = Some(Load { mag: w.mag, spare: w.spare }); } f }
+pub fn all() -> Fighter { let mut f = Fighter::default(); for (i, w) in ARMS.iter().enumerate() { f.bag[i] = Some(Load { mag: w.mag, spare: w.spare }); } f }
 
 /// Everything the player can press
 #[derive(SystemParam)]
@@ -111,7 +112,7 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart)
     fx.path.clear();
     let (Some(me), Ok(camera)) = (&mut me, camera.single()) else { *hand = default(); return };
     (hand.eye, hand.ahead) = (camera.translation, *camera.forward());
-    let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, ..default() }; return };
+    let Ok(mut f) = fighters.get_mut(me.hero) else { commands.entity(me.hero).try_insert(all()); *hand = Hand { eye: hand.eye, ahead: hand.ahead, strict: hand.strict, ..default() }; return };
     let f = &mut *f;
     let on = !paused.0 && *screen.get() == Screen::Playing && !bench.on && !me.hold && !me.caught && !chart.open && !hand.held; // the click that ends a talk or closes the plan of the metro is no shot
     hand.held = me.hold || chart.open;
@@ -145,14 +146,14 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart)
     }
     // no weapons in the metro, where E and M belong to the chart
     let metro = town.metro.place(p.body.place.x, p.body.place.y, p.body.place.z).is_some();
-    if !on || metro { (aim, fire, now, load, punch, quick, by, slot) = (false, false, false, false, false, false, 0, None); }
+    if !on || metro || me.peace { (aim, fire, now, load, punch, quick, by, slot) = (false, false, false, false, false, false, 0, None); }
     let b = &mut p.body;
     if let Some(n) = slot { hand.slot(f, b, n); }
     if by != 0 { hand.roll(f, b, by); }
     if quick { if hand.armed { hand.away(f, b); } else { let k = hand.last; hand.pick(f, b, if b.mode == Mode::Seat && !arm(k).short() { PISTOL } else { k }); } }
     if let Some(k) = take { if k == FISTS { hand.away(f, b); } else { hand.pick(f, b, k); } }
     let seated = b.mode == Mode::Seat && arm(f.put.unwrap_or(f.id)).short();
-    if (b.in_car() && !seated || metro) && hand.armed { hand.away(f, b); hand.list = 0.0; }
+    if (b.in_car() && !seated || metro || me.peace) && hand.armed { hand.away(f, b); hand.list = 0.0; }
     if hand.armed && f.put.is_none() && f.id == FISTS && hand.last != FISTS { hand.away(f, b); } // the last grenade is gone
     let drawn = hand.armed && b.alive && (b.mode == Mode::Walk || seated);
     let w: &Weapon = f.arm();
@@ -239,6 +240,7 @@ fn control(mut commands: Commands, time: Res<Time>, input: Keys, (paused, chart)
     hand.haze = fx.smoky(hand.eye, hand.eye + hand.ahead * 0.6);
     // the free city: what was used comes back little by little
     hand.fill += dt;
+    if hand.strict { hand.fill = 0.0; }
     if hand.fill > 20.0 {
         hand.fill = 0.0;
         for (i, w) in ARMS.iter().enumerate().filter(|(_, w)| !w.melee()) {

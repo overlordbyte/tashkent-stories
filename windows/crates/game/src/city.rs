@@ -214,6 +214,8 @@ impl Town {
     pub fn new(city: shared::city::City) -> Town { Town { city, names: Vec::new(), metro: default(), lamps: default(), lawns: default(), air: default(), tiles: Vec::new() } }
     /// Streets, stairs, halls and trains, as somebody on foot feels them
     pub fn ground(&self) -> shared::metro::Ground<'_> { shared::metro::Ground { city: &self.city, metro: &self.metro } }
+    /// A number for walls that belong to no tile
+    pub fn spare(&self) -> usize { self.tiles.len() + 5 }
     /// Call it before anybody is put down far away: streets and walls round there are ready when it comes back
     pub fn need(&mut self, x: f64, z: f64) {
         for i in 0..self.tiles.len() {
@@ -293,6 +295,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
     let metro = crate::metro::open(low, high);
     let holes = Arc::new(Holes::of(&metro));
     let mut city = shared::city::City::new(low, high);
+    city.floors = shared::city::Floor::all();
     for s in metro.stations.iter().filter(|s| s.open) { city.add(&s.walls(), &[]); }
     // open ground under everything
     commands.spawn((Mesh3d(meshes.add(holes.ground(36000.0, 72))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
@@ -581,6 +584,7 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
     }
     city.water = water();
     for i in 0..meta.landmarks { let (m, b) = Parts::<()>::open_plain(&format!("landmark/{i}")).model(); city.domes.extend(dome(&m, &b)); }
+    city.floors = shared::city::Floor::all();
     (city, things, meta.names)
 }
 /// Heights of a famous building over its ground

@@ -175,11 +175,10 @@ mod tests {
         let mut n = 0;
         for (id, p) in js.lines().filter_map(|l| l.trim().trim_end_matches(',').split_once(": ")).filter_map(|(a, b)| Some((a, b.parse::<u64>().ok()?))) {
             let Some(k) = KINDS.iter().position(|k| k.entry.id == id) else { continue };
-            if KINDS[k].cabin.bike.is_some() { continue; } // the garages here have no lift for motorcycles
             n += 1;
             assert_eq!(price(k as u8), p, "{id}");
         }
-        assert_eq!(n, KINDS.iter().filter(|k| !k.entry.police() && k.cabin.bike.is_none()).count()); // a patrol car and the motorcycle are not for sale
+        assert_eq!(n, KINDS.iter().filter(|k| !k.entry.police()).count()); // a patrol car is not for sale
         let save = include_str!("../../../../../public/city/garage/save.js");
         for list in PRICES { assert!(save.contains(&format!("[{}]", list.iter().map(u64::to_string).collect::<Vec<_>>().join(", "))), "{list:?}"); }
         assert!(save.contains(&format!("PAINT = {PAINT}, PLATE = {PLATE}, PAPERS = 0.2, RESALE = 0.6, MAX_CARS = {MOST}")));

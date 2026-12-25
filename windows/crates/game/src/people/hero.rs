@@ -30,6 +30,11 @@ pub struct Me {
     pub armed: bool,
     /// Stands still, and so does the car: somebody talks, or a race is about to begin
     pub hold: bool,
+    /// In a match with friends: does not get out by themselves and calls no car
+    pub tied: bool, /// calls no car, but may take any that stands there
+    pub afoot: bool, /// no weapons
+    pub peace: bool, /// whoever leads the match also brings them back to life
+    pub fated: bool,
 }
 
 /// Walks by itself, for trying the game out: from second .. on: right, ahead, pace, or a key
@@ -67,7 +72,7 @@ pub fn enter(commands: &mut Commands, town: &Town, numbers: &mut Numbers, moves:
     let heading = ride.vehicle.heading;
     info!("starts at {:.1}, {:.1}, heading {heading:.2}", at.x, at.z);
     let hero = spawn(commands, moves, model, look, 1.0, HERO, 7, at, heading);
-    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, caught: false, dead: 0.0, hint: None, act: false, armed: false, hold: false });
+    commands.insert_resource(Me { hero, own, rides: None, drives: None, leaving: false, caught: false, dead: 0.0, hint: None, act: false, armed: false, hold: false, tied: false, afoot: false, peace: false, fated: false });
     heading
 }
 
@@ -110,6 +115,8 @@ pub fn command(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Ga
         if let Some(Step::Go(x, y, s)) = plan.0[..plan.2].iter().rev().map(|s| s.1).find(|s| matches!(s, Step::Go(..))) { (stick, pace) = (Vec2::new(x, y), s); }
     }
     if paused.0 || chart.open || me.hold || me.caught { (stick, act, jump, call) = (Vec2::ZERO, false, false, false); }
+    if me.tied { act = false; }
+    if me.tied || me.afoot { call = false; }
     let stick = stick.clamp_length_max(1.0);
     let (s, k) = chase.yaw().sin_cos();
     // ahead is where the camera looks; its right is -x when it looks along +z
@@ -218,7 +225,7 @@ fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: Mes
     let Ok(mut p) = people.get_mut(me.hero) else { return };
     if p.body.alive { me.dead = 0.0; return; }
     me.dead += time.delta_secs();
-    if me.dead < 5.0 { return; }
+    if me.dead < 5.0 || me.fated { return; }
     let at = p.body.place;
     let spot = (0..40).find_map(|i| { let (a, d) = (i as f64 * 2.4, 8.0 + i as f64 * 2.0); pavement(&town, at.x + a.sin() * d, at.z + a.cos() * d, 1.8).filter(|s| folk.iter().all(|f| f.body.place.distance(*s) > 3.0)) });
     let spot = spot.unwrap_or_else(|| { let [x, z, _] = town.city.place_on_road(at.x, at.z).unwrap_or([at.x, at.z, 0.0]); DVec3::new(x, 0.0, z) });

@@ -69,9 +69,9 @@ pub(super) fn today(s: &mut Street, n: usize) {
     if s.change > 45.0 { s.change = 0.0; let i = s.dice.below(n); let l = pick(s, i); s.looks[i] = l; }
 }
 
-fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, camera: Query<&Transform, With<Camera3d>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut s: ResMut<Street>, mut numbers: ResMut<crate::car::Numbers>,
+fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, camera: Query<&Transform, With<Camera3d>>, moves: Res<Moves>, mut looks: ResMut<Looks>, mut s: ResMut<Street>, (mut numbers, games): (ResMut<crate::car::Numbers>, Res<crate::games::Games>),
     mut people: Query<(Entity, &mut Passer, &Person, Has<super::Claimed>)>, guests: Query<&Person, (With<Guest>, Without<Passer>)>, hero: Query<&Person, (Without<Guest>, Without<Passer>)>) {
-    let Some(me) = me else { for (e, ..) in &people { commands.entity(e).despawn(); } s.since = 0.0; return };
+    let Some(me) = me.filter(|_| games.rules().is_none_or(|r| r.people)) else { for (e, ..) in &people { commands.entity(e).despawn(); } s.since = 0.0; return };
     let (Ok(hero), Ok(camera)) = (hero.get(me.hero), camera.single()) else { return };
     let (dt, center, ahead) = (time.delta_secs(), hero.body.place, *camera.forward());
     s.since += dt; s.change += dt;

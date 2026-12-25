@@ -8,7 +8,7 @@ pub mod hud;
 pub mod marks;
 pub mod minimap;
 pub mod save;
-mod story;
+pub mod story;
 
 use crate::city::Town;
 use crate::people::body::{Mode as Moving, Pace, Seat};
@@ -97,15 +97,18 @@ pub struct Missions {
     story: Arc<Story>, pub nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
     goal: Option<[f64; 2]>, /// a place asked for from outside, see way.rs
     wish: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, /// for how long the key for giving up is held
-    quit: Option<f32>, trial: Tester,
+    quit: Option<f32>, trial: Tester, /// a match with friends is on: nobody waits with a task
+    away: bool,
 }
 impl Default for Story { fn default() -> Self { Story { places: default(), missions: Vec::new() } } }
 
 pub fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 pub fn metres(d: f64) -> String { if d > 950.0 { format!("{:.1} km", d / 1000.0).replace('.', ",") } else { format!("{:.0} m", ((d / 10.0).round() * 10.0).max(10.0)) } }
 
-pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way, phone): (Res<State<Mode>>, Res<crate::way::Way>, Res<crate::phone::Phone>), mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
+pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way, phone): (Res<State<Mode>>, Res<crate::way::Way>, Res<crate::phone::Phone>), mut trial: ResMut<Trial>, (police, games): (Res<crate::police::Police>, Res<crate::games::Games>)) {
     let m = &mut *m;
+    if m.away != games.on() { if games.on() && m.open { m.close(&mut s, &mut show); } m.away = games.on(); }
+    if m.away { return; }
     let Some((hero, drives, own, hold)) = s.me.as_ref().map(|me| (me.hero, me.drives, me.own, me.hold)) else { if m.open { m.close(&mut s, &mut show); } return };
     if *mode.get() != Mode::Playing { return; }
     let Ok((at, moving, alive)) = s.people.get(hero).map(|p| (p.body.place, p.body.mode, p.body.alive)) else { return };
@@ -141,7 +144,7 @@ fn street(town: &Town, p: shared::nav::Place) -> Option<&str> {
 
 impl Missions {
     /// Somebody talks, or a mission is on
-    pub fn busy(&self) -> bool { self.talk.is_some() || self.retry.is_some() || self.run.is_some() || self.big.is_some() }
+    pub fn busy(&self) -> bool { self.away || self.talk.is_some() || self.retry.is_some() || self.run.is_some() || self.big.is_some() }
     // for the big map
     pub fn on(&self) -> bool { self.run.is_some() }
     pub fn nav(&self) -> &Arc<Nav> { &self.nav }

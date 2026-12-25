@@ -454,7 +454,7 @@ pub mod tests {
         let mut b = somebody();
         b.care = Some(default());
         b.care.as_mut().unwrap().case = true;
-        let mut run = |b: &mut Body, task, secs: f32| { b.care.as_mut().unwrap().task = task; for _ in 0..(secs / DT) as i32 { b.step(DT, &Want::default(), &Flat, &[], None); whole(b); } };
+        let run = |b: &mut Body, task, secs: f32| { b.care.as_mut().unwrap().task = task; for _ in 0..(secs / DT) as i32 { b.step(DT, &Want::default(), &Flat, &[], None); whole(b); } };
         run(&mut b, body::Task::None, 1.0);
         assert!(b.shape.p[motion::bone::HIPS].y > 0.8);
         for task in [body::Task::Tend, body::Task::Press] {

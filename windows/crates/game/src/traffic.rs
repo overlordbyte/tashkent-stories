@@ -81,7 +81,7 @@ fn body(who: Who, r: &Ride) -> Solid {
 }
 
 /// Drives everybody one step on and settles who is touched, who can go on and who changes hands
-pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Net>, me: Res<Me>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, mut numbers: ResMut<Numbers>, camera: Query<&Frustum, With<Camera3d>>,
+pub fn run(mut commands: Commands, (time, games): (Res<Time>, Res<crate::games::Games>), town: Res<Town>, net: Res<Net>, me: Res<Me>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, mut numbers: ResMut<Numbers>, camera: Query<&Frustum, With<Camera3d>>,
     people: Query<(Entity, &Person, Option<&Guest>, Option<&Passer>)>, mut cars: Query<(Entity, &mut Ride, Option<&mut Passing>, Option<&Mine>, Option<&mut Robot>, Has<Remote>, Has<Parked>, &Damage)>) {
     let s = &mut *streets;
     let jolts = std::mem::take(&mut s.jolts);
@@ -160,7 +160,9 @@ pub fn run(mut commands: Commands, time: Res<Time>, town: Res<Town>, net: Res<Ne
     let garage = RefCell::new(&mut *garage);
     s.traffic.clock = net.clock().unwrap_or(time.elapsed_secs_f64());
     // down in the metro the street need not be busy; it fills again on the way up
-    let count = if s.on && centre.y > crate::metro::DEEP { most(quality.0).saturating_sub(guests) } else { 0 };
+    let quiet = games.rules().is_some_and(|r| !r.traffic);
+    if quiet { for d in &mut s.traffic.drivers { d.gone = true; } }
+    let count = if s.on && !quiet && centre.y > crate::metro::DEEP { most(quality.0).saturating_sub(guests) } else { 0 };
     s.traffic.step(dt as f64, &Around {
         centre: [centre.x, centre.z], city: &town.city, count, reach: REACH, others: &others, sirens: &sirens,
         ready: &|k| garage.borrow_mut().get(k as u8).is_some(), mine: &closest,

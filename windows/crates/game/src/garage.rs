@@ -539,7 +539,7 @@ impl Garage {
     }
 }
 /// Whether this model can carry such a part at all
-pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; if e.spec.bike.is_some() { return false; } match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
+pub fn fits(kind: u8, p: Part) -> bool { let e = KINDS[kind as usize].entry; if e.spec.bike.is_some() { return matches!(p, Part::Finish | Part::Engine | Part::Tyres | Part::Armour); } match p { Part::Spoiler => e.spoiler.is_some(), Part::Rim | Part::RimColour | Part::Tint | Part::Ride => e.id != "bus", _ => true } }
 
 /// Models that have been read go to the graphics card, one in a picture
 pub fn arrive(time: Res<Time<Real>>, mode: Res<State<Mode>>, rides: Query<&Ride>, mut garage: ResMut<Garage>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {

@@ -55,8 +55,8 @@ const bikes = readFileSync(here(CITY + 'car/bike.js'), 'utf8'), first = bikes.in
 {
   const s = B.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine;
   list.push({
-    id: 'jawa', name: B.name, type: 'mototsikl', top: 0, price: 0, tough: 1, paint: '#e76930', seats: [B.seat], eye: B.eye, wheel: { x: 0, y: B.head[1], z: B.head[2], r: B.grips.L[0] }, steerTilt: s.rake, hood: B.hood, roof: false,
-    plates: null, spoiler: null, street: null, fit: null, axles: [], lampY: B.head[1], fire: [0, .5, .05], air: false,
+    id: 'jawa', name: B.name, type: 'mototsikl', top: 0, price: 1200000, tough: 1, paint: '#e76930', seats: [B.seat], eye: B.eye, wheel: { x: 0, y: B.head[1], z: B.head[2], r: B.grips.L[0] }, steerTilt: s.rake, hood: B.hood, roof: false,
+    plates: { front: null, rear: [0, .7, -.8, .35] }, spoiler: null, street: null, fit: null, axles: [], lampY: B.head[1], fire: [0, .5, .05], air: false,
     voice: { cylinders: B.cylinders, twoStroke: B.voice.stroke === 2, top: e.redline, tone: B.voice.tone, rough: B.voice.rough, horn: B.voice.horn },
     spec: {
       mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter, inertia: s.inertia, wheelbase: s.wheelbase, halfTrack: 0, halfTrackRear: 0, bodyCentre: 0,
