@@ -263,7 +263,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
     }
 
     // the door
-    v.near = (0..ALL.len()).find(|i| { let [x, z] = ALL[*i].pad(); (x - at.x).hypot(z - at.z) < 1.35 }).filter(|_| walks && alive && v.open.is_none() && v.rob.is_none() && at.y.abs() < 2.0 && !s.cover.0 && !phone.is_open() && show.talk.is_none() && show.big.is_none() && !show.fade);
+    v.near = (0..ALL.len()).find(|i| ALL[*i].reach(at.x, at.z) < 1.35).filter(|_| walks && alive && v.open.is_none() && v.rob.is_none() && at.y.abs() < 2.0 && !s.cover.0 && !phone.is_open() && show.talk.is_none() && show.big.is_none() && !show.fade);
     if let Some(i) = v.near {
         let hint = match ALL[i].kind { Kind::Clothes => "E: kiyim tanlash", Kind::Barber => "E: sartaroshga o‘tirish", Kind::Food => "E: ovqat olish", Kind::Home if save.shops.owns(i) => "E: uyga kirish", Kind::Home => "E: uyni ko‘rish", Kind::Firm => "E: biznesni ko‘rish" };
         if let Some(me) = &mut s.me { me.hint = Some(v.say.map_or(hint, |t| t.0)); }

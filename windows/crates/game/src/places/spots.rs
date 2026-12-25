@@ -35,6 +35,8 @@ impl Spot {
     /// A point measured from the front: to the left as one steps out, and ahead
     pub fn point(&self, side: f64, ahead: f64) -> [f64; 2] { let (s, c) = self.heading.sin_cos(); [self.x + side * c + ahead * s, self.z - side * s + ahead * c] }
     pub fn pad(&self) -> [f64; 2] { self.point(0.0, PAD) }
+    /// How far a point is from the way between the ring and the door: right at the door counts as well
+    pub fn reach(&self, x: f64, z: f64) -> f64 { let ((s, c), dx, dz) = (self.heading.sin_cos(), x - self.x, z - self.z); let ahead = dx * s + dz * c; (dx * c - dz * s).hypot(ahead - ahead.clamp(0.0, PAD)) }
     /// Whoever sells here stands there, and looks that way too
     pub fn seller(&self) -> [f64; 2] { if self.kind.free() { self.point(-0.6, -1.1) } else { self.point(1.5, 0.75) } }
     pub fn inside(&self, city: &City) -> bool { self.x > city.low[0] && self.x < city.high[0] && self.z > city.low[1] && self.z < city.high[1] }
@@ -102,6 +104,13 @@ mod tests {
         (!near).then(|| "no street in front".into())
     }
 
+    #[test]
+    fn the_door_is_near_as_well_as_the_ring() {
+        for p in &ALL {
+            for ahead in [0.0, 0.4, PAD] { let [x, z] = p.point(0.5, ahead); assert!((p.reach(x, z) - 0.5).abs() < 1e-9, "{}", p.name); }
+            for (side, ahead) in [(0.0, PAD + 1.5), (1.5, 1.0)] { let [x, z] = p.point(side, ahead); assert!((p.reach(x, z) - 1.5).abs() < 1e-9, "{}", p.name); }
+        }
+    }
     #[test]
     fn places_stand_on_free_ground() {
         let (c, things, _) = crate::city::ground();
