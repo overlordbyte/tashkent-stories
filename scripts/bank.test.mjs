@@ -35,6 +35,7 @@ test('the plan of the site is the one of Windows, and everybody has room', () =>
   const plan = read('../public/city/bank/bank.json'); assert.deepEqual(plan, read('../windows/assets/bank.json')); assert.equal(plan.bundles.length, C.MOST);
   const free = (a, b) => plan.boxes.every((w) => (w[4] && w[4] < 0.9) || Math.hypot(a - Math.min(w[1], Math.max(w[0], a)), b - Math.min(w[3], Math.max(w[2], b))) > 0.27);
   for (const [, a, b] of [...S.CLERKS, ...S.GUARDS, ...S.GUESTS]) assert.ok(free(a, b), `${a}, ${b}`); for (const [a, b] of [S.DOOR, S.VAULT, ...S.ENTRY]) assert.ok(free(a, b), `${a}, ${b}`);
+  let from = S.DOOR; for (const to of S.WAY) { for (let k = 0; k <= 1; k += 0.05) { const a = from[0] + (to[0] - from[0]) * k, b = from[1] + (to[1] - from[1]) * k; assert.ok(free(a, b), `on the way: ${a}, ${b}`); } from = to; }
 });
 test('the saved game', () => {
   const e = { ...freshExtras(), clock: 500, shut: { [S.BANK.key]: 2300 } }; assert.deepEqual(cleanExtras(e).shut, { bank: 2300 });
