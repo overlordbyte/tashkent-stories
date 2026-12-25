@@ -53,6 +53,7 @@ use std::num::NonZero;
 /// --radio 8,20 (turns the car radio on to the next station at these seconds),
 /// --map X,Z,ZOOM (begins with the big map open; ZOOM is points for a metre, 0.14 .. 6), --mark X,Z (with a mark there),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
+/// --place 0..22 (at the door of this place with plenty of money that is not saved; 0,buy buys by itself, 7,rob robs, 0,stand waits outside),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
 /// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
@@ -64,6 +65,7 @@ fn main() {
     let mut dial = radio::Tuner::default();
     let mut chart = atlas::Trial::default();
     let mut ring = phone::Trial::default();
+    let mut place = (None, places::Drill::None);
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
@@ -95,6 +97,7 @@ fn main() {
             "--radio" => dial.0 = value().split(',').filter_map(|t| t.parse().ok()).collect(),
             "--map" => chart.view = <[f32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()).ok(),
             "--mark" => chart.mark = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
+            "--place" => { let v = value(); let mut v = v.split(','); let n = v.next().and_then(|n| n.parse().ok()).unwrap_or(0).min(places::spots::ALL.len() - 1); place = (Some(n), match v.next() { Some("buy") => places::Drill::Buy, Some("rob") => places::Drill::Rob, Some("stand") => places::Drill::None, _ => places::Drill::Open }); at = Some(places::spots::ALL[n].pad()); if place.1 == places::Drill::Rob { drill = arms::Drill::read(&format!("4:arm,3 5:look,{:.3},0.03 6:aim 13:aim", places::spots::ALL[n].heading + std::f64::consts::PI)); } }
             "--job" => ring.job = Some(value()),
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
@@ -126,7 +129,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -134,6 +137,7 @@ fn main() {
     app.insert_resource(ui::Stats(stats));
     if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
+    { let mut t = app.world_mut().resource_mut::<places::Trial>(); (t.place, t.what) = place; }
     app.world_mut().resource_mut::<day::Day>().fixed = hour;
     app.insert_resource(plan);
     app.insert_resource(hurt);

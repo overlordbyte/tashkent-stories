@@ -14,7 +14,8 @@ use std::f32::consts::{PI, TAU};
 
 pub type Rgb = [u8; 3];
 /// 0 is always what the model has itself
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Attire { /// 1 nothing, then HATS
     pub hat: u8, pub glasses: u8, pub bag: u8, pub beard: u8, pub shirt: Option<Rgb>, pub trousers: Option<Rgb>, pub shoes: Option<Rgb>, pub hair: Option<Rgb> }
 
@@ -38,6 +39,11 @@ fn chroma(c: Vec3) -> Vec3 { c / (c.element_sum() + 0.004) }
 fn middle(mut l: Vec<Vec3>) -> Vec3 { if l.is_empty() { return Vec3::ZERO; } std::array::from_fn::<f32, 3, _>(|k| { let n = l.len() / 2; l.select_nth_unstable_by(n, |a, b| a[k].total_cmp(&b[k])).1[k] }).into() }
 /// Always the same chance for the same place
 fn chance(x: i32, y: i32) -> f32 { let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77); h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D); h ^= h >> 13; (h & 0xffff) as f32 / 65535.0 }
+
+/// What this person can wear at all: something on the head and another colour of hair (not whose hat is part of the model), a beard
+pub fn suits(look: u8) -> [bool; 2] { let w = &WHO[look as usize % WHO.len()]; [!w.hat && !w.police, !w.woman()] }
+/// The rest is left out
+pub fn fitting(look: u8, a: Attire) -> Attire { let [head, beard] = suits(look); Attire { hat: if head && a.hat <= STRAW { a.hat } else { 0 }, hair: a.hair.filter(|_| head), beard: if beard && a.beard <= 4 { a.beard } else { 0 }, glasses: if a.glasses <= 4 { a.glasses } else { 0 }, bag: if a.bag <= 2 { a.bag } else { 0 }, ..a } }
 
 /// A look with these things on
 pub fn read(look: u8, a: &Attire) -> Raw {
@@ -97,7 +103,7 @@ fn spread(s: &Shape, w: u32, h: u32) -> Vec<u32> {
             let p = Vec2::new(x as f32, y as f32);
             let (v, u) = ((p - a).perp_dot(c - a) / det, (b - a).perp_dot(p - a) / det);
             // a little over the edge, because the graphics card mixes neighbours there
-            let e = 1.2 / (det.abs().sqrt());
+            let e = 3.0 / (det.abs().sqrt());
             let k = (y * w + x) as usize;
             if v >= 0.0 && u >= 0.0 && u + v <= 1.0 { on[k] = n as u32 + 1; } else if on[k] == 0 && v >= -e && u >= -e && u + v <= 1.0 + e { on[k] = n as u32 + 1; }
         } }
@@ -122,11 +128,13 @@ fn dye(s: &Shape, p: &mut RgbaImage, a: &Attire) {
     // like the hands, where cloth cannot be that colour by chance
     let hand = middle(all(&[Hand], any));
     let (tone, bright) = (chroma(hand), lum(hand));
-    let like = |c: Vec3| { let l = lum(c); chroma(c).distance(tone) < 0.07 && l > bright * 0.3 && l < bright * 2.0 };
+    let near = |c: Vec3, k: f32| { let l = lum(c); chroma(c).distance(tone) < 0.07 * k && l > bright * 0.3 / k && l < bright * 2.0 * k };
+    let like = |c: Vec3| near(c, 1.0);
     let share = |l: &[Limb]| { let v = all(l, any); v.iter().filter(|c| like(**c)).count() as f32 / v.len().max(1) as f32 };
     let (fore, chest) = (middle(all(&[Forearm], any)), middle(all(&[Chest, Waist], any)));
     let (arms, legs, neck) = (share(&[Forearm]) > 0.4 && fore.distance(chest) > fore.distance(hand), share(&[Thigh]) < 0.6, share(&[Chest]) < 0.3);
-    let skin = |k: usize| match of(k) { Some(Hand) => true, Some(Foot) => like(colour[k]), Some(Forearm | Arm) => arms && like(colour[k]), Some(Thigh | Calf) => legs && like(colour[k]), Some(Chest) => neck && like(colour[k]), _ => false };
+    let calves = legs && share(&[Calf]) > 0.3;
+    let skin = |k: usize| match of(k) { Some(Hand) => true, Some(Foot) => like(colour[k]), Some(Forearm | Arm) => arms && near(colour[k], 1.5), Some(Thigh | Calf) => legs && near(colour[k], if calves { 1.8 } else { 1.0 }), Some(Chest) => neck && like(colour[k]), _ => false };
     let cloth: &dyn Fn(usize) -> bool = &|k| !skin(k);
     let shirt = middle(all(&[Chest, Arm], cloth));
     let leg = all(&[Thigh, Calf], cloth);
@@ -137,11 +145,12 @@ fn dye(s: &Shape, p: &mut RgbaImage, a: &Attire) {
     let own = pieces(s);
     let mut chests = std::collections::HashMap::<u32, [u32; 2]>::new();
     for (n, l) in tris.iter().enumerate() { let e = chests.entry(own[s.index[n * 3] as usize]).or_default(); match l { Chest | Arm | Forearm => e[0] += 1, Thigh | Calf => e[1] += 1, _ => {} } }
+    let differ = root(mids[0]).distance(root(mids[1])) > 0.12;
     let part: Vec<usize> = tris.iter().enumerate().map(|(n, l)| {
         let c = root(sums[n].0 / sums[n].1.max(1.0));
         let far = |k: usize| c.distance(root(mids[k]));
         let [up, down] = chests[&own[s.index[n * 3] as usize]];
-        match l { Hand | Forearm | Arm | Chest => 0, Thigh | Calf => 1, Hips | Waist => if up > 0 { (far(1) < far(0) * 0.6) as usize } else { (far(1) < far(0) + 0.05) as usize }, Foot => if down > 4 && far(1) < far(2) + 0.1 { 1 } else { 2 } }
+        match l { Hand | Forearm | Arm | Chest => 0, Thigh | Calf => 1, Hips | Waist => if up > 0 { (differ && far(1) < far(0) * 0.6) as usize } else { (far(1) < far(0) + 0.05) as usize }, Foot => if down > 4 && far(1) < far(2) + 0.1 { 1 } else { 2 } }
     }).collect();
     for k in 0..on.len() {
         if on[k] == 0 || skin(k) { continue; }
@@ -171,10 +180,10 @@ fn beard(kind: u8, u: f32, v: f32) -> f32 {
     let d = (u - 0.5).abs();
     let lips = 1.0 - ss(0.75, 1.15, ((d / 0.042).powi(2) + ((v - 0.402) / 0.013).powi(2)).sqrt());
     let line = |y: f32, half: f32| 1.0 - ss(half * 0.6, half * 1.15, (v - y).abs());
-    let lash = line(0.381 + 0.9 * d * d / 0.05 + (d - 0.03).max(0.0) * 0.55, 0.0105) * (1.0 - ss(0.045, 0.062, d)) * ss(-0.002, 0.004, d + 0.002);
-    let chin = (1.0 - ss(0.026, 0.042, d)) * ss(0.418, 0.428, v) * (1.0 - ss(0.478, 0.505, v));
-    let ring = (1.0 - ss(0.007, 0.013, (d - 0.05).abs())) * ss(0.385, 0.395, v) * (1.0 - ss(0.44, 0.455, v));
-    let full = { let high = 0.408 - (d - 0.045).max(0.0) * 0.55; let low = 0.525 - d * 0.42; ss(high - 0.012, high + 0.012, v) * (1.0 - ss(low - 0.02, low + 0.02, v)) * (1.0 - ss(0.172, 0.19, d)) };
+    let lash = line(0.3815 + (d - 0.028).max(0.0) * 0.55, 0.012) * (1.0 - ss(0.052, 0.07, d)) * lerp(0.75, 1.0, ss(0.0, 0.006, d));
+    let chin = (1.0 - ss(0.028, 0.046, d)) * ss(0.418, 0.428, v) * (1.0 - ss(0.478, 0.505, v));
+    let ring = (1.0 - ss(0.008, 0.015, (d - 0.054).abs())) * ss(0.385, 0.395, v) * (1.0 - ss(0.44, 0.46, v));
+    let full = { let high = 0.418 - 0.125 * ((d - 0.035).max(0.0) / 0.15).powf(1.5); let low = 0.528 - d * 0.2 - 2.3 * d * d; ss(high - 0.016, high + 0.016, v) * (1.0 - ss(low - 0.025, low + 0.02, v)) * (1.0 - ss(0.185, 0.2, d)) }.max(ring);
     (match kind { 1 => lash, 2 => lash.max(chin).max(ring), 3 => lash.max(full), 4 => lash.max(full) * 0.45, _ => 0.0 }) * (1.0 - lips)
 }
 
@@ -188,16 +197,21 @@ fn shave(s: &mut Shape, p: &mut RgbaImage, a: &Attire, woman: bool, thick: bool)
     let (from, way) = (root(skin), root(hair) - root(skin));
     let mine = a.hair.map(paint);
     let bristle = mine.unwrap_or(hair) * 0.8;
+    // plaits and the like are pieces of their own, in the lower part of the picture
+    let (own, on) = if mine.is_some() { (pieces(s), spread(s, w, h)) } else { default() };
+    let piece = |x: u32, y: u32| on[(y * w + x) as usize].checked_sub(1).map(|n| own[s.index[n as usize * 3] as usize]);
+    let face = if mine.is_some() { piece(w / 2, h * 35 / 100) } else { None };
     for y in 0..h { for x in 0..w {
         let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
         if v > 0.62 && !(u > 0.36 && v > 0.66) { continue; }
         let old = at(p, x, y);
         let mut c = old;
         if let Some(new) = mine {
-            let k = if v > 0.62 { (lum(old) > 0.0005) as u8 as f32 } else {
+            let k = if v > 0.62 { (piece(x, y).is_some_and(|p| Some(p) != face) && root(old).distance(root(hair)) < 0.3) as u8 as f32 } else {
                 let face = ss(0.85, 1.15, (((u - 0.5) / 0.14).powi(2) + ((v - 0.35) / 0.15).powi(2)).sqrt());
                 let like = (root(old) - from).dot(way) / way.length_squared().max(0.0004);
-                ss(0.3, 0.75, like) * face * (1.0 - ss(0.46, 0.6, v))
+                let sure = if woman { 0.8 * ss(0.28, 0.33, (u - 0.5).abs()) * (1.0 - ss(0.26, 0.32, v)) } else { 0.0 };
+                ss(0.42, 0.85, like).max(sure) * face * (1.0 - ss(0.44, 0.53, v))
             };
             if k > 0.0 { c = c.lerp(shade(old, hair, new), k); }
         }
@@ -207,7 +221,7 @@ fn shave(s: &mut Shape, p: &mut RgbaImage, a: &Attire, woman: bool, thick: bool)
                 // hairs run down, a little to the side
                 let hairs = chance(((u + (v - 0.42) * (u - 0.5) * 1.6) * 330.0) as i32, (v * 74.0) as i32) * 0.65 + chance((u * 512.0) as i32, (v * 190.0) as i32) * 0.35;
                 let k = if kind == 4 { k * ss(0.35, 0.75, hairs) } else { (k * 1.5 - (1.0 - k) * hairs).clamp(0.0, 1.0) * (0.8 + 0.2 * hairs) };
-                c = c.lerp(bristle * (0.55 + 0.9 * hairs), k.min(0.96));
+                c = c.lerp(bristle * (0.35 + 1.25 * hairs), k.min(0.96));
             }
         }
         if c != old { put(p, x, y, c); }
@@ -493,6 +507,7 @@ mod tests {
             let mut change = |name: &str, s: &mut Shape, p: &mut RgbaImage| {
                 let i = match name { "body" => { dye(s, p, &a); 0 } "head" => { shave(s, p, &a, WHO[look as usize].woman(), true); 1 } _ => return };
                 image::imageops::replace(&mut sheets[i], &image::imageops::thumbnail(p, 256, 256), (look % 10) as i64 * 256, (look / 10) as i64 * 256);
+                if look == 1 && i == 1 { p.save("/tmp/dyed-head.png").unwrap(); }
             };
             glb(&pak::read(&format!("person/{}.0.glb", WHO[look as usize].id)), &mut [Vec3::ZERO; N], None, Some(&mut change));
         }

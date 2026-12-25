@@ -354,7 +354,7 @@ impl Game<'_, '_> {
     fn enter(&mut self, n: usize) {
         // every player gets a street corner of their own around the square
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
-        let [x, z] = self.at.0.unwrap_or([a.sin() * r, a.cos() * r]);
+        let [x, z] = self.at.0.or_else(|| self.save.shops.start()).unwrap_or([a.sin() * r, a.cos() * r]);
         self.clear();
         let look = self.settings.look.min(*FOLK as u8 - 1);
         let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);
@@ -703,6 +703,7 @@ const KEYS: [&[Group]; 2] = [&[
 ], &[
     ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
+    ("Do‘kon, uy, biznes", &[("E", "D-pad o‘ng", "eshigi oldida: kirish"), ("G", "", "xaltadagi somsani yeyish")]),
     ("Garaj", &[("E", "D-pad o‘ng", "eshigi oldida: ichkariga kirish"), ("Strelkalar, Enter", "D-pad, A", "tanlash va ochish"), ("Esc", "B", "orqaga")]),
     ("Umumiy", &[("M", "", "shahar xaritasi, nuqta qo‘ysangiz yo‘l ko‘rsatadi"), ("T", "D-pad yuqoriga, piyoda", "telefon: taksi, ish, kamera, bank"), ("Esc", "Start", "pauza"), ("F3", "", "tezlik ko‘rsatkichi"), ("F11", "", "to‘liq ekran")]),
 ]];

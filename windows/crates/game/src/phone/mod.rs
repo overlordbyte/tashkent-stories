@@ -133,6 +133,10 @@ impl Phone {
 }
 const COLUMNS: i32 = 3;
 
+/// The telephone listens to the keys. Whoever covers the screen does so before
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Keys;
+
 /// The apps fill their pages here
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Apps;
@@ -157,7 +161,7 @@ impl Plugin for PhonePlugin {
     fn build(&self, app: &mut App_) {
         app.init_resource::<Phone>().init_resource::<Voice>().init_resource::<Trial>()
             .add_systems(Startup, prop)
-            .add_systems(PreUpdate, (press, keys).chain().after(InputSystems))
+            .add_systems(PreUpdate, (press.before(crate::tuning::Doors), keys.after(crate::tuning::Doors).in_set(Keys)).chain().after(InputSystems))
             .configure_sets(Update, Apps.after(People::Think).after(crate::missions::play).before(People::Move).before(Control))
             .add_systems(Update, (hold.run_if(resource_exists::<Me>).before(Apps).after(People::Think).before(Control), hush.after(Apps), chased.before(Apps)))
             .add_systems(PostUpdate, in_hand.before(TransformSystems::Propagate));

@@ -20,14 +20,22 @@ pub const PAD: f64 = 1.9;
 /// So much in front of it is free
 const YARD: f64 = 5.2;
 
-include!("spots.in");
+const fn at(kind: Kind, n: usize, name: &'static str, x: f64, z: f64, heading: f64) -> Spot { Spot { kind, n, name, x, z, heading } }
+/// In the order of the signs in tools/places.py
+pub const ALL: [Spot; 23] = [
+    at(Kind::Clothes, 0, "Kiyinib ol", 133.77, 209.42, 2.225), at(Kind::Clothes, 1, "Bozordan arzon", -1291.02, -1007.94, 3.058), at(Kind::Clothes, 2, "Kelinposhsha didi", 268.90, -1464.78, -2.081), at(Kind::Clothes, 3, "Katta o‘lcham ham bor", -607.59, 1788.56, -0.050),
+    at(Kind::Barber, 0, "Qaychi aka", -331.77, 272.73, -1.889), at(Kind::Barber, 1, "Kal bo‘lmaysiz", 1107.17, -886.64, 1.204), at(Kind::Barber, 2, "Boshingiz bizda", -684.02, 1526.79, -2.418),
+    at(Kind::Food, 0, "Kuyib qolgan somsa", 136.55, -45.57, 1.808), at(Kind::Food, 1, "Osh damda", -598.90, 805.44, -0.300), at(Kind::Food, 2, "Cho‘zma lag‘mon", 313.20, -992.38, 3.000), at(Kind::Food, 3, "Choy tekin emas", 881.02, 1879.39, -2.397), at(Kind::Food, 4, "Tutuni bizdan", -2171.73, 287.35, 2.176),
+    at(Kind::Home, 0, "Panel uydagi kvartira", 751.84, 738.71, 0.938), at(Kind::Home, 1, "Qo‘shnisi jim kvartira", -1775.21, 943.34, 1.969), at(Kind::Home, 2, "Balkonli kvartira", -944.25, 2442.68, 0.605), at(Kind::Home, 3, "Yevroremontli kvartira", 634.23, -446.09, 2.285), at(Kind::Home, 4, "Tandirli hovli", -2383.57, 1500.31, 1.796), at(Kind::Home, 5, "Dala hovli", 1699.28, -1322.36, 2.970),
+    at(Kind::Firm, 0, "Sabr choyxonasi", 860.67, 1128.04, -0.946), at(Kind::Firm, 1, "Tandir aka", -1110.52, 1897.64, -2.568), at(Kind::Firm, 2, "Yaltir-yultur", 693.88, -1989.18, -0.150), at(Kind::Firm, 3, "Kechir, jonim", -2303.84, -335.98, 3.054), at(Kind::Firm, 4, "Qaynona ma’qulladi", -772.63, -67.68, -1.921),
+];
 
 impl Spot {
     /// A point measured from the front: to the left as one steps out, and ahead
     pub fn point(&self, side: f64, ahead: f64) -> [f64; 2] { let (s, c) = self.heading.sin_cos(); [self.x + side * c + ahead * s, self.z - side * s + ahead * c] }
     pub fn pad(&self) -> [f64; 2] { self.point(0.0, PAD) }
     /// Whoever sells here stands there, and looks that way too
-    pub fn seller(&self) -> [f64; 2] { if self.kind.free() { self.point(1.05, 0.62) } else { self.point(1.5, 0.75) } }
+    pub fn seller(&self) -> [f64; 2] { if self.kind.free() { self.point(0.8, -1.1) } else { self.point(1.5, 0.75) } }
     pub fn inside(&self, city: &City) -> bool { self.x > city.low[0] && self.x < city.high[0] && self.z > city.low[1] && self.z < city.high[1] }
     /// The walls as the city keeps them
     pub fn walls(&self) -> Vec<f32> {
