@@ -276,7 +276,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
       (async () => { const [m, v] = await Promise.all([load('character/character.js'), load('character/sound.js')]); voice = v.createCharacterSound(); const h = m.createCharacter({ ...o, base: base + 'character/', sound: voice }); await h.ready; return h; })()]);
     if (a.status === 'rejected') console.warn('car', a.reason); if (b.status === 'rejected') console.warn('character', b.reason);
     car = a.value || createCar(o); car.lights?.(!!lampsOn); cars.push(car); parked.push(car); hero = b.value || null; if (!hero) return; hero.cars = cars;
-    if (clone) load('character/crowd.js').then((m) => { crowd = m.createCrowd({ ...o, clone, base: base + 'character/', count: touch ? 7 : 16 }); }).catch((e) => console.warn('crowd', e));
+    if (clone) load('character/crowd.js').then((m) => { crowd = m.createCrowd({ ...o, clone, base: base + 'character/', count: touch ? 7 : 16 }); m.loadActs(base + 'character/').then((clips) => clips && !dead && hero.addClips(clips)); }).catch((e) => console.warn('crowd', e));
     hero.onHurt = ({ amount }) => { hurt = Math.min(1, hurt + amount / 45); }; hero.onStruck = ({ kmh }) => say(`Mashina ${Math.round(kmh)} km/soat tezlikda urdi`);
   }
   // Extra modules (traffic, missions): plugins.json lists files; each exports create(game) -> { step(dt), onTake(car), onReset(), dispose() }

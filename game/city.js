@@ -268,13 +268,29 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     return hit;
   }
 
+  /** Does a straight way from a to b, [x, z] each, go through a wall of a building? */
+  function crosses(a, b, y = 0.9) {
+    if (y > 2.5 || y < -0.3) return false; const dx = b[0] - a[0], dz = b[1] - a[1]; let hit = false; if (Math.abs(dx) + Math.abs(dz) < 1e-6) return false;
+    for (const p of [a, b]) eachTile(p[0], p[1], (t) => { if (!hit) for (const e of t.walls.get(p[0], p[1])) { if (e[4] < y + 0.3 || (e[5] && e[5] > y + 1.5)) continue; const px = e[0] - a[0], pz = e[1] - a[1], ex = e[2] - e[0], ez = e[3] - e[1], k = dx * ez - dz * ex; if (Math.abs(k) < 1e-9) continue; const u = (px * ez - pz * ex) / k, v = (px * dz - pz * dx) / k; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) { hit = true; return; } } });
+    return hit;
+  }
+  /** Is a point inside a building? A ray that leaves one crosses its walls an odd number of times; a few open or missing walls do not matter. */
+  const RAYS = Array.from({ length: 8 }, (_, i) => [Math.cos(0.2137 + i * Math.PI / 4), Math.sin(0.2137 + i * Math.PI / 4)]);
+  function inside(x, z) {
+    let odd = 0; eachTile(x, z, (t) => { for (const e of t.walls.all()) { if (e[4] < 2 || e[5] > 1.5) continue; const ax = e[0] - x, az = e[1] - z, bx = e[2] - x, bz = e[3] - z;
+      for (let i = 0; i < 8; i++) { const [cx, cz] = RAYS[i], sa = cx * az - cz * ax, sb = cx * bz - cz * bx; if (sa > 0 === sb > 0) continue; const u = sa / (sa - sb); if ((ax + (bx - ax) * u) * cx + (az + (bz - az) * u) * cz > 0) odd ^= 1 << i; } } });
+    let n = 0; for (let i = 0; i < 8; i++) n += odd >> i & 1; return n >= 7;
+  }
+  /** The closest free place outside of a building, for somebody who is in one: [x, z] or null */
+  function wayOut(x, z) { for (let r = 0.75; r <= 60; r += 0.75) for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (!collide(X, Z, 0.35, 0.9) && !inside(X, Z)) return [X, Z]; } return null; }
+
   const get = (u) => fetch(base + u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
   const ready = Promise.all([get('meta.json'), get('models.json').catch(() => []), Promise.all([look.ready, trees.ready]).catch((e) => console.warn('surface textures', e)), get('choyxona.json').catch(() => [])]).then(([m, md, , tc]) => { tea = tc; meta = m; TS = m.ts; models = md; have = new Set(m.tiles.map((t) => t.join('_'))); hire(); tvMesh = tower(...ll(69.28482, 41.34568)); return m; });
   setTime('day');
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, posts, fell, stand, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, posts, fell, stand, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     get choyxona() { return tea; },
