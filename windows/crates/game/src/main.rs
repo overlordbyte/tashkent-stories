@@ -36,6 +36,8 @@ mod update;
 mod view;
 mod way;
 mod warm;
+mod water;
+mod craft;
 
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
@@ -53,7 +55,7 @@ use std::num::NonZero;
 /// --map X,Z,ZOOM (begins with the big map open; ZOOM is points for a metre, 0.14 .. 6), --mark X,Z (with a mark there),
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --cruise 70 (the car drives round the city by itself, up to so many km/h)
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --swim (into the nearest water and across it by itself), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
@@ -63,6 +65,7 @@ fn main() {
     let mut dial = radio::Tuner::default();
     let mut chart = atlas::Trial::default();
     let mut ring = phone::Trial::default();
+    let mut swim = false;
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
@@ -99,6 +102,7 @@ fn main() {
             "--tries" => { value(); }
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
             "--cruise" => cruise = value().parse().ok(),
+            "--swim" => swim = true,
             "--stats" => stats = true,
             "--bench" => bench = true,
             "--auto" => auto = Some(value().split_whitespace().filter_map(|p| {
@@ -125,7 +129,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -134,6 +138,7 @@ fn main() {
     if let Some(f) = fleet { app.insert_resource(f); }
     app.insert_resource(ui::At(at));
     app.world_mut().resource_mut::<day::Day>().fixed = hour;
+    app.insert_resource(water::Trial(swim));
     app.insert_resource(plan);
     app.insert_resource(hurt);
     app.insert_resource(drill);

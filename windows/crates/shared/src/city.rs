@@ -42,6 +42,7 @@ pub struct City {
     /// The part of the city that is in the game: beyond it an invisible wall holds the car
     pub low: [f64; 2],
     pub high: [f64; 2],
+    pub water: crate::water::Water,
 }
 
 /// Nearest point of a line to a point: share of the way along it, and the distance
@@ -54,7 +55,7 @@ fn nearest(x: f64, z: f64, a: [f32; 2], b: [f32; 2]) -> (f64, f64, f64) {
 
 impl City {
     pub fn new(low: [f64; 2], high: [f64; 2]) -> Self {
-        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high }
+        City { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), low, high, water: Default::default() }
     }
 
     /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
@@ -113,10 +114,48 @@ impl City {
         best
     }
 
+    /// Water below the feet, not that under a bridge: metres
+    pub fn depth_at(&self, x: f64, z: f64, y: f64) -> f64 { if self.water.is_empty() { 0.0 } else { (-self.height_at(x, z, y)).max(0.0) } }
+    /// Ground, or the surface where there is water
+    pub fn top_at(&self, x: f64, z: f64, y: f64) -> f64 { let h = self.height_at(x, z, y); if h < 0.0 && self.water.off(x, z) > 0.0 { 0.0 } else { h } }
+
+    /// How high the houses are that stand over a point, 0 beside them: a line to the east crosses the walls of whatever is around it an odd number of times
+    pub fn roof_at(&self, x: f64, z: f64) -> f64 {
+        const REACH: i32 = 9; // squares of the grid, 270 m
+        let mut odd: Vec<(u32, bool)> = Vec::new();
+        let mut seen: Vec<u32> = Vec::new();
+        for i in 0..REACH {
+            for &id in self.wall_grid.at(x + i as f64 * self.wall_grid.size as f64, z) {
+                let w = &self.walls[id as usize];
+                let (a, b) = ([w.a[0] as f64, w.a[1] as f64], [w.b[0] as f64, w.b[1] as f64]);
+                if (a[1] > z) == (b[1] > z) || a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) <= x || seen.contains(&id) { continue; }
+                seen.push(id);
+                let h = w.h.to_bits();
+                match odd.iter_mut().find(|o| o.0 == h) { Some(o) => o.1 = !o.1, None => odd.push((h, true)) }
+            }
+        }
+        odd.iter().filter(|o| o.1).map(|o| f32::from_bits(o.0) as f64).fold(0.0, f64::max)
+    }
+    /// A wall at any height, for whoever flies
+    pub fn wall_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
+        let mut best: Option<(f64, Hit)> = None;
+        for &i in self.wall_grid.at(x, z) {
+            let w = &self.walls[i as usize];
+            if (w.h as f64) < y { continue; }
+            let (_, nx, nz) = nearest(x, z, w.a, w.b);
+            let d = nx.hypot(nz);
+            if d >= r || d < 1e-6 || best.is_some_and(|b| b.0 <= d) { continue; }
+            best = Some((d, Hit { x: x + nx / d * (r - d), z: z + nz / d * (r - d), nx: nx / d, nz: nz / d }));
+        }
+        best.map(|b| b.1)
+    }
+
     pub fn counts(&self) -> (usize, usize) { (self.walls.len(), self.roads.len()) }
 }
 
 impl World for City {
+    fn water_at(&self, x: f64, z: f64, y: f64) -> f64 { self.depth_at(x, z, y) }
+    fn side_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> { if y > 2.5 { self.wall_at(x, z, r, y) } else { None } }
     /// Where raised streets overlap their heights are blended: a step would throw the car.
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64 {
         let mut hits = [(0.0f64, 0.0f64); 12];
@@ -129,6 +168,8 @@ impl World for City {
                 top = top.max(h);
             }
         });
+        if n == 0 && y > 3.0 { let r = self.roof_at(x, z); if r > 2.0 && r <= y + 0.6 { top = r; } }
+        if n == 0 && top == 0.0 && y < 1.0 && !self.water.is_empty() { return -(self.water.depth(x, z) as f64); }
         if n < 2 { return top; }
         let (mut a, mut b) = (0.0, 0.0);
         for &(h, w) in &hits[..n] {

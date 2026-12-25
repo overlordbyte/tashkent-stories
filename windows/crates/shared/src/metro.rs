@@ -428,6 +428,8 @@ impl Metro {
 /// The ground of the city with the metro below it, as people feel it
 pub struct Ground<'a> { pub city: &'a crate::city::City, pub metro: &'a Metro }
 impl World for Ground<'_> {
+    fn water_at(&self, x: f64, z: f64, y: f64) -> f64 { if y < -3.2 || self.metro.height(x, z, y).is_some() { 0.0 } else { self.city.depth_at(x, z, y) } }
+    fn side_at(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> { self.city.side_at(x, z, r, y) }
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64 { self.metro.height(x, z, y).unwrap_or_else(|| self.city.height_at(x, z, y)) }
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit> {
         let (alone, h) = self.metro.collide(x, z, r, y);
