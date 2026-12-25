@@ -65,7 +65,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
   const cars = [], parked = [], plugins = [], markers = []; // cars: every car in the city; parked: those the game itself steps
-  let car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, /* on foot */ drive = 0, /* in a vehicle: see VIEWS */ ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, veil = null, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
+  let shownKind = 'Mashina', car, hero = null, crowd = null, voice = null, quiet = false, held = false, yaw = 0, pitch = 0.16, drift = 9, focus = new THREE.Vector3(), stick = { x: 0, y: 0 }, msgT = 0, hurt = 0, seatedWas = null, mode = 'intro', camMode = 0, /* on foot */ drive = 0, /* in a vehicle: see VIEWS */ ti = 0, drop = null, keysT = 0, taught = {}, surge = 0, slow = 0, focY = null, clockT = 1e9, lampsOn = null, dead = false, veil = null, last = 0, target = null, frames = 0, warm = 0, settle = 0, roadT = 0;
   // The clock of the city, moved on by vibe/vibe.js; missions may set it with setTime('day' | 'evening' | 'night').
   const HOUR = { day: 11, evening: 17.6, night: 21.5 }, clock = { rain: 0, wet: 0, hour: 17.1,
     run(h, now = false) { clock.hour = (clock.hour + h) % 24; clockT += h; if (!now && clockT < 0.006 && Math.abs(clock.wet - city.uni.wet.value) < 0.02) return; clockT = 0; city.setClock(clock.hour, clock.rain, clock.wet, now); const n = city.uni.night.value; ti = n > 0.8 ? 2 : n > 0.2 ? 1 : 0; const l = n > 0.2 || clock.rain > 0.5; if (l !== lampsOn) { lampsOn = l; car?.lights?.(l); } } };
@@ -259,7 +259,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   const FIX = touch ? 'Menyu, Sozlamalar: yoʻlga qaytarish' : 'R: yoʻlga qaytarish';
   function status() {
-    const sit = seated(), w = (id, v) => $(id).style.setProperty('--v', Math.max(0, v) / 100), hud = $('.tg-hud'), b = $('#tg-use'); w('#tg-cp', car.health ?? 100);
+    const sit = seated(), w = (id, v) => $(id).style.setProperty('--v', Math.max(0, v) / 100), hud = $('.tg-hud'), b = $('#tg-use'); w('#tg-cp', car.health ?? 100); const kind = car.pedal ? 'Velosiped' : 'Mashina'; if (kind !== shownKind) $('span.tg-c').textContent = shownKind = kind;
     if (seatedWas !== sit) { seatedWas = sit; hud.classList.toggle('tg-walk', !sit); for (const k in keys) keys[k] = 0; stick = { x: 0, y: 0 }; keysT = 0.01; $('#tg-sprint').hidden = !(sit && car.pedal); const how = sit ? car.pedal ? KEYS_VELO : KEYS_CAR : KEYS_FOOT; if (!taught[how[1][1]]) { taught[how[1][1]] = 1; $('.tg-keys').innerHTML = keyRows(how.slice(0, 5)); keysT = 8; $('.tg-keys').classList.add('on'); } } // the keys are shown once; later they are in the menu
     held = !quiet && car.audio?.state === 'blocked'; if (!hero) { $('#tg-life').hidden = true; return; }
     w('#tg-hp', hero.health); $('.tg-hurt').style.opacity = Math.max(hurt, hero.health < 35 ? 0.5 - hero.health / 90 : 0);
