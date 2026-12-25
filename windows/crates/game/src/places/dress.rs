@@ -29,7 +29,7 @@ pub fn step(mut commands: Commands, time: Res<Time<Real>>, me: Res<Me>, save: Re
         d.asked = Some((wish, since));
         if since < PATIENCE { return; }
         let look = p.look;
-        d.making = Some((wish, AsyncComputeTaskPool::get().spawn(async move { attire::read(look, &wish) })));
+        d.making = Some((wish, AsyncComputeTaskPool::get().spawn(async move { let t = std::time::Instant::now(); let raw = attire::read(look, &wish); info!("clothes were made in {:.0} ms", t.elapsed().as_secs_f32() * 1e3); raw })));
         return;
     }
     let plain = wish == Attire::default();

@@ -118,8 +118,9 @@ fn build(i: usize, s: &Spot) -> [Pile; 2] {
             for px in [-x + 0.17, edge - 0.17] { a.cube([px, 0.44, 0.0], [px + 0.1, 2.48, 0.1], DARK); }
             g.face([edge + 0.2, 0.05], [edge + 1.45, 2.45], 0.03, DOOR);
             a.cube([edge + 0.05, 0.0, 0.5], [edge + 1.6, 0.05, 1.0], DARK); // a mat
-            a.cube([-2.5, h - 1.0, 0.0], [2.5, h - 0.1, 0.1], DARK);
-            name(&mut g, 4.8, h - 0.96, 0.11);
+            let out = if s.kind == Kind::Firm && s.n == 2 { 1.5 } else { 0.1 }; // there is a balcony above the car wash
+            a.cube([-2.5, h - 1.0, 0.0], [2.5, h - 0.1, out], DARK);
+            name(&mut g, 4.8, h - 0.96, out + 0.01);
             if let Some(c) = cloth { a.cloth([-x + 0.1, edge], [2.68, 0.02], [2.4, 0.75], STRIPES[c]); }
             for k in 0..3 { let px = -1.6 + k as f32 * 1.6; a.cube([px - 0.02, h + 0.02, 0.0], [px + 0.02, h + 0.06, 0.5], DARK); g.cube([px - 0.1, h - 0.04, 0.42], [px + 0.1, h + 0.03, 0.56], LAMP); }
             if s.kind == Kind::Barber { // the turning post of barbers
@@ -146,5 +147,18 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut As
         let at = Transform::from_xyz(s.x as f32, 0.0, s.z as f32).with_rotation(Quat::from_rotation_y(s.heading as f32));
         commands.spawn((Front, Mesh3d(meshes.add(a.mesh())), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, 420.0)));
         commands.spawn((Front, Mesh3d(meshes.add(g.mesh())), MeshMaterial3d(glow.clone()), at, VisibilityRange::abrupt(0.0, 420.0), NotShadowCaster));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fronts_are_light_and_end_inside_the_picture() {
+        let mut all = 0;
+        for (i, s) in ALL.iter().enumerate() {
+            for p in build(i, s) { assert!(!p.index.is_empty() && p.uv.iter().flatten().all(|v| (0.0..=1.0).contains(v)), "{}", s.name); let n = p.index.len() / 3; assert!(n < 500, "{}: {n} triangles", s.name); all += n; }
+        }
+        println!("{all} triangles in {} meshes", ALL.len() * 2);
     }
 }

@@ -158,6 +158,18 @@ Qoidalari brauzerdagidek (`public/city/police/`). Har bir oʻyin oʻz oʻyinchis
 - Hammasi `missiyalar.json` dagi `phone` qismida saqlanadi. U buzilsa, pul va garajga zarar yetmaydi.
 - Sinash: `--job taxi` yoki `--job courier` ishni oʻzi bajaradi, yarim yoʻlda nima boʻlishini vergul bilan ayting, har buyurtmaga bittadan: `taxi,cancel,leave,end` yoki `courier,die`. `courier,foot` piyoda. `--phone "3:t 5:down 6:enter 8:look,1.5,0.1"` tugmalarni oʻzi bosadi (soniya va tugma: t, e, x, f, q, strelkalar, enter, back, esc, click, second, wheel,1, at,X,Z, look, die, note).
 
+## Doʻkonlar, uylar va biznes
+
+Shaharda 23 ta joy bor: 4 kiyim doʻkoni, 3 sartaroshxona, 5 oshxona, 6 uy, 5 biznes. Hammasi bir xil ishlaydi: eshik oldida halqa, `E`, chetda narxlar paneli, kamera qahramonga old tomondan qaraydi. Strelkalar kiydirib koʻradi, `Enter` sotib oladi, `Esc` orqaga. Xaltadagi somsa `G` bilan yoki telefondagi «Xalta»dan yeyiladi. Missiya va ish vaqtida yoki yulduz boʻlsa, eshik yopiq.
+
+- `places/spots.rs`: joylar va ularning boʻsh yerda turishini tekshiradigan test (`find_spots` yangisini qidiradi). `front.rs`: peshtaxtalar (har biri ikkita mesh, bitta rasm `assets/places.webp`, uni `tools/places.py` chizadi). `keep.rs`: narxlar va saqlanadigan narsalar. `screen.rs`: panel. `dress.rs`: kiyimni fonda tayyorlab kiydiradi. `mod.rs`: eshik, sotuvchilar, ovqatlanish, uyqu, talonchilik, telefon ilovalari.
+- `people/attire.rs`: istalgan qahramonning koʻylagi, shimi, poyabzali va sochini boʻyaydi, soqol, bosh kiyim, koʻzoynak va sumka yasaydi. Bosh kiyimi modelning oʻziga yopishgan 8 kishiga bosh kiyim va soch rangi, ayollarga soqol taklif qilinmaydi.
+- Saqlash: `Save.shops` (bitta maydon). Boshqa qismlar uchun: `save.shops.owns(i)`, `homes`, `wear`, `snacks`, `start()` (oʻyin uydan boshlansa, joyi).
+- Biznes narxini 2 soat oʻyinda qoplaydi, kassa bir shahar kunida (43 daqiqa) toʻladi. Uyqu daromad bermaydi.
+- Talonchilik: kiyim yoki ovqat sotuvchisiga qurol 3 soniya qaratilsa, 40 000 dan 150 000 soʻmgacha beradi, 2 yoki 3 yulduz, doʻkon 15 daqiqa yopiq. Sotuvchiga oʻq tegmaydi (`body.spared`), qoʻlini koʻtaradi (`body.yields`).
+- Lokal tarmoqda har kim oʻzi uchun savdo qiladi; kiyim boshqalarga koʻrinmaydi, chunki xabarda boʻsh maydon yoʻq.
+- Sinash: `--place 0..22` (ichida), `--place 0,buy` (oʻzi sotib oladi), `--place 7,rob` (oʻzi talaydi), `--place 0,stand` (eshik oldida). Bunda pul koʻp va hech narsa saqlanmaydi.
+
 ## Shahar ovozlari
 
 `street.rs` shahar ovozini kod bilan yasaydi, fayl yoʻq: soatga qarab mashinalar guvillashi, kunduzi qushlar, kechasi daraxtlar yonida chigirtka, balandda shamol, yomgʻir (koʻchada, tom ostida va mashinada har xil), chaqmoqdan keyin momaqaldiroq (uzoqrogʻi kechroq va boʻgʻiqroq). Yaqin daraxtdagi qushlar `foley.rs` da. Quloqsiz tekshirish: `RADIO_WAV=/tmp cargo test -p toshkent -- --nocapture street::` balandliklar jadvalini chiqaradi va ovozlarni WAV qilib yozadi.

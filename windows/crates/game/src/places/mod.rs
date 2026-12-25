@@ -162,7 +162,7 @@ type Rest<'w> = (Res<'w, State<Mode>>, Res<'w, Net>, Res<'w, Missions>, Res<'w, 
 fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show: ResMut<Show>, mut voice: ResMut<Voice>, mut police: ResMut<Police>, mut day: ResMut<Day>, mut hand: ResMut<Hand>, mut fighters: Query<&mut Fighter>, mut trial: ResMut<Trial>, (mode, net, missions, jobs, phone, garaged): Rest, mut lamps: Query<(&mut PointLight, &mut Transform, &mut Visibility), (Without<Camera3d>, Without<crate::people::crowd::Passer>)>) {
     let v = &mut *shops;
     if *mode.get() != Mode::Playing { // the city was left
-        if v.open.take().is_some() { s.chase.scene = None; show.fade = false; }
+        if v.open.take().is_some() || std::mem::take(&mut v.hidden) { s.chase.scene = None; show.fade = false; }
         for (_, a) in std::mem::take(&mut v.sellers) { s.dismiss(a); }
         if let Some((e, _)) = v.ring.take() { s.commands.entity(e).try_despawn(); }
         (v.rob, v.eat, v.near) = (None, None, None);
