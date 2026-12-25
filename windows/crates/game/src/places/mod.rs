@@ -14,7 +14,7 @@ use crate::car::{self, Paused};
 use crate::city::Town;
 use crate::day::Day;
 use crate::lan::Net;
-use crate::look::{EXPOSURE, Solid, solid};
+use crate::look::{Solid, solid};
 use crate::missions::{Missions, actors::{Actor, Speech, Stage, flat}, chime::Tune, hud::Show, marks::{AMBER, Mark}, save::{Save, som}};
 use crate::people::{People, Person, body::Mode as Moving, hero::Me, looks::{FOLK, WHO}, motion::bone};
 use crate::phone::{self, App as Tile, Page as Sheet, Phone, Row as Line, Voice};
@@ -173,9 +173,9 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
     v.dice = v.dice.wrapping_mul(1664525).wrapping_add(1013904223 ^ (dt * 1e6) as u32);
     // the drill goes to its door
     if let Some(i) = trial.place.take() {
-        let (at, face) = if trial.what == Drill::Rob { (ALL[i].point(if ALL[i].kind.free() { 0.8 } else { 1.5 }, 5.0), ALL[i].heading as f32 + std::f32::consts::PI) } else { (ALL[i].pad(), ALL[i].heading as f32) };
+        let (at, face) = if trial.what == Drill::Rob { (ALL[i].point(if ALL[i].kind.free() { -0.6 } else { 1.5 }, 5.0), ALL[i].heading as f32 + std::f32::consts::PI) } else { (ALL[i].pad(), ALL[i].heading as f32) };
         let to = s.ground(at[0], at[1]);
-        if let Ok(mut p) = s.people.get_mut(hero) { p.body.stand(to, face); }
+        if let Ok(mut p) = s.people.get_mut(hero) { p.body.stand(to, face); p.body.health = 40.0; }
         s.chase.behind(face);
         save.trial(60_000_000);
         show.money = save.money;
@@ -199,6 +199,15 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
         if v.ring.map(|r| r.1) != next {
             if let Some((e, _)) = v.ring.take() { s.commands.entity(e).try_despawn(); }
             if let Some(i) = next { let [x, z] = ALL[i].pad(); v.ring = Some((s.commands.spawn((Mark { blip: false, ..Mark::ring(Vec2::new(x as f32, z as f32), 0.95, 0.6, AMBER) }, Transform::default(), Visibility::default())).id(), i)); }
+        }
+    }
+    // the closest place has a lamp of its own at night, so that it is never too dark to choose
+    let lit = v.open.as_ref().map(|o| o.i).or(v.ring.map(|r| r.1)).filter(|_| day.lamps > 0.02);
+    if lit.is_some() || v.night.is_some() {
+        let night = *v.night.get_or_insert_with(|| s.commands.spawn((PointLight { color: Color::srgb(1.0, 0.86, 0.68), intensity: 0.0, range: 10.0, ..default() }, Transform::default(), Visibility::Hidden)).id());
+        if let Ok((mut l, mut t, mut seen)) = lamps.get_mut(night) {
+            seen.set_if_neq(if lit.is_some() { Visibility::Visible } else { Visibility::Hidden });
+            if let Some(i) = lit { let [x, z] = ALL[i].point(-0.9, 3.7); l.intensity = 14.0 * 4.0 * std::f32::consts::PI * day.lamps; t.translation = Vec3::new(x as f32, s.town.city.height_at(x, z, 0.5) as f32 + 2.8, z as f32); }
         }
     }
     let robbed_now = v.rob.as_ref().map(|r| (r.i, r.done));
@@ -292,7 +301,7 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
         match a {
             After::Stay => {}
             After::Leave => leave = true,
-            After::Eat(i) => { v.eat = Some(Eat { t: 0.0, good: MENU[i].good }); voice.say(&mut show, "Sotuvchi", MENU[i].line, 5.0); }
+            After::Eat(i) => { v.eat = Some(Eat { t: 0.0, good: MENU[i].good }); o.desk.say(MENU[i].line); }
             After::Dressed | After::Bought => show.money = save.money,
             After::Sleep => o.sleep = Some(0.0),
             After::Car => { let ok = fetch(&mut s, &save, &garaged, o.i); if !ok { s.tune(Tune::No); } o.desk.say(if ok { "Mashina ko‘chada kutyapti. Kalitni yo‘qotmang" } else { "Mashinada kimdir o‘tiribdi, keltirib bo‘lmadi" }); }
@@ -330,13 +339,6 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
         let (up, far) = (o.sight.x, o.sight.y);
         let middle = Vec3::new(x as f32, y, z as f32) + ahead * Vec3::new(far * -0.21, 0.0, 0.0); // to the left of the player as the camera sees it, where the panel is
         s.chase.scene = Some(Transform::from_translation(middle + ahead * Vec3::new(0.0, up + far * 0.1, far)).looking_at(middle + Vec3::Y * up, Vec3::Y));
-        // it is never too dark to choose
-        let night = *v.night.get_or_insert_with(|| s.commands.spawn((PointLight { color: Color::srgb(1.0, 0.86, 0.68), intensity: 0.0, range: 9.0, ..default() }, Transform::default(), Visibility::Hidden)).id());
-        if let Ok((mut l, mut t, mut seen)) = lamps.get_mut(night) {
-            l.intensity = 0.03 * 4.0 * std::f32::consts::PI * EXPOSURE * day.lamps;
-            t.translation = middle + ahead * Vec3::new(-1.2, 2.5, 2.4);
-            seen.set_if_neq(if day.lamps > 0.02 { Visibility::Visible } else { Visibility::Hidden });
-        }
         // nobody walks through the picture
         for (p, mut w) in &mut s.crowd { let to = if (p.body.place.x - x).hypot(p.body.place.z - z) < 4.2 { Visibility::Hidden } else { Visibility::Inherited }; w.set_if_neq(to); }
         v.hidden = true;
@@ -350,7 +352,6 @@ fn work(mut s: Stage, mut shops: ResMut<Shops>, mut save: ResMut<Save>, mut show
     if v.open.is_none() && v.hidden {
         v.hidden = false;
         for (_, mut w) in &mut s.crowd { w.set_if_neq(Visibility::Inherited); }
-        if let Some(mut l) = v.night.and_then(|e| lamps.get_mut(e).ok()) { *l.2 = Visibility::Hidden; }
         s.chase.scene = None;
     }
 }

@@ -36,7 +36,7 @@ impl Spot {
     pub fn point(&self, side: f64, ahead: f64) -> [f64; 2] { let (s, c) = self.heading.sin_cos(); [self.x + side * c + ahead * s, self.z - side * s + ahead * c] }
     pub fn pad(&self) -> [f64; 2] { self.point(0.0, PAD) }
     /// Whoever sells here stands there, and looks that way too
-    pub fn seller(&self) -> [f64; 2] { if self.kind.free() { self.point(0.8, -1.1) } else { self.point(1.5, 0.75) } }
+    pub fn seller(&self) -> [f64; 2] { if self.kind.free() { self.point(-0.6, -1.1) } else { self.point(1.5, 0.75) } }
     pub fn inside(&self, city: &City) -> bool { self.x > city.low[0] && self.x < city.high[0] && self.z > city.low[1] && self.z < city.high[1] }
     /// The walls as the city keeps them
     pub fn walls(&self) -> Vec<f32> {

@@ -284,7 +284,7 @@ impl Trial {
             let rest: Vec<&str> = s.collect();
             let n = |i: usize| rest.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
             Some((t.parse().ok()?, match name {
-                "t" => Tap::Key(KeyCode::KeyT), "e" => Tap::Key(KeyCode::KeyE), "x" => Tap::Key(KeyCode::KeyX), "f" => Tap::Key(KeyCode::KeyF), "q" => Tap::Key(KeyCode::KeyQ), "m" => Tap::Key(KeyCode::KeyM),
+                "t" => Tap::Key(KeyCode::KeyT), "e" => Tap::Key(KeyCode::KeyE), "x" => Tap::Key(KeyCode::KeyX), "g" => Tap::Key(KeyCode::KeyG), "f" => Tap::Key(KeyCode::KeyF), "q" => Tap::Key(KeyCode::KeyQ), "m" => Tap::Key(KeyCode::KeyM),
                 "up" => Tap::Key(KeyCode::ArrowUp), "down" => Tap::Key(KeyCode::ArrowDown), "left" => Tap::Key(KeyCode::ArrowLeft), "right" => Tap::Key(KeyCode::ArrowRight), "enter" => Tap::Key(KeyCode::Enter), "back" => Tap::Key(KeyCode::Backspace), "esc" => Tap::Key(KeyCode::Escape),
                 "click" => Tap::Click(MouseButton::Left), "second" => Tap::Click(MouseButton::Right), "wheel" => Tap::Wheel(n(0) as f32), "at" => Tap::At(n(0), n(1)), "look" => Tap::Look(n(0) as f32, n(1) as f32), "die" => Tap::Die, "note" => Tap::Note(rest.join(",")), _ => return None,
             }))
