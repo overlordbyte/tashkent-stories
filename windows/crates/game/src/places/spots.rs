@@ -131,30 +131,51 @@ mod tests {
             ("firm", Kind::Firm, 5.0, 60.0, [(-900.0, -200.0), (900.0, 1100.0), (-1100.0, 1900.0), (700.0, -2000.0), (-2500.0, -500.0), (1900.0, 500.0)]),
         ];
         for (what, kind, low, high, near) in wish { for (tx, tz) in near {
-            let mut good = Vec::new();
-            for (i, j) in (-50..=50).flat_map(|i| (-50..=50).map(move |j| (i, j))) {
-                let (x, z) = (tx + i as f64 * 9.0, tz + j as f64 * 9.0);
-                let Some((r, _)) = c.road_at(x, z, 0.0) else { continue };
-                if r.rank < 2 || r.a[2] != 0.0 || r.b[2] != 0.0 { continue; }
-                let (dx, dz) = ((r.b[0] - r.a[0]) as f64, (r.b[1] - r.a[1]) as f64);
-                let l = dx.hypot(dz);
-                let u = (((x - r.a[0] as f64) * dx + (z - r.a[1] as f64) * dz) / (l * l)).clamp(0.0, 1.0);
-                let (px, pz) = (r.a[0] as f64 + dx * u, r.a[1] as f64 + dz * u);
-                for s in [-1.0, 1.0] {
-                    let (nx, nz) = (-dz / l * s, dx / l * s);
-                    let mut spot = None;
-                    if kind.free() { let o = r.width as f64 / 2.0 + 5.5; spot = Some((px + nx * o, pz + nz * o, (-nx).atan2(-nz))); }
-                    else { for k in 0..60 { let o = r.width as f64 / 2.0 + 3.0 + k as f64 * 0.25; if let Some(h) = c.collide(px + nx * o, pz + nz * o, 0.5, 1.0) { let d = kind.size()[1] - 0.5; spot = Some((h.x + h.nx * d, h.z + h.nz * d, h.nx.atan2(h.nz))); break; } } }
-                    let Some((x, z, heading)) = spot else { continue };
-                    let p = Spot { kind, n: 0, name: "", x, z, heading };
-                    let far = (x - tx).hypot(z - tz);
-                    let house = { let [x, z] = p.point(0.0, -kind.size()[1]); tall.at(x, z) };
-                    if far < 450.0 && (kind.free() || (low..high).contains(&house)) && trouble(&c, &things, &tall, &p).is_none() { good.push((far, p, house, usize::try_from(r.name).ok().and_then(|n| names.get(n)).cloned().unwrap_or_default())); }
-                }
-            }
-            good.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let good = free(&c, &things, &tall, &names, kind, low..high, [tx, tz]);
             println!("{what} near {tx}, {tz}: {} places", good.len());
             for (far, p, h, name) in good.iter().step_by(1 + good.len() / 3).take(3) { println!("  {far:.0} m: {:.2}, {:.2}, {:.3}  house {h:.1}  {name}", p.x, p.z, p.heading); }
         } }
+    }
+
+    /// After the city has changed: the nearest free places for those that no longer have room. cargo test mend -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn mend_places() {
+        let (c, things, names) = crate::city::ground();
+        let tall = Tall::read();
+        for p in &ALL {
+            let Some(why) = trouble(&c, &things, &tall, p) else { continue };
+            println!("{}: {why}", p.name);
+            let high = match p.kind { Kind::Food => 0.0..99.0, Kind::Home if p.name.ends_with("hovli") => 3.7..7.5, Kind::Home => 11.0..60.0, _ => 5.0..60.0 };
+            for (far, p, h, name) in free(&c, &things, &tall, &names, p.kind, high, [p.x, p.z]).iter().take(3) { println!("  {far:.0} m: {:.2}, {:.2}, {:.3}  house {h:.1}  {name}", p.x, p.z, p.heading); }
+        }
+    }
+
+    /// Free places near a point with the way to them, the height of the house and the name of the street
+    #[allow(clippy::too_many_arguments)]
+    fn free(c: &City, things: &[[f64; 2]], tall: &Tall, names: &[String], kind: Kind, house_high: std::ops::Range<f32>, [tx, tz]: [f64; 2]) -> Vec<(f64, Spot, f32, String)> {
+        let mut good = Vec::new();
+        for (i, j) in (-50..=50).flat_map(|i| (-50..=50).map(move |j| (i, j))) {
+            let (x, z) = (tx + i as f64 * 9.0, tz + j as f64 * 9.0);
+            let Some((r, _)) = c.road_at(x, z, 0.0) else { continue };
+            if r.rank < 2 || r.a[2] != 0.0 || r.b[2] != 0.0 { continue; }
+            let (dx, dz) = ((r.b[0] - r.a[0]) as f64, (r.b[1] - r.a[1]) as f64);
+            let l = dx.hypot(dz);
+            let u = (((x - r.a[0] as f64) * dx + (z - r.a[1] as f64) * dz) / (l * l)).clamp(0.0, 1.0);
+            let (px, pz) = (r.a[0] as f64 + dx * u, r.a[1] as f64 + dz * u);
+            for s in [-1.0, 1.0] {
+                let (nx, nz) = (-dz / l * s, dx / l * s);
+                let mut spot = None;
+                if kind.free() { let o = r.width as f64 / 2.0 + 5.5; spot = Some((px + nx * o, pz + nz * o, (-nx).atan2(-nz))); }
+                else { for k in 0..60 { let o = r.width as f64 / 2.0 + 3.0 + k as f64 * 0.25; if let Some(h) = c.collide(px + nx * o, pz + nz * o, 0.5, 1.0) { let d = kind.size()[1] - 0.5; spot = Some((h.x + h.nx * d, h.z + h.nz * d, h.nx.atan2(h.nz))); break; } } }
+                let Some((x, z, heading)) = spot else { continue };
+                let p = Spot { kind, n: 0, name: "", x, z, heading };
+                let far = (x - tx).hypot(z - tz);
+                let house = { let [x, z] = p.point(0.0, -kind.size()[1]); tall.at(x, z) };
+                if far < 450.0 && (kind.free() || house_high.contains(&house)) && trouble(c, things, tall, &p).is_none() { good.push((far, p, house, usize::try_from(r.name).ok().and_then(|n| names.get(n)).cloned().unwrap_or_default())); }
+            }
+        }
+        good.sort_by(|a, b| a.0.total_cmp(&b.0));
+        good
     }
 }

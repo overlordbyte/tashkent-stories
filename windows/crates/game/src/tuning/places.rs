@@ -76,25 +76,43 @@ mod tests {
         let (c, things, names) = crate::city::ground();
         println!("site: {:?}", trouble(&c, &things, &ALL[0]));
         for (tx, tz) in [(0.0, 0.0), (-330.0, -330.0), (380.0, 330.0), (150.0, -900.0), (1700.0, -1700.0), (1900.0, 900.0), (900.0, 2200.0), (-1300.0, 1700.0), (-1300.0, -2000.0)] {
-            let mut good = Vec::new();
-            for (i, z) in (-40..=40).flat_map(|i| (-40..=40).map(move |j| (i, j))) {
-                let (x, z) = (tx + i as f64 * 20.0, tz + z as f64 * 20.0);
-                let Some((r, _)) = c.road_at(x, z, 0.0) else { continue };
-                if r.rank < 2 || r.a[2] != 0.0 || r.b[2] != 0.0 { continue; }
-                let (dx, dz) = ((r.b[0] - r.a[0]) as f64, (r.b[1] - r.a[1]) as f64);
-                let l = dx.hypot(dz);
-                let u = (((x - r.a[0] as f64) * dx + (z - r.a[1] as f64) * dz) / (l * l)).clamp(0.0, 1.0);
-                let (px, pz) = (r.a[0] as f64 + dx * u, r.a[1] as f64 + dz * u);
-                for s in [-1.0, 1.0] { for back in [7.0, 8.0, 9.5, 11.0] {
-                    let o = r.width as f64 / 2.0 + back;
-                    let p = Place { name: "", x: px - dz / l * o * s, z: pz + dx / l * o * s, heading: (dz / l * s).atan2(-dx / l * s) };
-                    let far = (p.x - tx).hypot(p.z - tz);
-                    if far < 700.0 && r.name >= 0 && names.get(r.name as usize).is_none_or(|n| n != "Skver") && trouble(&c, &things, &p).is_none() { good.push((far, p, r.rank, usize::try_from(r.name).ok().and_then(|n| names.get(n)).cloned().unwrap_or_default())); }
-                } }
-            }
-            good.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let good = free(&c, &things, &names, [tx, tz]);
             println!("near {tx}, {tz}: {} places", good.len());
             for (far, p, rank, name) in good.iter().step_by(1 + good.len() / 400).take(8) { println!("  {far:.0} m: {:.1}, {:.1}, {:.3} rank {rank} {name}", p.x, p.z, p.heading); }
         }
+    }
+
+    /// After the city has changed: the nearest free places for those that no longer have room. cargo test mend -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn mend_garages() {
+        let (c, things, names) = crate::city::ground();
+        for p in ALL.iter().filter(|p| p.inside(&c)) {
+            let Some(why) = trouble(&c, &things, p) else { continue };
+            println!("{}: {why}", p.name);
+            for (far, p, rank, name) in free(&c, &things, &names, [p.x, p.z]).iter().take(3) { println!("  {far:.0} m: {:.1}, {:.1}, {:.3} rank {rank} {name}", p.x, p.z, p.heading); }
+        }
+    }
+
+    /// Free places near a point with the way to them, the rank and the name of the street
+    fn free(c: &City, things: &[[f64; 2]], names: &[String], [tx, tz]: [f64; 2]) -> Vec<(f64, Place, i8, String)> {
+        let mut good = Vec::new();
+        for (i, z) in (-40..=40).flat_map(|i| (-40..=40).map(move |j| (i, j))) {
+            let (x, z) = (tx + i as f64 * 20.0, tz + z as f64 * 20.0);
+            let Some((r, _)) = c.road_at(x, z, 0.0) else { continue };
+            if r.rank < 2 || r.a[2] != 0.0 || r.b[2] != 0.0 { continue; }
+            let (dx, dz) = ((r.b[0] - r.a[0]) as f64, (r.b[1] - r.a[1]) as f64);
+            let l = dx.hypot(dz);
+            let u = (((x - r.a[0] as f64) * dx + (z - r.a[1] as f64) * dz) / (l * l)).clamp(0.0, 1.0);
+            let (px, pz) = (r.a[0] as f64 + dx * u, r.a[1] as f64 + dz * u);
+            for s in [-1.0, 1.0] { for back in [7.0, 8.0, 9.5, 11.0] {
+                let o = r.width as f64 / 2.0 + back;
+                let p = Place { name: "", x: px - dz / l * o * s, z: pz + dx / l * o * s, heading: (dz / l * s).atan2(-dx / l * s) };
+                let far = (p.x - tx).hypot(p.z - tz);
+                if far < 700.0 && r.name >= 0 && names.get(r.name as usize).is_none_or(|n| n != "Skver") && trouble(c, things, &p).is_none() { good.push((far, p, r.rank, usize::try_from(r.name).ok().and_then(|n| names.get(n)).cloned().unwrap_or_default())); }
+            } }
+        }
+        good.sort_by(|a, b| a.0.total_cmp(&b.0));
+        good
     }
 }

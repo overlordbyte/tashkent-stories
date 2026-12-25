@@ -47,7 +47,7 @@ mod tests {
     #[ignore]
     fn find() {
         let (city, things, _) = crate::city::ground();
-        for (n, tx, tz) in [("markaz", -2365.0, -560.0), ("oq", 1500.0, -1500.0)] {
+        for (n, tx, tz) in [("markaz", -12.0, 92.0), ("anhor", -460.0, -2612.0), ("g‘arb", -2377.0, -528.0)] {
             let mut found = Vec::new();
             for i in -70..=70 { for j in -70..=70 {
                 let (x, z) = (tx + i as f64 * 4.0, tz + j as f64 * 4.0);

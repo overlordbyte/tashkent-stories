@@ -306,7 +306,6 @@ mod tests {
 }
 #[cfg(test)]
 mod roofs {
-    use shared::physics::World;
     #[test]
     fn streets_have_none() {
         let (city, ..) = crate::city::ground();
