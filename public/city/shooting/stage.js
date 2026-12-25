@@ -2,7 +2,8 @@
 export function createStage({ game }) {
   const kids = game.crowd?.kids, count = kids?.count; if (kids) kids.count = 0; game.vibe?.rain?.(0); // dry, so that everybody sees equally far
   const m = game.missions, was = m && [m.drawMini, m.drawMap], marks = game.markers.splice(0); if (m) m.drawMini = m.drawMap = undefined; // the way to the next mission waits, too
-  return { dispose() { if (kids) kids.count = count; if (m) [m.drawMini, m.drawMap] = was; game.markers.push(...marks); } };
+  const hero = game.hero, before = hero?.steady; if (hero) hero.steady = true; // a sprint into a wall or a safe neither hurts nor knocks down
+  return { dispose() { if (hero) hero.steady = before; if (kids) kids.count = count; if (m) [m.drawMini, m.drawMap] = was; game.markers.push(...marks); } };
 }
 
 /** A plan of the ground: `solid(x, z)` is asked once for every cell of `size` metres. With `from` ([x, z] places on open ground) whatever cannot be reached from there, the inside of the houses, is solid too. */
