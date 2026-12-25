@@ -9,7 +9,7 @@ for (const f of ['physics', 'bike-physics', 'kinds', 'supercars', 'catalog']) { 
   const s = readFileSync(here(CITY + `car/${f}.js`), 'utf8').replace(/from '\.\/([\w-]+)\.js'/g, (_, n) => { if (!urls[n]) throw new Error(`${f}.js needs ${n}.js`); return `from '${urls[n]}'`; });
   urls[f] = 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
 }
-const P = await import(urls.physics), { JAWA } = await import(urls['bike-physics']), { CATALOG } = await import(urls.catalog);
+const P = await import(urls.physics), { JAWA, CHIGIRTKA } = await import(urls['bike-physics']), { CATALOG } = await import(urls.catalog);
 // car.js holds the cars that came first; it needs a browser, so its table is read on its own
 const src = readFileSync(here(CITY + 'car/car.js'), 'utf8'), table = src.slice(src.indexOf('export const CARS = {') + 20, src.indexOf('...BIKES')) + '}';
 const FIRST = new Function('COBALT', 'TICO', 'NEXIA', 'CHAZOR', 'BUS', 'return ' + table)(P.COBALT, P.TICO, P.NEXIA, P.CHAZOR, P.BUS);
@@ -50,13 +50,13 @@ const list = Object.entries({ ...FIRST, ...CATALOG }).filter(([k, c]) => !LEFT_O
 // the police drive a Cobalt of their own livery, with lights on its roof (garage.rs dresses it) and a stronger engine
 const cobalt = list.find((c) => c.id === 'cobalt');
 list.push({ ...cobalt, spec: { ...cobalt.spec, peakTorque: cobalt.spec.peakTorque * 1.3 }, id: 'ppx', name: 'PPX Cobalt', type: 'politsiya', price: 0, paint: '#ffffff', street: null });
-// the motorcycle: bike.js needs a browser too. It keeps its place after the cars; its rules are in physics/bike.rs
-const bikes = readFileSync(here(CITY + 'car/bike.js'), 'utf8'), first = bikes.indexOf('export const BIKES = {') + 21, B = new Function('JAWA', 'return ' + bikes.slice(first, bikes.indexOf('\n};', first) + 2))(JAWA).jawa;
-{
-  const s = B.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine;
+// the motorcycle and the bicycle: bike.js needs a browser too. They keep their places after the cars; their rules are in physics/bike.rs
+const bikes = readFileSync(here(CITY + 'car/bike.js'), 'utf8'), first = bikes.indexOf('export const BIKES = {') + 21, ALL = new Function('JAWA', 'CHIGIRTKA', 'return ' + bikes.slice(first, bikes.indexOf('\n};', first) + 2))(JAWA, CHIGIRTKA);
+for (const id of ['jawa', 'chigirtka']) {
+  const B = ALL[id], s = B.spec, z = s.size, w = s.wheel, t = s.tyre, e = s.engine;
   list.push({
-    id: 'jawa', name: B.name, type: 'mototsikl', top: 0, price: 1200000, tough: 1, paint: '#e76930', seats: [B.seat], eye: B.eye, wheel: { x: 0, y: B.head[1], z: B.head[2], r: B.grips.L[0] }, steerTilt: s.rake, hood: B.hood, roof: false,
-    plates: { front: null, rear: [0, .7, -.8, .35] }, spoiler: null, street: null, fit: null, axles: [], lampY: B.head[1], fire: [0, .5, .05], air: false,
+    id, name: B.name, type: B.type || 'mototsikl', top: 0, price: B.pedal ? 0 : 1200000, tough: 1, paint: B.pedal ? null : '#e76930', seats: [B.seat], eye: B.eye, wheel: { x: 0, y: B.head[1], z: B.head[2], r: B.grips.L[0] }, steerTilt: s.rake, hood: B.hood, roof: false,
+    plates: B.pedal ? null : { front: null, rear: [0, .7, -.8, .35] }, spoiler: null, street: null, fit: null, axles: [], lampY: B.head[1], fire: [0, .5, .05], air: false,
     voice: { cylinders: B.cylinders, twoStroke: B.voice.stroke === 2, top: e.redline, tone: B.voice.tone, rough: B.voice.rough, horn: B.voice.horn },
     spec: {
       mass: s.mass, cgHeight: s.cgHeight, frontWeight: s.frontWeight, peakTorque: s.peakTorque, converter: s.converter, inertia: s.inertia, wheelbase: s.wheelbase, halfTrack: 0, halfTrackRear: 0, bodyCentre: 0,
@@ -65,7 +65,7 @@ const bikes = readFileSync(here(CITY + 'car/bike.js'), 'utf8'), first = bikes.in
       steerLock: s.steerLock, tyreDrop: s.tyreDrop, burstLoad: s.burstLoad, brakeTorque: s.brakeTorque, brakeFront: s.brakeFront, handbrakeTorque: s.handbrakeTorque, dragArea: s.dragArea, rolling: s.rolling,
       engineInertia: e.inertia, idle: e.idle, redline: e.redline, cut: e.cut, curve: e.curve, electric: null, cvt: null, gears: s.gears, reverse: s.reverse, finalDrive: s.finalDrive, efficiency: s.efficiency,
       front: 0, lsd: 1, tc: 0, vector: 0, calm: 1, rearGrip: 1, downforce: 0, downFront: .5, sideGrip: 1, brakeGrip: 1, implicit: false,
-      bike: { rake: s.rake, maxLean: s.maxLean, crown: w.crown, ownMass: s.ownMass, grip: B.grips.L, peg: B.pegs.L, head: B.head },
+      bike: { rake: s.rake, maxLean: s.maxLean, crown: w.crown, ownMass: s.ownMass, grip: B.grips.L, peg: B.pegs.L, head: B.head, ...(s.legs && { legs: { ...s.legs, ...B.crank } }) },
     },
   });
 }
