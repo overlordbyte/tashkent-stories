@@ -526,11 +526,17 @@ fn chance(a: i32, b: i32, c: i32) -> f32 {
     (h as u32 ^ (h as u32 >> 16)) as f32 / 4294967296.0
 }
 
+/// What the game lays on the lawn itself: the pads of the helicopters and the asphalt before the garages
+fn paved(x: f64, z: f64) -> bool {
+    let near = |a: f64, b: f64, r: f64| (a - x).hypot(b - z) < r;
+    crate::craft::places::PADS.iter().any(|p| near(p.x, p.z, 7.5)) || crate::tuning::places::ALL.iter().any(|p| near(p.x + p.heading.sin() * 2.4, p.z + p.heading.cos() * 2.4, 5.8))
+}
+
 fn patch(town: &Town, holes: &Holes, i0: i32, j0: i32) -> Option<(Mesh, Aabb)> {
     let (mut places, mut uv, mut index) = (Vec::new(), Vec::new(), Vec::new());
     for (i, j) in (0..PATCH * PATCH).map(|k| (i0 * PATCH + k % PATCH, j0 * PATCH + k / PATCH)) {
         let (x, z) = ((i as f32 + chance(i, j, 1)) * TUFT, (j as f32 + chance(i, j, 2)) * TUFT);
-        if !town.green(x, z) || holes.near(x, z, 0.5) { continue; }
+        if !town.green(x, z) || holes.near(x, z, 0.5) || paved(x as f64, z as f64) { continue; }
         let (high, turn) = ((0.55 + chance(i, j, 3) * 0.75) * 0.3, chance(i, j, 4) * 6.3);
         for k in 0..3 {
             let (s, c) = (k as f32 * 1.047 + turn).sin_cos();
