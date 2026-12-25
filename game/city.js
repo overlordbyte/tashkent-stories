@@ -96,7 +96,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       else if (o.kind === 'trees') { trees.block(o, g); yield o.matrix.byteLength; }
       else if (o.kind === 'wire') { const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.BufferAttribute(o.p, 3)); const m = new THREE.LineSegments(w, mWire); (t.wires ||= []).push(o.p); m.matrixAutoUpdate = false; g.add(m); m.matrixWorld.copy(g.matrixWorld); }
     }
-    t.walls = new Grid(G1, 6, r.walls); t.roads = new Grid(G2, 10, r.roads); t.posts = new Grid(G1, 5, r.posts); t.near = r.near; t.trees = r.trees; t.lamps = r.lamps; t.signs = r.signs; t.green = r.green;
+    t.walls = new Grid(G1, 6, r.walls); t.tall = new Grid(G1, 9, r.tall); t.roads = new Grid(G2, 10, r.roads); t.posts = new Grid(G1, 5, r.posts); t.near = r.near; t.trees = r.trees; t.lamps = r.lamps; t.signs = r.signs; t.green = r.green;
     if (r.wet) water.add(r.wet, [t.X, t.Z, TS]); teaWalls(t); t.done = true; version++;
   }
 
@@ -258,7 +258,13 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const hitH = [], hitW = [], water = new Water();
   /** How high the house is that stands over a point, 0 beside it: a line out of a house crosses its walls an odd number of times. Where houses touch, a wall between them is missing, so three of the four ways out have to agree */
   const roofH = [], roofOdd = [], roofN = [];
-  function roofAt(x, z) {
+  /** How high the domes, towers and blocks of a famous building are over a point; only whoever flies asks (see `tall` in famous.js and landmarks.js) */
+  function tallAt(x, z) {
+    let top = places.topAt(x, z); if (tvMesh) { const d = Math.hypot(x - tvMesh.position.x, z - tvMesh.position.z); if (d < 15) top = Math.max(top, d < 2.4 ? 372 : d < 6 ? 234 : 112); }
+    for (const t of tiles.values()) if (t.done && t.tall && dist(t.i, t.j, x, z) < 40) for (const e of t.tall.get(x, z)) { if (e[7] <= top) continue; const dx = x - e[0], dz = z - e[1], a = Math.abs(dx * e[2] + dz * e[3]) / e[4], b = Math.abs(dz * e[2] - dx * e[3]) / e[5], d = e[8] ? a * a + b * b : Math.max(a, b); if (d < 1) top = Math.max(top, e[8] === 2 ? e[6] + (e[7] - e[6]) * Math.sqrt(1 - d) : e[7]); }
+    return top;
+  }
+  function houseAt(x, z) {
     let n = 0;
     for (let way = 0; way < 4; way++) { const s = way & 1 ? -1 : 1, v = way > 1, p = v ? z : x, q = v ? x : z;
       for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 180) for (let i = 0; i < 6; i++) { const c = Math.floor(p / G1) + i * s, l = v ? t.walls.at(Math.floor(x / G1), c) : t.walls.at(c, Math.floor(z / G1));
@@ -267,16 +273,18 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       for (let k = 0; k < n; k++) { roofN[k] += roofOdd[k]; roofOdd[k] = 0; } }
     let top = 0; for (let k = 0; k < n; k++) if (roofN[k] > 2 && roofH[k] > top) top = roofH[k]; return top;
   }
+  const roofAt = (x, z) => Math.max(houseAt(x, z), tallAt(x, z));
   /** A wall at any height, for whoever flies: { x, z, nx, nz } or null */
   function wallAt(x, z, r, y) {
     let best = r, hit = null; for (const t of tiles.values()) if (t.done && dist(t.i, t.j, x, z) < 40) for (const e of t.walls.get(x, z)) { if (e[4] < y || e[5] > y + 2) continue; const dx = e[2] - e[0], dz = e[3] - e[1], u = Math.min(1, Math.max(0, ((x - e[0]) * dx + (z - e[1]) * dz) / (dx * dx + dz * dz || 1))), nx = x - e[0] - dx * u, nz = z - e[1] - dz * u, d = Math.hypot(nx, nz); if (d >= best || d < 1e-6) continue; best = d; hit ||= wallHit; hit.nx = nx / d; hit.nz = nz / d; hit.x = x + nx / d * (r - d); hit.z = z + nz / d * (r - d); }
-    return hit;
+    if (hit || y < 2) return hit; let gx = 0, gz = 0, n = 0; for (let k = 0; k < 12; k++) { const s = Math.sin(k * 0.5236), c = Math.cos(k * 0.5236); if (tallAt(x + s * r, z + c * r) > y) { gx -= s; gz -= c; n++; } } const l = Math.hypot(gx, gz); if (!n || l < 0.1) return null; // the side of a dome: away from where it is higher than this
+    wallHit.nx = gx / l; wallHit.nz = gz / l; wallHit.x = x + gx / l * 0.12; wallHit.z = z + gz / l * 0.12; return wallHit;
   }
   const wallHit = { x: 0, z: 0, nx: 0, nz: 0 };
   function heightAt(x, z, y = 1e9) { // where raised streets overlap, blend their heights: a step would throw a car
     let n = 0, top = 0; near(x, z, (r, d, hh) => { const w = r[6] / 2 + 0.4 - d; if (w > 0 && hh > 0 && hh <= y + 1.3) { hitH[n] = hh; hitW[n++] = w; if (hh > top) top = hh; } });
     if (!n) { // roofs count only for somebody close above them; below the surface of the water is its bed
-      if (y > 3 && y < 1000) { const r = roofAt(x, z); if (r > 2 && r <= y + 0.6 && y < r + 6) return r; } const p = decks.length ? deckAt(x, z) : 0; if (p) return p;
+      if (y > 3 && y < 1000) { let r = roofAt(x, z); if (r > y + 0.6) r = houseAt(x, z); if (r > 2 && r <= y + 0.6 && y < r + 6) return r; } const p = decks.length ? deckAt(x, z) : 0; if (p) return p;
       if (y > 0.2 && y < 3) { const f = teaFloor(x, z); if (f) return f; } return y < 1 && !water.empty ? -water.depth(x, z) : 0; }
     if (n < 2) return top; let a = 0, b = 0;
     for (let i = 0; i < n; i++) if (hitH[i] > top - 1.4) { const w = hitW[i] * Math.min(1, (hitH[i] - top + 1.4) / 0.5); a += w * hitH[i]; b += w; }
@@ -336,7 +344,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, roofAt, wallAt, water, decks, tiles, kerbAt, posts, fell, stand, lights: null, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, crosses, inside, wayOut, roofAt, tallAt, wallAt, water, decks, tiles, kerbAt, posts, fell, stand, lights: null, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     /** Ground, or the surface where there is water: for cameras */

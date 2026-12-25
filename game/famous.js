@@ -36,8 +36,9 @@ export function createFamous({ rgb, cap }) {
     if (fin) lathe(b, x, z, [[0.14, y + h - 0.2], [0.1, y + h + r * 0.18], [0.34, y + h + r * 0.22 + 0.2], [0.06, y + h + r * 0.24 + 0.6], [0, y + h + r * 0.3 + 1.1]], 6, rgb('#c99b3a'));
   };
 
-  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later; stop(x, z, x, z, height): a line nobody walks or drives through */
-  function famous(walls, letters, d, seed, rec, stop) {
+  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later; stop(x, z, x, z, height): a line nobody walks or drives through;
+   *  tall(x, z, along x, along z, half along, half across, foot, top, shape): what stands up over the roof, for whoever flies; shape 0: box, 1: round, 2: dome */
+  function famous(walls, letters, d, seed, rec, stop, tall) {
     const M = (d.ma || 0) * 32, b = M ? Object.assign(Object.create(walls), { add: (x, y, z, nx, ny, nz, c, u, v, l) => walls.add(x, y, z, nx, ny, nz, c, u, v, l + M) }) : walls, rings = d.r.map(ring); // M: what the walls are made of (look.js)
     if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
     const H = d.h, f = Math.max(1, d.f || Math.round(H / 3.4)), wall = rgb(d.w || '#e3d8c3'), trim = rgb(d.a || '#efe9dc'), lay = d.st === 4 && d.w ? 18 : d.st ?? 5, gr = d.g || 0, fh = H / f, X = d.x || [], roofC = rgb(d.rc || '#9b958b');
@@ -93,8 +94,12 @@ export function createFamous({ rgb, cap }) {
 
     // ---------- extra parts
     let signY = null, signV = 0.12, signW = null, high = H + parH;
+    const stands = (u, w, hu, hv, y0, y1, k) => { if (tall && y1 > H + 1.2 && y1 > 4) { const [x, , z] = at(u, 0, w); tall(x, z, tx, tz, hu, hv, y0, y1, k); } }, whole = (k, y0, y1, c) => { if (!tall || y1 < H + 1.2) return; let a = 1e9, b = 1e9, e = -1e9, g = -1e9; for (const p of r0) { a = Math.min(a, p[0]); e = Math.max(e, p[0]); b = Math.min(b, p[1]); g = Math.max(g, p[1]); } tall((a + e) / 2, (b + g) / 2, 1, 0, (e - a) / 2 * k, (g - b) / 2 * k, y0, y1, c); };
+    const TALL = { mass: ([u = 0, w = 0, W = 6, D = 6, y0 = 0, y1 = H + 3]) => stands(u, w, W / 2, D / 2, y0, y1, 0), dome: ([u = 0, w = -10, r = 5, h = r, , drum = 1.5, , y = H]) => stands(u, w, r, r, y + drum, y + drum + h, 2), round: ([u = 0, w = 0, r = 5, y0 = 0, y1 = H]) => stands(u, w, r, r, y0, y1, 1),
+      tower: ([u = 0, w = 0, r = 2, hh = H + 6, , kind = 0]) => stands(u, w, r, r, 0, hh + (kind === 0 ? r * 1.3 : kind === 1 ? r * 2.4 : 0), 1), minaret: ([u = 0, w = 0, h = 25, r = 1.6]) => stands(u, w, r * 1.1, r * 1.1, 0, h, 1), mast: ([u = 0, w = -EL * 0.1, h = 12, y = H]) => stands(u, w, 0.4, 0.4, y, y + h, 1),
+      upper: ([k = 0.6, hh = 4]) => whole(k, H, H + hh, 0), vault: ([rise = 4, , y = H, k = 1]) => whole(k, y, y + rise, 2), shell: ([, y1 = H, , k1 = 1]) => whole(k1 * 0.95, H, y1, 1) };
     for (const [n, ...v] of X) {
-      if (n === 'frame') frame(...v);
+      TALL[n]?.(v); if (n === 'frame') frame(...v);
       else if (n === 'pil') { // flat pillars on the long walls: step, depth, width, up to
         const [st = 3.2, dp = 0.35, w = 0.55, up = H - 0.4, from = 0] = v; for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 7) continue; const X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L, k = Math.max(1, Math.round(L / st)); if (k > 60) continue; for (let j = 0; j <= k; j++) { const c = Math.min(L - w / 2, Math.max(w / 2, (L * j) / k)), P = (o, y, t) => [p[0] + X0 * (c + o) + Z0 * t, y, p[1] + Z0 * (c + o) - X0 * t]; face(b, [P(-w / 2, from, dp), P(-w / 2, up, dp), P(w / 2, up, dp), P(w / 2, from, dp)], trim, PL); face(b, [P(w / 2, from, dp), P(w / 2, up, dp), P(w / 2, up, 0), P(w / 2, from, 0)], trim, PL); face(b, [P(-w / 2, from, 0), P(-w / 2, up, 0), P(-w / 2, up, dp), P(-w / 2, from, dp)], trim, PL); } }
       } else if (n === 'bands') { const [o = 0.45, t = 0.35, first = 1, c = d.a || '#efe9dc'] = v; for (let i = first; i < f; i++) ledge(r0, i * fh - t / 2, i * fh + t / 2, o, rgb(c)); // slabs between the floors

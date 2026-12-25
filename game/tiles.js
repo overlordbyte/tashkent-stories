@@ -339,7 +339,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     let n = 0;
     for (const b of d.b) { if (!skip(b[3][0] / 10, b[3][1] / 10)) building(chunk(b[3][0] / 10, b[3][1] / 10).buf, b, t); if (++n % 60 === 0) yield; }
     const letters = new Buf(); // named buildings: their outlines stand in d.b as kind 9, their looks here
-    for (const [i, b] of (d.f || []).entries()) { const [x, z] = b.r[0]; if (!skip(x / 10, z / 10)) famous.building(chunk(x / 10, z / 10).buf, letters, b, i, (w) => record(t, w), (x0, z0, x1, z1, h) => edge(t, x0, z0, x1, z1, h)); if (i % 12 === 11) yield; }
+    const tall = new Grid(G1, 9); for (const [i, b] of (d.f || []).entries()) { const [x, z] = b.r[0]; if (!skip(x / 10, z / 10)) famous.building(chunk(x / 10, z / 10).buf, letters, b, i, (w) => record(t, w), (x0, z0, x1, z1, h) => edge(t, x0, z0, x1, z1, h), (x, z, ...o) => { const r = Math.hypot(o[2], o[3]); tall.put(x + X - r, z + Z - r, x + X + r, z + Z + r, 0, [x + X, z + Z, ...o]); }); if (i % 12 === 11) yield; }
     for (const s of d.q || []) if (!skip(s.e[0], s.e[1])) famous.sign(chunk(s.e[0], s.e[1]).buf, letters, s.e, s);
     yield; letters.pack(out, 'letters', { size: 250, far: q.poles }); yield;
     for (let i = 0; i < d.t.length; i += 2) { const x = d.t[i] / 10, z = d.t[i + 1] / 10; if (!skip(x, z)) chunk(x, z).trees.push([x, z, i]); }
@@ -367,7 +367,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     for (const p of posts) stand(...p); for (const p of L.slice(0, L.length - pairs.length)) if (!p[3]) stand(p[0] + X, p[1] + Z, 0.17, 9, 3); for (const p of masts) stand(p[0] + X, p[1] + Z, 0.2, 9, 3); posts.length = 0;
     for (const b of blocks.values()) for (const [x, z, s] of b.trees) { const r = planting.thick(s); stand(x + X, z + Z, r, 5, r < 0.19 ? 1 : 0); } for (const [x, z] of wood) stand(x + X, z + Z, 0.15, 8.6, 0);
     const ponds = d.a.filter((a) => a[0] === 6).map((a) => a.slice(1).map(ring)), wet = ponds.length ? wetRows(ponds, t.roads.list.flat(), X, Z) : null; // see water.js
-    return { out, wet, posts: G.data(), walls: t.walls.data(), roads: t.roads.data(), near: boxed(t.rec), trees: t.trees, lamps, signs, green };
+    return { out, wet, posts: G.data(), walls: t.walls.data(), tall: tall.data(), roads: t.roads.data(), near: boxed(t.rec), trees: t.trees, lamps, signs, green };
   }
   /** balconies, pipes and signs of one square of walls (tile.near): [what, shop signs], each as in `out` or undefined */
   const wall = createWalls(rgb);
