@@ -55,7 +55,7 @@ const turned = (x, z, a, o) => { const s = Math.sin(a), c = Math.cos(a); o[0] = 
 export function createWalker({ T, c, st, rig, mot, sex, style, plain, findPhase, step }) {
   const I = rig.idx, FEET = [I.footL, I.footR], pose = () => ({ n: Array.from({ length: rig.N }, () => new T.Quaternion()), hips: new T.Vector3() }), copy = (a, b) => { for (let i = 0; i < rig.N; i++) a.n[i].copy(b.n[i]); a.hips.copy(b.hips); };
   let shown = [pose(), pose()]; const a = pose(), b = pose(), glide = new Glide(rig.N), q = new Float64Array(WIDE), R = [0, 0, 0], D = [0, 0], E = [0, 0], qy = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), way = new T.Vector3(), to = new T.Vector3(), pole = new T.Vector3(), m = {}, downT = [0, 0];
-  let h = 0, wait = 0, wasX = 0, wasZ = 0, settle = 0, fresh = 0;
+  let born = false, h = 0, wait = 0, wasX = 0, wasZ = 0, settle = 0, fresh = 0;
   // off: how far the body is from c.position, and turned away from c.heading: recorded steps do not go exactly where the player wants
   const w = { book: null, source: 'plain', spot: { take: 0, f: 0 }, leap: null, off: { x: 0, z: 0, yaw: 0 }, carry: [true, true], settling: () => w.source === 'match' && settle < 0.12, glide, cost: 0, found: 0, shown };
 
@@ -112,7 +112,7 @@ export function createWalker({ T, c, st, rig, mot, sex, style, plain, findPhase,
     if (isNew && want === 'plain' && c.speed > 0.05) findPhase(); w.source = want;
     if (want === 'match') matched(dt, p, motor, gx, gz, goal, quick, isNew);
     else { const k = Math.exp(-dt * 6); w.off.x *= k; w.off.z *= k; w.off.yaw *= k; if (want === 'leap') leaping(p); else plain(p, dt); if (isNew) glide.cut(shown[0], shown[1], h, p, p, 0, half || 0.11); }
-    glide.apply(dt, p); const t = shown[1]; shown[1] = shown[0]; shown[0] = t; copy(t, p); h = dt; w.shown = shown;
+    if (!born) { born = true; if (!half) glide.on = false; } glide.apply(dt, p); const t = shown[1]; shown[1] = shown[0]; shown[0] = t; copy(t, p); h = dt; w.shown = shown;
   };
   /** Not on their feet any more */
   w.stop = () => { w.off.x = w.off.z = w.off.yaw = 0; w.source = 'plain'; w.leap = null; glide.on = false; settle = 0; };

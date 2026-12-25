@@ -246,7 +246,7 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   function table(dt, input) {
     st.idleT += dt; const done = sitting.step(dt, st, sound); if (st.t > 1.2 && Math.hypot(input.x || 0, input.z || 0) > 0.4) sitting.leave = true;
     if (!done) return; snap.copy(rig.pose); mot.sample('riseSit', 0, tmp, { loop: false }); const d = V(rig.pose.hips.x - tmp.hips.x, 0, rig.pose.hips.z - tmp.hips.z).applyAxisAngle(Y, c.heading); object.position.add(d); snap.hips.x = tmp.hips.x; snap.hips.z = tmp.hips.z; sitting.end(); sitting = null;
-    st.up = { name: 'riseSit', mirror: false, t: 0, dur: mot.clips.riseSit.dur, rate: 1.15, back: 0.16 }; setMode('getup'); }
+    st.up = { name: 'riseSit', mirror: false, t: 0, fresh: true, dur: mot.clips.riseSit.dur, rate: 1.15, back: 0.16 }; setMode('getup'); }
 
   // ---------- cars
   const views = new Map();
@@ -450,15 +450,23 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     if (rag.energy > 1.2) { skin.uniforms.uDirt.value = clamp(skin.uniforms.uDirt.value + dt * rag.energy * 0.05, 0, 0.8); st.slideT -= dt; if (st.slideT < 0 && rag.p.mid.x.y - rag.p.mid.g < 0.35) { st.slideT = 0.11; sound?.slide(rag.energy); } }
     const o = rag.center(V()), g = groundAt(o.x, o.z, o.y); object.position.set(o.x, g, o.z); c.speed = 0; lean.rotation.set(0, 0, 0); st.leanX = st.leanZ = 0; object.rotation.set(0, c.heading, 0); rag.toPose(rig.pose, object.position, c.heading); rig.fk(); st.vel.set(0, 0, 0);
     const wait = 0.5 + (1 - c.health / 100) * 1.6; if (c.alive && !c.waits && (rag.still > wait || (rag.time > 7 && rag.energy < 1.5)) && o.y - g < 0.6) beginRise(o); }
-  // getting up: a recorded one that starts the way the body lies
+  // getting up: the recorded one, and the moment in it, in which a body is most like this one lies. Whoever is on hands and knees already goes on from there.
+  const LYING = ['neck', 'head', 'foreArmL', 'foreArmR', 'handL', 'handR', 'calfL', 'calfR', 'footL', 'footR'];
+  function findRise() {
+    const o = rig.P[0].clone(), at = LYING.map((b) => rig.P[I[b]].clone().sub(o).setY(rig.P[I[b]].y)), d0 = Math.atan2(at[0].x, at[0].z), y0 = o.y, q = V(); let best = null, low = 1e9;
+    for (const l of [['upBack2', 'upBack'], ['upSide2', 'upSide'], ['upProne'], ['upProne3', 'upProne2']]) { const name = l.find((n) => mot.clips[n]); if (!name) continue; const long = mot.clips[name].dur * 0.45;
+      for (const mirror of [false, true]) for (let t = 0; t <= long; t += 0.12) { mot.sample(name, t, tmp, { loop: false, mirror }); rig.fk(tmp); const { P } = rig, h = P[0], n = P[I.neck], a = d0 - Math.atan2(n.x - h.x, n.z - h.z), C = Math.cos(a), S = Math.sin(a); let d = 3 * (h.y - y0) ** 2 + t * 0.06;
+        LYING.forEach((b, j) => { q.copy(P[I[b]]).sub(h); const p = at[j]; d += (q.x * C + q.z * S - p.x) ** 2 + (P[I[b]].y - p.y) ** 2 * 1.5 + (q.z * C - q.x * S - p.z) ** 2; }); if (d < low) { low = d; best = { name, mirror, t }; } } }
+    return best;
+  }
   function beginRise(o) {
-    const F = V(0, 0, 1).applyQuaternion(rig.D[I.spine2]).applyAxisAngle(Y, c.heading), S = V(1).applyQuaternion(rig.D[I.spine2]), d = rag.p.neck.x.clone().sub(o); let name = F.y > 0.45 ? 'upBack2' : F.y > -0.35 ? 'upSide2' : Math.random() < 0.5 ? 'upProne' : 'upProne3', mirror = (name = mot.clips[name] ? name : { upProne3: 'upProne2' }[name] || name.slice(0, -1)).startsWith('upSide') ? S.y > 0 : Math.random() < 0.5;
-    mot.sample(name, 0, tmp, { loop: false, mirror }); rig.fk(tmp); const n0 = rig.P[I.neck].clone().sub(tmp.hips), yaw = wrap(Math.atan2(d.x, d.z) - Math.atan2(n0.x, n0.z)), org = o.clone().sub(V(tmp.hips.x, 0, tmp.hips.z).applyAxisAngle(Y, yaw)); c.heading = yaw;
+    const d = rag.p.neck.x.clone().sub(o), { name, mirror, t } = findRise();
+    mot.sample(name, t, tmp, { loop: false, mirror }); rig.fk(tmp); const n0 = rig.P[I.neck].clone().sub(tmp.hips), yaw = wrap(Math.atan2(d.x, d.z) - Math.atan2(n0.x, n0.z)), org = o.clone().sub(V(tmp.hips.x, 0, tmp.hips.z).applyAxisAngle(Y, yaw)); c.heading = yaw;
     const w = city?.collide?.(org.x, org.z, 0.27, o.y + 0.9); if (w) { org.x = w.x; org.z = w.z; } if (city?.crosses?.([o.x, o.z], [org.x, org.z], o.y + 0.9)) { const w = city.collide(o.x, o.z, 0.27, o.y + 0.9) || o; org.x = w.x; org.z = w.z; } org.y = groundAt(org.x, org.z, o.y); object.position.copy(org); object.rotation.set(0, c.heading, 0); rag.toPose(snap, org, c.heading); rig.pose.copy(snap); rig.fk(); rag.active = false; setMode('getup');
-    st.up = { name, mirror, t: 0, dur: mot.clips[name].dur, rate: 1.2 / (1 + (1 - c.health / 100) * 0.6 + weightSeverity() * 0.45) }; }
+    st.up = { name, mirror, t, fresh: true, dur: mot.clips[name].dur, rate: 1.2 / (1 + (1 - c.health / 100) * 0.6 + weightSeverity() * 0.45) }; }
   c.upName = () => st.up?.name; c.upT = () => st.up?.t;
   function rise(dt, cars) {
-    const u = st.up, was = u.t; u.t += dt * u.rate * ss(0.05, 0.6, st.t) + 1e-6; if (u.back) { const m = u.back * (ss(0, 0.85, u.t) - ss(0, 0.85, was)); object.position.x -= Math.sin(c.heading) * m; object.position.z -= Math.cos(c.heading) * m; } mot.sample(u.name, u.t, rig.pose, { loop: false, mirror: u.mirror }); if (u.t && !was) glideUp.cut(snap, snap, 0, rig.pose, rig.pose, 0, 0.2); glideUp.apply(dt, rig.pose); /* the way he lay melts away; a blend could swing an arm the other way round in between */ const hurt = 0.12 * (1 - c.health / 100) * ss(0.5, 1, u.t / u.dur); turn('spine1', rx(hurt));
+    const u = st.up, was = u.t; u.t += dt * u.rate * ss(0.05, 0.6, st.t); if (u.back) { const m = u.back * (ss(0, 0.85, u.t) - ss(0, 0.85, was)); object.position.x -= Math.sin(c.heading) * m; object.position.z -= Math.cos(c.heading) * m; } mot.sample(u.name, u.t, rig.pose, { loop: false, mirror: u.mirror }); if (u.fresh) u.fresh = false, glideUp.cut(snap, snap, 0, rig.pose, rig.pose, 0, 0.2); glideUp.apply(dt, rig.pose); /* the way he lay melts away; a blend could swing an arm the other way round in between */ const hurt = 0.12 * (1 - c.health / 100) * ss(0.5, 1, u.t / u.dur); turn('spine1', rx(hurt));
     const b = Math.sin(st.breath * 6.283) * 0.03; turn('spine2', rx(-b)); rig.fk(); keepAbove();
     if (u.t >= u.dur - 0.05) { walker.from(rig.pose, 0.17); st.idle = IDLE; st.idleT = 0; st.drop = st.dropV = 0; for (const s of ['L', 'R']) Object.assign(st.plant[s], plant()); st.dir = c.heading; st.legYaw = 0; setMode('move'); return; }
     for (const v of cars) if (v.vel.lengthSq() > 4) { carTouch(v); if (c.mode === 'ragdoll') return; } }
@@ -474,14 +482,14 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
     const q = st.pull, d = q.man || inSeat(car, sitter(car)), push = Math.hypot(input.x || 0, input.z || 0) > 0.5; q.t += dt; st.join += dt; if (!push) q.held = false;
     if (!q.man && push && !q.held) { doorTo(car, 0); st.pull = null; return toSide(car, doorX(car)); } // thought better of it
     if (!q.man && !d && (sitter(car) !== 'soon' || q.t > 1.6)) { st.pull = null; snap.copy(rig.pose); st.go = V(); st.cut = true; st.t = 0.2 * IN; st.join = 0; return; } // nobody there after all
-    if (!q.man && q.t > PULL.grab && d?.pulled()) { q.man = d; q.at = q.t; take(d); }
+    q.hold = clamp((q.hold || 0) + (d?.rig ? dt / 0.25 : 0)); /* a driver who turns up late is taken hold of first */ if (!q.man && q.t > PULL.grab && q.hold === 1 && d?.pulled()) { q.man = d; q.at = q.t; take(d); }
     const e = q.man ? q.t - q.at : 0, x0 = doorX(car), z0 = doorZ(car), p = rig.pose, stand = ss(0, 0.22, q.t), g = ss(0.26, PULL.grab, q.t) * (1 - ss(PULL.out - 0.03, PULL.out + 0.12, e)), back = ss(0.02, PULL.out, e), rest = 1 - ss(PULL.out, PULL.clear, e);
     doorTo(car, open((q.t - 0.03) / 0.23)); mot.sample('idle', st.idleT, p); const yaw = -lerp(0.7, 1.15, g) + back * rest * 0.75, H = V(x0 + 0.04 + 0.2 * back * rest - 0.14 * g * (1 - back), p.hips.y - 0.1 * g - 0.05 * back * rest, z0 - 0.36); p.hips.copy(H); p.n[0].premultiply(ry(yaw));
     const lean2 = 0.5 * g * (1 - back) - 0.22 * back * rest; for (const [b, k] of [['spine', 0.45], ['spine1', 0.35], ['spine2', 0.2]]) turn(b, rx(lean2 * k * 1.6).multiply(ry(0.35 * back * rest * k))); turn('neck', rx(0.12 * g)); rig.fk();
     // wide, bent legs that take the weight; the feet stay where they were put
     const F = (x, z) => V(x, 0, z).applyAxisAngle(Y, -1.0).add(V(x0 + 0.06, 0.1 * mot.scale, z0 - 0.36)); foot('L', F(0.13, 0.2 - 0.02 * back)); foot('R', F(-0.15, -0.2)); rig.setD(I.footL, ry(-0.8)); rig.setD(I.footR, ry(-1.35)); rig.fk();
-    const m = q.man || d; if (g > 0 && m?.rig) { const a = m.rig.P[m.rig.idx.upperArmL], b = m.rig.P[m.rig.idx.foreArmL], n = m.rig.P[m.rig.idx.spine2]; hand('R', a.clone().lerp(n, 0.35).add(V(0.05, 0.07, 0.06)), g, V(0.4, -0.7, -0.5)); hand('L', a.clone().lerp(b, 0.6).add(V(0.05, 0.02, 0.02)), g, V(0.5, -0.7, 0.3)); for (const s of ['L', 'R']) for (const f of ['index', 'middle', 'ring', 'pinky']) for (let i = 1; i < 4; i++) rig.pose.n[I[f + i + s]].premultiply(rz((s === 'L' ? -1 : 1) * 0.6 * g)); rig.fk(); }
-    if (stand < 1) { p.blend(snap, 1 - stand); rig.fk(); }
+    const m = q.man || d; if (m?.rig && m.car === car) q.grip = ['upperArmL', 'foreArmL', 'spine2'].map((b) => m.rig.P[m.rig.idx[b]].clone()); /* once he flies he is no longer in the car's space */ const hold = g * ss(0, 1, q.hold); if (hold > 0 && q.grip) { const [a, b, n] = q.grip; hand('R', a.clone().lerp(n, 0.35).add(V(0.05, 0.07, 0.06)), hold, V(0.4, -0.7, -0.5)); hand('L', a.clone().lerp(b, 0.6).add(V(0.05, 0.02, 0.02)), hold, V(0.5, -0.7, 0.3)); for (const s of ['L', 'R']) for (const f of ['index', 'middle', 'ring', 'pinky']) for (let i = 1; i < 4; i++) rig.pose.n[I[f + i + s]].premultiply(rz((s === 'L' ? -1 : 1) * 0.6 * hold)); rig.fk(); }
+    if (stand < 1 || q.t < 0.45) { const to = [V().copy(rig.P[I.footL]), V().copy(rig.P[I.footR])]; if (!q.feet) { q.feet = 1; rig.fk(snap); st.feet = [V().copy(rig.P[I.footL]), V().copy(rig.P[I.footR])]; } p.blend(snap, 1 - stand); rig.fk(); stepTo(to, q.t); }
     if (!q.man && q.t < 0.4) { const w = ss(0, 0.1, q.t) * (1 - ss(0.26, 0.36, q.t)); if (w > 0) { hand('R', V(lerp((car.size || CAR).width / 2 + 0.03, x0 - 0.15, ss(0.05, 0.26, q.t)), 0.88, z0 - 0.13), w, V(-0.2, -0.8, -0.6)); rig.fk(); } }
     if (q.man && (e > PULL.clear || q.man.mode === 'ragdoll' && e > PULL.out + 0.16)) { st.pull = null; snap.copy(p); st.join = 0; st.t = 0.24 * IN; st.go = V(); st.cut = true; }
   }
@@ -505,8 +513,9 @@ export function createCharacter({ THREE: T, GLTFLoader, scene, city, base = './'
   }
   // the last two steps to the door: each foot is lifted and put down where it is needed, the right one first, for it is the first to go in
   function stepUp(dt) {
-    const to = [V().copy(rig.P[I.footL]), V().copy(rig.P[I.footR])]; walker.glide.apply(dt, rig.pose); rig.fk(); if (!st.feet) return;
-    ['L', 'R'].forEach((s, i) => { const a = st.feet[i], b = to[i], l = Math.hypot(b.x - a.x, b.z - a.z), k = clamp((st.join - (i === (sideOf(c.car) < 0 ? 0 : 1) ? 0 : 0.14)) / 0.2), e = ss(0, 1, k); foot(s, V(lerp(a.x, b.x, e), lerp(a.y, b.y, k) + Math.sin(Math.PI * k) * Math.min(0.09, l * 0.3), lerp(a.z, b.z, e))); }); rig.fk();
+    const to = [V().copy(rig.P[I.footL]), V().copy(rig.P[I.footR])]; walker.glide.apply(dt, rig.pose); rig.fk(); if (st.feet) stepTo(to, st.join); }
+  function stepTo(to, t) {
+    ['L', 'R'].forEach((s, i) => { const a = st.feet[i], b = to[i], l = Math.hypot(b.x - a.x, b.z - a.z), k = clamp((t - (i === (sideOf(c.car) < 0 ? 0 : 1) ? 0 : 0.14)) / 0.2), e = ss(0, 1, k); foot(s, V(lerp(a.x, b.x, e), lerp(a.y, b.y, k) + Math.sin(Math.PI * k) * Math.min(0.09, l * 0.3), lerp(a.z, b.z, e))); }); rig.fk();
   }
   // from one seat to another; w 0 to 1, home: towards the own seat
   function slide(car, w, home) { const v = st.via; carPose(car, 1, { w: 0, r: 0 }, 0); tmp2.copy(rig.pose); st.via = null; carPose(car, 1, { w: 0, r: 0 }, 0); st.via = v; const e = ss(0, 1, w), k = Math.sin(Math.PI * clamp(w)); rig.pose.blend(tmp2, home ? 1 - e : e); rig.pose.hips.y += 0.09 * k; /* over the lever between the seats */ for (const b of ['spine', 'spine1']) turn(b, rx(0.16 * k)); rig.fk(); }
