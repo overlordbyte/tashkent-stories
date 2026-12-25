@@ -121,7 +121,7 @@ impl Body {
             self.swim.tire(if hard > 0.05 { -hard / 16.7 } else { 0.025 } * dt);
             let rise = self.saddle.rise + (hard * (1.0 - self.saddle.prop) - self.saddle.rise) * (dt * 3.0).min(1.0);
             self.saddle.rise = rise;
-            s += Vec3::new(0.035 * r.crank.sin(), 0.10, 0.15) * rise;
+            s += Vec3::new(0.035 * r.crank.sin(), 0.05, 0.17) * rise;
         }
         let v = r.vehicle.speed.length();
         let (up, tuck) = (ss(0.55, 1.0, u), if legs.is_some() { 0.5 } else { ss(6.0, 30.0, v) * 0.16 });
@@ -141,7 +141,7 @@ impl Body {
         let way = bend(&[Vec3::new(r.cabin.door_x(), stand, s.z), Vec3::new(0.42, stand - 0.03, s.z + 0.02), Vec3::new(0.17, stand.max(s.y + 0.06), s.z - 0.02), s], u);
         p.hips = way.lerp(to * s, up);
         let slide = down * ss(0.7, 1.0, u); // sits a little to the left to reach the road
-        p.hips += Vec3::new(0.05, -0.035, 0.0) * slide;
+        p.hips += if legs.is_some() { Vec3::new(0.08, -0.085, 0.07) } else { Vec3::new(0.05, -0.035, 0.0) } * slide; // off the high saddle of a bicycle
         p.add(HIPS, rz(-0.14 * slide));
         p.add(SPINE, rz(0.12 * slide));
         let half = (PI * (u * 1.02).min(1.0)).sin();
@@ -162,7 +162,7 @@ impl Body {
         let ankle = 0.1 * k;
         // the pedals go round and the feet with them, the toes down where the pedal is low
         let pedal = |side: f32| legs.map(|l| { let (sin, cos) = r.crank.sin_cos(); Vec3::new(side * l.x as f32, l.at[1] as f32 - side * sin * l.arm as f32, l.at[2] as f32 + side * cos * l.arm as f32) });
-        let peg = |side: f32| to * pedal(side).map_or(Vec3::new(side * (bike.peg[0] as f32 + 0.03), bike.peg[1] as f32 + ankle * 0.82, bike.peg[2] as f32 - 0.05), |p| p + Vec3::new(0.0, ankle * 1.05, -0.11));
+        let peg = |side: f32| to * pedal(side).map_or(Vec3::new(side * (bike.peg[0] as f32 + 0.03), bike.peg[1] as f32 + ankle * 0.82, bike.peg[2] as f32 - 0.05), |p| p + Vec3::new(0.0, ankle * 1.05 + 0.35 * (0.29 - p.y).max(0.0), -0.11));
         let toe = |side: f32| pedal(side).map_or(0.1, |p| 0.12 + 0.9 * (0.29 - p.y));
         let (wide, open, out) = if legs.is_some() { (Vec2::new(0.08, 0.3), 0.08, 0.03) } else { (Vec2::new(0.35, 0.1), 0.5, 0.12) };
         let ground = flat * Vec3::new(lerp(r.cabin.door_x() + 0.1, 0.27, ss(0.0, 0.4, u)), ankle + 0.02 * ss(0.7, 1.0, u), s.z + 0.16);

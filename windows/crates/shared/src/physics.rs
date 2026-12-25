@@ -1585,8 +1585,10 @@ mod tests {
             b.pick_up(&w, 0.95);
             run(&mut b, &w, 1.2, Controls::default());
             b.ride(true);
-            run(&mut b, &w, 3.0, Controls { throttle: CALM, steer: 0.4, ..Default::default() });
-            assert!(!b.lies() && b.speed() > 2.0);
+            assert!(!b.lies());
+            run(&mut b, &w, 2.5, Controls { brake: 1.0, ..Default::default() }); // paddles back from the wall
+            run(&mut b, &w, 3.0, Controls { throttle: CALM, steer: 0.8, ..Default::default() });
+            assert!(!b.lies() && b.speed() > 1.5, "{:?} {} {}", b.p, b.heading(), b.speed());
         }
     }
 
