@@ -49,7 +49,7 @@ export class BikePhysics extends CarPhysics {
     const world = this.world, E = .11, l = Math.hypot(this.R[2], this.R[8]) || 1, hx = this.R[2] / l, hz = this.R[8] / l;
     for (const w of this.wheels) {
       const a = this.dir(0, w.rest + w.y, w.z), x = this.p[0] + a[0], y = this.p[1] + a[1], z = this.p[2] + a[2], at = (u, v) => world.heightAt(x + hx * u + hz * v, z + hz * u - hx * v, y) || 0;
-      const h = at(0, 0), f = at(E, 0), b = at(-E, 0), g = clamp((f - b) / (2 * E), -.7, .7), c = clamp((at(0, E) - h) / E, -.7, .7);
+      const h = at(0, 0), f = at(E, 0), b = at(-E, 0), g0 = clamp((f - b) / (2 * E), -.7, .7), g = Math.abs(g0) > .4 && g0 * this.speed < 0 ? 0 : g0 /* a tyre rolls off an edge, it is not thrown forward by it */, c = clamp((at(0, E) - h) / E, -.7, .7);
       w.gx = g * hx + c * hz; w.gz = g * hz - c * hx; w.h = Math.max(h, (f + b) / 2 * .5 + h * .5); w.sx = x; w.sz = z;
       if ((this.tick / SAMPLE + (w.front ? 0 : 6)) % 12 < 1) w.surface = world.surfaceAt ? world.surfaceAt(x, z, y) : 'asphalt';
     }
@@ -151,7 +151,7 @@ export class BikePhysics extends CarPhysics {
     if (on && grounded && av > 1.5) { const side = this.v[0] * R[0] + this.v[1] * R[3] + this.v[2] * R[6], yaw = w[0] * ux + w[1] * uy + w[2] * uz, bend = G * Math.tan(clamp(phi, -.8, .8)) / Math.max(av, 4) * dirv, m = clamp(8000 * Math.atan2(side, av) * dirv - 500 * (yaw - bend), -1200, 1200) * quick; tx += ux * m; ty += uy * m; tz += uz * m; }
     if (hold) { fx += 0; tx -= R[2] * hold; ty -= R[5] * hold; tz -= R[8] * hold; }
     // the rider's weight moves back and forth to keep both wheels down
-    if (on) { const pr = w[0] * R[0] + w[1] * R[3] + w[2] * R[6], lift = W[0].load < 60 && W[1].load > 200 ? 1 : W[1].load < 60 && W[0].load > 200 ? -1 : 0, m = grounded ? lift * 130 - pr * 30 : clamp(-pr * 60, -90, 90); tx += R[0] * m; ty += R[3] * m; tz += R[6] * m; if (lift === 1 && R[5] > .22) this.throttle = Math.max(0, this.throttle - h * 9); if (lift === -1 && R[5] < -.10) this.brake = Math.max(.25, this.brake - h * 9); }
+    if (on) { const pr = w[0] * R[0] + w[1] * R[3] + w[2] * R[6], lift = W[0].load < 60 && W[1].load > 200 ? 1 : W[1].load < 60 && W[0].load > 200 ? -1 : 0, m = grounded && this.landed < .6 ? clamp(-(3200 * (Math.asin(-clamp(R[5], -1, 1)) + Math.atan((W[0].h - W[1].h) / s.wheelbase)) + 700 * pr), -2600, 2600) /* arms and legs take the landing, with gas or without */ : grounded ? lift * 130 - pr * 30 : clamp(-(900 * (Math.asin(-clamp(R[5], -1, 1)) + clamp(Math.atan2(this.v[1] * .6, Math.max(3, Math.hypot(this.v[0], this.v[2]))), -.35, .35)) + 260 * pr), -420, 420); /* off a ramp the nose follows the way of flight, so that it comes down on its wheels */ tx += R[0] * m; ty += R[3] * m; tz += R[6] * m; if (lift === 1 && R[5] > .22) this.throttle = Math.max(0, this.throttle - h * 9); if (lift === -1 && R[5] < -.10) this.brake = Math.max(.25, this.brake - h * 9); }
 
     // ---- lying down: metal on the road
     for (const k of this.points) {
