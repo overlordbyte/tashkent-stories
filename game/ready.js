@@ -5,7 +5,7 @@
 const kind = (o) => { const a = o.geometry?.attributes || {}; return `${a.color ? 'c' + a.color.itemSize : ''}${a.tangent ? 't' : ''}${a.uv1 ? 'u' : ''}${a.uv2 ? 'v' : ''}${a.normal ? 'n' : ''}${o.geometry?.morphAttributes?.position ? 'm' : ''}${o.isSkinnedMesh ? 's' : ''}${o.isInstancedMesh ? 'i' : ''}${o.instanceColor ? 'I' : ''}${o.isPoints ? 'p' : ''}`; };
 
 export function createReady({ renderer, scene, camera, target, patience = 4000, budget = 3 }) {
-  const known = new WeakMap(), waiting = new Map(); // material -> kinds that were drawn; thing -> { mask, since, k, pictures }
+  const known = new WeakMap(), waiting = new Map(), seen = new WeakMap(); // material -> kinds that were drawn; thing -> { mask, since, k, pictures }; thing -> what it looked like when it was known
   const { properties } = renderer, me = { step, waiting, shown: 0, late: 0 };
   const knows = (m, k) => known.get(m)?.has(k), learn = (m, k) => { let s = known.get(m); if (!s) known.set(m, (s = new Set())); s.add(k); };
   const pictures = (m) => { const l = []; for (const k in m) { const t = m[k]; if (t?.isTexture && t.version > 0 && t.image && !t.isRenderTargetTexture && properties.get(t).__version !== t.version) l.push(t); } return l; };
@@ -16,7 +16,8 @@ export function createReady({ renderer, scene, camera, target, patience = 4000, 
     const now = performance.now(), fresh = [];
     scene.traverseVisible((o) => {
       const m = o.material; if (!m || m.length !== undefined || m.isShaderMaterial || waiting.has(o) || !o.layers.mask) return; // lists of materials and hand-written shaders are few and made during loading
-      const k = kind(o); if (knows(m, k)) return; if (all) learn(m, k); else fresh.push(o);
+      const g = o.geometry, s = seen.get(o); if (s && s.m === m && s.g === g && s.c === !!o.instanceColor) return; // most of the time: nothing about it is new
+      const k = kind(o); if (knows(m, k)) { if (s) { s.m = m; s.g = g; s.c = !!o.instanceColor; } else seen.set(o, { m, g, c: !!o.instanceColor }); return; } if (all) learn(m, k); else fresh.push(o);
     });
     if (fresh.length) {
       const before = renderer.getRenderTarget(), group = { traverse: (f) => fresh.forEach(f), traverseVisible() {} };

@@ -45,7 +45,12 @@ export const HALLS = {
 export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, tracks, bench, low }) {
   const A = createArt({ T, low }), WARM = [5.2, 4.5, 3.2], COOL = [4.5, 4.7, 4.8], GOLD = rgb('#b98f42'), BRONZE = rgb('#5d4a2c');
 
-  return function under(L, B, group) {
+  // the grain of the stone floors: the same for all stations and drawn once while the game loads, because it takes 15 ms
+  const specks = document.createElement('canvas'); { const PX = low ? 56 : 104, P = PLAT * 2; specks.width = Math.round(P * PX); specks.height = Math.round(STEP * PX); const g = specks.getContext('2d'); g.scale(PX, PX); let r = 11; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < (low ? 5000 : 26000); i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(20,18,16,.16)' : 'rgba(255,250,240,.12)'; g.fillRect(rnd() * P, rnd() * STEP, 0.02 + rnd() * 0.02, 0.02); } }
+
+  /** in pieces, with a pause after each: see parts() in build.js */
+  return function* under(L, B, group) {
     const s = L.s, H = HALLS[s.name] || HALLS.Chilonzor, y = s.y, top = y + 5.0, Z0 = -BOX, Z1 = BOX, ZC = ENDZ, ceil = rgb(H.ceil), pale = (h, k = 1.12) => { const c = rgb(h), l = c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15; return c.map((v) => (v * 0.62 + l * 0.38) * k); }, wall = pale(H.w), base = rgb(H.b), GL = WARM.map((v, i) => COOL[i] + (v - COOL[i]) * H.warm), vault = H.c === 'vault', spring = y + 2.05, RISE = 4.15, colZ = [], bays = [], own = group.userData.own;
     for (let z = COL0; z < 44; z += STEP) colZ.push(z); for (let z = COL0 - STEP * 2; z < ZC - 0.01; z += STEP) bays.push([Math.max(Z0, z), Math.min(ZC, z + STEP), z + STEP / 2]);
     const inHall = (z) => z > COL0 - 1 && z < colZ[colZ.length - 1] + 1; // bays that have the platform under them from end to end
@@ -70,7 +75,7 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
     const candle = (x, z, Y, h = 0.2, c = GL) => { B.metal.turn(x, z, [[0.015, Y - 0.09], [0.055, Y - 0.02], [0.055, Y]], GOLD, 6); B.glow.turn(x, z, [[0.036, Y], [0.042, Y + h * 0.7], [0.02, Y + h], [0, Y + h * 1.05]], c, 6); };
     const lights = []; const light = (x, h, z, w) => lights.push([x, h, z, w]); // repeats with every bay
 
-    // ---------- floor: one drawing for a bay, laid from column to column
+    yield; // ---------- floor: one drawing for a bay, laid from column to column
     { const [kind, a, d, e = d] = H.f, PX = low ? 56 : 104, w = Math.round(PLAT * 2 * PX), h = Math.round(STEP * PX), fl = skin('floor', () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.scale(PX, PX); const P = PLAT * 2, m = P / 2, z = STEP, pol = (pts, col) => { g.beginPath(); pts.forEach(([x, q], i) => g[i ? 'lineTo' : 'moveTo'](x, q)); g.closePath(); g.fillStyle = col; g.fill(); }, st = (x, q, n, R, r, rot, col) => pol(Array.from({ length: n * 2 }, (_, i) => { const k = i % 2 ? r : R, t = rot + (i * Math.PI) / n; return [x + Math.sin(t) * k, q - Math.cos(t) * k]; }), col); let rr = 11; const rnd = () => (rr = (rr * 16807) % 2147483647) / 2147483647;
         const tile = 0.64; for (let i = 0; i * tile < P; i++) for (let j = 0; j * tile < z; j++) { g.fillStyle = css(a, 0.93 + rnd() * 0.14); g.fillRect(i * tile, j * tile, tile, tile); }
         for (const x of [0, P - 1.0]) { g.fillStyle = kind === 'bands' ? e : css(a, 0.86); g.fillRect(x, 0, 1.0, z); }
@@ -82,12 +87,12 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
         else if (kind === 'dash') { for (const x of [m - 0.55, m + 0.15]) for (let q = 0; q < 4; q++) { g.fillStyle = q % 2 ? d : css(d, 1.4); g.fillRect(x, q * 1.6 + 0.3, 0.4, 0.8); } }
         else if (kind === 'tiles') { for (let j = 0; j < 10; j++) for (let i = 0; i < 12; i++) { g.fillStyle = [a, d, e, css(a, 1.1)][Math.floor(rnd() * 4)]; const u = (i + (j % 2) * 0.5) * 0.86; g.fillRect(u, j * 0.64, 0.84, 0.62); } }
         else { g.fillStyle = d; for (const x of [m - CX - 0.5, m + CX + 0.42]) g.fillRect(x, 0, 0.08, z); }
-        g.fillStyle = 'rgba(30,26,22,.32)'; for (let x = 0; x < P; x += tile) g.fillRect(x, 0, 0.012, z); for (let q = 0; q < z; q += tile) g.fillRect(0, q, P, 0.012); for (let i = 0; i < (low ? 5000 : 26000); i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(20,18,16,.16)' : 'rgba(255,250,240,.12)'; g.fillRect(rnd() * P, rnd() * z, 0.02 + rnd() * 0.02, 0.02); } return c; }, { rough: 0.2, floor: true });
+        g.fillStyle = 'rgba(30,26,22,.32)'; for (let x = 0; x < P; x += tile) g.fillRect(x, 0, 0.012, z); for (let q = 0; q < z; q += tile) g.fillRect(0, q, P, 0.012); g.drawImage(specks, 0, 0, P, z); return c; }, { rough: 0.2, floor: true });
       const v = (z) => (z - COL0) / STEP, IN = PLAT - 0.8; fl.quad([-IN, y, ENDZ], [IN, y, ENDZ], [IN, y, BACKZ], [-IN, y, BACKZ], [0.74, 0.74, 0.74], null, [[0.087, v(ENDZ)], [0.913, v(ENDZ)], [0.913, v(BACKZ)], [0.087, v(BACKZ)]]);
       for (const k of [-1, 1]) { const st = (x0, x1, b, c) => b.quad([Math.min(k * x0, k * x1), y, ENDZ], [Math.max(k * x0, k * x1), y, ENDZ], [Math.max(k * x0, k * x1), y, BACKZ], [Math.min(k * x0, k * x1), y, BACKZ], c); st(IN, PLAT - 0.62, B.floor, rgb('#77746e')); st(PLAT - 0.62, PLAT - 0.5, B.paint, rgb('#c99c26')); st(PLAT - 0.5, PLAT, B.floor, rgb('#8b8881'));
         const x = k * PLAT, p = [[x, y - RAIL - 0.45, BACKZ], [x, y - RAIL - 0.45, Z1], [x, y, Z1], [x, y, BACKZ]]; if (k > 0) p.reverse(); B.conc.quad(...p, [0.16, 0.16, 0.17]); tracks(B, k * NEAR, Z0, Z1, y - RAIL, '#8a857c'); } B.conc.quad([-W, y - RAIL - 0.45, Z1], [W, y - RAIL - 0.45, Z1], [W, y - RAIL - 0.45, Z0], [-W, y - RAIL - 0.45, Z0], [0.13, 0.13, 0.13]); }
 
-    // ---------- walls behind the tracks
+    yield; // ---------- walls behind the tracks
     const wt = vault ? spring : top; // where the wall ends
     { const nm = skin('letters', () => { const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d'); let f = 104; const t = s.name.toUpperCase(); do g.font = `600 ${f}px "Oswald",sans-serif`; while (g.measureText(t).width > 980 && (f -= 4)); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = css(H.ink, 0.45); g.fillText(t, 515, 71); g.fillStyle = H.ink; g.fillText(t, 512, 67); return c; }, { rough: 0.35, metal: 0.2, clear: true });
       const art = H.art, names = [2, 7, 12];
@@ -104,14 +109,14 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
       }
     }
 
-    // ---------- ends: the wall over the stairs with its picture, tunnels, the closed end
+    yield; // ---------- ends: the wall over the stairs with its picture, tunnels, the closed end
     { const f = (x0, x1, y0, y1, z, c, dir) => { const p = [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]; if (dir > 0) p.reverse(); B.stone.quad(...p, c); }, hi = top + 1.6; f(-PLAT, -STW, y, hi, ENDZ, wall, 1); f(STW, PLAT, y, hi, ENDZ, wall, 1); f(-STW, STW, y + 3.1, hi, ENDZ, wall, 1); f(-PLAT, PLAT, y, hi, BACKZ, wall, -1);
       const [e, a1, a2] = H.end, pic = skin('end', () => (e === 'round' ? A.round(a1, 1) : A[e](a1, a2 || undefined)), { rough: 0.5, bump: 3, clear: e === 'round' }), put = (z, d, y0) => { const [w, h] = e === 'round' ? [1.75, 1.75] : [vault ? 6.0 : 6.9, vault ? 1.75 : 1.8], q = [[-w / 2, y0, z], [w / 2, y0, z], [w / 2, y0 + h, z], [-w / 2, y0 + h, z]], u = d > 0 ? uvs(1, 0, 0, 1) : uvs(0, 1, 0, 1); pic.quad(...q, [1, 1, 1], null, u); if (e !== 'round') B.stone.box(-w / 2 - 0.1, w / 2 + 0.1, y0 - 0.1, y0 + h + 0.1, z, z + d * 0.1, mul(wall, 0.6), d > 0 ? 'b' : 'f'); }; put(ENDZ - 0.12, 1, y + 3.2); put(ENDZ + 0.14, -1, y + 3.35); put(BACKZ + 0.12, -1, y + 1.4);
       B.metal.box(-1.0, 1.0, y, y + 1.18, BACKZ, BACKZ + 0.05, [0.3, 0.31, 0.32], 'b'); B.paint.box(-0.01, 0.01, y, y + 1.18, BACKZ + 0.05, BACKZ + 0.06, [0.03, 0.03, 0.03], 'b');
       for (const k of [-1, 1]) { const x = k * PLAT; for (const [z0, z1] of [[ENDZ, Z1], [Z0, BACKZ]]) B.stone.quad([x, y - 2, z0], [x, y - 2, z1], [x, hi, z1], [x, hi, z0], mul(wall, 0.7)); } for (const [z, d] of [[Z1, 1], [Z0, -1]]) { if (z < 0) { f(-W - 0.1, W + 0.1, y - RAIL + 4.55, top + 2.2, z, mul(base, 0.8), d); f(-PLAT, PLAT, y - 2, y + 4, z, mul(base, 0.6), d); } else for (const k of [-1, 1]) f(Math.min(k * PLAT, k * (W + 0.1)), Math.max(k * PLAT, k * (W + 0.1)), y - RAIL + 4.55, top + 2.2, z, mul(base, 0.8), d); } }
 
     for (const k of [-1, 1]) B.conc.quad([k * PLAT, y + 4.2, Z1], [k * (W + 0.1), y + 4.2, Z1], [k * (W + 0.1), y + 4.2, ZC], [k * PLAT, y + 4.2, ZC], [0.3, 0.3, 0.3]); for (const k of [-1, 1]) B.conc.quad([k * PLAT, y + 4.2, ZC], [k * (W + 0.1), y + 4.2, ZC], [k * (W + 0.1), top + 1.6, ZC], [k * PLAT, top + 1.6, ZC], [0.3, 0.3, 0.3]);
-    // ---------- the vault: one arch over everything
+    yield; // ---------- the vault: one arch over everything
     const shadeV = (a) => 0.86 + 0.14 * Math.sin(a);
     if (vault) {
       if (H.skin === 'pyramids') { const b = skin('vault', () => A.pyramids(), { rough: 0.85, bump: 6 }), len = 26; shell(b, Z0, ZC, 1, [1, 1, 1], (u, q) => [u * len / 4, q * 54 / 4]); }
@@ -120,7 +125,7 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
       if (H.rib) { const [r, wt_, wf, g1, g2] = H.rib, half = (a) => wt_ / 2 + (wf - wt_) / 2 * (1 - Math.sin(a)) ** 1.5 + (r === 'carving' && !g1 ? 0.55 * Math.max(0, 1 - Math.abs(a - Math.PI / 2) / 0.16) : 0); for (const z of [COL0 - STEP, ...colZ, 44.8]) if (z > Z0 && z < ZC) { const k = 0.982; if (r) shell(skin('rib', () => A.carving(g2 || undefined, g1 || undefined), { rough: 0.35, bump: 2 }), z, z, k, [1, 1, 1], (u, q) => [(q + 1) / 2, u * 12], 0, Math.PI, half); else shell(B.paint, z, z, k, mul(ceil, 1.03), null, 0, Math.PI, half); for (const q of [-1, 1]) { const o = B.paint.v; for (let i = 0; i <= N; i++) { const a = (Math.PI * i) / N, d = z + q * half(a); for (const e of [k, 1.002]) { const [x, h] = arcP(a, e); B.paint.pt(x, h, d, 0, 0, q, mul(ceil, 0.8)); } } for (let i = 0; i < N; i++) { const m = o + i * 2; B.paint.i.push(m, m + 1, m + 3, m, m + 3, m + 2); } } if (r === 'carving' && !g1) for (const s2 of [-1, 1]) onWall(skin('rib', () => 0), s2, W - 0.08, z, 1.0, y + 0.15, 1.95); } }
     }
 
-    // ---------- ceilings on columns. Nave between the rows of columns, aisles over the tracks
+    yield; // ---------- ceilings on columns. Nave between the rows of columns, aisles over the tracks
     const aisle = (Y, c = ceil, b = B.paint, uv = null) => { for (const k of [-1, 1]) { const q = [[k * CX, Y, ZC], [k * W, Y, ZC], [k * W, Y, Z0], [k * CX, Y, Z0]]; b.quad(...q, c, null, uv); } };
     const beam = (c = ceil) => { for (const k of [-1, 1]) B.paint.box(k * CX - 0.42, k * CX + 0.42, top - 0.5, top + 0.02, Z0, ZC, c, 'tfb'); };
     const nave = (Y, c = ceil) => B.paint.quad([-CX, Y, ZC], [CX, Y, ZC], [CX, Y, Z0], [-CX, Y, Z0], c);
@@ -153,7 +158,7 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
         let r = 13; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; for (let z = Z0 + 0.3; z < ZC; z += low ? 0.7 : 0.42) for (const x of [-0.42, 0, 0.42]) { const v = 0.12 + rnd() * 0.5; B.glow.turn(x + rnd() * 0.08, z, [[0, top - 0.22 - rnd() * 0.2], [0.16, top - 0.05], [0.18, top + 0.1]], mul(COOL, v * 0.8), 6); } light(0, 4.7, 1.6, 3); light(0, 4.7, 4.8, 3); light(-CX, 4.4, 0, 5); light(CX, 4.4, 0, 5); light(-6.9, 4.2, 3.2, 2.2); light(6.9, 4.2, 3.2, 2.2); break; }
     }
 
-    // ---------- columns
+    yield; // ---------- columns
     if (H.col) { const [kind, c1, c2] = H.col, cc = ['taper', 'olm', 'gafur', 'glass'].includes(kind) ? rgb(c1) : pale(c1, 1.05), c3 = ['navoi', 'minor'].includes(kind) ? pale(c2) : rgb(c2), Y = top - 0.5, sq = (b, x, z, y0, y1, r, c, r1 = r) => { for (const [ax, az] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const P = (w, h, d) => (az ? [az * w, h, z + az * d] : [ax * d, h, z - ax * w]), q = [P(-r, y0, r), P(r, y0, r), P(r1, y1, r1), P(-r1, y1, r1)].map((v) => [v[0] + x, v[1], v[2]]); b.quad(...q, c); } };
       const tube = (b, x, z, y0, y1, r0, r1, u, v0, v1, n = 20, fl = 0) => { const o = b.v; for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, S = Math.sin(a), C = Math.cos(a), k = fl && i % 2 ? 1 - fl : 1; b.pt(x + S * r0 * k, y0, z + C * r0 * k, S, r1 > r0 ? -0.5 : 0, C, [1, 1, 1], (i / n) * u, v0); b.pt(x + S * r1 * k, y1, z + C * r1 * k, S, r1 > r0 ? -0.5 : 0, C, [1, 1, 1], (i / n) * u, v1); } for (let i = 0; i < n; i++) { const m = o + i * 2; b.i.push(m, m + 2, m + 3, m, m + 3, m + 1); } };
       const flutes = (b, x, z, prof, c, n = 16, deep = 0.12) => { for (let j = 1; j < prof.length; j++) for (let i = 0; i < n * 2; i++) { const a0 = (i / (n * 2)) * TAU, a1 = ((i + 1) / (n * 2)) * TAU, k0 = i % 2 ? 1 - deep : 1, k1 = i % 2 ? 1 : 1 - deep, P = (a, [r, h], k) => [x + Math.sin(a) * r * k, h, z + Math.cos(a) * r * k]; b.quad(P(a0, prof[j - 1], k0), P(a1, prof[j - 1], k1), P(a1, prof[j], k1), P(a0, prof[j], k0), i % 2 ? c : mul(c, 0.85)); } };
@@ -175,7 +180,7 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
         else if (kind === 'navoi') { sq(B.stone, x, z, y + 0.3, y + 2.9, 0.34, cc); sq(B.stone, x, z, y, y + 0.3, 0.42, mul(cc, 0.75)); sq(B.stone, x, z, y + 2.62, y + 2.9, 0.38, c3, 0.44); } }
     }
 
-    // ---------- lamps
+    yield; // ---------- lamps
     const mid = bays.filter(([a, e, z]) => e - a > 6 && z > BACKZ + 2 && z < ENDZ - 1).map((q) => q[2]), crown = spring + RISE, blk = (z, r) => L.blocks.push({ x0: -r, x1: r, z0: z - r, z1: z + r, y0: y - 0.5, y1: y + 1 });
     if (H.lamp === 'ring') { for (const z of mid) { const Y = crown - 1.35, r = 1.15, n = 16; B.metal.turn(0, z, [[r - 0.09, Y - 0.09], [r + 0.09, Y - 0.09], [r + 0.11, Y + 0.05], [r - 0.09, Y + 0.05], [r - 0.09, Y - 0.09]], GOLD, 28); B.metal.turn(0, z, [[r + 0.125, Y - 0.03], [r + 0.125, Y + 0.01]], mul(GOLD, 0.35), 28); for (let i = 0; i < n; i++) { const a = (i / n) * TAU; candle(Math.sin(a) * (r + 0.1), z + Math.cos(a) * (r + 0.1), Y + 0.14, 0.24); if (i % 4 === 0) rail_(B.metal, [[Math.sin(a) * r, Y + 0.04, z + Math.cos(a) * r], [Math.sin(a) * 0.12, crown - 0.3, z + Math.cos(a) * 0.12]], 0.014, GOLD); } B.metal.turn(0, z, [[0.02, crown - 0.5], [0.16, crown - 0.32], [0.06, crown - 0.16], [0.3, crown - 0.02]], GOLD, 12); } light(0, 5.0, 3.2, 13); light(1.1, 5.0, 3.2, 3); light(-1.1, 5.0, 3.2, 3); light(-6.6, 2.4, 3.2, 1.2); light(6.6, 2.4, 3.2, 1.2); }
     else if (H.lamp === 'hexa') { for (const z of mid) { const hex = (a, dz, on) => { const r = 0.56, n = arcN(a), [x, h] = arcP(a, 0.955), t = [-n[1], n[0]], P = (i, q, d) => { const e = (i / 6) * TAU, u = Math.cos(e) * q, v = Math.sin(e) * q; return [x + t[0] * u + n[0] * d, h + t[1] * u + n[1] * d, z + dz + v]; }; const o = B.glow.v, c = on ? mul(GL, 0.5) : [0.16, 0.16, 0.17], ct = on ? mul(GL, 1.0) : [0.24, 0.24, 0.25]; for (let i = 0; i < 6; i++) { B.glow.quad(P(0, 0, 0.09), P(i, r * 0.92, 0), P(i + 1, r * 0.92, 0), P(0, 0, 0.09), c, [ct[0] / c[0], 1, 1, ct[0] / c[0]]); rail_(B.metal, [P(i, r, 0.03), P(i + 1, r, 0.03)], 0.03, BRONZE); } }; const st = 0.165; for (let i = -3; i <= 3; i++) for (let j = -1; j <= 1; j++) { if (Math.abs(i) === 3 && j) continue; hex(Math.PI / 2 + i * st, j * 1.02 + (i & 1 ? 0.51 : 0), (i + j * 2 + 9) % 3 !== 0); } for (const q of [-0.9, 0.9]) for (const k of [-1, 1]) { const pts = []; for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 + k * (0.5 + (i / 8) * 0.98), [x, h] = arcP(a, 0.985); pts.push([x, h, z + q * (0.5 + 0.9 * (i / 8))]); } rail_(B.metal, pts, 0.045, mul(BRONZE, 0.8)); } } light(0, 5.4, 1.9, 7); light(0, 5.4, 4.5, 7); light(-2.4, 5.0, 3.2, 3.5); light(2.4, 5.0, 3.2, 3.5); }
@@ -194,7 +199,7 @@ export function createHalls({ T, rgb, mul, Buf, M, lit, asTex, css, rail_, track
     else if (H.lamp === 'sconces') { for (const [, , z] of bays) for (const k of [-1, 1]) { const [x, h] = arcP(0.36, 0.97), X = k * Math.abs(x); B.metal.turn(X, z, [[0.05, h - 0.3], [0.2, h - 0.12], [0.24, h]], GOLD, 10); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; B.glow.turn(X + Math.sin(a) * 0.16, z + Math.cos(a) * 0.16, [[0.03, h - 0.1], [0.05, h + 0.14], [0, h + 0.24]], GL, 6); } } for (let z = Z0 + 0.8; z < ZC; z += 1.6) shell(B.metal, z, z, 0.996, mul(ceil, 0.8), null, 0.02, Math.PI - 0.02, () => 0.75); light(-6.9, 3.9, 3.2, 8); light(6.9, 3.9, 3.2, 8); light(0, 5.6, 3.2, 3); }
     function flutesPost(z) { B.metal.turn(0, z, [[0.4, y], [0.34, y + 0.4], [0.16, y + 0.6], [0.12, y + 2.4], [0.14, y + 2.9]], GOLD, 12); }
 
-    // ---------- benches: wood on steel legs, along the rows of columns or in the middle
+    yield; // ---------- benches: wood on steel legs, along the rows of columns or in the middle
     const wood = rgb('#7a4f2c'); for (let i = 1; i < mid.length; i += 2) { const z = mid[i]; for (const x of H.col && H.col[0] !== 'minor' ? [i % 4 === 1 ? -CX : CX] : [0]) { if (!H.col && (H.lamp === 'tree' || H.lamp === 'vase') && Math.abs(((z - COL0) / STEP) % 2) < 0.2) continue; bench(B, x, z, y, wood); L.blocks.push({ x0: x - 0.32, x1: x + 0.32, z0: z - 0.98, z1: z + 0.98, y0: y - 0.5, y1: y + 0.5 }); } }
     flush();
     const li = lights.slice(0, 8); const hex = (h) => '#' + new T.Color(...pale(h)).getHexString(); return { wall: hex(H.night ? '#b3a88e' : H.w), ceil: H.ceil, trim: H.b, roof: '#5b6066', light: { list: li, warm: H.warm, dim: H.dim || 1, y, col: H.col ? (H.col[0] === 'minor' ? [0, 0.5] : [CX, 0.45]) : [0, 0], z0: COL0, green: H.green } };
