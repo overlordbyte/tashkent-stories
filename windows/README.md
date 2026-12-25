@@ -1,14 +1,14 @@
 # Tashkent Stories: Windows versiyasi
 
-Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa fayl ham kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
+Brauzersiz oʻyin: bitta `Tashkent-Stories.exe` yuklab olinadi, u oʻzini kompyuterga oʻrnatadi, boshqa fayl kerak emas. Doʻstlar bitta lokal tarmoqda (Wi-Fi yoki kabel) CS2 dagidek oʻynaydi: bittasi oʻyin ochadi, qolganlar qoʻshiladi. Brauzerdagi oʻyin bu papkadan foydalanmaydi.
 
 **Holati: sinov.** Shahar (21 × 21 km, oʻyinchi atrofida oʻzi ochilib-yopilib turadi), piyoda yurish, koʻchadagi odamlar, 51 xil mashina, koʻcha harakati, 17 xil qurol, metro, 7 ta missiya, garaj va tyuning, politsiya, tez yordam, radio, kecha-kunduz va yomgʻir, lokal tarmoqda 16 kishigacha.
 
 ## Oʻynash
-Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
+Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochib, «Oʻrnatish» ni bosing (administrator ruxsati kerak emas); oʻrnatmasdan oʻynasa ham boʻladi.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
 - **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M shahar xaritasi, undan Tab metro sxemasi. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. T telefon, V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
-- **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
+- **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda va undan keyin har 20 daqiqada GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
 ## Papkalar
@@ -45,6 +45,12 @@ Shu ishni oʻz kompyuteringizdan ham qilsa boʻladi: `windows/tools/release.sh t
 - Rust va [Bevy](https://bevy.org) 0.20.1 (DirectX 12 yoki Vulkan).
 - Har bir oʻyin oʻz mashinasini oʻzi hisoblaydi, shuning uchun boshqaruv tarmoqni kutmaydi. Holat UDP orqali soniyasiga 128 martagacha yuboriladi, oʻyin ochgan kompyuter uni darhol qolganlarga uzatadi; boshqalarning mashinasi oxirgi xabardan hozirgi paytga davom ettiriladi.
 - Shahar tayyor boʻlaklardan orqa fonda yuklanadi, uzoqdagi daraxtlar yassi, soya va mayda bezaklar masofasi sifat darajasiga bogʻliq. Kadr sekinlashsa tasvir oʻlchami oʻzi kichrayadi.
+
+## Oʻrnatish (`install.rs`)
+Buyruqsiz ochilgan exe `%LOCALAPPDATA%\Programs\Tashkent Stories` ga koʻchadi, ish stoli va Pusk menyusiga yorliq, ilovalar roʻyxatiga yozuv qoʻyadi va oʻsha yerdan ochiladi. Oʻrnatilgani eskiroq boʻlsa, yangilashni taklif qiladi. `--uninstall` hammasini olib tashlaydi; saqlangan oʻyin faqat belgi qoʻyilsa oʻchadi (`SAVED` roʻyxati: `%APPDATA%` dagi papkaga yangi fayl yozsangiz, shu yerga ham qoʻshing). Sinov yigʻmasida (debug) va buyruq bilan ochilganda oʻrnatuvchi ishlamaydi.
+
+## Videokarta xotirasi (`memory.rs`)
+Vulkan da karta xotirasi toʻlsa, oʻyin davom eta olmaydi. Shuning uchun shakllar 16 MB li boʻlaklarda turadi, Windowsdan ruxsat etilgan xotira har soniyada soʻraladi va 7/8 qismi band boʻlsa, koʻrish masofasi bir pogʻona qisqaradi (uch pogʻona). Baribir yetmasa, `trouble.rs` oʻyinni saqlab, `--lighter` bilan oʻsha joydan qayta ochadi va pogʻonani `xotira.txt` ga yozadi (shu versiya uchun; oʻyinchi «Sifat» ni oʻzgartirsa oʻchadi). Sinash: `--saving 0..3`, `--memory MB` (karta shuncha deb hisoblaydi), `--full S` (S soniyadan keyin xotira xatosini beradi). `jurnal.txt` da har 30 soniyada band xotira yoziladi.
 
 ## Metro
 Saytdagi metroning oʻzi: bekat va poyezdlar `public/city/metro/` dagi kod bilan chiziladi va `metro.pak` ga yigʻiladi. Saytdagi metro oʻzgarsa, `pack.mjs` ni qayta ishga tushiring.

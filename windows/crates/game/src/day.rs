@@ -181,7 +181,7 @@ fn apply(day: Res<Day>, quality: Res<Quality>, look: Option<Res<Look>>, baking: 
         if (seen.ev100 - to.ev100).abs() > 1e-4 { *seen = to; }
         if under == 0.0 && env.diffuse_map == sky.0.diffuse_map {
             if env.intensity != sky.0.intensity { env.intensity = sky.0.intensity; }
-            *fog = look::fog(quality.0.values().view, &l);
+            *fog = look::fog(quality.0.values().view * crate::memory::sight(), &l);
         }
     }
     if let Ok((mut sun, mut at)) = sun.single_mut() && under == 0.0 {

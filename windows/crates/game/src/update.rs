@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,6 +23,7 @@ fn ours(url: &str) -> bool {
 const MOST: u64 = 1 << 30;
 /// What of a release is for this system
 const KIND: &str = if cfg!(target_os = "macos") { ".dmg" } else { ".exe" };
+const AGAIN: Duration = Duration::from_secs(20 * 60);
 
 /// Read by tools/release.sh, so that a file never goes out under another number
 #[used]
@@ -30,7 +31,7 @@ static MARK: &str = concat!("toshkent-release-", env!("CARGO_PKG_VERSION"));
 
 pub type Version = [u32; 3];
 pub fn mine() -> Version { version(env!("CARGO_PKG_VERSION")).unwrap_or_default() }
-fn version(tag: &str) -> Option<Version> {
+pub fn version(tag: &str) -> Option<Version> {
     let mut n = tag.strip_prefix('v').unwrap_or(tag).split('.').map(|p| p.parse().ok());
     let v = [n.next()??, n.next()??, n.next()??];
     n.next().is_none().then_some(v)
@@ -62,7 +63,8 @@ pub enum State { #[default] Nothing, Found, Fetching(u64), /// the new file is i
     Ready, Failed(String) }
 
 #[derive(Resource, Clone, Default)]
-pub struct Update { inner: Arc<Mutex<(State, Option<New>)>>, stop: Arc<AtomicBool> }
+pub struct Update { inner: Arc<Mutex<(State, Option<New>)>>, stop: Arc<AtomicBool>, /// the last answer: 0 none yet, 1 this is the newest, 2 GitHub could not be asked
+    asked: Arc<AtomicU8> }
 
 impl Update {
     /// Looks in the background
@@ -71,15 +73,23 @@ impl Update {
         let to = u.clone();
         std::thread::spawn(move || {
             sweep();
-            match look() {
-                Ok(Some(n)) => { info!("version {} is out", written(n.version)); *to.lock() = (State::Found, Some(n)); }
-                Ok(None) => info!("this is the newest version"),
-                Err(e) => info!("could not ask for new versions: {e}"),
+            // a version may come out while the game is on; one address may ask GitHub 60 times an hour, and an office shares its address
+            loop {
+                let answer = look();
+                to.asked.store(match &answer { Ok(None) => 1, Ok(_) => 0, Err(_) => 2 }, Ordering::Relaxed);
+                match answer {
+                    Ok(Some(n)) => { info!("version {} is out", written(n.version)); *to.lock() = (State::Found, Some(n)); return; }
+                    Ok(None) => info!("this is the newest version"),
+                    Err(e) => info!("could not ask for new versions: {e}"),
+                }
+                std::thread::sleep(AGAIN);
             }
         });
         u
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, (State, Option<New>)> { self.inner.lock().unwrap_or_else(PoisonError::into_inner) }
+    /// What the menu says beside the version
+    pub fn word(&self) -> &'static str { if self.new().is_some() { return "yangisi chiqdi"; } ["yangilanish tekshirilmoqda", "eng yangisi", "yangilanishni tekshirib bo‘lmadi"][self.asked.load(Ordering::Relaxed) as usize % 3] }
     pub fn state(&self) -> State { self.lock().0.clone() }
     pub fn new(&self) -> Option<New> { self.lock().1.clone() }
     pub fn cancel(&self) { self.stop.store(true, Ordering::Relaxed); }
