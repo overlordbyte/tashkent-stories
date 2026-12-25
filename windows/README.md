@@ -7,7 +7,7 @@ Brauzersiz oʻyin: bitta `Tashkent-Stories.exe`, oʻrnatish ham, yonida boshqa f
 ## Oʻynash
 Oxirgi versiya: [Releases](https://github.com/overlordbyte/tashkent-stories/releases). Faylni ochish kifoya.
 - **Oʻyin ochish:** tarmoqdagi doʻstlar oʻyinni roʻyxatda koʻradi. Koʻrinmasa, oʻyinni ochgan odam pauzada (Esc) chiqadigan IP manzilni aytadi. Windows birinchi marta soʻraganda xususiy tarmoqqa ruxsat bering (UDP 27115).
-- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M shahar xaritasi, undan Tab metro sxemasi. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
+- **Tugmalar:** W A S D yoki strelkalar, F mashinaga oʻtirish va tushish. Piyoda: Shift tez yugurish, boʻsh joy sakrash, R mashinani chaqirish. Metroda: F oʻrindiqqa oʻtirish va turish, turniketdan oʻtgach E sxemadan bekat tanlab tez borish, M shahar xaritasi, undan Tab metro sxemasi. Mashinada: boʻsh joy qoʻl tormozi, R yoʻlga qaytish, H signal. Qurol: 1-6 yoki gʻildirak tanlash, sichqonchaning chap tugmasi otish va urish, oʻng tugmasi nishonga olish, qurol qoʻldaligida R oʻqlash. T telefon, V (yoki C) ko‘rinish, F3 kadr tezligi, F11 toʻliq ekran. Geympad ham ishlaydi.
 - **Internet kerak emas.** Bor boʻlsa, oʻyin ochilganda GitHubda yangi versiya bor-yoʻqligini soʻraydi. Boʻlsa, oyna chiqadi, "Yangilash" bosilsa oʻzi yuklaydi, tekshiradi, oʻrniga qoʻyadi va qayta ochiladi.
 - Sozlamalar `%APPDATA%\Tashkent Stories` da. Oʻyin toʻxtab qolsa, sababi oʻsha yerdagi `xato.txt` da. Oʻyin nima qilgani `jurnal.txt` da (oldingi safargisi `jurnal-oldingi.txt` da).
 
@@ -144,3 +144,16 @@ Qoidalari brauzerdagidek (`public/city/police/`). Har bir oʻyin oʻz oʻyinchis
 - `shared/pursuit.rs`: quvib haydash va iz; `shared/nav.rs`: koʻchalar boʻylab yoʻl; `Car::puncture`: teshilgan balon.
 - Forma, planshet va mashina bezagi brauzer kodidan `tools/pack-police.mjs` bilan olinadi. Politsiya mashinasi `cars.json` da `ppx`, xodim `looks::OFFICER`; tasodifiy odam tanlashda faqat `looks::FOLK` ishlatiladi.
 - Tarmoq: `CarState` da ikki bit (chiroqlar, sirena ovozi), `PersonState.note` (oʻyinchida yulduzlar, xodimda jarima qancha yozilgani). Eski versiya bilan mos emas: `MAGIC` oshirilishi kerak.
+
+## Telefon
+
+`T` ochadi va yopadi (tepa strelka band, u yurgizadi), geympadda koʻchada krestovinaning tepasi. Hammasi `crates/game/src/phone/` ichida: `mod.rs` tugmalar, sahifalar, qoʻldagi telefon va boshqa qismlar uchun API, `screen.rs` koʻrinishi, `apps.rs` taksi, xabarlar, bank va vaqt, `jobs.rs` ish (taksi haydovchisi va kuryer), `camera.rs` kamera va suratlar, `words.rs` hamma gaplar. Kuryerning oshxonalari, mijozlari va haqi saytdagi `public/city/courier/job.js` dan.
+
+- **Yangi ilova:** `phone.add(App { .. })`, keyin oʻz tizimingizni `phone::Apps` toʻplamiga qoʻying. `phone.asks("id")` boʻlsa sahifani toʻldiring (`phone.page(Page { title, note, rows })`), `phone.picked("id")` tanlangan qatorni beradi. `Row::new("..").more()` ichki sahifaga oʻtkazadi, qayerdaligi `phone.path()` da. Toʻliq misol `mod.rs` boshida.
+- **Xabar:** `phone.letter("Kim", "Matn")`. Bannerda chiqadi va saqlanadi. Oʻzi keladigan xabarlar `words.rs` dagi `LETTERS` da: nomi, qachon kelishi, kimdan, matni.
+- **Bank:** puldagi har qanday oʻzgarishni oʻzi yozadi. Nomi ham chiqsin desangiz, toʻlovdan keyin darrov `save.phone.book("Uy ijarasi", -50_000)`.
+- **Taqiq:** `phone.barred = Some("sababi")` turganda taksi kelmaydi va vaqtni oʻtkazib boʻlmaydi (masalan, militsiya quvayotganda). Kim qoʻysa, oʻzi olib tashlaydi.
+- Ish paytida yoʻlni `way::Way.job` koʻrsatadi. Missiya boshlansa yoki oʻyinchi halok boʻlsa, ish oʻzi tugaydi. Yoʻlovchi va mijozlar faqat oʻyinchining oʻzida koʻrinadi, tarmoqqa hech narsa qoʻshilmagan. Haqi 25 000 dan 120 000 soʻmgacha (`fare` va `delivery`).
+- Suratlar oʻyinchining rasmlar papkasida, `Tashkent Stories` ichida, PNG. Oʻlchami shahar chizilayotgan oʻlchamda (sozlamadagi tiniqlikka bogʻliq). Saqlash boshqa oqimda.
+- Hammasi `missiyalar.json` dagi `phone` qismida saqlanadi. U buzilsa, pul va garajga zarar yetmaydi.
+- Sinash: `--job taxi` yoki `--job courier` ishni oʻzi bajaradi, yarim yoʻlda nima boʻlishini vergul bilan ayting, har buyurtmaga bittadan: `taxi,cancel,leave,end` yoki `courier,die`. `courier,foot` piyoda. `--phone "3:t 5:down 6:enter 8:look,1.5,0.1"` tugmalarni oʻzi bosadi (soniya va tugma: t, e, x, f, q, strelkalar, enter, back, esc, click, second, wheel,1, at,X,Z, look, die, note).

@@ -56,7 +56,7 @@ impl Hand {
         f.stay = arm(k).melee();
         hold_of(b).guarding = f.stay;
     }
-    fn away(&mut self, f: &mut Fighter, b: &mut Body) { self.list = 2.6; self.armed = false; f.equip(FISTS); f.stay = false; let h = hold_of(b); (h.guarding, h.aiming) = (false, false); }
+    pub fn away(&mut self, f: &mut Fighter, b: &mut Body) { self.list = 2.6; self.armed = false; f.equip(FISTS); f.stay = false; let h = hold_of(b); (h.guarding, h.aiming) = (false, false); }
     /// One further or back through everything
     fn roll(&mut self, f: &mut Fighter, b: &mut Body, by: i32) {
         let seat = b.mode == Mode::Seat;

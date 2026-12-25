@@ -2,7 +2,7 @@
 //! They are each player's own, over the network too: the others see the player's car, not the people of the mission.
 //! `play` decides what happens and writes it into `Show`; `hud.rs` puts that on the screen, `marks.rs` into the city, `minimap.rs` on the small map.
 
-mod actors;
+pub mod actors;
 pub mod chime;
 pub mod hud;
 pub mod marks;
@@ -94,17 +94,17 @@ const LOST: &str = "Mashina yo‘qolib qoldi.";
 
 #[derive(Resource, Default)]
 pub struct Missions {
-    story: Arc<Story>, nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
+    story: Arc<Story>, pub nav: Arc<Nav>, open: bool, posts: Vec<Post>, run: Option<Run>, talk: Option<Talk>, big: Option<(Ask, f32)>, woke: Option<Woke>, retry: Option<Retry>, leaving: Vec<Off>, next: Option<String>, last: Option<String>,
     goal: Option<[f64; 2]>, /// a place asked for from outside, see way.rs
     wish: Option<[f64; 2]>, way: Option<Route>, along: Option<Along>, off: f32, wait: f32, sub: f32, hint: f32, phone: f32, bark: bool, last_car: Option<Entity>, clock: f32, hidden: bool, dice: u32, pressed: f32, /// for how long the key for giving up is held
     quit: Option<f32>, trial: Tester,
 }
 impl Default for Story { fn default() -> Self { Story { places: default(), missions: Vec::new() } } }
 
-fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
+pub fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 pub fn metres(d: f64) -> String { if d > 950.0 { format!("{:.1} km", d / 1000.0).replace('.', ",") } else { format!("{:.0} m", ((d / 10.0).round() * 10.0).max(10.0)) } }
 
-fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way): (Res<State<Mode>>, Res<crate::way::Way>), mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
+pub fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show: ResMut<Show>, (mode, way, phone): (Res<State<Mode>>, Res<crate::way::Way>, Res<crate::phone::Phone>), mut trial: ResMut<Trial>, police: Res<crate::police::Police>) {
     let m = &mut *m;
     let Some((hero, drives, own, hold)) = s.me.as_ref().map(|me| (me.hero, me.drives, me.own, me.hold)) else { if m.open { m.close(&mut s, &mut show); } return };
     if *mode.get() != Mode::Playing { return; }
@@ -123,12 +123,12 @@ fn play(mut s: Stage, mut m: ResMut<Missions>, mut save: ResMut<Save>, mut show:
     m.speak(&mut s, &save, now, &mut show);
     // an arrest ends the mission; the panel waits until they have let go
     if police.holds() { m.lose(&mut s, &mut save, now, &mut show, "Politsiya sizni ushladi"); } else { m.after(&mut s, &save, now, &mut show); }
-    m.waiting(&mut s, now, &mut show);
+    m.waiting(&mut s, now, &mut show, way.job.is_some());
     m.leave(&mut s, now);
     m.step(&mut s, &mut save, now, &mut show);
     m.guide(&s.town, now, &way, &mut show);
     if trial.play { m.test(&mut s, now, &show); }
-    let still = s.cover.0 || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
+    let still = s.cover.0 || phone.still || m.talk.is_some() || m.retry.is_some() || m.run.as_ref().is_some_and(|r| r.busy);
     if hold != still && let Some(me) = &mut s.me { me.hold = still; }
 }
 
@@ -270,7 +270,7 @@ impl Missions {
         self.lead(Some(to));
     }
 
-    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show) {
+    fn waiting(&mut self, s: &mut Stage, now: Now, show: &mut Show, job: bool) {
         let free = self.run.is_none() && self.big.is_none() && self.woke.is_none() && self.retry.is_none() && self.talk.is_none();
         let (mut to, mut by_car) = (None, false);
         for p in &mut self.posts {
@@ -295,7 +295,7 @@ impl Missions {
         self.bark = to.is_some() && free;
         let text = to.filter(|_| free).map_or(String::new(), |g| format!("{g} bilan gaplashish"));
         if show.act != text { show.act = text; }
-        if by_car && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
+        if by_car && !job && self.hint <= 0.0 { self.tip(show, "Gaplashish uchun mashinadan tushing", 6.0); }
         if free && self.goal.is_some() && let Some(p) = self.posts.iter().find(|p| Some(&p.mission.id) == self.next.as_ref()) && flat(p.at(), now.at) < 14.0 { self.lead(None); }
     }
 
@@ -374,6 +374,7 @@ impl Missions {
         let first = !save.done.contains_key(&m.id);
         let pay = m.pay[!first as usize];
         save.earn(&m.id, pay, Some((t * 10.0).round() / 10.0));
+        save.phone.book(&m.title, pay as i64);
         info!("mission {} done in {t:.1} s, {pay} paid, {} in all", m.id, save.money);
         (show.money, show.plus) = (save.money, Some((pay, 5.0)));
         s.tune(Tune::Win);

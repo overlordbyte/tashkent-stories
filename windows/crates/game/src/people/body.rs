@@ -80,7 +80,8 @@ pub struct Body {
     dir: f32, leg_yaw: f32, back: bool, act_w: f32, act_t: f32, act_now: Option<ClipId>, plant: [Plant; 2], calm: f32, push: f32, bump: f32, held: bool,
     snap: Pose, mix: (f32, f32), pub(super) fall: Option<Fall>, fell: (DVec3, f32, f32, Option<f32>), up: Option<GetUp>, car_v: Option<Vec3>, regain: f32, join: f32, tug: Option<Tug>,
     /// What the hands do with a weapon
-    pub hold: Option<Box<Hold>>, /// the way the last blow went
+    pub hold: Option<Box<Hold>>, /// a place in the world that the right hand is held to, with a telephone
+    pub reach: Option<DVec3>, /// the way the last blow went
     pub blow: Vec3,
     /// The person in the seat that this one walks to, if they may be pulled out; set anew before every step (theft.rs)
     pub grip: Option<Grip>, /// somebody is certainly in there, but not on the stage yet
@@ -106,7 +107,7 @@ impl Body {
             lib: lib.clone(), rig, woman, gaits, idle, paces, place: DVec3::ZERO, heading: 0.0, speed: 0.0, velocity: Vec3::ZERO, up_speed: 0.0, grounded: true, mode: Mode::Walk, seat: None, health: 100.0, alive: true, door: 0.0, events: Vec::new(), act: None, near: true, pinned: false, tablet: None,
             pose: default(), shape: default(), root: (DVec3::ZERO, Quat::IDENTITY), t: 0.0, dice, a: 0.0, rest: true, blend: (gaits[1].clip, gaits[1].clip, 0.0), goal_turn: 0.0, stride: 0.0, idle_t, idling: idle, idle_next: 6.0, breath, effort: 0.0,
             drop: 0.0, drop_v: 0.0, turn_v: 0.0, acc: 0.0, lean: Vec2::ZERO, flinch: Vec3::ZERO, flinch_v: Vec3::ZERO, air: 0.0, jump_t: -1.0, jumped: false, lead: 0.0, foot_h: [0.0; 2], look: Vec2::ZERO, sway: Vec2::ZERO, dir: 0.0, leg_yaw: 0.0, back: false,
-            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, hold: None, blow: Vec3::ZERO,
+            act_w: 0.0, act_t: 0.0, act_now: None, plant: [PLANT; 2], calm: 0.0, push: 0.0, bump: 0.0, held: false, snap: default(), mix: (0.0, 1.0), fall: None, fell: default(), up: None, car_v: None, regain: 0.0, join: 9.0, tug: None, grip: None, soon: false, hold: None, reach: None, blow: Vec3::ZERO,
         };
         b.locomotion(0.0);
         b.rig.work_out(&b.pose, &mut b.shape);
@@ -159,6 +160,7 @@ impl Body {
             (_, Some(r)) => self.in_cabin(dt, want, city, r),
             (_, None) => { let (p, h) = (self.place, self.heading); let w = (self.health, self.alive); self.stand(p, h); (self.health, self.alive) = w; } // the car is gone
         }
+        if let Some(p) = self.reach && self.mode == Mode::Walk { let to = self.root.1.inverse() * (p - self.root.0).as_vec3(); self.hand(1, to, 1.0, None); }
         let Some(mut h) = self.hold.take() else { return };
         let seat = self.seat.filter(|_| self.mode == Mode::Seat).map(|s| s.n);
         if matches!(self.mode, Mode::Walk | Mode::ToCar) || seat.is_some() && h.arm().short() {
