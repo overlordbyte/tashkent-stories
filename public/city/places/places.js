@@ -33,7 +33,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   // ---------- the buildings
   for (const p of ALL) city.addModel({ x: p.x, z: p.z, rot: (p.heading * 180) / Math.PI, clear: 5.5, solid: solidOf(p.kind), state: 1 });
   const built = new Map(), marks = ALL.map((p) => ({ x: p.x, z: p.z, label: p.kind === 'firm' ? `${p.name} (${kindOf(p).toLowerCase()})` : p.name, colour: PIN[p.kind][0], icon: PIN[p.kind][1] }));
-  const ring = new T.Mesh(new T.CylinderGeometry(0.95, 0.95, 0.6, 36, 1, true), new T.MeshBasicMaterial({ color: '#ffc65c', transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false, fog: false })); ring.visible = false; scene.add(ring);
+  const ring = new T.Mesh(new T.CylinderGeometry(0.95, 0.95, 0.35, 36, 1, true), new T.MeshBasicMaterial({ color: '#ffc65c', transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false, fog: false })); ring.visible = false; scene.add(ring);
   const bite = new T.Mesh(new T.ConeGeometry(0.055, 0.055, 3), new T.MeshStandardMaterial({ color: '#d9a05a', roughness: 0.55 })); bite.visible = false; scene.add(bite);
   { const all = new T.Group(); all.position.y = -500; all.add(fronts.make({ ...ALL[0], x: 0, z: 0 }, 0), new T.Mesh(ring.geometry, ring.material), new T.Mesh(bite.geometry, bite.material)); scene.add(all); setTimeout(() => { scene.remove(all); fronts.drop(all.children[0]); }, 20000); } // their shaders are made with the others, before play
 
@@ -63,17 +63,18 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   const poor = (n) => { sound('no'); note(`Pul yetmaydi: yana ${som(n)} kerak. Nasiya daftari toʻlgan.`); }, words = (t) => $('.gr-list').append(el('p', 'gr-text', t));
   function line(label, right, f, { sub = '', dot = null, on = false } = {}) { const b = el(f ? 'button' : 'div', 'gr-row' + (f ? '' : ' still') + (on ? ' on' : '')); if (f) b.type = 'button'; if (dot) { const i = el('i'); i.style.background = `rgb(${dot.join()})`; b.append(i); } const t = el('span', '', label); if (sub) t.append(el('small', '', sub)); b.append(t, el('em', '', right)); if (f) b.addEventListener('click', f); $('.gr-list').append(b); return b; }
   function button(label, f, cls = '') { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', f); $('footer').append(b); }
-  const go = (page) => { open.page = page; open.draft = null; open.turn = page === 'bag' ? 2.6 : 0; attire.wear(X().wear); note(''); sound('tap'); draw(true); }, home = () => open.p.kind === 'home', back = () => { if (open.sleep !== null) return; if (open.page === 'front') { sound('tap'); leave(); } else go(home() && open.page !== 'closet' ? 'closet' : 'front'); };
+  const go = (page) => { open.page = page; open.draft = null; open.turn = page === 'bag' ? 2.6 : 0; dress(X().wear); note(''); sound('tap'); draw(true); }, home = () => open.p.kind === 'home', back = () => { if (open.sleep !== null) return; if (open.page === 'front') { sound('tap'); leave(); } else go(home() && open.page !== 'closet' ? 'closet' : 'front'); };
   const shelfLine = (s) => { const t = SLOTS[s].things[wears(X(), s)]; line(SLOTS[s].name, t.name, () => go(s), { dot: t.rgb }); };
 
+  const dress = (w) => attire.wear(open?.page === 'hair' ? { ...w, hat: 1 } : w); // the barber takes the hat off, else the colour is not seen
   /** Things of one kind: the first choice only tries on, the second one pays */
   function shelf(s) {
     const L = SLOTS[s].things, barber = CHAIR.includes(s), rows = []; let count = 0;
     const paint = () => { const x = X(), now = wears(x, s), on = open.draft?.[s] ?? now; for (const [b, i] of rows) { b.classList.toggle('on', i === on); b.setAttribute('aria-pressed', i === on); const t = L[i]; b.lastChild.textContent = now === i ? (barber ? 'Shunday' : 'Egningizda') : t.price === 0 ? 'Bepul' : has(x, s, i) ? 'Sizniki' : som(t.price); } pay.hidden = on === now; pay.textContent = on === now ? '' : (barber || !has(x, s, on)) && L[on].price ? `Olish: ${som(L[on].price)}` : 'Kiyish'; };
-    const tryOn = (i) => { const x = X(), now = open.draft?.[s] ?? wears(x, s); if (now === i) return; open.draft = { ...x.wear, [s]: i }; attire.wear(open.draft); sound('tick'); paint(); };
+    const tryOn = (i) => { const x = X(), now = open.draft?.[s] ?? wears(x, s); if (now === i) return; open.draft = { ...x.wear, [s]: i }; dress(open.draft); sound('tick'); paint(); };
     const take = () => {
       const x = X(), i = open.draft?.[s] ?? wears(x, s); if (i === wears(x, s)) return sound('tick'); const cost = has(x, s, i) ? 0 : L[i].price, miss = write((y) => { if (cost && !barber && !y.has.includes(`${s}-${i}`)) y.has.push(`${s}-${i}`); y.wear[s] = i; }, cost, barber ? 'Sartaroshxona' : 'Kiyim doʻkoni'); if (miss) return poor(miss);
-      open.draft = null; attire.wear(X().wear); sound(cost ? (barber ? 'cut' : 'cash') : 'tap'); if (cost) note(barber ? 'Oynaga qarang: oʻzingizmisiz, tekshirib oling' : 'Yarashdi! Chek yoʻq, qaytarish ham yoʻq'); $('.gr-money').textContent = som(money()); paint();
+      open.draft = null; dress(X().wear); sound(cost ? (barber ? 'cut' : 'cash') : 'tap'); if (cost) note(barber ? 'Oynaga qarang: oʻzingizmisiz, tekshirib oling' : 'Yarashdi! Chek yoʻq, qaytarish ham yoʻq'); $('.gr-money').textContent = som(money()); paint();
     };
     L.forEach((t, i) => { const own = has(X(), s, i); if (own && t.price) count++; if (home() && !own) return; // nobody sells in the wardrobe
       let was = false; const b = line(t.name, '', (e) => { if (e.detail && !was) return tryOn(i); take(); }, { sub: t.about, dot: t.rgb }); b.addEventListener('pointerdown', () => { was = b.classList.contains('on'); }); b.addEventListener('focus', () => { if (!drawing) tryOn(i); }); rows.push([b, i]); });
@@ -151,7 +152,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
       const d = gap(p, m), b = built.get(p.i); if (d < SEEN && !b) { if (city.loaded(p.x, p.z)) { const o = fronts.make(p, city.heightAt(p.x, p.z, 1) || 0); scene.add(o); built.set(p.i, o); } } else if (d > SEEN + 60 && b) { scene.remove(b); fronts.drop(b); built.delete(p.i); }
       if (trades(p)) { const s = sellers.has(p.i), is = shut(x, p) > 0; if (!s && d < CALL && up && !is && !game.modes?.match) hire(p); else if (s && rob?.i !== p.i && (d > CALL + 15 || !up || (is && d > 25) || game.modes?.match)) dismiss(p.i); }
       if (d < d0 && up) { d0 = d; close = p; } }
-    ring.visible = !!close && !open && !M()?.active && !game.modes?.match; if (ring.visible) { const at = pad(close); ring.position.set(at.x, (city.heightAt(at.x, at.z, 1) || 0) + 0.3, at.z); } fronts.light(); if (game.touch) { const n = x.snacks, no = !n || !!open || !!game.modes?.match; if (snack.hidden !== no) snack.hidden = no; if (n) snack.lastChild.textContent = n; }
+    ring.visible = !!close && !open && !M()?.active && !game.modes?.match; if (ring.visible) { const at = pad(close); ring.position.set(at.x, (city.heightAt(at.x, at.z, 1) || 0) + 0.175, at.z); } fronts.light(); if (game.touch) { const n = x.snacks, no = !n || !!open || !!game.modes?.match; if (snack.hidden !== no) snack.hidden = no; if (n) snack.lastChild.textContent = n; }
   }
 
   // ---------- keys and mouse
@@ -184,10 +185,10 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
     step(dt) {
       clock += dt; apps(); if (!game.started) return; const h = game.hero, m = game.player.position; if (!game.modes?.match) { played += dt; if ((keepT += dt) > 25) { if (X().firms.length || played > 100) flush(); keepT = 0; } }
       if (open) { if (!h?.alive || game.police?.locked || game.modes?.match) leave(); else { if (open.note > 0 && (open.note -= dt) <= 0) note(''); if (open.sleep !== null) sleeping(dt); if (open.p.kind === 'firm' && (slow += dt) > 1) { slow = 0; const t = $('.till em'); if (t) t.textContent = som(till(live(), open.p.n)); } } }
-      if (eat && h) chew(dt); if (sayT > 0) sayT -= dt; if (ring.visible) ring.material.opacity = 0.3 + 0.12 * Math.sin(clock * 3);
+      if (eat && h) chew(dt); if (sayT > 0) sayT -= dt; if (ring.visible) ring.material.opacity = 0.24 + 0.1 * Math.sin(clock * 3);
       for (const [i, a] of sellers) { const here = open?.p.i === i, threat = rob?.i === i; if (!a.ok) { a.step(dt, { camera: cam, cars: game.cars }); continue; } if (gap(a, m) > 40 && !threat) { a.c.updateDetail(cam); if ((a.slow = (a.slow || 0) + dt) < 0.1) continue; a.step(a.slow, { camera: cam, cars: game.cars }); a.slow = 0; continue; } a.facing = here || threat || gap(a.position, m) < 6 ? m : null; a.c.health = 100; a.up = clamp(a.up + (threat ? dt / 0.35 : -dt / 0.8), 0, 1); a.step(dt, { camera: cam, cars: game.cars }); }
       robbing(dt); attire.step(dt);
-      const was = near; near = close && !open && !rob && gap(pad(close), m) < REACH && standing() && Math.abs(m.y - (ring.position.y - 0.3)) < 2 ? close : null; if (near && (!was || M()?.offer?.owner !== 'places')) offer(near); else if (!near && was) offer(null);
+      const was = near; near = close && !open && !rob && gap(pad(close), m) < REACH && standing() && Math.abs(m.y - (ring.position.y - 0.175)) < 2 ? close : null; if (near && (!was || M()?.offer?.owner !== 'places')) offer(near); else if (!near && was) offer(null);
       if ((beat -= dt) <= 0) { beat = 0.25; around(); if (!open) { const w = JSON.stringify(X().wear); if (w !== worn) { worn = w; attire.wear(X().wear); } } }
     },
     onReset() { if (open) leave(); }, drawMini(g, x, y, k) { if (!game.modes?.match) minis(g, x, y, k, marks); }, drawMap(g, x, y) { if (!game.modes?.match) pins(g, x, y, marks); },
