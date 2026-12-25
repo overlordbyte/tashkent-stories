@@ -57,7 +57,8 @@ pub struct Row { pub kind: usize, pub first: u32, pub items: Vec<[f32; 4]> }
 
 /// A mesh of signs, boards, benches and so on, whose pieces can be broken off
 #[derive(Component)]
-pub struct Furniture;
+pub struct Furniture { /// these are the names of the streets
+    pub names: bool }
 
 /// Trees of one square: all as full models when close, otherwise all as pictures in one mesh
 struct Grove { far: (Mesh, Aabb), trees: Vec<Tree> }
@@ -89,7 +90,7 @@ fn squares(list: &[f32], n: usize, size: f32) -> Vec<Vec<&[f32]>> {
 fn open(name: &str, holes: &Holes) -> Opened {
     let p = Parts::<Tile>::open(&format!("tile/{name}"));
     let t = &p.head;
-    let parts = t.meshes.iter().map(|m| { let mut s = p.shape(m.at); if !["walls", "deck", "street", "tea"].contains(&m.mat.as_str()) { holes.cut(&mut s, [t.x, t.z]); } let (mut mesh, b) = s.mesh(); if m.mat == "street" { mesh.asset_usage |= bevy::asset::RenderAssetUsages::MAIN_WORLD; } (m.mat.clone(), m.far, mesh, b) }).collect();
+    let parts = t.meshes.iter().map(|m| { let mut s = p.shape(m.at); if !["walls", "deck", "street", "tea"].contains(&m.mat.as_str()) { holes.cut(&mut s, [t.x, t.z]); } let (mut mesh, b) = s.mesh(); if m.mat == "street" || (m.mat == "plate" && m.far == 130.0) { mesh.asset_usage |= bevy::asset::RenderAssetUsages::MAIN_WORLD; } (m.mat.clone(), m.far, mesh, b) }).collect();
 
     let [lamp, mast, post, card] = ["model/lamp", "model/mast", "model/post", "model/tree_far"].map(Model::open);
     let mut street = Vec::new();
@@ -243,9 +244,9 @@ fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, 
         match w.what {
             What::Part(mat, _) => match mat.as_str() {
                 "walls" => { e.insert(MeshMaterial3d::<CityMaterial>(look.walls.clone())); }
-                "plate" => { e.insert((MeshMaterial3d(look.plate.clone()), NotShadowCaster)); }
+                "plate" => { e.insert((MeshMaterial3d(look.plate.clone()), NotShadowCaster)); if far == 130.0 { e.insert(Furniture { names: true }); } }
                 "tea" => { e.insert(MeshMaterial3d(look.tea.clone())); }
-                "street" => { e.insert((MeshMaterial3d(look.street.clone()), Furniture)); }
+                "street" => { e.insert((MeshMaterial3d(look.street.clone()), Furniture { names: false })); }
                 "deck" => { e.insert(MeshMaterial3d(look.deck.clone())); }
                 _ => { e.insert((MeshMaterial3d(look.ground.clone()), NotShadowCaster)); }
             },

@@ -153,6 +153,7 @@ window.pack = async (reach) => {
     const wire = r.out.filter((o) => o.kind === 'wire').map((o) => o.p), wires = new Float32Array(wire.reduce((a, b) => a + b.length, 0)); { let o = 0; for (const w of wire) { wires.set(w, o); o += w.length; } }
     const T = []; for (const b of r.trees) for (let e = 0; e < b.pts.length; e += 3) { const [x, z, seed] = b.pts.subarray(e, e + 3); plant.place(x, z, seed).decompose(P, Q, S); const c = plant.tint(seed), sh = plant.SHAPE[plant.kind(seed)]; T.push(x, z, (seed * 1.7) % (Math.PI * 2), S.x, S.y, plant.kind(seed), c.r, c.g, c.b, sh.r * 1.45, sh.h * 1.08); } // place() and tint() of trees.js
     const things = []; for (let e = 0; e < r.posts.rec.length; e += 5) { const p = r.posts.rec.slice(e, e + 5); if (![5, 9, 8.6].some((h) => Math.abs(p[3] - h) < .01)) things.push(...p); } // posts.rs itself plants trees (5 m), lamps (9 m) and wire poles (8.6 m)
+    for (const [x, z] of r.signs) things.push(x + X, z + Z, .04, 3.2, 4); // names of the streets
     const named = { lamps: arrays.push(many('lamp')) - 1, posts: arrays.push(many('post')) - 1, masts: arrays.push(many('mast')) - 1, wires: arrays.push(wires) - 1, trees: arrays.push(new Float32Array(T)) - 1, walls: arrays.push(new Float32Array(walls)) - 1, lawn: arrays.push(lawn) - 1, roads: arrays.push(r.roads.rec) - 1, things: arrays.push(new Float32Array(things)) - 1 };
     await send(`tile/${k}`, box({ x: X, z: Z, meshes, dress, ...named }, arrays)); list.push(k);
     console.log(k, meshes.length, 'meshes,', T.length / 11, 'trees,', layers.most, 'ground steps');

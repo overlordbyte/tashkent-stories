@@ -4,6 +4,7 @@
 
 mod arms;
 mod badge;
+mod bc;
 mod car;
 mod city;
 mod crumple;
@@ -24,6 +25,7 @@ mod rain;
 mod plate;
 mod police;
 mod radio;
+mod shade;
 mod posts;
 mod sound;
 mod speaker;
@@ -137,6 +139,7 @@ fn main() {
     // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);
+    shade::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

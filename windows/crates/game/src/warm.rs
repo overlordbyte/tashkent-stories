@@ -18,4 +18,5 @@ impl Plugin for WarmPlugin {
             r.insert_resource(warm).add_systems(Render, |cache: Res<PipelineCache>, warm: Res<Warm>| warm.0.store(cache.waiting_pipelines().count(), Ordering::Relaxed));
         }
     }
+    fn finish(&self, app: &mut App) { crate::bc::ask(app.world().get_resource()); }
 }

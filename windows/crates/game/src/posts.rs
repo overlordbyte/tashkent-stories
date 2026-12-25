@@ -18,6 +18,8 @@ use std::f32::consts::FRAC_PI_2;
 /// A lamp, a tall lamp of the median or a wire pole as something to drive into. Those on bridges stand behind the parapet: no height, so that
 /// nobody hits them from below
 pub fn pole(kind: usize, x: f32, z: f32, y: f32) -> Post { Post { x: x as f64, z: z as f64, r: [0.13, 0.16, 0.15][kind], h: if y > 0.3 { -1.0 } else { 8.5 }, kind: 3 } }
+/// Height by which the poles with the names of the streets are known
+const NAMES: f64 = 3.2f32 as f64;
 /// A sign, a bench, a bollard and so on, as `furnish()` in street.js writes them: x, z, radius, height, kind
 pub fn thing(t: &[f32; 5]) -> Post { Post { x: t[0] as f64, z: t[1] as f64, r: t[2] as f64, h: t[3] as f64, kind: t[4] as u8 } }
 /// Trunks after SHAPE in trees.js, as thick as they are half a metre above the ground. The thinner ones can be broken
@@ -99,7 +101,7 @@ fn inside(town: &Town, r: &Ride, out: &mut Vec<Broken>) {
 }
 
 fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Pieces>, models: Res<TreeModels>, mut town: ResMut<Town>, mut fx: ResMut<Fx>, mut noises: ResMut<Noises>, mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Ride, Option<&mut Mine>)>, rows: Query<(&Row, &Mesh3d, &Transform)>, furniture: Query<(&Mesh3d, &Aabb, &Transform), With<Furniture>>, groves: Query<(&GroveHere, &Transform)>, mut poles: Query<(Entity, &Lights, &mut Visibility, &Transform, &Mesh3d, &MeshMaterial3d<crate::look::Solid>, Has<crate::traffic::Head>)>) {
+    mut cars: Query<(&Ride, Option<&mut Mine>)>, rows: Query<(&Row, &Mesh3d, &Transform)>, furniture: Query<(&Mesh3d, &Aabb, &Transform, &Furniture)>, groves: Query<(&GroveHere, &Transform)>, mut poles: Query<(Entity, &Lights, &mut Visibility, &Transform, &Mesh3d, &MeshMaterial3d<crate::look::Solid>, Has<crate::traffic::Head>)>) {
     let mut broken = Vec::new();
     for (ride, mine) in &mut cars {
         if let Some(mut m) = mine {
@@ -136,14 +138,16 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
             start.from = Transform::from_translation(foot);
             // a bench or a bin only tips over
             if p.kind == 6 { (start.turn, start.slide) = (start.turn * 0.8, start.slide * 0.6); }
-            for (mesh, aabb, at) in &furniture {
+            for (mesh, aabb, at, f) in &furniture {
+                if f.names != (p.h == NAMES) { continue; }
                 let (q, half) = (foot - at.translation, Vec3::from(aabb.half_extents) + 1.0);
                 if (q - Vec3::from(aabb.center)).with_y(0.0).abs().cmpgt(half).any() { continue; }
                 let Some(mut m) = meshes.get_mut(&mesh.0) else { continue };
                 let Some((piece, was)) = break_off(&mut m, q, &p) else { continue };
                 drop(m);
                 let piece = meshes.add(piece);
-                commands.spawn((Mesh3d(piece), MeshMaterial3d(look.street.clone()), start.from, Fallen { ..start }, Gap { mesh: mesh.0.clone(), was }));
+                let mut e = commands.spawn((Mesh3d(piece), start.from, Fallen { ..start }, Gap { mesh: mesh.0.clone(), was }));
+                if f.names { e.insert(MeshMaterial3d(look.plate.clone())); } else { e.insert(MeshMaterial3d(look.street.clone())); }
             }
         } else {
             for (_, _, mut seen, at, mesh, skin, head) in poles.iter_mut().filter(|l| l.1.0 == b.id) {
@@ -167,7 +171,7 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
 
 /// Takes everything that stands at one place out of a mesh: the piece, seen from its foot, and what is needed to put it back
 fn break_off(m: &mut Mesh, foot: Vec3, p: &Post) -> Option<(Mesh, Vec<(u32, [f32; 3])>)> {
-    let reach = if p.kind == 5 { 2.2 } else { (p.r as f32 + 0.35).max(0.5) };
+    let reach = if p.kind == 5 { 2.2 } else if p.h == NAMES { 1.15 } else { (p.r as f32 + 0.35).max(0.5) };
     let index: Vec<usize> = m.indices()?.iter().collect();
     let VertexAttributeValues::Float32x3(places) = m.attribute(Mesh::ATTRIBUTE_POSITION)? else { return None };
     let holds: Vec<bool> = places.iter().map(|q| (q[0] - foot.x).hypot(q[2] - foot.z) < reach && q[1] > -1.0 && q[1] < p.h as f32 + 1.5).collect();
