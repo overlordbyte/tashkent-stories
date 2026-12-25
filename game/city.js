@@ -61,7 +61,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const mesh = (r, mat, parent, uv) => meshes(r, mat, parent, uv).next().value;
 
   // ---------- trees and lamps
-  const trees = createTrees({ THREE, q, look, uni, renderer, base }), detail = createDetail({ THREE, look, q, mesh, dress: (near) => (crew ? crew.work({ near }) : Promise.resolve().then(() => mine().dress(near))) });
+  const trees = createTrees({ THREE, q, look, uni, renderer, base }), detail = createDetail({ THREE, look, q, mesh, dress(near, t) { const fronts = models.filter((m) => m.wide).map((m) => ({ x: m.x - t.X, z: m.z - t.Z, wide: m.wide })); return crew ? crew.work({ near, fronts }) : Promise.resolve().then(() => mine().dress(near, fronts)); } });
   scene.add(trees.group); if (detail.grass) scene.add(detail.grass);
   const merge = (list) => { const P = [], N = []; for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return o; };
   const arm = (x0, y0, x1, y1, r) => { const L = Math.hypot(x1 - x0, y1 - y0); return new THREE.CylinderGeometry(r, r, L, 6, 1, true).translate(0, L / 2, 0).rotateZ(-Math.atan2(x1 - x0, y1 - y0)).translate(x0, y0, 0); };
@@ -144,7 +144,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
     const k = i + '_' + j; if (tiles.has(k) || !have.has(k)) return;
     const t = { i, j, X: i * TS, Z: j * TS, group: new THREE.Group(), walls: null, roads: null, trees: [], cells: [], near: {}, done: false, dead: false };
     t.group.position.set(t.X, 0, t.Z); t.group.updateMatrixWorld(true); tiles.set(k, t);
-    const job = { X: t.X, Z: t.Z, url: new URL(`${base}tiles/${k}.json`, document.baseURI).href, clear: models.filter((m) => m.clear).map(({ x, z, clear, wide }) => ({ x, z, clear, wide })) };
+    const job = { X: t.X, Z: t.Z, url: new URL(`${base}tiles/${k}.json`, document.baseURI).href, clear: models.filter((m) => m.clear).map(({ x, z, clear }) => ({ x, z, clear })) };
     const go = (n) => (crew ? crew.work(job).then((r) => attach(t, r)) : tileData(i, j, k).then((d) => alone(t, job, d))).then((g) => { if (!t.dead) { t.gen = g; queue.push(t); } }).catch(() => { if (n) setTimeout(() => go(n - 1), 1500); else tiles.delete(k); });
     go(3);
   }
