@@ -110,24 +110,27 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   // ---------- everybody starts at the same spot, and "go to" lands next to somebody: move to a place where nobody
   // stands in the way of anybody driving off
   let rest = null; // where I was put, until I move or some seconds pass: { t, x, z, next, elders }
-  const AHEAD = [100, 45, 20], beside = (x, z, s, c) => [x - c * 2.4 - s * 1.6, z + s * 2.4 - c * 1.6]; // where the hero stands next to a car
+  const WIDE = 3.9, AHEAD = [100, 45, 20], beside = (x, z, s, c) => [x - c * 2.4 - s * 1.6, z + s * 2.4 - c * 1.6]; // where the hero stands next to a car. WIDE: between the middles of two cars side by side, so both doors open
   function put(x, z, heading) {
-    const car = game.car, hero = game.hero, s = Math.sin(heading), c = Math.cos(heading); car.reset(x, z, heading); car.lights?.(game.time !== 'day'); if (!hero || hero.car) return;
-    const [X, Z] = beside(x, z, s, c); hero.position.set(X, game.city.heightAt(X, Z, 1) || 0, Z); hero.heading = heading;
+    const car = game.car, hero = game.hero, s = Math.sin(heading), c = Math.cos(heading); car.reset(x, z, heading); car.lights?.(game.time !== 'day'); const going = hero?.mode === 'toCar'; if (!hero || (hero.car && !going)) return;
+    const [X, Z] = beside(x, z, s, c); if (going) { hero.revive(X, Z, heading); hero.enter(car); return; } // was on the way to the door: goes to it where the car is now
+    hero.position.set(X, game.city.heightAt(X, Z, 1) || 0, Z); hero.heading = heading;
   }
   // cars and people that belong to others; from the map list only the place is known, not which way the car stands
-  const taken = () => [...[...where].filter(([id]) => !ghosts.list.has(id)).map(([, o]) => ({ x: o.x, z: o.z, wide: 2.9 })), ...[...ghosts.list.values()].flatMap((g) => [...(g.car ? [{ x: g.car.position.x, z: g.car.position.z, h: g.car.heading, wide: 2.9 }] : []), ...(g.car && g.person.car === g.car ? [] : [{ x: g.x, z: g.z, wide: 1.6 }])])];
+  const taken = () => [...[...where].filter(([id]) => !ghosts.list.has(id)).map(([, o]) => ({ x: o.x, z: o.z, wide: WIDE })), ...[...ghosts.list.values()].flatMap((g) => [...(g.car ? [{ x: g.car.position.x, z: g.car.position.z, h: g.car.heading, wide: WIDE }] : []), ...(g.car && g.person.car === g.car ? [] : [{ x: g.x, z: g.z, wide: 1.6 }])])];
   const inWay = (x, z, h, ox, oz, wide, far) => { const dx = ox - x, dz = oz - z, s = Math.sin(h), c = Math.cos(h), along = dx * s + dz * c; return along > -5.5 && along < far && Math.abs(dx * c - dz * s) < wide; };
-  const wayFree = (list, x, z, h, far = AHEAD[1]) => { const [X, Z] = beside(x, z, Math.sin(h), Math.cos(h)); return list.every((o) => !inWay(x, z, h, o.x, o.z, o.wide, far) && (o.wide < 2 || (!inWay(o.x, o.z, o.h ?? h, x, z, 2.9, far) && !inWay(o.x, o.z, o.h ?? h, X, Z, 1.6, far)))); };
+  const wayFree = (list, x, z, h, far = AHEAD[1]) => { const [X, Z] = beside(x, z, Math.sin(h), Math.cos(h)); return list.every((o) => !inWay(x, z, h, o.x, o.z, o.wide, far) && (o.wide < 2 || (!inWay(o.x, o.z, o.h ?? h, x, z, WIDE, far) && !inWay(o.x, o.z, o.h ?? h, X, Z, 1.6, far)))); };
   const apart = (list, x, z) => list.every((o) => Math.hypot(o.x - x, o.z - z) > 7.5);
   function spread() {
     const car = game.car, city = game.city, list = taken(); if (!car?.reset) return false;
     const h = car.heading, S = Math.sin(h), C = Math.cos(h), x0 = car.position.x, z0 = car.position.z; if (wayFree(list, x0, z0, h)) return false;
-    const room = (x, z, h) => { const s = Math.sin(h), c = Math.cos(h); return [-1.6, 0, 1.6].every((d) => !city.collide(x + s * d, z + c * d, 1.1)) && !city.collide(...beside(x, z, s, c), 0.4) && game.cars.every((o) => o === car || o.remote || Math.hypot(o.position.x - x, o.position.z - z) > 4.5); };
+    const room = (x, z, h) => { const s = Math.sin(h), c = Math.cos(h); return [-1.6, 0, 1.6].every((d) => !city.collide(x + s * d, z + c * d, 1.1)) && !city.collide(...beside(x, z, s, c), 0.4) && game.cars.every((o) => o === car || o.remote || (Math.hypot(o.position.x - x, o.position.z - z) > 4.5 && (o.traffic || !inWay(x, z, h, o.position.x, o.position.z, 2.3, 24)))); }; // nor behind something parked
     const spots = []; // along the street, in the lane where a car is put, the lane next to it, and at the kerb
     for (let d = -160; d <= 160; d += 8) {
       const r = city.nearestRoad(x0 + S * d, z0 + C * d, 1); if (!r || r.dist > 12) continue; const s = Math.sin(r.heading), c = Math.cos(r.heading), road = city.roadAt(r.x, r.z), half = road ? road.width / 2 - road.dist : 0;
-      for (const side of [0, ...(half > 4.4 ? [3.3] : []), ...(half > 1 ? [half + 1.8] : [])]) spots.push([r.x - c * side, r.z + s * side, r.heading, Math.abs(d) + side * 2 + (1 - Math.cos(r.heading - h)) * 60 + Math.random() * 6]);
+const add = (side, cost) => spots.push([r.x - c * side, r.z + s * side, r.heading, Math.abs(d) + cost + (1 - Math.cos(r.heading - h)) * 60 + Math.random() * 6]);
+      for (const out of half > 1 ? [2.8, 3.6, 4.8, 6, 7.5] : []) { const x = r.x - c * (half + out), z = r.z + s * (half + out), q = city.roadAt(x, z); if (q && q.dist < q.width / 2 + 2.7) continue; add(half + out, out); break; } // beside every road, so that no queue at a light stands at the door
+      add(0, 60); if (half > 4.4) add(3.3, 60); // in a lane only when nothing else is free
     }
     spots.sort((a, b) => a[3] - b[3]); let at = null; for (const far of AHEAD) at ??= spots.find(([x, z, h]) => wayFree(list, x, z, h, far) && room(x, z, h));
     if (!at && !spots.length) { // no street close by, for example in a car park: any open ground around, not behind a wall and not on a road
@@ -137,13 +140,14 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
     } else if (!at && !apart(list, x0, z0)) at = spots.find(([x, z, h]) => apart(list, x, z) && room(x, z, h)); // crowded: at least not inside each other
     if (!at) return false; put(at[0], at[1], at[2]); return true;
   }
-  function arrive(now) { if (game.modes?.match) { safe = 0; rest = null; return; } spread(); const p = game.hero?.position; rest = p ? { t: now, x: p.x, z: p.z, next: now + 250, elders: new Set(where.keys()) } : null; }
+  function arrive(now) { if (game.modes?.match) { safe = 0; rest = null; return; } spread(); const p = game.hero?.position; rest = p ? { t: now, x: p.x, z: p.z, cx: game.car.position.x, cz: game.car.position.z, next: now + 250, elders: new Set(where.keys()) } : null; }
   // people who start in the same second do not know about each other yet: once they do, the later one moves again
   function settle(now) {
-    const p = game.hero?.position, car = game.car; if (!rest || !p || !car) return; if (now > rest.t + 12000 || !/^(move|seat)$/.test(game.hero.mode) || Math.hypot(p.x - rest.x, p.z - rest.z) > 1.5) { rest = null; return; }
-    if (now < rest.next || now > rest.t + 4000 || !me) return; rest.next = now + 500; const h = car.heading, x = car.position.x, z = car.position.z;
-    const first = [...ghosts.list.values()].filter((g) => (g.id < me.id || rest.elders.has(g.id)) && g.car && Math.abs(g.car.speed) < 0.5).map((g) => ({ x: g.car.position.x, z: g.car.position.z, h: g.car.heading, wide: 2.9 }));
-    if (!wayFree(first, x, z, h) && spread()) Object.assign(rest, { x: p.x, z: p.z });
+    const p = game.hero?.position, car = game.car; if (!rest || !p || !car) return; const mode = game.hero.mode, moved = mode === 'move' ? Math.hypot(p.x - rest.x, p.z - rest.z) > 1.5 : Math.hypot(car.position.x - rest.cx, car.position.z - rest.cz) > 4; // two cars put into one place push each other apart, that is not driving off
+    if (now > rest.t + 12000 || !/^(move|toCar|enter|seat)$/.test(mode) || moved) { rest = null; return; } if (mode === 'enter') return;
+    if (now < rest.next || now > rest.t + 8000 || !me) return; rest.next = now + 500; const h = car.heading, x = car.position.x, z = car.position.z;
+    const first = [...ghosts.list.values()].filter((g) => (g.id < me.id || rest.elders.has(g.id)) && g.car && Math.abs(g.car.speed) < 0.5).map((g) => ({ x: g.car.position.x, z: g.car.position.z, h: g.car.heading, wide: WIDE }));
+    if (!wayFree(first, x, z, h) && spread()) Object.assign(rest, { x: p.x, z: p.z, cx: car.position.x, cz: car.position.z });
   }
   function visit(id) { const p = where.get(id); if (!p) return; if (game.plugins.some((q) => q.canTravel?.() === false)) return game.say('Avval missiyani tugating'); if (game.hero && !game.hero.alive) return; game.travel(p.x, p.z); }
 
