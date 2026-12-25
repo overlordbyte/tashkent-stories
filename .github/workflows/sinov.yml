@@ -1,0 +1,35 @@
+name: Mac chidamlilik sinovi
+on:
+  push:
+    branches: ['tekshir-*']
+permissions: { contents: write, actions: read }
+jobs:
+  long:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: apple, on: macos-15, arch: arm64, times: 4 }
+          - { name: rosetta, on: macos-15, arch: x86_64, times: 6 }
+          - { name: intel, on: macos-15-intel, arch: x86_64, times: 4 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dmg, run-id: 51848903362, github-token: '${{ github.token }}' }
+      - run: |
+          [ ${{ matrix.name }} = rosetta ] && softwareupdate --install-rosetta --agree-to-license || true
+          system_profiler SPDisplaysDataType | head -30; sysctl -n machdep.cpu.brand_string
+          d=$(mktemp -d); hdiutil attach -nobrowse -readonly -mountpoint "$d" Tashkent-Stories.dmg >/dev/null; ditto "$d/Tashkent Stories.app" ~/T.app
+          own="$HOME/Library/Application Support/Tashkent Stories"; bad=0
+          for i in $(seq ${{ matrix.times }}); do
+            rm -f "$own/xato.txt"
+            if [ $((i % 2)) = 1 ]; then a=(--walk "0:0,1,1"); else a=(--car arslon --cruise 70 --walk "2:own"); fi
+            RUST_BACKTRACE=1 arch -${{ matrix.arch }} ~/T.app/Contents/MacOS/Tashkent\ Stories --alone --window 640x360 --quality $((i % 3)) --hour 12 "${a[@]}" >out.txt 2>&1 & p=$!
+            for s in $(seq 24); do sleep 10; [ -f "$own/xato.txt" ] && break; kill -0 $p 2>/dev/null || break; done
+            echo "== ${{ matrix.name }} $i after $((s * 10)) s"; grep -E "city is shown|AdapterInfo" "$own/jurnal.txt" | cut -c1-200
+            kill -0 $p 2>/dev/null || { echo ended; tail -5 out.txt; }
+            [ -f "$own/xato.txt" ] && { head -40 "$own/xato.txt"; bad=1; }
+            pkill osascript; kill $p; wait $p
+          done 2>&1; exit $bad
