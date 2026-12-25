@@ -14,7 +14,7 @@ export function createBody(T, c) {
   const b = { weapon: null, type: null, aim: 0, aiming: false, target: V(0, 1.4, 10), ready: 0, guard: 0, guarding: false, pos: V(), quat: Q(), muzzleW: V(), recoil: 0, recoilV: 0, back: 0, backV: 0, twist: 0, reload: null, act: null, side: 'R', hot: 0, draw: 1, left: 1, shown: 0 };
   const HAND = { bat: 1, knife: 1, throw: 1 }; // not guns
   const lean = c.object.children[0], wq = Q(), iq = Q(), PM = Q();
-  const worldQuat = () => wq.copy(c.object.quaternion).multiply(lean.quaternion), toModel = (p) => { c.object.updateMatrix(); return p.clone().sub(c.object.position).applyQuaternion(iq.copy(worldQuat()).invert()); }, toWorld = (p) => p.clone().applyQuaternion(worldQuat()).add(c.object.position);
+  const worldQuat = () => wq.copy(c.object.quaternion).multiply(lean.quaternion), toModel = (p) => { c.object.updateMatrix(); return p.clone().sub(foot()).applyQuaternion(iq.copy(worldQuat()).invert()); }, toWorld = (p) => p.clone().applyQuaternion(worldQuat()).add(foot()), foot = () => lean.position.clone().applyQuaternion(c.object.quaternion).add(c.object.position); // the body may be a step beside the place of the person
   b.toWorld = toWorld; b.toModel = toModel;
   const turn = (bone, q) => rig.pose.n[I[bone]].premultiply(q);
   const spread = (list, ax, a) => list.forEach(([bone, k]) => turn(bone, rot(ax, a * k)));

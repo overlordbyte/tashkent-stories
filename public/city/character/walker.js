@@ -68,6 +68,8 @@ export function createWalker({ T, c, st, rig, mot, sex, style, plain, findPhase,
   }
   const fwd = new T.Vector3();
 
+  // how much faster than recorded a moment is played: half of it in the steps' number, half in their length
+  function pace(t, f) { const turn = w.book.drift(t, f, E), v = Math.hypot(E[0], E[1]) * mot.scale, s = c.speed, ratio = v > 0.5 && s > 0.5 ? clamp(s / v, 0.72, 1.4) : 1; return { turn, v, ratio, rate: Math.sqrt(ratio) }; }
   function matched(dt, p, motor, gx, gz, goal, quick, isNew) {
     const { book, off, spot } = w, scale = mot.scale, hero = c.paces.run > 4; wait -= dt; let now = book.takes[sex][w.spot.take];
     const sudden = hero && Math.hypot(gx - wasX, gz - wasZ) > 0.5, end = !isNew && spot.f + 2 >= book.frames(now); // the street follows a moment later, not all in the same picture
@@ -80,9 +82,9 @@ export function createWalker({ T, c, st, rig, mot, sex, style, plain, findPhase,
       let x = -off.x * 0.7, z = -off.z * 0.7, k = 0; Object.assign(m, motor); // the way ahead, as seen from the body
       for (let i = 1; i <= AHEAD[2] / 2; i++) { drive(m, gx, gz, goal, quick, false, 2 / 30); x += m.vx * 2 / 30; z += m.vz * 2 / 30; if (i * 2 === AHEAD[k]) { turned(x, z, -body, D); q[15 + k * 2] = D[0] / scale; q[16 + k * 2] = D[1] / scale; q[21 + k * 2] = Math.sin(m.yaw - body); q[22 + k * 2] = Math.cos(m.yaw - body); k++; } }
       const straight = !isNew && (gx || gz) && Math.hypot(gx - motor.vx, gz - motor.vz) < 0.25 && Math.abs(st.goalTurn) < 0.12 && Math.abs(off.yaw) < 0.25, to = book.find(sex, q, style, !isNew && !end ? spot : null, straight); w.cost = book.cost;
-      if (isNew || to.take !== spot.take || Math.abs(to.f - spot.f) > 4) { now = book.takes[sex][to.take]; at(now, to.f, 1, a); at(now, to.f + 0.5, 1, b); glide.cut(shown[0], shown[1], h, a, b, 0.5 / 30 / now.rate, c.speed > 3 ? 0.075 : 0.1); spot.take = to.take; spot.f = to.f; w.found++; }
+      if (isNew || to.take !== spot.take || Math.abs(to.f - spot.f) > 4) { now = book.takes[sex][to.take]; const k = pace(now, to.f), l = pace(now, to.f + 0.5); at(now, to.f, k.ratio / k.rate, a); at(now, to.f + 0.5, l.ratio / l.rate, b); glide.cut(shown[0], shown[1], h, a, b, 0.5 / 30 / now.rate / k.rate, c.speed > 3 ? 0.075 : 0.1); spot.take = to.take; spot.f = to.f; w.found++; }
     }
-    const turn = book.drift(now, spot.f, E), s = c.speed, vx = E[0] * scale, vz = E[1] * scale, v = Math.hypot(vx, vz), ratio = v > 0.5 && s > 0.5 ? clamp(s / v, 0.72, 1.4) : 1, rate = Math.sqrt(ratio); spot.f = Math.min(spot.f + dt * 30 * now.rate * rate, book.frames(now));
+    const { turn, v, ratio, rate } = pace(now, spot.f), s = c.speed, vx = E[0] * scale, vz = E[1] * scale; spot.f = Math.min(spot.f + dt * 30 * now.rate * rate, book.frames(now));
     // the body goes as recorded; the difference to what is wanted melts away under the steps
     turned(vx * ratio, vz * ratio, c.heading + off.yaw + turn * rate * dt * 0.5, D); let x = off.x + (D[0] - motor.vx) * dt, z = off.z + (D[1] - motor.vz) * dt, l = Math.hypot(x, z); if (l > 0) { const most = lerp(0.16, 0.3, ss(1, 6, s)), k = Math.min(most, l - Math.min(l * (1 - Math.exp(-dt * 5)), (0.35 * s + 0.12) * dt)) / l; x *= k; z *= k; } off.x = x; off.z = z;
     off.yaw = clamp(wrap(off.yaw + (turn * rate - motor.spin) * dt) * Math.exp(-dt * 4.5), -1, 1); at(now, spot.f, ratio / rate, p);
