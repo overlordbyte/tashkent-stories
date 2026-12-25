@@ -14,6 +14,7 @@ dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 app="$dir/disk/Tashkent Stories.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources" "$dir/i.iconset"
 lipo -create "$@" -output "$app/MacOS/Tashkent Stories"
+chmod 755 "$app/MacOS/Tashkent Stories" # a file that came through GitHub's store has lost this
 for n in city cars people arms metro police medics; do
   [ -s "$here/assets/$n.pak" ] || { echo "$n.pak is missing: run tools/pack.mjs"; exit 1; }
   cp "$here/assets/$n.pak" "$app/Resources/"
