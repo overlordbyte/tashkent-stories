@@ -32,9 +32,9 @@ export function createBody(T, c) {
 
   // arms have weight: their movement builds up and dies down instead of starting at full speed
   const pace = { aim: 0, guard: 0, wind: 0 }; b.wind ??= 0; function follow(n, to, w, dt) { const x = b[n] - to, j = pace[n] + x * w, e = Math.exp(-w * dt); b[n] = to + (x + j * dt) * e; pace[n] = (pace[n] - j * w * dt) * e; }
-  // when the sight slips from something far to something close, the arms swing over to it instead of jumping
-  const sight = { at: V(), was: null, near: 0, off: V(), v: V() }; function look(dt) {
-    const from = c.position.clone(); from.y += 1.45; const n = b.target.clone().sub(from), d = Math.max(0.3, n.length()); n.divideScalar(d); if (sight.was && Math.abs(1 / d - sight.near) > 0.03) { sight.off.copy(sight.was).sub(n); } sight.near = 1 / d;
+  // when the sight slips from something far to something close, or flies round, the arms swing over to it instead of jumping
+  const sight = { at: V(), was: null, raw: V(), near: 0, off: V(), v: V() }; function look(dt) {
+    const from = c.position.clone(); from.y += 1.45; const n = b.target.clone().sub(from), d = Math.max(0.3, n.length()); n.divideScalar(d); if (sight.was && (Math.abs(1 / d - sight.near) > 0.03 || sight.raw.distanceTo(n) > 0.15)) sight.off.copy(sight.was).sub(n); sight.near = 1 / d; sight.raw.copy(n);
     const e = Math.exp(-20 * dt), j = sight.v.addScaledVector(sight.off, 20).clone(); sight.off.addScaledVector(j, dt).multiplyScalar(e); sight.v.copy(j).multiplyScalar(e).addScaledVector(sight.off, -20); sight.was = (sight.was || V()).copy(n).add(sight.off).normalize(); return sight.at.copy(from).addScaledVector(sight.was, d); }
   function layer(dt) {
     const mark = look(dt), dir = toModel(mark).sub(rig.P[I.neck]), seat = c.mode === 'ride', on = (c.mode === 'move' || seat) && c.alive, firearm = !!b.type && !HAND[b.type], k = (v, r) => Math.min(1, dt * r); dir.normalize();
