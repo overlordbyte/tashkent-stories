@@ -1,0 +1,12 @@
+/* height, speed and health of a helicopter or boat; the keys are told above them. Looks like the speed of a car, see game/hud.css */
+.cf{position:absolute;inset:0;pointer-events:none;font-family:"Oswald","Golos Text",system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px #000,0 0 14px rgba(0,0,0,.6)}.cf [hidden]{display:none!important}
+.cf-box{position:absolute;right:28px;bottom:84px;text-align:right}.cf-box p{margin:0;font-size:18px;line-height:1.3}.cf-box b{font:600 60px/1 "Oswald","Golos Text",sans-serif;font-variant-numeric:tabular-nums;margin-right:8px}
+.cf-box i{display:block;width:170px;height:9px;margin:8px 0 0 auto;box-shadow:0 0 0 1px rgba(0,0,0,.6);background:linear-gradient(var(--c,#59cc80),var(--c,#59cc80)) 0/calc(var(--v,1)*100%) 100% no-repeat rgba(255,255,255,.25)}
+.cf-hint{position:absolute;left:50%;bottom:108px;transform:translateX(-50%);width:max-content;max-width:min(760px,calc(100vw - 660px));margin:0;padding:7px 16px;border-radius:3px;background:rgba(0,0,0,.66);font-size:18px;line-height:1.35;text-align:center;text-wrap:balance;text-shadow:none}.cf-hint.bad{background:rgba(150,24,16,.86)}
+.cf-hint span+span{display:inline-block;margin-left:14px}.cf-hint span:has(+span){display:inline-block}.cf-hint b{display:inline-block;padding:0 7px;margin:0 2px;border-radius:3px;background:#fff;color:#11151d;font-weight:500;font-size:15px;line-height:1.5}
+.cf-lift{position:absolute;right:16px;bottom:44px;display:grid;gap:10px}.cf-lift button{pointer-events:auto;display:grid;place-items:center;width:70px;height:70px;padding:0;border-radius:50%;background:rgba(9,13,21,.55);border:1px solid rgba(255,255,255,.45);color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}.cf-lift button:active{background:rgba(255,255,255,.3)}.cf-lift svg{width:32px;height:32px;pointer-events:none}
+.tg.cf-in .tc-w,.tg.cf-in .tg-foot>div:last-child{visibility:hidden}.tg-paused .cf,.ms-quiet .cf{visibility:hidden}
+@media(max-width:1180px){.tg:not(.tg-coarse) .cf-hint{left:320px;right:310px;transform:none;width:auto;max-width:none;font-size:16px}}
+.tg-coarse .cf-box{right:102px;bottom:48px}.tg-coarse .cf-box b{font-size:38px}.tg-coarse .cf-box p{font-size:15px}.tg-coarse .cf-box i{width:110px;height:7px;margin-top:5px}
+.tg-coarse .cf-hint{bottom:64px;max-width:calc(100vw - 420px);font-size:15px;padding:5px 12px}
+@media(max-width:620px){.tg .cf-box b{font-size:40px}.tg.tg-coarse .cf-hint{bottom:240px;max-width:calc(100vw - 32px)}.tg:not(.tg-coarse) .cf-hint{left:12px;right:12px;bottom:220px}.tg:not(.tg-coarse) .cf-box{right:14px}}

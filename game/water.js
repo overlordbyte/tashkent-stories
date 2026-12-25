@@ -1,4 +1,4 @@
-// Where there is water and how deep it is (shared/src/water.rs of the Windows game, same numbers; no three.js here). The map only says where canals and ponds lie on flat ground;
+// Where there is water and how deep it is (shared/src/water.rs of the Windows game, same numbers; no three.js here), for city.js, the tile worker and public/city/craft. The map only says where canals and ponds lie on flat ground;
 // the bed is made up: it slopes down from the bank, so one can wade in and out everywhere, and the middle of anything wider than about 4 m is deep enough to swim.
 // The surface is always at height 0. Where a street crosses at ground level there is ground. Tiles come and go, so what is near a new tile's edge is worked out again.
 const f = Math.fround, SIDE = 30, MOST = 250, AROUND = [1, 0, -1, 0, 0, 1, 0, -1, 1, 1, 1, -1, -1, 1, -1, -1]; // 30 m blocks of points a metre apart; a tile is 50 of them wide

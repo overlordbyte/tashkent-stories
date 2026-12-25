@@ -100,7 +100,7 @@ export function createTrees({ THREE, q, look, uni, renderer, base }) {
   const group = new THREE.Group(), cap = [900, 5200], C = new THREE.Color();
   const sets = [0, 1].map((lod) => KINDS.map((_, k) => { const m = new THREE.InstancedMesh(model(k, lod), near, cap[lod] >> (k > 1 ? 1 : 0)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, C.set('#fff')); m.count = 0; m.frustumCulled = false; m.castShadow = q.shadow > 0; m.receiveShadow = q.post > 0; m.renderOrder = -2 + lod; group.add(m); return m; }));
   let lx = 1e9, lz = 1e9, dx0 = 0, dz0 = 0, ver = -1; const gone = new Set(), key = (x, z) => Math.round(x * 10) + ',' + Math.round(z * 10);
-  return {
+  return { SHAPE, kind,
     group, ready,
     /** takes the tree at X, Z away and returns it as a mesh of its own around its foot; back() lets it stand again */
     fell(X, Z, seed) { gone.add(key(X, Z)); ver = -1; const k = kind(seed), m = new THREE.InstancedMesh(sets[0][k].geometry, near, 1); m.setMatrixAt(0, place(0, 0, seed)); m.setColorAt(0, tint(seed)); m.receiveShadow = q.post > 0; return m; },
