@@ -163,6 +163,7 @@ pub fn cars(time: Res<Time>, town: Res<Town>, mut soaked: ResMut<Soaked>, mut sp
         }
         m.still = 0.0;
         if me.rides != Some(e) { continue; }
+        if deep && r.pedals().is_some() { me.leaving = true; continue; } // nothing holds a rider on a bicycle that sinks
         if deep && me.hint.is_none() { me.hint = Some("Mashina cho‘kyapti! F: suzib chiqish"); }
         // nobody breathes under water
         if s.t > FLOATS * 1.8 && deep && let Ok(mut p) = people.get_mut(me.hero) && p.body.alive { p.body.hurt(9.0 * dt as f32, Vec3::Y); }
