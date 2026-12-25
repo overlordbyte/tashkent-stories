@@ -119,7 +119,7 @@ export function shareTraffic({ share, traffic, types, player, riders = () => nul
 
 /** The people on the pavement (character/crowd.js). */
 export function shareCrowd({ share, crowd, player }) {
-  const WEAR = ['doppi', 'iroqi', 'chopon', 'atlas'], MODES = ['move', 'ragdoll', 'getup'], ACTS = [null, 'talk', 'talk2', 'listen', 'phone', 'text', 'wait', 'scratch', 'stretch', 'shakeLeg', 'fTalk', 'fTalk2', 'fListen', 'fPhone', 'fText', 'fWait', 'fLook', 'fHair'];
+  const WEAR = ['doppi', 'iroqi', 'chopon', 'atlas'], MODES = ['move', 'ragdoll', 'getup'], ACTS = [null, 'talk', 'talk2', 'listen', 'phone', 'text', 'wait', 'scratch', 'stretch', 'shakeLeg', 'fTalk', 'fTalk2', 'fListen', 'fPhone', 'fText', 'fWait', 'fLook', 'fHair', 'talkOpen', 'talkRelaxed', 'pointRight', 'pointLeft', 'shrug1', 'think1', 'talkExcited', 'laughLow', 'laughLoud', 'clap1', 'quarrel1', 'quarrel2', 'angry1', 'deny1', 'deny2', 'listen3', 'agree1', 'agree2', 'yawn1', 'cough2', 'look1', 'nervous1', 'dust1', 'wave1', 'fTalkOpen', 'fTalkRelaxed', 'fPointRight', 'fPointLeft', 'fShrug1', 'fThink1', 'fTalkExcited', 'fLaughLoud', 'fCheer1', 'fQuarrel1', 'fQuarrel2', 'fDeny1', 'fDeny2', 'fListen2', 'fAgree1', 'fAgree2', 'fLook2', 'fCough1', 'fNervous1', 'fWave1'];
   const all = crowd.looks || crowd.people, act = (p) => Math.max(0, ACTS.indexOf(p.c.act ?? null)), mode = (p) => Math.max(0, MODES.indexOf(p.c.mode)), wear = (p) => (p.c.wear || p.who?.wear || []).reduce((n, w) => n | (WEAR.includes(w) ? 1 << WEAR.indexOf(w) : 0), 0);
   const flags = (p) => (p.c.alive ? 1 : 0) | (p.bout || !MODES.includes(p.c.mode) ? 2 : 0) | (mode(p) << 2);
   const kind = share.add({

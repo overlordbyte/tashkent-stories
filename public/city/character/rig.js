@@ -26,6 +26,9 @@ export class Pose {
   blend(p, w) { if (w <= 0) return this; if (w >= 1) return this.copy(p); for (let i = 0; i < this.n.length; i++) this.n[i].slerp(p.n[i], w); this.hips.lerp(p.hips, w); return this; }
 }
 
+// the hips of a repeating clip, freed of the recording's frame-to-frame shake (a copy: the file itself is shared)
+export const smooth = (h, n) => { const L = n - 1, o = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const k = i % L; o[i * 3 + a] = h[k * 3 + a] * 0.5 + (h[((k + 1) % L) * 3 + a] + h[((k + L - 1) % L) * 3 + a]) * 0.25; } let z = 0; for (let k = 0; k < L; k++) z += o[k * 3 + 2] / L; for (let i = 0; i < n; i++) o[i * 3 + 2] -= z; return o; }; // every gait keeps the hips over the same point, so mixing them does not push the body about
+
 export class Motion {
   constructor(T, json, bin) {
     this.T = T; this.names = json.names; this.parent = json.parent; this.fps = json.fps;
@@ -34,28 +37,23 @@ export class Motion {
     const N = json.names.length;
     this.swap = json.names.map((n) => { const o = n.replace(/L$/, '#').replace(/R$/, 'L').replace(/#$/, 'R'); return this.index[o] ?? this.index[n]; });
     this.clips = {}; this.add(json.clips, bin);
-    this.scale = 1; this._a = new T.Quaternion(); this._b = new T.Quaternion();
+    this.scale = 1; 
   }
   // more clips from another file, made for the same bones
-  add(clips, bin) { const N = this.names.length; for (const [k, c] of Object.entries(clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); if (c.strides) c.h = this.smooth(c.h, c.n); } this.clips[k] = c; } }
-  // the hips of a repeating clip, freed of the recording's frame-to-frame shake (a copy: the file itself is shared)
-  smooth(h, n) { const L = n - 1, o = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const k = i % L; o[i * 3 + a] = h[k * 3 + a] * 0.5 + (h[((k + 1) % L) * 3 + a] + h[((k + L - 1) % L) * 3 + a]) * 0.25; } let z = 0; for (let k = 0; k < L; k++) z += o[k * 3 + 2] / L; for (let i = 0; i < n; i++) o[i * 3 + 2] -= z; return o; } // every gait keeps the hips over the same point, so mixing them does not push the body about
+  add(clips, bin) { const N = this.names.length; for (const [k, c] of Object.entries(clips)) { if (!c.q) { c.h = new Float32Array(bin, c.o, c.n * 3); c.q = new Int16Array(bin, c.o + c.n * 12, c.n * N * 4); if (c.strides) c.h = smooth(c.h, c.n); } this.clips[k] = c; } }
   // t in seconds, wraps. mirror swaps left and right.
-  sample(name, t, out, { mirror = false, loop = true } = {}) {
-    const c = this.clips[name], N = this.names.length, L = c.n - 1;
-    let f = t * (c.fps || this.fps); f = loop ? ((f % L) + L) % L : Math.min(Math.max(f, 0), L - 1e-3);
-    const i = Math.floor(f), u = f - i, a = this._a, b = this._b, q = c.q, h = c.h;
+  sample(name, t, out, { mirror = false, loop = true } = {}) { return this.frame(name, t * (this.clips[name].fps || this.fps), out, mirror, loop); }
+  // the same at a picture of the recording. A curve goes through four pictures: straight lines between them would shake the limbs thirty times a second
+  frame(name, f, out, mirror = false, loop = false) {
+    const c = this.clips[name], N = this.names.length, L = c.n - 1, wrap = c.strides && loop, q = c.q, h = c.h; f = loop ? ((f % L) + L) % L : Math.min(Math.max(f, 0), L - 1e-3);
+    const i = Math.min(Math.floor(f), L - 1), u = f - i, u2 = u * u, u3 = u2 * u, i0 = i > 0 ? i - 1 : wrap ? L - 1 : i, i3 = i + 2 <= L ? i + 2 : wrap ? 1 : i + 1, w0 = -0.5 * u3 + u2 - 0.5 * u, w1 = 1.5 * u3 - 2.5 * u2 + 1, w2 = -1.5 * u3 + 2 * u2 + 0.5 * u, w3 = 0.5 * u3 - 0.5 * u2;
     for (let k = 0; k < N; k++) {
-      const s = mirror ? this.swap[k] : k, p = (i * N + s) * 4, r = p + N * 4;
-      a.set(q[p], q[p + 1], q[p + 2], q[p + 3]); b.set(q[r], q[r + 1], q[r + 2], q[r + 3]);
-      let sg = a.dot(b) < 0 ? -u : u;
-      const o = out.n[k]; o.set(a.x * (1 - u) + b.x * sg, a.y * (1 - u) + b.y * sg, a.z * (1 - u) + b.z * sg, a.w * (1 - u) + b.w * sg).normalize();
-      if (mirror) { o.y = -o.y; o.z = -o.z; }
+      const s = mirror ? this.swap[k] : k, a = (i0 * N + s) * 4, b = (i * N + s) * 4, d = b + N * 4, e = (i3 * N + s) * 4, x = q[b], y = q[b + 1], z = q[b + 2], r = q[b + 3];
+      const ga = x * q[a] + y * q[a + 1] + z * q[a + 2] + r * q[a + 3] < 0 ? -w0 : w0, gd = x * q[d] + y * q[d + 1] + z * q[d + 2] + r * q[d + 3] < 0 ? -w2 : w2, ge = x * q[e] + y * q[e + 1] + z * q[e + 2] + r * q[e + 3] < 0 ? -w3 : w3, m = mirror ? -1 : 1;
+      out.n[k].set(q[a] * ga + x * w1 + q[d] * gd + q[e] * ge, (q[a + 1] * ga + y * w1 + q[d + 1] * gd + q[e + 1] * ge) * m, (q[a + 2] * ga + z * w1 + q[d + 2] * gd + q[e + 2] * ge) * m, q[a + 3] * ga + r * w1 + q[d + 3] * gd + q[e + 3] * ge).normalize();
     }
-    const p = i * 3, wrap = c.strides && loop, p0 = i > 0 ? p - 3 : wrap ? (L - 1) * 3 : p, p3 = i + 2 <= L ? p + 6 : wrap ? 3 : p + 3; // a curve through the frames, so the body does not jerk between them
-    const at = (a) => { const x0 = h[p0 + a], x1 = h[p + a], x2 = h[p + 3 + a], x3 = h[p3 + a]; return x1 + 0.5 * u * (x2 - x0 + u * (2 * x0 - 5 * x1 + 4 * x2 - x3 + u * (3 * (x1 - x2) + x3 - x0))); };
-    out.hips.set(at(0) * (mirror ? -1 : 1), at(1), at(2)).multiplyScalar(this.scale);
-    return out;
+    const at = (a) => h[i0 * 3 + a] * w0 + h[i * 3 + a] * w1 + h[i * 3 + 3 + a] * w2 + h[i3 * 3 + a] * w3;
+    out.hips.set(at(0) * (mirror ? -1 : 1), at(1), at(2)).multiplyScalar(this.scale); return out;
   }
   // stride phase 0..1, 0 = left foot furthest ahead; `count` picks the stride in clips that hold several
   sampleStride(name, phase, count, out, mirror) {
@@ -153,7 +151,7 @@ export class Rig {
   reach(u, l, e, target, pole, w = 1, pose = this.pose) {
     if (w <= 0) return; const { P, D, T } = this, a = P[u], l1 = this.off[l].length(), l2 = this.off[e].length();
     const t = this._v.copy(P[e]).lerp(target, w), dir = this._x.copy(t).sub(a); let d = dir.length(); if (d < 1e-4) return; dir.divideScalar(d);
-    d = Math.min(Math.max(d, Math.abs(l1 - l2) + 0.02), (l1 + l2) * 0.9985);
+    const full = (l1 + l2) * 0.9985, soft = (l1 + l2) * 0.02; d = d > full - soft ? full - soft * Math.exp(-(d - full + soft) / soft) : Math.max(d, Math.abs(l1 - l2) + 0.02); // a limb never quite stretches: near its full length the knee would snap to and fro
     const ca = Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))), sa = Math.sqrt(1 - ca * ca);
     const cur = this._y.copy(P[l]).sub(a), po = this._z.copy(cur).normalize().multiplyScalar(0.5 * (1 - w)).addScaledVector(pole, w + 1e-3); po.addScaledVector(dir, -po.dot(dir));
     if (po.lengthSq() < 1e-8) return; po.normalize();
