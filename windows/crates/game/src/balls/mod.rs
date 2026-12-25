@@ -21,7 +21,7 @@ use crate::police::Police;
 use crate::speaker::Speaker;
 use crate::tuning::Doors;
 use crate::ui::{Cover, Face, Mode, Settings, Touch};
-use bevy::input::{InputSystems, mouse::AccumulatedMouseMotion};
+use bevy::input::InputSystems;
 use bevy::light::NotShadowCaster;
 use bevy::math::DVec3;
 use bevy::mesh::VertexAttributeValues;
@@ -180,7 +180,7 @@ fn walls(mut commands: Commands, mut town: ResMut<Town>) {
 // ---------- keys and mouse
 
 /// Before the telephone and everything in the city; while a game is on nothing is left for them
-fn hands(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, moved: Res<AccumulatedMouseMotion>, mut pads: Query<&mut Gamepad>, window: Query<&Window, With<bevy::window::PrimaryWindow>>, knobs: Query<(&screen::Knob, &Touch), Changed<Touch>>, paused: Res<Paused>, mut b: ResMut<Balls>, mut cover: ResMut<Cover>, me: Option<ResMut<Me>>, mut was: Local<bool>) {
+fn hands(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut pads: Query<&mut Gamepad>, window: Query<&Window, With<bevy::window::PrimaryWindow>>, knobs: Query<(&screen::Knob, &Touch), Changed<Touch>>, paused: Res<Paused>, mut b: ResMut<Balls>, mut cover: ResMut<Cover>, me: Option<ResMut<Me>>, mut was: Local<bool>, mut last: Local<Option<Vec2>>) {
     let on = b.game.is_some();
     if !on && !*was { return; }
     if on && !paused.0 {
@@ -193,6 +193,10 @@ fn hands(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<M
         let card = b.game.as_ref().is_some_and(|g| g.card.is_some());
         let at = b.game.as_ref().map_or(0, |g| g.at);
         let old = b.input;
+        // where the arrow of the mouse is, 0 to 1, when it was moved
+        let now = window.single().ok().and_then(|w| w.cursor_position().map(|p| p / w.size()));
+        let moved = now.filter(|_| last.is_some() && *last != now).or(old.mouse.map(|m| (m - Vec2::new(-1.0, 1.0)) / Vec2::new(2.0, -2.0)));
+        *last = now;
         b.input = Input {
             quit: old.quit || keys.any_just_pressed([KeyCode::Escape, KeyCode::KeyX]) || hit(GamepadButton::East),
             down: old.down || !card && (keys.any_just_pressed(holds) || mouse.just_pressed(MouseButton::Left) || hit(GamepadButton::South)),
@@ -201,7 +205,7 @@ fn hands(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<M
             click: old.click.or_else(|| knobs.iter().find(|k| *k.1 == Touch::Pressed).map(|k| k.0.0)),
             by: old.by + step + if card { keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::ArrowDown]) as i32 - keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::ArrowUp]) as i32 } else { 0 },
             aim: aim.clamp_length_max(1.0),
-            mouse: if moved.delta.length_squared() > 0.0 { window.single().ok().and_then(|w| w.cursor_position().map(|p| Vec2::new(p.x / w.width() * 2.0 - 1.0, 1.0 - p.y / w.height() * 2.0))) } else { None },
+            mouse: moved.map(|p| p * Vec2::new(2.0, -2.0) + Vec2::new(-1.0, 1.0)),
             spot: old.spot.or_else(|| [[KeyCode::Digit1, KeyCode::Numpad1], [KeyCode::Digit2, KeyCode::Numpad2], [KeyCode::Digit3, KeyCode::Numpad3]].iter().position(|k| keys.any_just_pressed(*k)))
                 .or_else(|| { let s = keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]) as i32 - keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) as i32 + step; (!card && s != 0).then(|| (at as i32 + s).clamp(0, 2) as usize) }),
             walk: keys.any_pressed([KeyCode::KeyW, KeyCode::KeyS]),
@@ -658,7 +662,7 @@ fn drill(g: &mut Game, t: &mut Trial, input: &mut Input, _dt: f32, police: &mut 
         Aim | Ready if g.t > 1.2 && g.held.is_none() => {
             if g.tries >= 2 && t.stop != Stop::None {
                 info!("the drill: {:?}", t.stop);
-                match std::mem::take(&mut t.stop) { Stop::Leave => input.quit = true, Stop::Walk => { (input.walk, g.away) = (true, 1.0); } Stop::Police => police.crime(1.0, 1, "Sinov"), Stop::Fall => if let Ok(mut p) = s.people.get_mut(hero) { p.body.knock(Vec3::new(3.0, 1.0, 0.0)); }, Stop::Die => if let Ok(mut p) = s.people.get_mut(hero) { p.body.hurt(500.0, Vec3::X); }, Stop::None => {} }
+                match std::mem::take(&mut t.stop) { Stop::Leave => input.quit = true, Stop::Walk => { (input.walk, g.away) = (true, 1.0); } /* nothing is a crime while the player is held */ Stop::Police => police.stars = 1, Stop::Fall => if let Ok(mut p) = s.people.get_mut(hero) { p.body.knock(Vec3::new(3.0, 1.0, 0.0)); }, Stop::Die => if let Ok(mut p) = s.people.get_mut(hero) { p.body.hurt(500.0, Vec3::X); }, Stop::None => {} }
                 t.how = How::Stand;
                 return;
             }
