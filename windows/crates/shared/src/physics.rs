@@ -1499,7 +1499,9 @@ mod tests {
         for ground in [Surface::Asphalt, Surface::Grass] { for gas in [1.0, 0.0] { for v in [8.0, 12.0, 15.0, 20.0, 25.0, 30.0] {
             let w = Short(ground);
             let mut b = jawa(&w, 25.0, v * 3.6);
-            for _ in 0..540 { let throttle = if b.p[2] < 40.0 { 1.0 } else { gas }; b.step(&w, 1.0 / 60.0, &Controls { throttle, ..Default::default() }); }
+            let (mut down, mut up) = (false, 0.0_f64);
+            for _ in 0..540 { let throttle = if b.p[2] < 40.0 { 1.0 } else { gas }; b.step(&w, 1.0 / 60.0, &Controls { throttle, ..Default::default() }); if b.p[2] > 41.0 { if b.grounded > 0 { down = true; } if down { up = up.max(b.p[1]); } } }
+            assert!(up < 1.3, "thrown up again to {up:.2} m: gas {gas}, {v} m/s");
             if !b.ridden() || b.lies() { fell.push((gas, v)); }
         } } }
         assert!(fell.is_empty(), "gas, m/s: {fell:?}");

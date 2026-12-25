@@ -64,6 +64,9 @@ impl Balance {
 /// What touches the road when it lies down: grips, pegs, tank, tail, lamp, engine, saddle and mudguard
 const TOUCH: [V3; 8] = [[0.36, 1.04, 0.24], [0.25, 0.30, -0.15], [0.17, 0.82, 0.2], [0.10, 0.74, -0.60], [0.09, 0.88, 0.62], [0.16, 0.22, -0.05], [0.0, 0.82, -0.3], [0.0, 1.06, 0.33]];
 
+/// After a jump a tyre pressed in deeper than this gives nothing more back on its way up (m): the landing does not throw the motorcycle up again
+const BACK: f64 = 0.015;
+
 impl Car {
     pub fn is_bike(&self) -> bool { self.balance.is_some() }
     /// A motorcycle that lies on its side, or is just being lifted
@@ -354,7 +357,7 @@ impl Car {
             let pen = (ground - q[1]) * n[1] + 0.008;
             let u = self.point_velocity(a);
             let mut load = 0.0;
-            if pen > 0.0 { load = (s.tyre_stiffness * pen - s.tyre_damping * (dot(u, n) + w.vy * dot(n, up))).clamp(0.0, 9000.0); }
+            if pen > 0.0 { let rise = dot(u, n) + w.vy * dot(n, up); load = (s.tyre_stiffness * if rise > 0.3 && self.landed < 0.6 { pen.min(BACK) } else { pen } - s.tyre_damping * rise).clamp(0.0, 9000.0); }
             let mut fw = cross(l, n); // the way it rolls
             let hl = 1.0 / length(fw).max(1e-9);
             fw = fw.map(|v| v * hl);
