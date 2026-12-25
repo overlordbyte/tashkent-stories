@@ -124,13 +124,13 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   const chain = (places, from, heading) => { let p = { ...from, heading }; return places.map((n) => { const q = ll(n), r = nav.route(p, q, { min: 3 }), e = r.at(r.length); p = { x: e.x, z: e.z, heading: e.heading }; return r; }); };
   const together = (dt, d) => Math.hypot(d.car.position.x - game.player.position.x, d.car.position.z - game.player.position.z);
   const chatter = (s, part) => { while (s.lines && run.said < s.lines.length && part >= s.lines[run.said][0]) { const l = s.lines[run.said++]; say(l[1], l[2], 6); } };
-  const needCar = () => { const on = seated() && (!run.m.mount || run.m.mount(game.car)); if (on !== run.on) { run.on = on; $('text').innerHTML = bold(on ? run.s.text : run.m.back || 'Mashinaga qayting'); } return on; };
+  const needCar = () => { const on = seated() && !game.car.pedal && (!run.m.mount || run.m.mount(game.car)); if (on !== run.on) { run.on = on; $('text').innerHTML = bold(on ? run.s.text : run.m.back || (seated() && game.car.pedal ? 'Bu ishga velosiped yaramaydi, **mashina** toping' : 'Mashinaga qayting')); } return on; };
 
   const STEP = {
     seat: { start(s) { if (s.rider) { run.rider = run.giver; run.rider.step(0.016, { camera: game.camera, cars: [] }); } }, step(dt, s, st) {
-      const still = seated() && Math.abs(game.car.speed) < 1.5; if (!s.rider) { if (seated()) advance(); return; }
-      const a = run.rider; if (a.riding) { if (seated()) advance(); return; } const d = Math.hypot(a.position.x - game.car.position.x, a.position.z - game.car.position.z);
-      if (still && d < 14) { if (!st.b) { st.b = 1; a.facing = null; a.board(game.car); } } else { if (st.b) { a.goal = null; st.b = 0; } if (seated() && d >= 14 && !st.told) { st.told = 1; $('text').innerHTML = bold(`**${run.m.giver}** yoniga borib toʻxtang`); } } } },
+      const inCar = seated() && !game.car.pedal && (!run.m.mount || run.m.mount(game.car)); if (seated() && game.car.pedal && !st.legs) { st.legs = 1; game.say('Bu ishga velosiped yaramaydi, mashina toping', 5); } const still = inCar && Math.abs(game.car.speed) < 1.5; if (!s.rider) { if (inCar) advance(); return; }
+      const a = run.rider; if (a.riding) { if (inCar) advance(); return; } const d = Math.hypot(a.position.x - game.car.position.x, a.position.z - game.car.position.z);
+      if (still && d < 14) { if (!st.b) { st.b = 1; a.facing = null; a.board(game.car); } } else { if (st.b) { a.goal = null; st.b = 0; } if (inCar && d >= 14 && !st.told) { st.told = 1; $('text').innerHTML = bold(`**${run.m.giver}** yoniga borib toʻxtang`); } } } },
 
     go: { start(s, st) { const k = st.k = s.giver ? { ...run.post.k } : kerb(s.to); st.m = mark({ x: k.x, z: k.z, r: 4.2, blip: '' }); run.bits.push(st.m); guide(k); const p = game.car.position, r = nav.route({ x: p.x, z: p.z, heading: game.car.heading }, k); st.len = r?.length || 1; if (s.time) run.left = Math.round((r ? r.seconds : 200) * s.time + 12); if (s.cargo) { st.v = game.car.velocity.clone(); st.h = game.car.health; } },
       step(dt, s, st) { const on = needCar(), c = game.car, k = st.k, d = Math.hypot(c.position.x - k.x, c.position.z - k.z); if (way?.pos) chatter(s, 1 - way.pos.left / st.len);

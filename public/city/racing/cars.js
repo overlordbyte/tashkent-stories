@@ -10,7 +10,7 @@ const clamp = (v) => Math.min(1, Math.max(0.05, v));
 export async function loadCars(root) {
   const get = (f) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ root + 'car/' + f), [{ CARS }, extra] = await Promise.all([get('car.js'), get('catalog.js').catch(() => ({}))]), list = [];
   for (const [id, c] of Object.entries(CARS)) {
-    const q = extra.CATALOG?.[id], o = OLD[id]; if (!(q ? q.done : o)) continue; const S = c.spec, e = S.engine, watts = e ? Math.max(...e.curve.map(([r, n]) => r * n * 0.10472)) : S.electric?.power || 6e4;
+    if (c.pedal) continue; const q = extra.CATALOG?.[id], o = OLD[id]; if (!(q ? q.done : o)) continue; const S = c.spec, e = S.engine, watts = e ? Math.max(...e.curve.map(([r, n]) => r * n * 0.10472)) : S.electric?.power || 6e4;
     const top = q?.top || o[1], perTon = watts / S.mass; // W/kg, about m/s2 at 1 m/s
     list.push({ id, name: q?.name || c.name, type: q?.type || o[0], top, bike: !!c.bike, bars: { Tezlik: clamp(top / 400), Tezlanish: clamp(Math.sqrt(perTon / 560)), Tutish: clamp(((S.tyre?.mu ?? S.mu ?? 0.95) - 0.7) / 0.75), Vazn: clamp(Math.sqrt(S.mass / 17000)) }, rank: perTon });
   }
