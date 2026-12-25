@@ -40,7 +40,7 @@ export async function create({ THREE, game, base }) {
 
   // ---------- pages
   const able = () => { const h = game.hero, m = M(); return game.started && !!h?.alive && !BUSY.includes(h.mode) && !!m?.setExtras && !m.debug?.talk && !small.still && !game.modes?.match && !root.classList.contains('tg-garage-on') && !root.classList.contains('tg-drop') && !root.querySelector('.ms-big:not([hidden])') && !game.plugins.some((p) => p !== me && p.locked); };
-  function toggle() { if (open) return phone.close(); if (game.menu.open || !able()) return; open = true; app = null; path = []; was = []; at = 0; screen.toast(null); toastT = 0; screen.again(); screen.show(true); paint(true); sound()?.line(); const f = game.combat?.controls; if (f?.armed) f.pick(f.fighter.id); }
+  function toggle() { if (open) return phone.close(); if (game.menu.open || !able()) return; open = true; app = null; path = []; was = []; at = 0; screen.toast(null); toastT = 0; screen.again(); screen.show(true); paint(true); sound()?.line(); learn(); const f = game.combat?.controls; if (f?.armed) f.pick(f.fighter.id); }
   function enter(a) { app = a; at = 0; path = []; was = []; paint(true); }
   function paint(fresh = false) {
     if (!open) return; const t = clock(); screen.sky(weather());
@@ -68,8 +68,9 @@ export async function create({ THREE, game, base }) {
   // Esc frees a caught mouse and the page hears nothing else of it: here it means one page back, not the pause menu
   listen(window, 'pointerlockchange', (e) => { if (document.pointerLockElement || !open || game.menu.open || !game.started || !document.hasFocus()) return; e.stopImmediatePropagation(); root.classList.remove('tg-lock'); if (camera.on) camera.shut(); else back(); });
 
-  /** a person who stands holds it in the hand; character.js draws it for these recordings */
-  function hold(on) { const h = game.hero; if (!h) return; const clip = h.motion?.clips?.text ? 'text' : 'phone'; if (on) { if (!h.act) { h.act = clip; still = clip; } } else { if (still && h.act === still) h.act = null; still = null; } }
+  /** a person who stands holds it in the hand; character.js draws it for these recordings, which only the people of the street have until it is first taken out */
+  let clips = null; const learn = () => { clips ||= Promise.all(['json', 'bin'].map((t) => fetch(new URL(game.base + 'character/people.' + t, document.baseURI)).then((r) => (t === 'bin' ? r.arrayBuffer() : r.json())))).then(([j, bin]) => { if (!ac.signal.aborted) game.hero?.addClips(Object.fromEntries(['text', 'fText'].map((k) => [k, j.clips[k]])), bin); }).catch((e) => console.warn('phone clips', e)); };
+  function hold(on) { const h = game.hero; if (!h) return; if (!on) { if (still && h.act === still) h.act = null; still = null; return; } const clip = h.look?.[0] === 'f' ? 'fText' : 'text'; if (!h.act && h.motion?.clips?.[clip]) h.act = still = clip; }
 
   const me = {
     credits, phone, jobs, apps: small, eye: camera, get locked() { return small.still || camera.selfie; }, canTravel: () => !small.still,

@@ -64,7 +64,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   me.mapClick = (x, z, reach = 0) => { if (!inMatch) me.setMark(spot && Math.hypot(spot.x - x, spot.z - z) < reach ? null : { x, z }); };
   Object.defineProperty(me, 'mark', { get: () => spot && { x: spot.x, z: spot.z } });
   function stepGuide(dt) {
-    if (spot && near(spot, 15)) { sound.point(); me.setMark(null); } const goal = aim(); if (goal !== aimed) { aimed = goal; way = null; wayT = 0; }
+    if (spot && !inMatch && (near(spot, 15) || (aimed === spot && way?.pos?.left < 12 && near(spot, 80)))) { /* also at the end of the street, when the mark lies in a park */ sound.point(); me.setMark(null); } const goal = aim(); if (goal !== aimed) { aimed = goal; way = null; wayT = 0; }
     const box = $('nav'); if (!goal || talk) { box.hidden = true; return; } const p = game.player.position, h = seated() ? game.car.heading : undefined; wayT -= dt;
     if ((!way || offT > 1.6) && wayT <= 0) { wayT = 1.5; offT = 0; way = nav.route({ x: p.x, z: p.z, heading: h }, goal); } if (!way) { box.hidden = true; return; }
     const q = way.pos = way.locate(p.x, p.z); offT = q.off > (seated() ? 24 : 45) ? offT + dt : 0; if ((stepGuide.n = (stepGuide.n || 0) + 1) % 6) return;
@@ -97,7 +97,7 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
       if (!p.actor) continue; const a = p.actor; if (!talk) a.facing = near(p, 9) ? game.player.position : null; if (a.ok && a.c.alive && a.c.mode === 'move' && !run && !big && near(a.position, 9)) { if (seated()) { if (near(a.position, 8) && Math.abs(game.car.speed) < 2) talkTo = 'car'; } else if (near(a.position, 2.8) && hero().mode === 'move') talkTo = p; }
       if (!run?.rider || run.rider !== a) a.step(dt, { camera: game.camera, cars, quick: near(a.position, 60) || (frame & 3) === 0 });
     }
-    if (run || big || woke) return; if (talkTo === 'car') act(null); else if (talkTo) act(`${talkTo.m.giver} bilan gaplashish`, () => begin(talkTo)); else act(me.offer?.label, me.offer?.f); if (talkTo === 'car' && !hintT) { hintT = 8; game.say('Gaplashish uchun mashinadan tushing', 4); }
+    if (run || big || woke) return; if (talkTo === 'car' && !me.offer) act(null); else if (talkTo && talkTo !== 'car') act(`${talkTo.m.giver} bilan gaplashish`, () => begin(talkTo)); else act(me.offer?.label, me.offer?.f); if (talkTo === 'car' && !hintT) { hintT = 8; game.say('Gaplashish uchun mashinadan tushing', 4); }
   }
   let gone = false, hintT = 0, frame = 0, clock = 0, run = null, big = null;
 

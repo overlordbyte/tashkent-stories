@@ -60,7 +60,7 @@ export function createJobs({ game, phone, edit }) {
   function accept() {
     const o = order, m = M(); offer(null); fetch_.text = `**${o.f.name}** sizni kutyapti, yoniga borib toʻxtang`; carry.text = `**${o.f.name}** manzili: **${o.name}**`; const going = m.work({ id: 'taksi', title: 'Taksi', name: 'Taksi haydovchisi', steps: [fetch_, carry], pay: () => o.pay, job: {
       won(pay) { count++; streak++; sum += pay; shown = ''; to('seek'); m.say(o.f.name, o.good ? o.f.good : o.f.bad, 6); if (o.tip >= 15000) tip(`Choychaqa: ${som(o.tip)}`, 4); order = null; },
-      lost(why) { shown = ''; streak = 0; order = null; if (ending) return finish(total()); if (/^Halok/.test(why)) return finish(`Ish toʻxtadi, avval sogʻayib oling. ${total()}`); if (game.police?.locked) return finish(`Ish toʻxtadi, hozir politsiya bilan suhbat. ${total()}`); if (game.modes?.match || /^Doʻstlar/.test(why)) return finish('', false); to('seek'); m.say(o.voice || 'Dispetcher', why === QUIT ? CANCEL : why, 6); } } });
+      lost(why) { shown = ''; streak = 0; order = null; if (ending) return finish(total()); if (/^Halok/.test(why)) return finish(`Ish toʻxtadi, avval sogʻayib oling. ${total()}`); if (/^Politsiya/.test(why) || game.police?.locked) return finish(`Ish toʻxtadi, hozir politsiya bilan suhbat. ${total()}`); if (game.modes?.match || /^Doʻstlar/.test(why)) return finish('', false); to('seek'); m.say(o.voice || 'Dispetcher', why === QUIT ? CANCEL : why, 6); } } });
     if (going) { me.riding = o; to('run'); } else reject();
   }
 
