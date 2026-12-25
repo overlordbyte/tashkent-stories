@@ -31,6 +31,14 @@ export async function create({ THREE, GLTFLoader, game, base }) {
   }
   function drop() { const c = lent?.car; lent = null; if (!c) return; const i = game.cars.indexOf(c); if (i >= 0) game.cars.splice(i, 1); traffic.fleet.tags.delete(c); c.dispose(); }
 
+  // metres of free view in front of the player's lamps: other vehicles, people, walls (car/lights.js turns the beam down for what is close)
+  let lookT = 0; function lookAhead(dt) {
+    const me = game.car; if (!me || (lookT -= dt) > 0) return; lookT = 0.1; const s = Math.sin(me.heading), k = Math.cos(me.heading), p = me.position, nose = (me.size?.length || 4.4) / 2 + (me.centre || 0); let best = 40;
+    const see = (q, half) => { const dx = q.x - p.x, dz = q.z - p.z, a = dx * s + dz * k - nose - half; if (a > -half && a < best && Math.abs(dx * k - dz * s) < 1.4 + Math.max(0, a) * 0.4 && Math.abs(q.y - p.y) < 3) best = Math.max(0, a); };
+    for (const c of game.cars) if (c !== me) see(c.position, Math.abs(Math.cos(c.heading - me.heading)) * (c.size?.length || 4.4) / 2); for (const q of game.crowd?.list || []) if (!q.c.car) see(q.c.position, 0.2);
+    for (let d = 1.5; d < best; d += 2.5) if (game.city.collide(p.x + s * (nose + d), p.z + k * (nose + d), 0.6, p.y + 0.8)) { best = d; break; } me.ahead = best;
+  }
+
   function sync() { // people notice traffic too: walkers and the hero read game.cars
     const C = game.cars; for (const c of traffic.fleet.tags) if (c.owned || (c !== game.car && !C.includes(c))) traffic.fleet.tags.delete(c); // the garage draws the plate of an owned car
     for (let i = C.length - 1; i >= 0; i--) if (C[i].traffic && C[i].gone) C.splice(i, 1); for (const v of traffic.vehicles) if (!v.listed) { v.listed = true; C.push(v); }
@@ -46,7 +54,7 @@ export async function create({ THREE, GLTFLoader, game, base }) {
     traffic, vehicles: traffic.vehicles, contact: true, credits,
     set onRedLight(f) { traffic.onRedLight = f; }, get onRedLight() { return traffic.onRedLight; }, set onHit(f) { traffic.onHit = f; }, get onHit() { return traffic.onHit; },
     step(dt) {
-      const p = game.player, hero = game.hero, foot = hero && !(hero.car && hero.mode !== 'toCar') ? hero : null; offer(dt); falls(dt);
+      lookAhead(dt); const p = game.player, hero = game.hero, foot = hero && !(hero.car && hero.mode !== 'toCar') ? hero : null; offer(dt); falls(dt);
       const others = new Set(game.cars.filter((c) => !c.traffic)); for (const q of game.plugins || []) for (const c of q.cars || []) others.add(c); if (lent && !lent.ready) others.delete(lent.car);
       if (!traffic.sound.on && game.started) traffic.sound.start(game.car?.audio?.ctx); if (quiet !== game.quiet) traffic.sound.mute((quiet = game.quiet));
       traffic.step(dt, { center: p.position, cars: [...others], people: [...(game.crowd?.list || []).filter((q) => !q.c.car).map((q) => q.c), ...(game.others || []).filter((c) => !c.car && !c.riding && c.object.visible && game.modes?.together?.(c.playerId) !== false)], hero: foot, night: NIGHT[game.time] ?? 0, fx: game.car?.effects }); sync();

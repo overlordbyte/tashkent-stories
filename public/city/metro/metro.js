@@ -29,12 +29,16 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
 
   // ---------- what stands around the player
   const pos = () => game.player.position, far = (x, z, p) => Math.hypot(x - p.x, z - p.z);
+  let job = null; const put = (k, b) => { b.group.userData.metro = true; scene.add(b.group); built.set(k, b); };
+  /** a station takes 30 to 50 ms to build: it grows by one part per picture and is shown when it is whole */
+  function grow() { if (!job) return; const r = job.w.next(); if (!r.done) return; const { k } = job; job = null; if (!built.has(k)) put(k, r.value); }
   function around(p, all = false) { // one new thing per frame, the closest first
+    if (job && (all || far(plans[job.k].x, plans[job.k].z, p) > 900)) job = null; // built at once below, or left behind
     const below = p.y < -2.4, want = []; sp.near = plans.filter((L) => far(L.x, L.z, p) < 230);
-    for (const L of plans) { const d = far(L.x, L.z, p), k = L.s.i, b = built.get(k); if (d > (L.up ? 900 : 620) && b) { scene.remove(b.group); b.dispose(); built.delete(k); } else if (!b && d < (L.up ? 720 : 460)) want.push([d, () => { const L_ = plans[k], b = B.station(L_, planMat); b.group.userData.metro = true; scene.add(b.group); built.set(k, b); }]); if (b) { const near = d < 260; b.top.visible = !L.up ? !under || p.y > -9 : true; b.deep.visible = L.up ? !under : below || (near && p.y < 0.4 && L.exits.some((q) => far(q.mid[0], q.mid[1], p) < 9)); } }
+    for (const L of plans) { const d = far(L.x, L.z, p), k = L.s.i, b = built.get(k); if (d > (L.up ? 900 : 620) && b) { scene.remove(b.group); b.dispose(); built.delete(k); } else if (!b && d < (L.up ? 720 : 460)) want.push([d, () => { if (all) put(k, B.station(plans[k], planMat)); else job = { k, w: B.parts(plans[k], planMat) }; }]); if (b) { const near = d < 260; b.top.visible = !L.up ? !under || p.y > -9 : true; b.deep.visible = L.up ? !under : below || (near && p.y < 0.4 && L.exits.some((q) => far(q.mid[0], q.mid[1], p) < 9)); } }
     const keep = new Set(); for (const l of lines) for (let i = 0; i * PIECE < l.len; i++) { const m = (l.quick ||= [])[i] ||= l.mid((i + 0.5) * PIECE), d = far(m.x, m.z, p), deep = m.y < -7; if (d > (deep ? 420 : 950)) continue; const key = l.li + '_' + i; if (pieces.has(key)) { keep.add(key); const q = pieces.get(key); q.group.visible = q.under ? below && d < 420 : !under; continue; } if (deep && !below) continue; if (d < (deep ? 330 : 800)) want.push([d, () => { const q = B.piece(l, i * PIECE, Math.min(l.len, (i + 1) * PIECE)); q.group.userData.metro = true; scene.add(q.group); pieces.set(key, q); }]); }
     for (const [k, q] of pieces) if (!keep.has(k)) { const [li, i] = k.split('_').map(Number), m = lines[li].quick[i]; if (far(m.x, m.z, p) > 1100 || (q.under && !below && far(m.x, m.z, p) > 420)) { scene.remove(q.group); q.dispose(); pieces.delete(k); } }
-    want.sort((a, b) => a[0] - b[0]); for (const w of all ? want : want.slice(0, 1)) w[1]();
+    want.sort((a, b) => a[0] - b[0]); for (const w of all ? want : job ? [] : want.slice(0, 1)) w[1]();
     sp.walls = []; sp.pillars = []; if (!below) for (const [k, q] of pieces) { if (q.under) continue; const [li, i] = k.split('_').map(Number), m = lines[li].quick[i]; if (far(m.x, m.z, p) < 200) { sp.walls.push(...q.walls); sp.pillars.push(...q.pillars); } }
   }
 
@@ -98,7 +102,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
     if (seat) { seat.t += dt; if (!h.alive || h.mode !== 'move') { h.act = null; seat = null; } else if (seat.t > 0.6 && (game.keys.up || game.keys.down || game.keys.left || game.keys.right || game.keys.hand)) stand(); }
     if (seat) { const a = [p.x, p.y, p.z], turn = bear(seat, h); seat.h += turn; h.heading = wrap(h.heading + turn); h.act = 'sit'; game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
     else if (ride && h.mode !== 'seat') { const a = [p.x, p.y, p.z], turn = bear(ride, h); h.heading = wrap(h.heading + turn); game.carry?.(p.x - a[0], p.y - a[1], p.z - a[2], turn); }
-    state(); if (frame % 5 === 0 || !built.size) around(pos()); gates();
+    state(); if (frame % 5 === 0 || !built.size) around(pos()); grow(); gates();
     people.step(dt, { L: spot?.L || spot?.car?.t.L || null, car: spot?.car || null, hold, carry, bear, trains: sp.trains, under, camera });
     // words and sounds
     const c = spot?.car; if (c) { const t = c.t.state, l = c.t.l, nx = l.st[t.next], end = nx.k === 0 || nx.k === l.st.length - 1, e = t.e; if (t.chime) { panel.strip(l, 'Ehtiyot boʻling, eshiklar yopiladi', `Keyingi bekat: ${nx.name}`, 0, true); trains.led('Ehtiyot boʻling, eshiklar yopiladi'); }
