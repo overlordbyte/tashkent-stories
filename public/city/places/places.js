@@ -1,7 +1,7 @@
 // Places to spend money: clothes shops, barbers, stalls with food, homes and businesses, all in one way: a sign and a ring at the door, E, and a panel at the side while the camera looks at the player.
 // Plugin of game.js, the same as windows/crates/game/src/places/. spots.js says where they stand, front.js builds what is seen of them, keep.js has prices and words, attire.js puts the clothes on. Kept in game.missions.extras.
 //   game.places: { open, eat(), page: { biznes, xalta }, at(i) }
-import { ALL, pad, seller as sellerAt } from './spots.js';
+import { ALL, SIZE, pad, seller as sellerAt } from './spots.js';
 import { SLOTS, SHELVES, CHAIR, MENU, dish, PACKED, BAGFUL, SNACK, ABOUT_HOUSE, ABOUT_TRADE, HOUSES, TRADES, CLOSED, income, full, freshExtras, has, wears, owns, till, shut } from './keep.js';
 import { createFronts, solidOf } from './front.js';
 import { createAttire, slotSuits } from './attire.js';
@@ -31,7 +31,7 @@ export async function create({ THREE: T, GLTFLoader, clone, game, base }) {
   function collect(n) { const x = live(), sum = till(x, n); if (!sum) return 0; write((y) => { const f = y.firms.find((q) => q.n === n); if (f) f.till = 0; }); return M().earn('biznes', sum); }
 
   // ---------- the buildings
-  for (const p of ALL) city.addModel({ x: p.x, z: p.z, rot: (p.heading * 180) / Math.PI, clear: 5.5, solid: solidOf(p.kind), state: 1 });
+  for (const p of ALL) city.addModel({ x: p.x, z: p.z, rot: (p.heading * 180) / Math.PI, clear: 5.5, wide: SIZE[p.kind][0], solid: solidOf(p.kind), state: 1 });
   const built = new Map(), marks = ALL.map((p) => ({ x: p.x, z: p.z, label: p.kind === 'firm' ? `${p.name} (${kindOf(p).toLowerCase()})` : p.name, colour: PIN[p.kind][0], icon: PIN[p.kind][1] }));
   const ring = new T.Mesh(new T.CylinderGeometry(0.95, 0.95, 0.35, 36, 1, true), new T.MeshBasicMaterial({ color: '#ffc65c', transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false, fog: false })); ring.visible = false; scene.add(ring);
   const bite = new T.Mesh(new T.ConeGeometry(0.055, 0.055, 3), new T.MeshStandardMaterial({ color: '#d9a05a', roughness: 0.55 })); bite.visible = false; scene.add(bite);

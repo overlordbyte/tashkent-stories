@@ -21,7 +21,7 @@ export function createWalls(rgb) {
   }
   const RECT = { 2: [(3.2 + 0.4) / 12.8, 1 - 2.8 / 12.4, (3.2 + 2.8) / 12.8, 1 - 1.55 / 12.4, 2], 9: [(3.2 + 0.4) / 12.8, 1 - 2.1 / 12.4, (3.2 + 2) / 12.8, 1 - 0.7 / 12.4, 9] };
   function wall(B, S, w) {
-    const { H, s, lay, floors, bays, L, ground } = w, fh = H / floors, bw = L / bays, seed = s * 31 + ((w.x * 10) | 0) + ((w.z * 10) | 0) * 7;
+    const { H, s, lay, floors, bays, L, ground, from, to } = w, taken = (a, b) => a < to && b > from, fh = H / floors, bw = L / bays, seed = s * 31 + ((w.x * 10) | 0) + ((w.z * 10) | 0) * 7;
     if (H > 6 && lay !== 4 && lay !== 6 && L > 2) box(B, w, -0.3, L + 0.3, H - 0.12, H + 0.16, 0, 0.34, CEM);
     if (lay === 1 && L > 5 && hash(seed, 1) < 0.4) { box(B, w, 0.1, L - 0.1, 2.36, 2.42, 0.1, 0.16, GAS, 26); for (let a = 1; a < L; a += 3) box(B, w, a, a + 0.04, 2.33, 2.4, 0, 0.12, GREY, 26); }
     if (H > 5 && L > 7 && lay !== 4) box(B, w, 0.25, 0.36, 0.2, H, 0.03, 0.14, GREY, 26, null, 'tb');
@@ -51,10 +51,10 @@ export function createWalls(rgb) {
       if (r < 0.5) { const x = a + 1.6, h = H + 2.4 + r * 3; box(B, w, x, x + 0.05, H, h, -2.3, -2.25, GREY, 26, null, 'b'); for (let t = 0; t < 4; t++) box(B, w, x - 0.45 + t * 0.06, x + 0.5 - t * 0.06, h - 0.15 - t * 0.22, h - 0.12 - t * 0.22, -2.3, -2.27, GREY, 26); } }
     if (lay === 5 && floors > 1) for (let f = 1; f < floors; f++) box(B, w, 0, L, f * fh - 0.1, f * fh + 0.08, 0, 0.12, CEM);
     if (ground === 8) { box(B, w, 0, L, 0, 0.16, 0, 0.9, CEM); const top = fh * 0.76 + (bw * 2 - 0.3) / 6.2 + 0.02; box(B, w, -0.05, L + 0.05, top, top + 0.12, 0, 0.42, CEM); for (let i = 0; i <= bays; i += 2) box(B, w, Math.max(0, i * bw - 0.17), Math.min(L, i * bw + 0.17), 0.1, fh, 0, 0.16, CEM); } // step, ledge and pillars of the shops
-    if (ground === 11) for (let i = 1; i < bays; i += 4) box(B, w, i * bw + 0.5, i * bw + 2.7, fh * 0.685, fh * 0.735, 0, 1.3, CEM);
+    if (ground === 11) for (let i = 1; i < bays; i += 4) if (!taken(i * bw + 0.5, i * bw + 2.7)) box(B, w, i * bw + 0.5, i * bw + 2.7, fh * 0.685, fh * 0.735, 0, 1.3, CEM);
     if (ground === 8) for (let i = 0; i + 1 < bays; i += 2) {
       const r = hash(seed, i, 21); if (r < 0.18) continue; const k = Math.floor(r * 9973) % SIGNS, a = i * bw + 0.15, b = (i + 2) * bw - 0.15, u = (k % 2) / 2, v = 1 - ((k >> 1) + 1) / 12; box(S, w, a, b, fh * 0.76, fh * 0.76 + (b - a) / 6.2, 0.02, 0.24, WHITE, 0, [u + 0.498, v + 0.002, u + 0.002, v + 1 / 12 - 0.002, 0]);
-      if (hash(seed, i, 23) < 0.3) { const c = AWN[k % 4], y = fh * 0.74, P = (t, yy, n) => [w.x + w.tx * t + w.nx * n, yy, w.z + w.tz * t + w.nz * n]; for (const f of [1, -1]) { const id = [P(a, y, 0.05), P(b, y, 0.05), P(b, y - 0.55, 1.5), P(a, y - 0.55, 1.5)].map((p) => B.add(...p, w.nx * 0.35 * f, 0.94 * f, w.nz * 0.35 * f, c, 0, 0, 25)); f > 0 ? B.i.push(id[0], id[3], id[2], id[0], id[2], id[1]) : B.i.push(id[0], id[2], id[3], id[0], id[1], id[2]); } }
+      if (hash(seed, i, 23) < 0.3 && !taken(a, b)) { const c = AWN[k % 4], y = fh * 0.74, P = (t, yy, n) => [w.x + w.tx * t + w.nx * n, yy, w.z + w.tz * t + w.nz * n]; for (const f of [1, -1]) { const id = [P(a, y, 0.05), P(b, y, 0.05), P(b, y - 0.55, 1.5), P(a, y - 0.55, 1.5)].map((p) => B.add(...p, w.nx * 0.35 * f, 0.94 * f, w.nz * 0.35 * f, c, 0, 0, 25)); f > 0 ? B.i.push(id[0], id[3], id[2], id[0], id[2], id[1]) : B.i.push(id[0], id[2], id[3], id[0], id[1], id[2]); } }
     }
   }
   return wall;

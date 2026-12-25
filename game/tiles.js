@@ -61,7 +61,7 @@ const NONE = Object.freeze([]);
 export const edge = (t, ax, az, bx, bz, H, low = 0) => { ax += t.X; bx += t.X; az += t.Z; bz += t.Z; t.walls.put(ax, az, bx, bz, 3, [ax, az, bx, bz, H, low]); };
 
 /** Walls for detail.js: numbers in a row, unpacked when the player comes near. */
-const FIELDS = ['x', 'z', 'tx', 'tz', 'nx', 'nz', 'L', 'H', 's', 'lay', 'floors', 'bays', 'ground'];
+const FIELDS = ['x', 'z', 'tx', 'tz', 'nx', 'nz', 'L', 'H', 's', 'lay', 'floors', 'bays', 'ground', 'from', 'to']; // from, to: a shop front of a plugin stands before this stretch
 const boxed = (rec) => { const o = {}; for (const [k, a] of rec) o[k] = new Float64Array(a.flatMap((w) => FIELDS.map((f) => w[f]))); return o; };
 const unbox = (f) => { const o = []; for (let i = 0; i < f.length; i += FIELDS.length) o.push(Object.fromEntries(FIELDS.map((k, j) => [k, f[i + j]]))); return o; };
 
@@ -114,6 +114,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
   const street = (t, x, z, nx, nz) => { for (const o of [10, 24, 38, 52]) { const X = x + nx * o + t.X, Z = z + nz * o + t.Z; for (const r of t.roads.get(X, Z)) { if (r[7] < 3) continue; const dx = r[3] - r[0], dz = r[4] - r[1], u = Math.min(1, Math.max(0, ((X - r[0]) * dx + (Z - r[1]) * dz) / (dx * dx + dz * dz || 1))); if ((X - r[0] - dx * u) ** 2 + (Z - r[1] - dz * u) ** 2 < 100) return true; } } return false; };
 
   // ---------- buildings
+  const taken = (tile, p, tx, tz, nx, nz, L) => { for (const f of tile.fronts || []) { const x = f.x - tile.X - p[0], z = f.z - tile.Z - p[1], a = x * tx + z * tz, h = f.wide / 2 + 0.2; if (Math.abs(x * nx + z * nz) < 2 && a > -h && a < L + h) return { from: a - h, to: a + h }; } return { from: 0, to: 0 }; };
   function building(buf, b, tile) {
     const [k, hd, s] = b, H = hd / 10, rings = b.slice(3).map(ring);
     if (area2(rings[0]) < 0) rings[0].reverse();
@@ -131,7 +132,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
       const strip = (y0, y1, v0, v1, ly, col, f = 1) => { const a = buf.add(p[0], y0, p[1], nx * f, 0, nz * f, col, u0, v0, ly), bb = buf.add(q[0], y0, q[1], nx * f, 0, nz * f, col, u1, v0, ly), c = buf.add(q[0], y1, q[1], nx * f, 0, nz * f, col, u1, v1, ly), d = buf.add(p[0], y1, p[1], nx * f, 0, nz * f, col, u0, v1, ly); f > 0 ? buf.i.push(a, d, c, a, c, bb) : buf.i.push(a, c, d, a, bb, c); };
       if (gr) { const row = (s >> 2) % 4; strip(0, fh, row / 4, (row + 1) / 4, gr, gr === 8 ? cem : wall); if (floors > 1) strip(fh, H, 0.25, floors / 4, l, wall); } else strip(0, H, 0, floors / 4, l, wall);
       if (par) { strip(H, H + par, 0, 0, 24, cem); strip(H, H + par, 0, 0, 24, cem, -1); }
-      if (l && i < 60) record(tile, { x: p[0], z: p[1], tx: dx / L, tz: dz / L, nx, nz, L, H, s, lay: l, floors, bays, ground: gr });
+      if (l && i < 60) record(tile, { x: p[0], z: p[1], tx: dx / L, tz: dz / L, nx, nz, L, H, s, lay: l, floors, bays, ground: gr, ...taken(tile, p, dx / L, dz / L, nx, nz, L) });
       edge(tile, p[0], p[1], q[0], q[1], H);
     }
     const r = rings[0];
@@ -267,7 +268,7 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
 
   // ---------- in steps, so that a browser without workers can spread them over frames
   function* build(job, d) {
-    const { X, Z } = job, t = { X, Z, walls: new Grid(G1, 6), roads: new Grid(G2, 10), rec: new Map(), trees: [] }, out = [], blocks = new Map();
+    const { X, Z } = job, t = { X, Z, walls: new Grid(G1, 6), roads: new Grid(G2, 10), rec: new Map(), trees: [], fronts: job.clear.filter((m) => m.wide) }, out = [], blocks = new Map();
     const areas = new Buf(), water = new Buf(), road = new Buf(), deck = new Buf(), dl = new Buf(), mark = new Buf();
     const skip = (x, z) => job.clear.some((m) => Math.hypot(m.x - t.X - x, m.z - t.Z - z) < m.clear);
     d.a.sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
