@@ -7,3 +7,7 @@
 @media(max-width:1180px){.bk-box{top:72px;font-size:16px;min-width:230px}}
 @media(max-height:480px){.tg:not(.tg-coarse) .bk-act{bottom:101px;min-height:34px;font-size:15px}.bk-box{top:52px;font-size:15px;padding:4px 12px 6px}}
 @media(max-width:620px){.tg-coarse .bk-act{top:auto;bottom:296px}.tg-coarse .bk-box{top:330px}}
+/* one thing at a time on small windows: no other task, the notice of a prize beside the box, what people say below the hint */
+.tg:has(.bk-box:not([hidden])) .ms-top{visibility:hidden}
+@media(max-width:1000px){.tg:not(.tg-coarse):has(.bk-box:not([hidden])) .ft-news{top:92px;left:14px;right:auto;max-width:calc(50vw - 150px)}}
+@media(max-width:1000px) and (max-height:480px){.tg:not(.tg-coarse):has(.bk-box:not([hidden])) .ft-news{top:80px;left:auto;right:12px;font-size:12px}}
