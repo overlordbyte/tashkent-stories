@@ -668,7 +668,8 @@ mod tests {
                     more -= next.line.length;
                     lane = next;
                 }
-                let s = ways[0].line().at(0.0);
+                let s = ways[0].line().at(1.5); // the first centimetres of a lane may point backwards where the cut falls beside a bend
+                let limit = 30.0 + ways.iter().map(|w| w.line().length).sum::<f64>() / 4.0;
                 let mut c = Car::new(&city, spec, s.x, s.z, s.dx.atan2(s.dz));
                 c.reset(&city, s.x, s.z, s.dx.atan2(s.dz), s.h + 0.3);
                 c.launch(8.0);
@@ -677,7 +678,7 @@ mod tests {
                     let line = ways[k].line();
                     let (at, _, off) = line.project(c.p[0], c.p[2]);
                     if at > line.length - 0.3 { k += 1; if k == ways.len() { break None; } continue; }
-                    let (mut to, mut n) = (at + 4.0 + c.speed().max(0.0) * 0.45, k);
+                    let (mut to, mut n) = (at + 3.0 + c.speed().max(0.0) * 0.3, k);
                     while to > ways[n].line().length && n + 1 < ways.len() { to -= ways[n].line().length; n += 1; }
                     let aim = ways[n].line().at(to);
                     let mut top = 60.0f64 / 3.6;
@@ -699,7 +700,7 @@ mod tests {
                     if (last - c.speed()).abs() > 1.6 { break Some(format!("hit something, {:.0} km/h", last * 3.6)); }
                     last = c.speed();
                     slow = if v < 1.0 { slow + 1.0 / 60.0 } else { 0.0 };
-                    if slow > 2.0 || t > 90.0 { break Some("stuck".into()); }
+                    if slow > 2.0 || t > limit { break Some("stuck".into()); }
                 };
                 drives += 1;
                 if let Some(f) = fault { bad.push(format!("{} {dir} at {:.0}, {:.0}: {f}", net.edges[e].id, c.p[0], c.p[2])); }
