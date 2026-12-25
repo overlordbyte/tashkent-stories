@@ -37,7 +37,8 @@ export function createFamous({ rgb, cap }) {
 
   /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later */
   function famous(walls, letters, d, seed, rec) {
-    const b = walls, rings = d.r.map(ring); if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
+    const M = (d.ma || 0) * 32, b = M ? Object.assign(Object.create(walls), { add: (x, y, z, nx, ny, nz, c, u, v, l) => walls.add(x, y, z, nx, ny, nz, c, u, v, l + M) }) : walls, rings = d.r.map(ring); // M: what the walls are made of (look.js)
+    if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
     const H = d.h, f = Math.max(1, d.f || Math.round(H / 3.4)), wall = rgb(d.w || '#e3d8c3'), trim = rgb(d.a || '#efe9dc'), lay = d.st === 4 && d.w ? 18 : d.st ?? 5, gr = d.g || 0, fh = H / f, X = d.x || [], roofC = rgb(d.rc || '#9b958b');
     const E = d.e || [rings[0][0][0], rings[0][0][1], 1, 0, 10], [ex, ez, tx, tz, EL] = E, ox = tz, oz = -tx; // the way out of the front
     const at = (u, y, v) => [ex + tx * u + ox * v, y, ez + tz * u + oz * v]; // u along the front to the right as the ring runs, v out of it
@@ -75,6 +76,11 @@ export function createFamous({ rgb, cap }) {
     } else { cap(b, rings, H, roofC, d.ro === 'tin' ? RO : BI); }
     if (d.co !== 0 && H > 4) { const k = d.co || 0.35; for (const r of rings.slice(0, 1)) { ledge(r, H - 0.45, H, k, trim); if (d.co) ledge(r, H - 0.9, H - 0.45, k * 0.5, trim, PL, true); } }
     if (d.pt !== 0) for (const r of rings.slice(0, 1)) ledge(r, 0, 0.55, 0.12, rgb(d.pc || '#8f877a'), CO, false);
+
+    if (d.dp) for (let i = 0; i < r0.length; i++) { // real piers on the lines between the bays of the picture: how far out
+      const p = r0[i], q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(L / 3.2); if (n < 1 || n > 70) continue; const X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L, w = 0.27, o = d.dp, y1 = H - (d.co ? 0.9 : 0.45);
+      for (let j = r0.length > 8 ? 1 : 0; j <= n; j++) { const c = Math.min(L - w, Math.max(w, (L * j) / n)), P = (a, y, t) => [p[0] + X0 * (c + a) + Z0 * t, y, p[1] + Z0 * (c + a) - X0 * t]; face(b, [P(-w, 0, o), P(-w, y1, o), P(w, y1, o), P(w, 0, o)], wall, PL); face(b, [P(w, 0, o), P(w, y1, o), P(w, y1, 0), P(w, 0, 0)], wall, PL); face(b, [P(-w, 0, 0), P(-w, y1, 0), P(-w, y1, o), P(-w, 0, o)], wall, PL); }
+    }
 
     // ---------- extra parts
     let signY = null, signV = 0.12, signW = null, high = H + parH;
@@ -120,6 +126,26 @@ export function createFamous({ rgb, cap }) {
         const [st = 1.6, dp = 0.6, c = d.a || '#efe9dc', y0 = fh, y1 = H] = v, k = Math.min(60, Math.round(EL / st)); for (let i = 0; i <= k; i++) { const u = -EL / 2 + (EL * i) / k; box(u - 0.08, u + 0.08, y0, y1, 0, dp, rgb(c), PL, null, 'tb'); }
       } else if (n === 'mosaic') { // a coloured panel on the front: middle, width, from, to, colours
         const [u = 0, W = 6, y0 = 2, y1 = H - 1, c = '#3b7fa3', c2 = '#d9a441'] = v, k = Math.max(2, Math.round(W / 1.2)), m = Math.max(2, Math.round((y1 - y0) / 1.2)); if (k * m < 120) for (let i = 0; i < k; i++) for (let j = 0; j < m; j++) { const q = (i * 7 + j * 5 + i * j) % 5; box(u - W / 2 + (W * i) / k, u - W / 2 + (W * (i + 1)) / k, y0 + ((y1 - y0) * j) / m, y0 + ((y1 - y0) * (j + 1)) / m, 0, 0.06, rgb(q < 2 ? c : q < 4 ? c2 : '#e9e2d2'), PL, null, 'stb'); }
+      } else if (n === 'lattice') { // panjara that stands before the glass: middle u ('all': on every long wall), width, from, to, how far out, mesh, bar, colour, 1: upright squares instead of slanting ones
+        const [u = 0, W1 = 20, y0 = 1, y1 = H - 1, z = 0.5, m = 1.2, g = 0.14, c = d.a || '#efe9dc', sq = 0] = v, C = rgb(c), h = y1 - y0;
+        const walls_ = u === 'all' ? r0.map((p, i) => { const q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L; return [L, 0, (a, y, o) => [p[0] + X0 * a + Z0 * o, y, p[1] + Z0 * a - X0 * o]]; }).filter((w) => w[0] > 12) : [[W1, u - W1 / 2, at]];
+        for (const [W, x0, at] of walls_) { const G = [[x0, y0], [x0, y1], [x0 + W, y1], [x0 + W, y0]]; face(b, G.map(([a, y]) => at(a, y, 0.06)), rgb('#6f8696'), 18, G.map(([a, y]) => [(a - x0) / 12.8, y / 12.4]));
+        const bar = (a, y, e, q) => { const dx = e - a, dy = q - y, l = Math.hypot(dx, dy); if (l < 0.3) return; const px = -dy / l * g / 2, py = dx / l * g / 2, P = (t, k, o) => at(a + dx * t + px * k, y + dy * t + py * k, z + o); face(b, [P(0, -1, 0), P(0, 1, 0), P(1, 1, 0), P(1, -1, 0)], C, PL); face(b, [P(0, -1, -0.16), P(0, -1, 0), P(1, -1, 0), P(1, -1, -0.16)], C.map((k) => k * 0.8 | 0), PL); face(b, [P(1, 1, -0.16), P(1, 1, 0), P(0, 1, 0), P(0, 1, -0.16)], C, PL); };
+        if (sq) { for (let k = 0; k <= Math.round(W / m); k++) bar(x0 + k * W / Math.round(W / m), y0, x0 + k * W / Math.round(W / m), y1); for (let k = 0; k <= Math.round(h / m); k++) bar(x0, y0 + k * h / Math.round(h / m), x0 + W, y0 + k * h / Math.round(h / m)); }
+        else for (let t = -h + m; t < W; t += m) { const a = Math.max(0, t), e = Math.min(W, t + h); bar(x0 + a, y0 + a - t, x0 + e, y0 + e - t); bar(x0 + W - a, y0 + a - t, x0 + W - e, y0 + e - t); } }
+      } else if (n === 'ribs') { // upright ribs on the front and both sides of a block: middle u, width, from, to, v of the front, depth of the block, step, how far out, rib, colour
+        const [u = 0, W = 20, y0 = 0, y1 = H, z = 0, D = 0, st = 1.6, o = 0.5, w = 0.22, c = d.a || '#efe9dc'] = v, C = rgb(c), k = Math.round(W / st), e = Math.round(D / st), h = w / 2; for (let i = 0; i <= k; i++) { const a = u - W / 2 + i * W / k; box(a - h, a + h, y0, y1, z, z + o, C); }
+        for (let i = 1; i <= e; i++) { const t = z - i * D / e; box(u - W / 2 - o, u - W / 2, y0, y1, t - h, t + h, C); box(u + W / 2, u + W / 2 + o, y0, y1, t - h, t + h, C); }
+      } else if (n === 'stairs') { // a flight down from a terrace: middle u, width, height, v of the edge of the terrace, colour
+        const [u = 0, W = 10, y = 1.4, z = 3, c = '#b9b3a8'] = v, k = Math.max(1, Math.round(y / 0.16) - 1); for (let i = 0; i < k; i++) box(u - W / 2, u + W / 2, 0, y * (k - i) / (k + 1), z + i * 0.32, z + (i + 1) * 0.32, rgb(c), CO);
+      } else if (n === 'bed') { // flower bed: u, v, width, depth
+        const [u = 0, z = 12, W = 8, D = 3] = v, k = (Math.round(u) & 1) === 0, S = rgb('#b9b1a4'); box(u - W / 2, u + W / 2, 0, 0.38, z - D / 2, z + D / 2, S, PL); box(u - W / 2 + 0.25, u + W / 2 - 0.25, 0.3, 0.5, z - D / 2 + 0.25, z + D / 2 - 0.25, rgb('#5c7a3c'), 22);
+        for (const [q, c] of [[-0.24, k ? '#c8323c' : '#e2b53a'], [0, '#efe7e2'], [0.24, k ? '#d8743a' : '#a8406f']]) box(u - W / 2 + 0.5, u + W / 2 - 0.5, 0.45, 0.68, z + q * D - 0.22, z + q * D + 0.22, rgb(c), 22);
+      } else if (n === 'flags') { // flags of the country on white poles: u, v, how many, metres between them
+        const [u = 0, z = 10, k = 3, g = 2.2, h = 9] = v; for (let i = 0; i < k; i++) { const a = u + (i - (k - 1) / 2) * g, [x, , w] = at(a, 0, z); lathe(b, x, w, [[0.07, 0], [0.045, h]], 5, rgb('#e8e8e6'), PL); [['#1eb53a', 0, 0.42], ['#ffffff', 0.45, 0.87], ['#0099b5', 0.9, 1.32]].forEach(([c, y0, y1]) => box(a + 0.05, a + 2, h - 1.42 + y0, h - 1.42 + y1, z - 0.015, z + 0.015, rgb(c), PL, null, 'k')); }
+      } else if (n === 'fountain') { // u, v, radius
+        const [u = 0, z = 14, r = 4] = v, [x, , w] = at(u, 0, z), S = rgb('#c4bcae'); lathe(b, x, w, [[r, 0], [r, 0.55], [r - 0.35, 0.55], [r - 0.35, 0.3]], 24, S, PL); lathe(b, x, w, [[r - 0.35, 0.34], [0, 0.35]], 24, rgb('#6fa3b0'), PL); lathe(b, x, w, [[0.5, 0.3], [0.28, 1.1], [1.3, 1.45], [1.3, 1.55], [0, 1.5]], 16, S, PL);
+        for (let i = 0; i < 9; i++) { const a = i * 0.7854, q = i < 8 ? r * 0.55 : 0; lathe(b, x + Math.cos(a) * q, w + Math.sin(a) * q, [[0.05, i < 8 ? 0.35 : 1.5], [0.09, i < 8 ? 1.5 : 3.2], [0, i < 8 ? 1.75 : 3.7]], 4, rgb('#eef6f8'), PL); }
       } else if (n === 'mast') { const [u = 0, w = -EL * 0.1, h = 12, y = H] = v, [x, , z] = at(u, 0, w); lathe(b, x, z, [[0.35, y], [0.05, y + h]], 5, rgb('#c3c7c9'), PL);
       } else if (n === 'arches') { // arcade on the ground floor: number, width, height, depth
         const [k = 5, W = EL * 0.8, hh = 4.5, D = 2.5] = v, st = W / k; for (let i = 0; i < k; i++) { const u = -W / 2 + st * (i + 0.5), a = st * 0.38, y1 = hh - a - 0.5, L = [[-a, 0]]; for (let j = 0; j <= 6; j++) L.push([-a * Math.cos(j * Math.PI / 6), y1 + a * Math.sin(j * Math.PI / 6)]); L.push([a, 0]); for (let j = 1; j < 7; j++) { const [p, q] = [L[j], L[j + 1]]; face(b, [at(u + p[0], p[1], D), at(u + p[0], hh, D), at(u + q[0], hh, D), at(u + q[0], q[1], D)], trim, PL); face(b, [at(u + p[0], p[1], D), at(u + q[0], q[1], D), at(u + q[0], q[1], D - 0.6), at(u + p[0], p[1], D - 0.6)], trim, PL); } box(u - st / 2, u - a, 0, hh, D - 0.6, D, trim, PL, null, 'tb'); box(u + a, u + st / 2, 0, hh, D - 0.6, D, trim, PL, null, 'tb'); } box(-W / 2 - 0.2, W / 2 + 0.2, hh, hh + 0.5, 0, D + 0.25, trim, PL);
