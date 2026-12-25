@@ -14,7 +14,8 @@ use std::f64::consts::TAU;
 
 /// Somebody in the street whom this game moves
 #[derive(Component)]
-pub struct Passer { pub number: u16, side: f64, dir: f64, pace: f32, dice: Dice, think: f32, pub(super) stop: f32, pub(super) flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, line: usize, keep: bool, face: Option<f32>, curious: bool }
+pub struct Passer { pub number: u16, side: f64, dir: f64, pace: f32, dice: Dice, think: f32, pub(super) stop: f32, pub(super) flee: f32, away: Vec2, go: Vec2, stuck: f32, gone: f32, pair: Option<Entity>, speaks: bool, /// ordinary, merry or angry talk
+    mood: usize, keep: bool, face: Option<f32>, curious: bool }
 
 const NEAR: f64 = 26.0;
 const FAR: f64 = 75.0;
@@ -26,7 +27,7 @@ impl Passer {
     pub fn new(number: u16, side: f64) -> Passer {
         let mut dice = Dice::new(number as u32 + 77);
         let (dir, pace, think) = (if dice.roll() < 0.5 { 1.0 } else { -1.0 }, dice.between(0.93, 1.07), dice.between(0.0, 0.3));
-        Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, line: 0, keep: false, face: None, curious: false }
+        Passer { number, side, dir, pace, dice, think, stop: 0.0, flee: 0.0, away: Vec2::ZERO, go: Vec2::ZERO, stuck: 0.0, gone: 0.0, pair: None, speaks: false, mood: 0, keep: false, face: None, curious: false }
     }
     /// Saw something ugly at this place: every second one runs from it
     pub(super) fn shy(&mut self, p: &mut Person, from: DVec3) {
@@ -95,12 +96,12 @@ fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Opt
         let side = s.dice.between(1.1, 2.8) as f64;
         let Some(at) = pavement(&town, center.x + a.sin() * d, center.z + a.cos() * d, side) else { continue };
         let d = at.distance(center);
-        if d > FAR || !first && d < 45.0 && seen(at) || !free(&town, at) { continue; }
-        let mut put = |s: &mut Street, at: DVec3, heading: f32, look: u8| -> Option<Entity> {
+        if d > FAR || !first && d < 45.0 && seen(at) || !free(&town, at) || town.city.inside(at.x, at.z) { continue; }
+        let mut put = |at: DVec3, heading: f32, look: u8| -> Option<Entity> {
             let model = looks.get(look, false)?;
             let number = numbers.next();
             let e = spawn(&mut commands, &moves, model, look, size(look, number), STREET, number as u32, at, heading);
-            commands.entity(e).insert(Passer { line: s.dice.below(2), ..Passer::new(number, side) });
+            commands.entity(e).insert(Passer::new(number, side));
             Some(e)
         };
         let look = s.looks[s.dice.below(s.looks.len())];
@@ -109,12 +110,13 @@ fn come_and_go(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Opt
         let there = at + DVec3::new(a.sin(), 0.0, a.cos()) * s.dice.between(0.95, 1.25) as f64;
         let two = s.dice.roll() < 0.3 && around + 1 < most && free(&town, there) && edge(&town, there.x, there.z).is_some_and(|e| e > 0.6);
         let heading = if two { a as f32 } else { s.dice.between(-3.0, 3.0) };
-        let Some(e) = put(s, at, heading, look) else { return };
+        let Some(e) = put(at, heading, look) else { return };
         if two {
             let look = s.looks[s.dice.below(s.looks.len())];
-            if let Some(f) = put(s, there, a as f32 + std::f32::consts::PI, look) {
+            if let Some(f) = put(there, a as f32 + std::f32::consts::PI, look) {
                 let long = s.dice.between(25.0, 90.0);
-                for (e, f, speaks, face) in [(e, f, true, a as f32), (f, e, false, a as f32 + std::f32::consts::PI)] { commands.entity(e).entry::<Passer>().and_modify(move |mut w| { (w.pair, w.speaks, w.stop, w.face) = (Some(f), speaks, long, Some(face)); }); }
+                let mood = match s.dice.below(10) { 0 => 2, 1..=4 => 1, _ => 0 };
+                for (e, f, speaks, face) in [(e, f, true, a as f32), (f, e, false, a as f32 + std::f32::consts::PI)] { commands.entity(e).entry::<Passer>().and_modify(move |mut w| { (w.pair, w.speaks, w.stop, w.face, w.mood) = (Some(f), speaks, long, Some(face), mood); }); }
             }
         }
         return;
@@ -165,9 +167,19 @@ fn decide(w: &mut Passer, p: &mut Person, town: &Town, moves: &Moves, cars: &[(D
     if w.flee > 0.0 { if !free(at.x + w.away.x as f64, at.z + w.away.y as f64, 0.4) { w.away = Vec2::new(w.away.y, -w.away.x); } return; }
     let acts = &moves.0.acts[WHO[p.look as usize % WHO.len()].woman() as usize];
     if let Some(q) = w.pair {
-        let Some(q) = all.iter().find(|a| a.0 == q).filter(|q| q.2 && w.stop > 0.0) else { return part(w, p) };
-        if w.speaks == q.3 { w.speaks = !w.speaks; } else if w.speaks && w.dice.roll() < 0.035 { w.speaks = false; w.line = w.dice.below(2); }
-        p.body.act = Some(if w.speaks { acts.talk[w.line] } else { acts.listen });
+        let Some(q) = all.iter().find(|a| a.0 == q).filter(|q| q.2 && w.stop > 0.0) else {
+            let bye = w.stop <= 0.0 && w.mood < 2 && w.dice.roll() < 0.6;
+            part(w, p);
+            if bye { (p.body.act, w.stop) = (Some(acts.bye), moves.0.motion.clips[acts.bye].length - 0.1); }
+            return;
+        };
+        let over = p.body.act.is_none() || p.body.act_left() < 0.3;
+        if w.speaks == q.3 { w.speaks = !w.speaks; } else if w.speaks && over && w.dice.roll() < 0.45 { w.speaks = false; }
+        if over || p.body.act.is_some_and(|a| if w.speaks { !acts.says[w.mood].contains(&a) } else { !acts.hears[w.mood].contains(&a) }) && w.dice.roll() < 0.5 {
+            let list = if w.speaks { &acts.says[w.mood] } else { &acts.hears[w.mood] };
+            let n = w.dice.below(list.len());
+            p.body.act = Some(if p.body.act == Some(list[n]) { list[(n + 1) % list.len()] } else { list[n] });
+        }
         p.want.look_at = Some(q.1 + DVec3::Y * 1.55);
         return;
     }
@@ -180,7 +192,7 @@ fn decide(w: &mut Passer, p: &mut Person, town: &Town, moves: &Moves, cars: &[(D
         let (clip, once) = if n < 2 { (acts.phone[n], false) } else { acts.alone[n - 2] };
         p.body.act = Some(clip);
         w.keep = n < 2;
-        if once { w.stop = moves.0.motion.clips[clip].length; }
+        if once { w.stop = moves.0.motion.clips[clip].length + if moves.0.motion.clips[clip].tags.is_empty() { 0.0 } else { 0.7 }; }
         return;
     }
     if w.keep && w.dice.roll() < 0.01 { w.keep = false; p.body.act = None; }

@@ -435,5 +435,6 @@ impl World for Ground<'_> {
         let (px, pz) = h.map_or((x, z), |h| (h.x, h.z));
         self.city.collide(px, pz, r, y).or(h)
     }
+    fn crosses(&self, a: [f64; 2], b: [f64; 2], y: f64) -> bool { y > -0.5 && self.city.crosses(a, b, y) }
     fn surface_at(&self, x: f64, z: f64, y: f64) -> crate::physics::Surface { if y < -0.5 { crate::physics::Surface::Paving } else { self.city.surface_at(x, z, y) } }
 }

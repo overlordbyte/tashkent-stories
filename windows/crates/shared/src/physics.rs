@@ -55,6 +55,8 @@ pub trait World {
     fn height_at(&self, x: f64, z: f64, y: f64) -> f64;
     fn collide(&self, x: f64, z: f64, r: f64, y: f64) -> Option<Hit>;
     fn surface_at(&self, x: f64, z: f64, y: f64) -> Surface;
+    /// Is there a wall between two points close to each other?
+    fn crosses(&self, _a: [f64; 2], _b: [f64; 2], _y: f64) -> bool { false }
 }
 
 /// How a vehicle drives, with its driver in it
