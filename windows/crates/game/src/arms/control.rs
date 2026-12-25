@@ -48,7 +48,7 @@ impl Hand {
         let next = (i + 1) % l.len();
         if next == first { self.away(f, b); } else { self.pick(f, b, l[next]); }
     }
-    fn pick(&mut self, f: &mut Fighter, b: &mut Body, k: u8) {
+    pub fn pick(&mut self, f: &mut Fighter, b: &mut Body, k: u8) {
         self.list = 2.6;
         if !b.alive || !matches!(b.mode, Mode::Walk | Mode::Seat) || b.mode == Mode::Seat && !arm(k).short() { return; }
         (self.armed, self.last, self.in_slot[arm(k).slot as usize]) = (true, k, Some(k));
