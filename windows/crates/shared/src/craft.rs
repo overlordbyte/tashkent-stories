@@ -1,4 +1,4 @@
-//! How a small helicopter and a motor boat move: easy to steer rather than exact, but with weight, wind and damage.
+//! How a small helicopter, a propeller plane and a motor boat move: easy to steer rather than exact, but with weight, wind and damage.
 
 use crate::city::City;
 use crate::physics::{Hit, World as _};
@@ -197,6 +197,152 @@ impl Heli {
     }
 }
 
+/// Metres a second: slower than that the wing of the plane carries nothing
+pub const STALL: f64 = 22.0;
+/// Sinking that its wheels take without harm
+pub const WHEELS: f64 = 3.4;
+const LIFT: f64 = 0.01308;
+const PULL: f64 = 4.2;
+const FASTEST: f64 = 83.7;
+
+/// A propeller plane: whoever lets go of the stick flies level, at 90 km/h it takes off, too slow with the nose up it stalls. The same numbers as in physics.js of the site
+#[derive(Clone, Debug)]
+pub struct Plane {
+    /// on the ground between the wheels
+    pub p: V3, pub v: V3, /// heading, nose down, right side down
+    pub yaw: f64, pub pitch: f64, pub roll: f64, spin: [f64; 3],
+    /// throttle, and the speed of the propeller, 0 to 1
+    pub gas: f64, pub rotor: f64, pub health: f64, pub ground: bool, pub wet: bool, pub wreck: bool, /// the wing has let go
+    pub stall: bool, /// the end of the city turns it round
+    pub turns: bool, pub knocks: Vec<Knock>, time: f64, rest: f64, wait: f64, pub above: f64, pub load: f64,
+}
+impl Plane {
+    pub fn new(p: V3, yaw: f64) -> Plane { Plane { p, v: [0.0; 3], yaw, pitch: 0.0, roll: 0.0, spin: [0.0; 3], gas: 0.0, rotor: 0.0, health: 100.0, ground: true, wet: false, wreck: false, stall: false, turns: false, knocks: Vec::new(), time: 0.0, rest: 0.0, wait: 0.0, above: 0.0, load: 0.0 } }
+    pub fn spin(&self) -> f64 { self.spin[0] }
+    pub fn flat(&self) -> f64 { self.v[0].hypot(self.v[2]) }
+    fn hurt(&mut self, at: V3, power: f64, harm: f64, snag: Option<Snag>) { self.health = (self.health - harm).max(0.0); self.knocks.push(Knock { at, power, snag }); }
+
+    /// `up`: throttle and brakes, `yaw` and `side`: turn, `ahead`: nose down. None: nobody holds the stick and the engine stops
+    pub fn step(&mut self, sky: &dyn Sky, dt: f64, stick: Option<Stick>) {
+        self.rest = (self.rest + dt).min(0.5);
+        const H: f64 = 1.0 / 120.0;
+        while self.rest >= H { self.rest -= H; self.tick(sky, H, stick); }
+    }
+
+    fn tick(&mut self, sky: &dyn Sky, dt: f64, stick: Option<Stick>) {
+        self.time += dt;
+        self.wait -= dt;
+        let on = stick.is_some() && !self.wreck && self.health > 0.0 && !self.wet;
+        let s = stick.filter(|_| on).unwrap_or_default();
+        self.gas = if on { (self.gas + s.up * dt * 0.55).clamp(0.0, 1.0) } else { 0.0 };
+        self.rotor += (if on { 0.25 + 0.75 * self.gas } else { 0.0 } - self.rotor) * dt * if on { 1.6 } else { 0.6 };
+        let power = if on { self.gas.min(((self.rotor - 0.2) / 0.8).clamp(0.0, 1.0)) } else { 0.0 };
+        let (under, wet) = sky.floor(self.p[0], self.p[2], self.p[1]);
+        let h = self.p[1] - under;
+        let near = (1.0 - h / 7.0).clamp(0.0, 1.0);
+        self.above = h;
+        let (sn, cs) = self.yaw.sin_cos();
+        let (mut ahead, mut side) = (self.v[0] * sn + self.v[2] * cs, -self.v[0] * cs + self.v[2] * sn);
+
+        // the wing
+        let up = -self.pitch;
+        let path = self.v[1].atan2(ahead.max(1.0));
+        let at = (up - path).clamp(-0.6, 0.6) * (ahead / 8.0).clamp(0.0, 1.0);
+        let q = ahead.max(0.0).powi(2);
+        let cr = self.roll.cos();
+        if !self.stall { self.stall = !self.ground && (at > 0.25 || ahead < STALL); } else if self.ground || ahead > 26.0 && at < 0.2 { self.stall = false; }
+        let mut cl = (0.35 + 5.0 * at).clamp(-0.8, 1.6);
+        if self.stall { cl = cl.min(0.9); }
+        let lift = (LIFT * q * cl * (1.0 + 0.15 * near)).clamp(-12.0, 34.0);
+        let drag = q * (3.92e-4 + 1.09e-3 * cl * cl * (1.0 - 0.45 * near));
+        let pull = PULL * power * (1.0 - ahead / FASTEST).max(0.0);
+        self.load = power;
+
+        // what the nose and the wings are to do. Hands off: level, and with little gas a slope on which it does not get too slow
+        let room = ((CEILING - self.p[1]) / 60.0).clamp(0.0, 1.0);
+        let need = ((G / (LIFT * q.max(300.0) * cr.max(0.5)) - 0.35) / 5.0).clamp(-0.1, 0.2);
+        let hand = -s.ahead;
+        let mut nose: f64;
+        let mut bank: f64 = 0.0;
+        if self.ground { nose = if hand > 0.0 { 0.2 * hand * ((ahead - 12.0) / 10.0).clamp(0.0, 1.0) } else if ahead > 29.0 && hand == 0.0 { 0.09 } else { 0.0 }; }
+        else {
+            if self.stall { nose = -0.28; }
+            else if hand > 0.0 { nose = 0.32 * hand * room; if self.gas > 0.5 { nose = nose.min(path + 0.2); } }
+            else if hand < 0.0 { nose = 0.35 * hand * (0.3 + 0.7 * (h / 30.0).clamp(0.0, 1.0)); }
+            else {
+                let mut to = if self.gas > 0.55 && h < 40.0 { 2.5 * room } else { 0.0 } / ahead.max(10.0) - ((33.0 - ahead) * 0.025).clamp(0.0, 0.16) * (1.0 - 0.9 * power);
+                if h < 5.0 && self.v[1] < -1.0 { to = to.max(-1.2 / ahead.max(10.0)); }
+                nose = (need + to + (to - path).clamp(-0.15, 0.15) * 0.6).min(path + 0.2);
+            }
+            let hold = (ahead / 24.0).clamp(0.0, 1.0).powi(2);
+            nose = nose * hold - 0.35 * (1.0 - hold);
+            bank = (s.side - s.yaw).clamp(-1.0, 1.0) * 0.9 * (0.3 + 0.7 * (h / 6.0).clamp(0.0, 1.0));
+            if !on { nose = nose.min(-0.25); bank = 0.12; }
+        }
+        if self.wet { nose = -0.06; bank = 0.1; }
+        // the city ends: seven seconds ahead of that it turns round by itself
+        let e = if on && !self.ground { sky.edge(self.p[0] + self.v[0] * 7.0, self.p[2] + self.v[2] * 7.0) } else { [0.0; 2] };
+        self.turns = e != [0.0; 2];
+        if self.turns { let (s, c) = (e[0].atan2(e[1]) - self.yaw).sin_cos(); let off = s.atan2(c); bank = if off.abs() > 2.4 { if self.roll < 0.0 { -0.9 } else { 0.9 } } else { (-off * 1.6).clamp(-0.9, 0.9) }; }
+        if self.stall { bank *= 0.5; }
+        self.spin[1] += ((-nose - self.pitch) * 9.0 - self.spin[1] * 5.4) * dt;
+        self.pitch += self.spin[1] * dt;
+        self.spin[2] += ((bank - self.roll) * 8.0 - self.spin[2] * 5.0) * dt;
+        self.roll += self.spin[2] * dt;
+        let turn = if self.ground { (s.yaw - s.side).clamp(-1.0, 1.0) * (ahead / 5.0).clamp(-0.5, 1.0) * 0.9 / (1.0 + ahead.max(0.0) * 0.06) } else { -1.3 * G * self.roll.clamp(-1.1, 1.1).tan() / ahead.max(20.0) };
+        self.spin[0] += (turn - self.spin[0]) * dt * 3.0;
+        self.yaw += self.spin[0] * dt;
+
+        // forces: along the nose, aside, up
+        let (sp, cp) = path.sin_cos();
+        ahead += (pull * up.cos() - drag * cp - lift * cr * sp) * dt;
+        self.v[1] += (lift * cr * cp + pull * up.sin() - drag * sp - G) * dt;
+        side *= 1.0 - (dt * if self.ground { 6.0 } else { 2.2 }).min(1.0);
+        if self.ground { // S: brakes, and then it is pushed back slowly
+            let back = s.up < 0.0 && self.gas <= 0.0;
+            if back && ahead < 0.5 { ahead += (-1.6 - ahead) * dt * 0.8; } else { let f = (0.3 + if back { 5.0 } else if on { 0.0 } else { 3.0 }) * dt; ahead = if ahead.abs() <= f { 0.0 } else { ahead - ahead.signum() * f }; }
+        }
+        if self.wet { let k = 1.0 - (dt * 1.8).min(1.0); ahead *= k; side *= k; }
+        let (sn, cs) = self.yaw.sin_cos();
+        (self.v[0], self.v[2]) = (sn * ahead - cs * side, cs * ahead + sn * side);
+        if !self.ground { let b = sky.edge(self.p[0], self.p[2]); self.v[0] += b[0] * 0.05 * dt; self.v[2] += b[1] * 0.05 * dt; }
+        for i in 0..3 { self.p[i] += self.v[i] * dt; }
+
+        // houses: the wings, and then the body
+        for (r, y) in [(5.2, 2.1), (1.5, 1.1)] {
+            let Some(w) = sky.wall(self.p[0], self.p[2], r, self.p[1] + y) else { continue };
+            let into = -(self.v[0] * w.nx + self.v[2] * w.nz);
+            (self.p[0], self.p[2]) = (w.x, w.z);
+            if into > 0.0 { self.v[0] += w.nx * into * 1.2; self.v[2] += w.nz * into * 1.2; }
+            if self.wait <= 0.0 && into > 0.6 { self.wait = 0.25; let at = [self.p[0] - w.nx * r, self.p[1] + y, self.p[2] - w.nz * r]; self.hurt(at, into, if r > 3.0 { 3.0 } else { 0.0 } + into * into * 0.7, None); }
+        }
+        let speed = self.v.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if speed > 1.0 { for (x, z, r) in [(0.0, 2.4, 1.6), (4.2, 0.4, 0.9), (-4.2, 0.4, 0.9)] {
+            let Some((what, at)) = sky.snag([self.p[0] + cs * x + sn * z, self.p[1] + 1.7 + self.roll.sin() * x, self.p[2] - sn * x + cs * z], r) else { continue };
+            let k = match what { Snag::Tree => 1.6, Snag::Post => 6.0, Snag::Wire => 2.5 };
+            for v in &mut self.v { *v *= 1.0 - (k * dt * 1.5).min(0.5); }
+            if self.wait <= 0.0 { self.wait = 0.35; self.hurt(at, speed.max(1.0), match what { Snag::Tree => 2.0 + speed * 1.1, Snag::Post => 4.0 + speed * 2.0, Snag::Wire => 10.0 + speed }, Some(what)); }
+            break;
+        } }
+        // the ground, a roof, the water
+        let (floor, _) = sky.floor(self.p[0], self.p[2], self.p[1].max(under));
+        if self.p[1] <= floor {
+            self.p[1] = floor;
+            let down = -self.v[1];
+            if !self.ground {
+                let harm = (down - WHEELS).max(0.0).powi(2) * 4.5 + (self.roll.abs() - 0.3).max(0.0) * 60.0 + (self.pitch - 0.16).max(0.0) * 6.0 * ahead.max(0.0) + if wet { (ahead - 20.0).max(0.0) * 1.2 } else { 0.0 };
+                if harm > 0.0 { self.hurt(self.p, (down + harm * 0.1).max(1.0), harm, None); } else if down > 0.3 || wet { self.knocks.push(Knock { at: self.p, power: if wet { 2.0 } else { 0.3 }, snag: None }); }
+            }
+            self.v[1] = self.v[1].max(0.0);
+            self.ground = true;
+            if wet { self.wet = true; }
+        } else if self.p[1] > floor + 0.08 { self.ground = false; self.wet = false; }
+        if self.wet { self.health = (self.health - dt * 9.0).max(0.0); }
+        if self.health < 20.0 && !self.wreck { self.health = (self.health - dt * 1.8).max(0.0); }
+        if self.health <= 0.0 { self.wreck = true; }
+    }
+}
+
 /// Length and half width of the boat's hull
 pub const HULL: [f64; 2] = [5.2, 0.95];
 #[derive(Clone, Debug, Default)]
@@ -324,6 +470,82 @@ mod tests {
         h.p[0] = 40.0;
         for _ in 0..60 * 25 { let s = if h.ground { 0.0 } else { -0.3 }; h.step(&Field, DT, Some(Stick { up: s, ..Default::default() })); }
         assert!(h.ground && h.p[1] == 20.0 && h.health == 100.0, "{h:?}");
+    }
+    fn soar(k: &mut Plane, s: Stick, seconds: f64, until: impl Fn(&Plane) -> bool) -> f64 {
+        for i in 0..(seconds / DT) as usize { k.step(&Field, DT, Some(s)); assert!(k.p.iter().chain(&k.v).chain([&k.yaw, &k.pitch, &k.roll]).all(|v| v.is_finite()) && k.pitch.abs() < 1.2 && k.roll.abs() < 1.2, "{k:?}"); if until(k) { return i as f64 * DT; } }
+        seconds
+    }
+    const GAS: Stick = Stick { up: 1.0, yaw: 0.0, ahead: 0.0, side: 0.0 };
+    const REST: Stick = Stick { up: 0.0, yaw: 0.0, ahead: 0.0, side: 0.0 };
+    const RAISE: Stick = Stick { up: 0.0, yaw: 0.0, ahead: -1.0, side: 0.0 };
+    fn aloft() -> Plane { let mut k = Plane::new([0.0; 3], 0.0); soar(&mut k, GAS, 30.0, |k| k.flat() > 24.0); soar(&mut k, Stick { up: 1.0, ..RAISE }, 60.0, |k| k.p[1] > 150.0); soar(&mut k, REST, 15.0, |_| false); k }
+    /// The take-off run, the climb, and full speed; without a hand on the stick it takes off too, a little later
+    #[test]
+    fn a_plane_takes_off() {
+        let mut k = Plane::new([0.0; 3], 0.0);
+        soar(&mut k, GAS, 30.0, |k| k.flat() > 23.0);
+        soar(&mut k, Stick { up: 1.0, ..RAISE }, 20.0, |k| k.p[1] > 1.0);
+        println!("in the air after {:.0} m with {:.0} km/h", k.p[2], k.flat() * 3.6);
+        assert!((90.0..200.0).contains(&k.p[2]) && (80.0..105.0).contains(&(k.flat() * 3.6)) && k.health == 100.0);
+        let y = k.p[1]; soar(&mut k, Stick { up: 1.0, ..RAISE }, 20.0, |k| { assert!(!k.stall, "full gas does not stall"); false });
+        assert!((60.0..140.0).contains(&(k.p[1] - y)), "{k:?}");
+        soar(&mut k, REST, 40.0, |_| false);
+        println!("full speed {:.0} km/h", k.flat() * 3.6);
+        assert!((185.0..210.0).contains(&(k.flat() * 3.6)) && k.v[1].abs() < 0.3 && k.roll.abs() < 0.02);
+        let mut k = Plane::new([0.0; 3], 0.0);
+        soar(&mut k, GAS, 40.0, |k| k.p[1] > 1.0);
+        assert!(k.p[2] < 250.0 && k.p[1] > 1.0, "{k:?}");
+    }
+    #[test]
+    fn a_plane_stalls_and_recovers() {
+        let mut k = aloft();
+        soar(&mut k, Stick { up: -1.0, ..REST }, 2.0, |_| false);
+        let t = soar(&mut k, RAISE, 60.0, |k| k.stall);
+        let (y, v) = (k.p[1], k.flat() * 3.6);
+        assert!(k.stall && (65.0..95.0).contains(&v), "{t} {k:?}");
+        soar(&mut k, REST, 20.0, |k| !k.stall);
+        soar(&mut k, REST, 8.0, |k| { assert!(!k.stall); false });
+        println!("stalled after {t:.0} s at {v:.0} km/h, lost {:.0} m", y - k.p[1]);
+        assert!(y - k.p[1] < 90.0 && k.health == 100.0);
+    }
+    /// From a steep turn: hands off, and the wings are level again; without the engine it glides down and lands by itself
+    #[test]
+    fn a_plane_levels_out_and_lands() {
+        let mut k = aloft();
+        let yaw = k.yaw; soar(&mut k, Stick { side: 1.0, ..REST }, 6.0, |_| false);
+        assert!(k.roll > 0.6 && k.yaw < yaw - 0.8, "to the right: {k:?}");
+        soar(&mut k, REST, 8.0, |_| false);
+        assert!(k.roll.abs() < 0.03 && k.v[1].abs() < 0.8 && k.flat() > 45.0, "{k:?}");
+        k.p[0] = -900.0; (k.yaw, k.v) = (0.0, [0.0, 0.0, k.flat()]); // beside the house
+        soar(&mut k, Stick { up: -1.0, ..REST }, 3.0, |_| false);
+        let t = soar(&mut k, REST, 200.0, |k| k.ground);
+        println!("glided for {t:.0} s, health {:.0}, {:.0} km/h", k.health, k.flat() * 3.6);
+        assert!(k.ground && k.health == 100.0);
+        let z = k.p[2]; soar(&mut k, Stick { up: -1.0, ..REST }, 20.0, |k| k.flat() < 0.4);
+        assert!(k.flat() < 0.5 && k.p[2] - z < 120.0, "brakes: {k:?}");
+    }
+    #[test]
+    fn a_plane_breaks() {
+        let mut k = aloft(); k.p = [-900.0, 60.0, 0.0];
+        soar(&mut k, Stick { ahead: 1.0, ..REST }, 30.0, |k| k.wreck);
+        assert!(k.wreck, "a dive into the ground: {k:?}");
+        let mut k = aloft(); k.p = [0.0, 8.0, 0.0]; k.yaw = std::f64::consts::FRAC_PI_2; k.v = [45.0, 0.0, 0.0];
+        soar(&mut k, REST, 3.0, |k| k.wreck);
+        assert!(k.wreck && k.p[0] < 30.0, "into a house: {k:?}");
+        let mut k = aloft(); k.p[0] = -900.0;
+        for _ in 0..60 * 90 { k.step(&Field, DT, None); }
+        assert!(k.wreck && k.ground, "nobody at the stick: {k:?}");
+    }
+    #[test]
+    fn a_plane_turns_at_the_end_of_the_city() {
+        let (city, air) = (City::new([-3000.0; 2], [3000.0; 2]), Aloft::default());
+        for yaw in [0.0, 0.7, 2.3, 4.0] {
+            let mut k = aloft(); k.p = [0.0, 200.0, 0.0]; k.yaw = yaw; let v = k.flat(); k.v = [v * yaw.sin(), 0.0, v * yaw.cos()];
+            let mut far = 0.0f64;
+            for _ in 0..60 * 180 { k.step(&(&city, &air), DT, Some(GAS)); far = far.max(k.p[0].abs()).max(k.p[2].abs()); }
+            println!("heading {yaw}: {far:.0} of 3000 m");
+            assert!(far < 2990.0 && k.health == 100.0, "{k:?}");
+        }
     }
     #[test]
     fn a_boat_stays_in_the_water() {
