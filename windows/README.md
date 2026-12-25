@@ -220,3 +220,20 @@ Qoidalari brauzerdagidek (`public/city/medics/`). Koʻchada halok boʻlgan yoki 
 - Tramplin fizikada `Deck` (`shared/src/city.rs`): `low` dan `high` gacha koʻtariladi, `bend` uning egriligi. Yonlari past devor, pastdan kirib boʻlmaydi. 0,25 dan 2,6 soniyagacha uchib tushganda balon yorilmaydi.
 - Saqlanishi: `missiyalar.json` ichida `feats`. Yangi yutuq uchun `PRIZES` ga qator qoʻshing: `now` qayerga yetganini, `goal` qancha kerakligini aytadi.
 - Sinash: `--feat cup,N` (piyola yonida), `--feat ramp,N` (mashina tramplinga oʻzi haydaydi), `--feat show` (yozuv qanday chiqadi).
+
+## Doʻstlar bilan oʻyinlar (`games/`, `shared/src/{games,track,arena,safe,last}.rs`)
+
+- Oʻyinni ochgan odamning nusxasi (tarmoqdagi raqami 0) **hakam**: qoidalar faqat unda ishlaydi, holatni `Match.data` ichida hammaga yuboradi. Qolganlar soʻz yuboradi (`c.tell(nima, son, joy)`), hakamning `judge` funksiyasi uni tekshirib qoʻllaydi.
+- Yangi oʻyin turi: `shared/src/games.rs` dagi `KINDS` ga qator, `games/` ichida `Play` ni bajaradigan tur, `begin()` da tanlash.
+- Joylar sayt bilan bitta fayldan: `public/city/racing/tracks.json`, `public/city/shooting/maps.json` va `last.json`. Binolar oʻzgarsa ular saytning `tools/` skriptlari bilan qayta yasaladi. Tekshirish: `cargo test -p toshkent the_yards_are_outside -- --ignored`.
+- Raqib qayerdaligi `Games::seen(id)` orqali yashiriladi: ism, xarita va ovoz shunga qaraydi.
+- Sinash: `--match TUR,tanlovlar` oʻyinni oʻzi boshlab, oʻzi oʻynaydi. `--match 0,0,1,0,0,3` poyga, `--match 1,1,0` Seyf, `--match 2,0,0,0` Oxirgi qahramon. Tarmoqda sinash uchun ikkinchi nusxani `--join 127.0.0.1` bilan oching.
+
+## Ovozli suhbat (`voice.rs`)
+
+- Mikrofon 16 kHz, mu-law, 20 ms boʻlaklar, soniyasiga 16 KB, faqat gapirilganda yuboriladi. Boshida oʻchiq, N yoqadi. Doʻstlar hamma joyda eshitiladi, otishmada raqib faqat 40 m gacha.
+- Mikrofonsiz sinash: `--tone` ovoz oʻrniga ohang yuboradi, ikkinchi nusxa jurnaliga `hears player` yozadi.
+
+## Choyxona (`people/table.rs`, `Floor` shared/src/city.rs da)
+
+- Soʻri polining balandligi 0,45 m, joylar `public/city/choyxona.json` dan. Halok boʻlgan oʻyinchi eng yaqin choyxonada `Mode::Table` holatida uygʻonadi. Sinash: `--walk 1:die`.

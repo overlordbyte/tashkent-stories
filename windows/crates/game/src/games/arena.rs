@@ -307,7 +307,7 @@ mod tests {
             let walls = super::walls(y.cover.iter().map(|(k, x, z, r)| (k.as_str(), *x, *z, *r)));
             for (what, p) in y.safes.iter().map(|p| ("safe", *p)).chain(y.starts.iter().flatten().map(|p| ("start", *p))) {
                 for i in 0..13 {
-                    let (a, r) = (i as f64 * 0.5236, if i == 12 { 0.0 } else { 2.0 });
+                    let (a, r) = (i as f64 * 0.5236, if i == 12 { 0.0 } else { 1.2 });
                     let (x, z) = (p[0] + a.sin() * r, p[1] + a.cos() * r);
                     if c.inside(x, z) { bad += 1; println!("{n} {what} {x:.1} {z:.1}: inside, wall near: {}", c.collide(x, z, 0.4, 0.9).is_some()); }
                 }

@@ -294,6 +294,9 @@ impl Play for Race {
             let asked = c.s.keys.just_pressed(KeyCode::KeyR) || c.s.pads.iter().any(|p| p.just_pressed(GamepadButton::DPadDown));
             if asked || self.bad > 1.6 || self.away > 4.0 || at.y < -30.0 { self.back(c, asked); }
             self.push(c, car, v, gas);
+        } else if self.fin > 0.0 && c.m.phase == Phase::Play { // fallen off behind the line: in the saddle again while the others arrive
+            self.bad = if c.now.mode != Moving::Seat || flipped && v.abs() < 3.0 { self.bad + dt } else { 0.0 };
+            if self.bad > 2.5 { self.back(c, false); }
         }
         self.tell -= dt;
         if self.tell <= 0.0 { self.tell = 0.25; if self.fin > 0.0 { c.tell(FIN, (self.fin * 1000.0) as i32, [self.best as f32, 0.0, 0.0]); } else { c.tell(AT, self.next as i32, [self.s as f32, v as f32, self.best as f32]); } }
