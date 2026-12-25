@@ -2,7 +2,7 @@
 //! `spots.rs` says where things are; the shapes are in `craft/model.rs`.
 
 mod prizes;
-mod spots;
+pub mod spots;
 
 use crate::atlas::{Pin, icons::Icon};
 use crate::car::{Auto, Mine, Paused};
@@ -161,7 +161,7 @@ fn count(time: Res<Time>, paused: Res<Paused>, me: Res<Me>, people: Query<&Perso
     let at = p.body.place;
     let step = f.last.replace(at).map_or(0.0, |l| l.distance(at));
     let (held, stars, money) = (police.holds(), police.stars, save.money);
-    let (_, was_held, was_stars, was_money) = std::mem::replace(&mut f.was, (true, held, stars, money));
+    let (began, was_held, was_stars, was_money) = std::mem::replace(&mut f.was, (true, held, stars, money));
     let k = &mut save.feats;
     k.time += dt as f64;
     k.died += died as u32;
@@ -179,7 +179,7 @@ fn count(time: Res<Time>, paused: Res<Paused>, me: Res<Me>, people: Query<&Perso
     k.stars = k.stars.max(stars);
     if held && !was_held { k.caught += 1; }
     if stars == 0 && was_stars >= 2 && !held && !was_held && p.body.alive { k.escaped += 1; }
-    if was_money > 0 || f.save > 0.0 { k.earned += money.saturating_sub(was_money); }
+    if began { k.earned += money.saturating_sub(was_money); }
     f.dirty = true;
     f.save += dt;
     if f.save > 120.0 { f.save = 0.001; save.write(); f.dirty = false; }

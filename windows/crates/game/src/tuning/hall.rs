@@ -197,7 +197,7 @@ pub fn fronts(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut A
     let roll = p.new(look(StandardMaterial { base_color_texture: Some(door), metallic: 0.4, perceptual_roughness: 0.5, ..plain() }), false);
     let sign = p.new(look(StandardMaterial { base_color_texture: Some(board.clone()), emissive: LinearRgba::gray(0.55 * EXPOSURE), emissive_texture: Some(board), perceptual_roughness: 0.6, ..plain() }), false);
     let lamp = p.new(look(StandardMaterial { base_color: rgb(0xffe2ad), unlit: true, ..plain() }), false);
-    let pad = p.new(look(StandardMaterial { base_color: rgb(0x6c6e70), perceptual_roughness: 0.95, depth_bias: 40.0, ..plain() }), false);
+    let pad = p.new(look(StandardMaterial { base_color: rgb(0x5c5b59), perceptual_roughness: 0.95, depth_bias: 40.0, ..plain() }), false);
     for (z, turn) in [(0.0, 0.0), (-d, PI)] { p.wall(wall, w, h, [0.0, h / 2.0 - 0.15, z], turn); }
     for s in [-1.0, 1.0] { p.wall(flank, d, h, [s * w / 2.0, h / 2.0 - 0.15, -d / 2.0], s * PI / 2.0); }
     p.cube(grey, [w + 0.3, 0.22, d + 0.3], [0.0, h - 0.08, -d / 2.0], 0.0);
@@ -206,7 +206,7 @@ pub fn fronts(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut A
     for s in [-1.0, 1.0] { p.cube(grey, [0.2, 3.2, 0.18], [s * 2.3, 1.6, 0.05], 0.0); p.cube(lamp, [0.5, 0.07, 0.14], [s * 3.4, 2.75, 0.08], 0.0); }
     p.cube(grey, [6.7, 1.03, 0.12], [0.0, 3.8, 0.05], 0.0);
     p.wall(sign, 6.6, 0.95, [0.0, 3.8, 0.12], 0.0);
-    p.floor(pad, 5.4, 7.0, [0.0, 0.03, 3.6], 0.0);
+    p.floor(pad, 5.0, 4.6, [0.0, 0.03, 2.4], 0.0);
     let parts: Vec<_> = p.0.into_iter().filter_map(|(m, mesh, shadow)| Some((m, meshes.add(mesh?), shadow))).collect();
     for (at, y) in places {
         let root = commands.spawn((Transform::from_xyz(at.x as f32, y as f32, at.z as f32).with_rotation(Quat::from_rotation_y(at.heading as f32)), Visibility::default())).id();

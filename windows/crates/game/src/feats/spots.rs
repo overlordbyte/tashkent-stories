@@ -27,7 +27,7 @@ pub const RAMPS: [Ramp; 12] = [
     Ramp { name: "G‘arb", x: -2478.0, z: -1058.0, heading: 1.178, goal: 18.0 },
     Ramp { name: "Amir Temur xiyoboni", x: -236.0, z: -217.0, heading: 0.0, goal: 24.0 },
     Ramp { name: "Mirobod", x: -71.0, z: 2546.0, heading: 0.393, goal: 28.0 },
-    Ramp { name: "Oloy bozori", x: 656.0, z: -747.0, heading: 2.356, goal: 18.0 },
+    Ramp { name: "Oloy bozori", x: 656.0, z: -747.0, heading: 5.498, goal: 18.0 },
     Ramp { name: "Navro‘z bog‘i", x: -504.0, z: -1463.0, heading: 2.749, goal: 24.0 },
     Ramp { name: "Paxtakor stadioni", x: -1220.0, z: -465.0, heading: 5.891, goal: 28.0 },
     Ramp { name: "Shimol", x: 2296.0, z: -2384.0, heading: 0.0, goal: 18.0 },

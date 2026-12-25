@@ -236,7 +236,8 @@ enum State { #[default] Away, Opening(Task<Opened>), Here { all: Vec<Entity>, wa
 #[derive(Resource)]
 pub struct Loading { states: Vec<State>, queue: VecDeque<Waiting>, holes: Arc<Holes>, molds: Arc<Molds>, /// the water of the whole city, while it is worked out
     bed: Option<Task<Water>>, /// the place where the game begins, until the player is there
-    begin: Option<Vec2>, share: f32, begun: bool }
+    begin: Option<Vec2>, share: f32, begun: bool, /// where the camera was, how fast it goes, and for how long streets close by have been missing
+    seen: Vec2, drift: Vec2, rush: bool, late: f32 }
 impl Loading {
     /// 0 to 1
     pub fn share(&self) -> f32 { self.share }
@@ -296,7 +297,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
     // open ground under everything
     commands.spawn((Mesh3d(meshes.add(holes.ground(36000.0, 72))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
     let molds = Arc::new(Molds { rows: ROWS.map(|r| Model::open(r.0)), card: Model::open("model/tree_far") });
-    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, bed: Some(AsyncComputeTaskPool::get().spawn(async { water() })), begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false });
+    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, bed: Some(AsyncComputeTaskPool::get().spawn(async { water() })), begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false, seen: Vec2::ZERO, drift: Vec2::ZERO, rush: false, late: 0.0 });
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
         city.domes.extend(dome(&mesh, &aabb));
@@ -332,11 +333,16 @@ const AHEAD: f32 = 350.0;
 const BEHIND: f32 = 800.0;
 
 /// Which tiles come and which go
-fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Option<Res<crate::people::hero::Me>>, people: Query<&crate::people::Person>, groves: Query<&GroveHere>, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>) {
+fn stream(mut commands: Commands, time: Res<Time<Real>>, eye: Res<Eye>, quality: Res<Quality>, me: Option<Res<crate::people::hero::Me>>, people: Query<&crate::people::Person>, groves: Query<&GroveHere>, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>) {
     let (view, l) = (quality.0.values().view, &mut *loading);
     if me.is_some() { l.begin = None; }
     // the camera can be somewhere else than the player, and what is under the player's feet stays in any case
-    let at = [Some(eye.0.xz()), me.and_then(|m| people.get(m.hero).ok()).map(|p| p.body.place.as_vec3().xz()), l.begin];
+    let here = eye.0.xz();
+    // where the player will be in four seconds is opened too, so that nobody drives faster than the streets come
+    let fast = (here - l.seen) / time.delta_secs().max(0.001);
+    l.seen = here;
+    l.drift = if fast.length() < 250.0 { l.drift.lerp(fast, (time.delta_secs() * 3.0).min(1.0)) } else { Vec2::ZERO };
+    let at = [Some(here), Some(here + l.drift * 4.0), me.and_then(|m| people.get(m.hero).ok()).map(|p| p.body.place.as_vec3().xz()), l.begin];
     let away = |s: &Site| at.iter().flatten().map(|p| s.away(*p)).fold(f32::MAX, f32::min);
     let (mut want, mut all, mut ready, mut busy) = (Vec::new(), 0, 0, 0);
     for (i, s) in town.tiles.iter().enumerate() {
@@ -350,6 +356,10 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
         }
     }
     if !l.begun { l.share = ready as f32 / all.max(1) as f32; l.begun = all > 0 && ready == all && l.queue.is_empty() && l.bed.is_none(); if l.begun { crate::bc::calm(); } }
+    // the ground close by is missing after a leap across the city: then it comes at once, however long the picture takes
+    let bare = town.tiles.iter().zip(&l.states).filter(|(t, s)| t.away(here) < view * 0.5 && !matches!(s, State::Here { waits: 0, .. })).count();
+    l.rush = l.begun && bare > 0;
+    if l.rush { l.late += time.delta_secs(); } else if l.late > 0.0 { info!("streets within {:.0} m were missing for {:.1} s at {:.0} km/h", view * 0.5, l.late, l.drift.length() * 3.6); l.late = 0.0; }
     // two at a time while the game goes on, more if they should be there already
     want.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (d, i) in want {
@@ -382,7 +392,7 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
 }
 
 fn receive(mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, look: Res<Look>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
-    let Loading { states, queue, begun, bed, .. } = &mut *loading;
+    let Loading { states, queue, begun, bed, rush, .. } = &mut *loading;
     if let Some(t) = bed && let Some(w) = block_on(poll_once(t)) { info!("water: {} m2", w.area()); town.city.water = w; *bed = None; }
     for (tile, state) in states.iter_mut().enumerate() {
         let State::Opening(t) = state else { continue };
@@ -400,7 +410,7 @@ fn receive(mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResM
         for (g, first) in o.groves { queue.push_back(Waiting { tile, mesh: g.far.0, aabb: g.far.1, at, what: What::Far(g.trees, first) }); }
         dress.tiles.insert(tile, o.dress.into_iter().map(|(name, centre, r)| DressCell { name, centre, r, tile: at, here: None, asked: false }).collect());
         *state = State::Here { all: Vec::new(), waits: queue.len() - before };
-        if *begun { break; } // one in a picture is enough
+        if *begun && !*rush { break; } // one in a picture is enough
     }
 }
 
@@ -412,10 +422,10 @@ fn range(far: f32, aabb: &Aabb, quality: Quality) -> VisibilityRange {
 }
 
 fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, sea: Res<crate::water::Sheet>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
-    let Loading { states, queue, begun, .. } = &mut *loading;
+    let Loading { states, queue, begun, rush, .. } = &mut *loading;
     let (mut count, mut points) = (0, 0);
     // while the game goes on only as much as nobody notices; behind the loading screen much more
-    let (most, many) = if *begun { (24, 50_000) } else { (400, usize::MAX) };
+    let (most, many) = if *rush { (120, 400_000) } else if *begun { (24, 50_000) } else { (400, usize::MAX) };
     while count < most && points < many && let Some(w) = queue.pop_front() {
         count += 1;
         points += w.mesh.count_vertices();
@@ -516,11 +526,18 @@ fn chance(a: i32, b: i32, c: i32) -> f32 {
     (h as u32 ^ (h as u32 >> 16)) as f32 / 4294967296.0
 }
 
+/// What the game lays on the lawn itself: the pads of the helicopters, the ramps and the asphalt before the garages
+fn paved(x: f64, z: f64) -> bool {
+    let near = |a: f64, b: f64, r: f64| (a - x).hypot(b - z) < r;
+    crate::craft::places::PADS.iter().any(|p| near(p.x, p.z, 7.5)) || crate::tuning::places::ALL.iter().any(|p| near(p.x + p.heading.sin() * 2.4, p.z + p.heading.cos() * 2.4, 5.8))
+        || crate::feats::spots::RAMPS.iter().any(|r| { let a = r.along(); let (dx, dz) = (x - r.x, z - r.z); (-0.3..6.0).contains(&(dx * a[0] + dz * a[1])) && (dx * a[1] - dz * a[0]).abs() < 2.6 })
+}
+
 fn patch(town: &Town, holes: &Holes, i0: i32, j0: i32) -> Option<(Mesh, Aabb)> {
     let (mut places, mut uv, mut index) = (Vec::new(), Vec::new(), Vec::new());
     for (i, j) in (0..PATCH * PATCH).map(|k| (i0 * PATCH + k % PATCH, j0 * PATCH + k / PATCH)) {
         let (x, z) = ((i as f32 + chance(i, j, 1)) * TUFT, (j as f32 + chance(i, j, 2)) * TUFT);
-        if !town.green(x, z) || holes.near(x, z, 0.5) { continue; }
+        if !town.green(x, z) || holes.near(x, z, 0.5) || paved(x as f64, z as f64) { continue; }
         let (high, turn) = ((0.55 + chance(i, j, 3) * 0.75) * 0.3, chance(i, j, 4) * 6.3);
         for k in 0..3 {
             let (s, c) = (k as f32 * 1.047 + turn).sin_cos();
@@ -658,7 +675,8 @@ mod tests {
                     more -= next.line.length;
                     lane = next;
                 }
-                let s = ways[0].line().at(0.0);
+                let s = ways[0].line().at(1.5); // the first centimetres of a lane may point backwards where the cut falls beside a bend
+                let limit = 30.0 + ways.iter().map(|w| w.line().length).sum::<f64>() / 4.0;
                 let mut c = Car::new(&city, spec, s.x, s.z, s.dx.atan2(s.dz));
                 c.reset(&city, s.x, s.z, s.dx.atan2(s.dz), s.h + 0.3);
                 c.launch(8.0);
@@ -667,7 +685,7 @@ mod tests {
                     let line = ways[k].line();
                     let (at, _, off) = line.project(c.p[0], c.p[2]);
                     if at > line.length - 0.3 { k += 1; if k == ways.len() { break None; } continue; }
-                    let (mut to, mut n) = (at + 4.0 + c.speed().max(0.0) * 0.45, k);
+                    let (mut to, mut n) = (at + 3.0 + c.speed().max(0.0) * 0.3, k);
                     while to > ways[n].line().length && n + 1 < ways.len() { to -= ways[n].line().length; n += 1; }
                     let aim = ways[n].line().at(to);
                     let mut top = 60.0f64 / 3.6;
@@ -689,7 +707,7 @@ mod tests {
                     if (last - c.speed()).abs() > 1.6 { break Some(format!("hit something, {:.0} km/h", last * 3.6)); }
                     last = c.speed();
                     slow = if v < 1.0 { slow + 1.0 / 60.0 } else { 0.0 };
-                    if slow > 2.0 || t > 90.0 { break Some("stuck".into()); }
+                    if slow > 2.0 || t > limit { break Some("stuck".into()); }
                 };
                 drives += 1;
                 if let Some(f) = fault { bad.push(format!("{} {dir} at {:.0}, {:.0}: {f}", net.edges[e].id, c.p[0], c.p[2])); }

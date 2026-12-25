@@ -194,7 +194,8 @@ impl Plugin for UiPlugin {
         app.init_state::<Mode>().init_resource::<Cover>().init_resource::<LastInput>().init_resource::<Holding>()
             .insert_resource(Menu { page: Page::Main, edit: None, note: String::new(), fresh: true, found: Vec::new(), finder: None, since: 0.0, news: News::Nothing, told: false, focus: usize::MAX, many: 0, split: 0, last: usize::MAX, press: None, repeat: 0.0, drag: None, roll: 0.0, follow: false, wake: false })
             .add_systems(PreUpdate, device.after(bevy::input::InputSystems))
-            .add_systems(Startup, (setup, hud_setup).chain())
+            .add_systems(crate::boot::Curtain, (setup, |w: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>| if let Ok(w) = w.single() { scale.0 = by_height(w); }))
+            .add_systems(Startup, hud_setup)
             .add_systems(Update, (loading.run_if(in_state(Mode::Loading)), typing, keys, touch, hover, steer, clicks, news, search, joining.run_if(in_state(Mode::Joining)), link.run_if(in_state(Mode::Playing)), draw, light, roll).chain())
             .add_systems(OnEnter(Mode::Playing), curtain)
             .add_systems(Update, lift)
@@ -759,6 +760,7 @@ fn light(menu: Res<Menu>, mut all: Query<(&Spot, &Act, &mut BackgroundColor, &mu
     }
 }
 
+fn by_height(w: &Window) -> f32 { (w.height() / 860.0).clamp(0.6, 3.0) }
 fn window(settings: Res<Settings>, bench: Res<Bench>, (state, paused, chart, cover): (Res<State<Mode>>, Res<Paused>, Res<crate::metro::Chart>, Res<Cover>), mut w: Query<&mut Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
     let Ok(mut w) = w.single_mut() else { return };
     let mode = if settings.full_screen { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
@@ -767,7 +769,7 @@ fn window(settings: Res<Settings>, bench: Res<Bench>, (state, paused, chart, cov
     if w.present_mode != sync { w.present_mode = sync; }
     // the same menu on every screen; the size of the signs is the player's choice, but not of the menus
     let play = *state.get() == Mode::Playing && !paused.0 && !chart.open && !cover.0;
-    let s = (w.height() / 860.0).clamp(0.6, 3.0) * if play { settings.hud.clamp(70, 130) as f32 / 100.0 } else { 1.0 };
+    let s = by_height(&w) * if play { settings.hud.clamp(70, 130) as f32 / 100.0 } else { 1.0 };
     if (scale.0 - s).abs() > 0.01 { scale.0 = s; }
 }
 
@@ -804,7 +806,7 @@ fn hud_setup(mut commands: Commands, face: Res<Face>) {
         p.spawn((Hud::StreetBox, Edge::Left(36.0), BackgroundColor(PILL), Node { position_type: PositionType::Absolute, bottom: px(28), display: Display::None, ..pill() })).with_children(|p| { p.spawn((Hud::Street, Text::new(""), font(&face, 23.0), shadow)); });
         p.spawn((Hud::Life, Visibility::Hidden, Edge::Left(36.0), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)), Node { position_type: PositionType::Absolute, bottom: px(77), width: px(210), height: px(6), ..default() })).with_children(|p| { p.spawn((Hud::Health, Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.86, 0.22, 0.18)))); });
         let middle = |bottom: f32| Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(bottom), justify_content: JustifyContent::Center, display: Display::None, ..default() };
-        p.spawn((Hud::HintBox, middle(78.0))).with_children(|p| { p.spawn((BackgroundColor(PILL), pill())).with_children(|p| { p.spawn((Hud::Hint, Text::new(""), font(&face, 20.0), shadow)); }); });
+        p.spawn((Hud::HintBox, middle(78.0))).with_children(|p| { p.spawn((BackgroundColor(PILL), Node { max_width: percent(52), ..pill() })).with_children(|p| { p.spawn((Hud::Hint, Text::new(""), font(&face, 20.0), TextLayout::justify(Justify::Center), shadow)); }); });
         p.spawn((Hud::HoldBox, middle(22.0))).with_children(|p| { p.spawn((BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..pill() })).with_children(|p| {
             p.spawn((Hud::Hold, Text::new(""), font(&face, 18.0)));
             p.spawn((Node { width: percent(100), height: px(5), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.18)))).with_children(|p| { p.spawn((Hud::HoldBar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(ACCENT))); });

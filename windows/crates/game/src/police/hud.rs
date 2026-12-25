@@ -10,7 +10,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 #[derive(Component)]
 enum Part { Root, Star(u8), Under, Say, Dark, Title, Note }
 
-pub fn plugin(app: &mut App) { app.add_systems(Startup, setup.after(crate::ui::setup)).add_systems(Update, show.after(crate::people::People::After)); }
+pub fn plugin(app: &mut App) { app.add_systems(Startup, setup).add_systems(Update, show.after(crate::people::People::After)); }
 
 /// A star with a light edge, so that it can be read on any ground. White; the colour comes from the node
 fn star() -> Image {

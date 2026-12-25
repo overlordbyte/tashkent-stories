@@ -6,7 +6,7 @@
 //! Between computers a craft travels as a vehicle of a `model` that no car has (from `MODEL` on), so that the messages stay as they are: `told` and `hear`.
 
 pub mod model;
-mod places;
+pub mod places;
 mod sound;
 
 
@@ -266,7 +266,7 @@ fn board(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, pads
     if me.hint.is_none() { me.hint = match &k.ship {
         Ship::Heli(h) if h.wet => Some("Suvga tushdik! F: suzib chiqish"),
         Ship::Heli(h) if h.health < 20.0 => Some("Yonyapti! Tezroq qo‘ning yoki F: sakrash"),
-        Ship::Heli(_) if c.hint > 0.0 => Some("W / S: yuqori, past    A / D: burilish    Strelkalar yoki 8 2 4 6: oldinga, yonga    F: chiqish"),
+        Ship::Heli(_) if c.hint > 0.0 => Some("W / S: yuqori, past    A / D: burilish    Strelkalar yoki 8\u{a0}2\u{a0}4\u{a0}6: oldinga, yonga    F: chiqish"),
         Ship::Boat(_) if c.hint > 0.0 => Some("W / S: gaz, orqaga    A / D: rul    F: chiqish"),
         _ => None,
     }; }

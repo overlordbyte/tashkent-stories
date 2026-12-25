@@ -116,7 +116,7 @@ pub struct RadioPlugin;
 impl Plugin for RadioPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Radio>().init_resource::<Tuner>()
-            .add_systems(Startup, sign.after(crate::ui::setup))
+            .add_systems(Startup, sign)
             .add_systems(Update, listen);
     }
 }
@@ -124,11 +124,11 @@ impl Plugin for RadioPlugin {
 /// The name of the station, at the top in the middle as in the browser game
 fn sign(mut commands: Commands, face: Res<Face>) {
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.7) };
-    commands.spawn((Sign, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), top: px(106), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() })).with_children(|p| {
+    commands.spawn((Sign, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), top: px(106), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() })).with_children(|p| { p.spawn((BackgroundColor(crate::ui::PILL), Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..crate::ui::pill() })).with_children(|p| {
         p.spawn((Line::Kind, Text::new(""), font(&face, 15.0), TextColor(Color::srgb_u8(255, 198, 92)), shadow));
         p.spawn((Line::Name, Text::new(""), font(&face, 32.0), shadow));
         p.spawn((Line::Title, Text::new(""), font(&face, 17.0), shadow));
-    });
+    }); });
 }
 
 /// Name of the station for the settings page

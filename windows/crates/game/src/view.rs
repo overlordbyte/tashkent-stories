@@ -77,6 +77,7 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "screen.wesl");
         app.add_plugins(UiMaterialPlugin::<ScreenMaterial>::default()).init_resource::<Pace>().init_resource::<Chase>().init_resource::<Bench>()
+            .add_systems(crate::boot::Curtain, |mut commands: Commands| { commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera)); })
             .add_systems(PostStartup, setup.in_set(ViewSetup))
             .add_systems(Update, (pace, resize, (chase, stroll, bench).chain().in_set(Chased).after(People::Move), hide.after(Chased)).chain())
             .add_systems(Update, (headless.after(People::After), crate::garage::see_through).after(Chased));
@@ -98,7 +99,6 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut material
         Tonemapping::AcesFitted, DebandDither::Enabled, look::exposure(1.0), light.0.clone(), look::fog(quality.0.values().view, &day.light), Msaa::Off,
         Transform::from_xyz(0.0, 40.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera));
     commands.spawn((Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, MaterialNode(material.clone()), GlobalZIndex(-10)));
     commands.insert_resource(Screen { material });
 }

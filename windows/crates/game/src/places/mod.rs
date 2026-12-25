@@ -151,7 +151,9 @@ fn errand(kind: Kind, i: usize, d: &Desk) -> Option<Do> {
 const CALL: f64 = 55.0;
 fn seller(i: usize) -> Actor {
     let s = &ALL[i];
-    let grown: Vec<u8> = (0..*FOLK as u8).filter(|k| (24..70).contains(&WHO[*k as usize].age)).collect();
+    // cooks behind the food, and nobody sells shirts in the clothes of another trade
+    let (cook, trade) = (|k: u8| WHO[k as usize].about.starts_with("Oshpaz"), |k: u8| ["kiyimi", "xalati", "Uchuvchi", "Ishchi"].iter().any(|w| WHO[k as usize].about.contains(w)));
+    let grown: Vec<u8> = (0..*FOLK as u8).filter(|k| (24..70).contains(&WHO[*k as usize].age) && if s.kind == Kind::Food && i % 2 == 0 { cook(*k) } else { !trade(*k) }).collect();
     let [x, z] = s.seller();
     Actor::new(grown[(i * 7 + 3) % grown.len()], DVec3::new(x, 0.0, z), s.heading as f32)
 }

@@ -6,6 +6,7 @@ mod arms;
 mod badge;
 mod atlas;
 mod bc;
+mod boot;
 mod car;
 mod city;
 mod crumple;
@@ -176,6 +177,7 @@ fn main() {
     app.insert_resource(dial);
     app.insert_resource(chart);
     app.add_systems(Update, plate::put_on);
+    boot::begin(&mut app);
     // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);

@@ -34,7 +34,7 @@ enum Piece { Root, Purse, TipBox, Key, TalkKeys, Money, Plus, Goal, Name, Text, 
 #[derive(Resource)]
 struct Arrows([Handle<Image>; 5]);
 
-pub fn plugin(app: &mut App) { app.add_systems(Startup, setup.after(crate::ui::setup)).add_systems(Update, step.after(crate::people::People::After)); }
+pub fn plugin(app: &mut App) { app.add_systems(Startup, setup).add_systems(Update, step.after(crate::people::People::After)); }
 
 /// The arrows of the browser game, drawn once: lines of four units on a square of 34
 fn arrow(kind: usize) -> Image {
@@ -85,7 +85,7 @@ fn setup(mut commands: Commands, top: Res<Top>, face: Res<Face>, mut images: Res
             p.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|p| { p.spawn((text(Piece::Far, 23.0), shadow)); p.spawn((text(Piece::Turn, 19.0), shadow)); });
         });
         p.spawn(middle(176.0)).insert(Piece::SubBox).with_children(|p| {
-            p.spawn((BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Node { max_width: px(760), column_gap: px(8), padding: UiRect::axes(px(16), px(9)), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| { p.spawn((text(Piece::SubName, 19.0), TextColor(ACCENT))); p.spawn(text(Piece::Sub, 19.0)); });
+            p.spawn((BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Node { max_width: percent(56), column_gap: px(8), padding: UiRect::axes(px(16), px(9)), border_radius: BorderRadius::all(px(6)), ..default() })).with_children(|p| { p.spawn((text(Piece::SubName, 19.0), TextColor(ACCENT))); p.spawn(text(Piece::Sub, 19.0)); });
         });
         p.spawn(middle(124.0)).insert(Piece::ActBox).with_children(|p| {
             p.spawn((BackgroundColor(PANEL), Node { align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(14), px(8)), border_radius: BorderRadius::all(px(8)), ..default() })).with_children(|p| {

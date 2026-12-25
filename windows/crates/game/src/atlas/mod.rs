@@ -68,7 +68,7 @@ impl Plugin for AtlasPlugin {
     fn build(&self, app: &mut App) {
         sheet::plugin(app);
         app.init_resource::<Atlas>().init_resource::<Trial>()
-            .add_systems(Startup, (|mut commands: Commands| commands.insert_resource(Opening(AsyncComputeTaskPool::get().spawn(async { data::open() }))), page::setup.after(crate::ui::setup)))
+            .add_systems(Startup, (|mut commands: Commands| commands.insert_resource(Opening(AsyncComputeTaskPool::get().spawn(async { data::open() }))), page::setup))
             .add_systems(PreUpdate, (hands.after(InputSystems).before(Doors), cover.after(Doors)).run_if(resource_exists::<Sheet>))
             .add_systems(Update, spread.run_if(resource_exists::<Opening>).run_if(resource_exists::<Town>))
             .add_systems(Update, (flag, (shown, gather, ways, draw).chain()).after(People::After).run_if(resource_exists::<Sheet>));
