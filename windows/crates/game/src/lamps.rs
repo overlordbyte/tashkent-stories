@@ -26,14 +26,14 @@ const HIGH: f32 = 9.3;
 const POWER: f32 = 46.0;
 const REACH: f32 = 30.0;
 
-/// Where the light comes from: a lamp has its head over the road, a tall one has two on each side
-fn heads(l: &[f32; 4]) -> impl Iterator<Item = [f32; 2]> {
-    let ((s, c), [x, z, _, two]) = (l[2].sin_cos(), *l);
+/// Where the light comes from (x, z, height of the street): a lamp has its head over the road, a tall one has two on each side
+fn heads(l: &[f32; 5]) -> impl Iterator<Item = [f32; 3]> {
+    let ((s, c), [x, z, _, two, y]) = (l[2].sin_cos(), *l);
     let arms: &[f32] = if two > 0.0 { &[1.9, -1.9] } else { &[2.3] };
-    arms.iter().map(move |a| [x + a * c, z - a * s])
+    arms.iter().map(move |a| [x + a * c, z - a * s, y])
 }
 
-fn paint(lamps: &[[f32; 4]], power: f32) -> Vec<u8> {
+fn paint(lamps: &[[f32; 5]], power: f32) -> Vec<u8> {
     let mut sum = vec![0f32; SIDE * SIDE];
     let n = (REACH / POINT) as i32;
     for h in lamps.iter().flat_map(heads) {
@@ -126,7 +126,7 @@ fn hang(mut commands: Commands, day: Res<Day>, town: Res<Town>, shine: Res<Shine
     let Some((tile, lamps)) = town.lamps.iter().find(|t| !here.contains_key(t.0)) else { return };
     let all = here.entry(*tile).or_default();
     let mut cells: std::collections::HashMap<(i32, i32), Points> = Default::default();
-    for l in lamps { for h in heads(l) { cells.entry(((h[0] / 600.0).floor() as i32, (h[1] / 600.0).floor() as i32)).or_default().put(Vec3::new(h[0], HIGH - 0.05, h[1]), WARM, 0.95); } }
+    for l in lamps { for h in heads(l) { cells.entry(((h[0] / 600.0).floor() as i32, (h[1] / 600.0).floor() as i32)).or_default().put(Vec3::new(h[0], h[2] + HIGH - 0.05, h[1]), WARM, 0.95); } }
     for p in cells.into_values() {
         let b = crate::pak::bounds(&p.places);
         let aabb = Aabb { half_extents: b.half_extents + bevy::math::Vec3A::splat(2.0), ..b };
@@ -195,7 +195,7 @@ mod tests {
     use super::*;
     #[test]
     fn light_lies_under_the_head_of_a_lamp() {
-        let p = paint(&[[-100.0, 50.0, 0.0, 0.0]], 1.0);
+        let p = paint(&[[-100.0, 50.0, 0.0, 0.0, 0.0]], 1.0);
         let at = |x: f32, z: f32| p[((z / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize * SIDE + ((x / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize];
         assert!(at(-97.7, 50.0) > 150 && at(-97.7, 62.0) < at(-97.7, 50.0) && at(-60.0, 50.0) == 0);
     }

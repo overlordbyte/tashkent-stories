@@ -105,6 +105,8 @@ impl City {
 
     /// Walls and roads that stay. `walls`: 5 numbers each (ends, height), all from the ground up; `roads` as in a block
     pub fn add(&mut self, walls: &[f32], roads: &[f32]) { self.stays().add(walls.as_chunks::<5>().0.iter().map(|w| [w[0], w[1], w[2], w[3], w[4], 0.0]), roads); }
+    /// Walls that stand on the ground, 5 numbers each: ends, height
+    pub fn add_walls(&mut self, walls: &[f32]) { self.add(walls, &[]); }
     /// Posts that stay: the number of the first one
     pub fn plant(&mut self, posts: &[Post]) -> u32 { self.stays().plant(posts) }
 
@@ -198,7 +200,7 @@ impl World for City {
         let (mut n, mut top) = (0, 0.0f64);
         self.near(x, z, |r, d, h| {
             let w = r.width as f64 / 2.0 + 0.4 - d;
-            if r.rank != 0 && w > 0.0 && h > 0.0 && h <= y + 1.3 && n < hits.len() {
+            if w > 0.0 && h > 0.0 && h <= y + 1.3 && n < hits.len() {
                 hits[n] = (h, w);
                 n += 1;
                 top = top.max(h);
@@ -291,7 +293,7 @@ mod tests {
 
     fn city() -> City {
         let mut c = City::new([-500.0; 2], [500.0; 2]);
-        c.add(&[-50.0, 20.0, 50.0, 20.0, 9.0], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 200.0, 0.0, 0.0, 200.0, 100.0, 6.0, 8.0, 5.0, 1.0, 1.0]);
+        c.add(&[-50.0, 20.0, 50.0, 20.0, 9.0, 0.0, 194.0, 0.0, 194.0, 100.0, 6.8, 5.0], &[-100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 12.0, 4.0, 0.0, 0.0, 200.0, 0.0, 0.0, 200.0, 100.0, 6.0, 8.0, 5.0, 1.0, 1.0]);
         c
     }
 

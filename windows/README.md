@@ -87,6 +87,13 @@ Saytdagi `public/city/car/car.js`, `physics.js` va `effects.js` bilan bir xil is
 - Eshik ovozi koʻrinib turgan eshikdan chiqadi (`Shown.opened`), kim ochgani farqsiz. Eshik harakati `people/doors.rs` da: qulf boʻshaydi, eshik ogʻirligi bilan ochiladi, yopilishda tezlashib uriladi. Qoʻldan chiqqan eshik oʻzi yopiladi.
 - Motor `Engines` orqali haydovchi oʻtirgach yarim soniyada oʻt oladi, tushganda oʻchadi, tortib olingan mashinada ishlab turaveradi.
 - Noutbuk dinamiki 300 Hz dan pastini deyarli chiqarmaydi: test har bir ovozning shundan yuqori qismini oʻlchaydi. `FOLEY=/tmp/foley.raw cargo test everything_can` hammasini faylga yozadi.
+## Koʻpriklar va yoʻl jihozlari
+
+- Hammasi saytning `game/tiles.js` va `game/street.js` fayllaridan `tools/pack-page.js` orqali keladi. Ular yoki `public/city/tiles` oʻzgarsa, `node tools/pack.mjs` qayta ishga tushiriladi.
+- Devorlar olti sonli: ikki uch, tepasi va pasti. Shu sabab koʻprik toʻsigʻi pastdagi yoʻlni toʻsmaydi. Chiroq va simyogʻochlarda ularning turgan balandligi ham bor.
+- Belgi, skameyka, chiqindi qutisi va koʻcha nomi ustunlari umumiy koʻcha shaklida chiziladi; urilganda `posts.rs` dagi `break_off` oʻsha boʻlakni kesib oladi, `Gap` keyin qaytaradi.
+- Sinov: `cargo test --release bridges_can_be_driven -- --ignored --nocapture` mashinani har bir koʻtarilgan yoʻldan haydab oʻtkazadi (105 tadan 104 tasi toza; qolgani 1501, 400 yonidagi oʻtkir burilish).
+
 ## Kun, tun va ob-havo
 
 `day.rs` shahar soatini yuritadi: kunduzi bir soat 132 soniya, kechasi tezroq (jami taxminan 45 daqiqa). Jadval saytdagi `game/look.js` bilan bir xil, buni test tekshiradi. Yomgʻir ham soatdan kelib chiqadi, shuning uchun lokal tarmoqda hammada vaqt va ob-havo bir xil, tarmoqdan hech narsa yuborilmaydi. Boshqa modullar `Res<Day>` dan soʻraydi: `hour`, `rain`, `wet` (yoʻl sekin quriydi), `lamps` (chiroqlar qanchalik yongan), `flash`, `flashes` va `near` (chaqmoq), `clock()` (09:05). `pass(soat)` vaqtni oldinga suradi, faqat yakka oʻyinda ishlaydi.

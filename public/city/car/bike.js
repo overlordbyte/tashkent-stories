@@ -3,6 +3,7 @@ import { CATALOG } from './catalog.js';
 import { Blow, WEAK } from './physics.js';
 import { CarAudio } from './audio.js';
 import { createEffects } from './effects.js';
+import { postsOf } from './posts.js';
 import { lightRig } from './lights.js';
 import { createWeld, geometry, join, plain, shadowFrom, solidMaterial, unpack } from './weld.js';
 
@@ -16,7 +17,8 @@ export const BIKES = {
 export function createBike({ THREE, scene, city, world = city, model = 'jawa', GLTFLoader, carBase = HERE, sound = true, camera = null, color = null, effects = null, light = false }) {
   const cfg = BIKES[model] || CATALOG[model], V3 = THREE.Vector3, vec = (a) => new V3(...a);
   const roadKind = (x, z, y) => { const r = world.roadAt?.(x, z, y); return !r || (r.rank >= 0 && r.dist < r.width / 2 + .4) ? 'asphalt' : r.rank >= 0 && r.dist < r.width / 2 + 5 ? 'paving' : 'grass'; };
-  const phys = new BikePhysics({ heightAt: (x, z, y) => world.heightAt(x, z, y), collide: world.collide && ((x, z, r, y) => world.collide(x, z, r, y)), surfaceAt: world.surfaceAt ? (x, z, y) => world.surfaceAt(x, z, y) : roadKind }, cfg.spec), spec = phys.spec, S = spec.size;
+  const posts = postsOf(world, THREE, scene);
+  const phys = new BikePhysics({ heightAt: (x, z, y) => world.heightAt(x, z, y), collide: world.collide && ((x, z, r, y) => posts?.hit(x, z, r, y) || world.collide(x, z, r, y)), surfaceAt: world.surfaceAt ? (x, z, y) => world.surfaceAt(x, z, y) : roadKind }, cfg.spec), spec = phys.spec, S = spec.size;
   const audio = sound ? new CarAudio({ base: carBase, cylinders: cfg.cylinders, voice: { top: cfg.spec.engine.redline, ...cfg.voice }, weight: spec.mass }) : null, fx = effects || createEffects({ THREE, scene }), rig = lightRig(THREE, scene);
   const object = new THREE.Group(); object.name = model; scene.add(object);
   let parts = {}, mats = {}, clock = 0, crashT = -9, lastBig = 0, lamps = false, burn = 0, bent = 0, lift = null, weld = null, posed = null, rest = 0;
@@ -105,7 +107,7 @@ export function createBike({ THREE, scene, city, world = city, model = 'jawa', G
   }
   const CP = new V3();
   function step(dt, input = {}) {
-    dt = Math.min(dt, .1); clock += dt; before = [...phys.v]; const dead = me.wrecked || !phys.rider || phys.fallen, quietEngine = phys.fallen || !phys.rider && Math.abs(phys.speed) < .5; if (lift) hoist(dt); else phys.step(dt, dead ? {} : input); phys.engineOn = !me.wrecked && !quietEngine; place(dt); events();
+    dt = Math.min(dt, .1); clock += dt; posts?.step(dt, me); before = [...phys.v]; const dead = me.wrecked || !phys.rider || phys.fallen, quietEngine = phys.fallen || !phys.rider && Math.abs(phys.speed) < .5; if (lift) hoist(dt); else phys.step(dt, dead ? {} : input); phys.engineOn = !me.wrecked && !quietEngine; place(dt); events();
     const v = phys.speed, av = Math.abs(v), W = phys.wheels, vel = me.velocity.set(...phys.v), va = vel.toArray(), sp = vel.length(); me.speed = v; me.heading = phys.heading; me.steer = phys.steerAngle / spec.steerLock; me.throttle = phys.throttle;
     W.forEach((w, i) => { if (w.hit > .12 && w.hit > prevHit[i] + .1) audio?.play('thump', clamp(w.hit, .1, .8), { rate: 1.3 }); prevHit[i] = w.hit; });
     if (mats.tailL) mats.tailL.emissiveIntensity = me.wrecked ? 0 : phys.brake > .03 ? 3 : lamps ? .8 : 0; if (mats.head) mats.head.emissiveIntensity = lamps && !me.wrecked ? 3 : 0;

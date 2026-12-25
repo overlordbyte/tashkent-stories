@@ -161,11 +161,13 @@ window.pack = async ({ reach, fine, share, shares }) => {
     const lawn = new Uint8Array(r.green.length / 8); r.green.forEach((v, n) => { if (v) lawn[n >> 3] |= 1 << (n & 7); }); // where tufts of grass grow: 600 x 600 squares
     const dress = [], sent = []; if (Math.max(Math.abs(i + 0.5), Math.abs(j + 0.5)) < fine) for (const cell of Object.values(r.near)) { const [w, shop] = make.dress(cell); if (!w && !shop) continue; const both = [w, shop].map((o) => (o ? [...split(o, 2)][0].arrays : [])), b = (w || shop).parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({ walls: !!w, sign: !!shop }, both.flat()))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
     await Promise.all(sent);
-    const many = (what) => { const a = []; for (const o of r.out) if (o.kind === 'many' && o.what === what) for (let n = 0; n < o.matrix.length; n += 16) a.push(o.matrix[n + 12], o.matrix[n + 14], Math.atan2(o.matrix[n + 8], o.matrix[n])); return new Float32Array(a); };
+    const many = (what) => { const a = []; for (const o of r.out) if (o.kind === 'many' && o.what === what) for (let n = 0; n < o.matrix.length; n += 16) a.push(o.matrix[n + 12], o.matrix[n + 14], Math.atan2(o.matrix[n + 8], o.matrix[n]), Math.round(o.matrix[n + 13] * 100) / 100); return new Float32Array(a); };
     const wire = r.out.filter((o) => o.kind === 'wire').map((o) => o.p), wires = new Float32Array(wire.reduce((a, b) => a + b.length, 0)); { let o = 0; for (const w of wire) { wires.set(w, o); o += w.length; } }
     const T = []; for (const b of r.trees) for (let e = 0; e < b.pts.length; e += 3) { const [x, z, seed] = b.pts.subarray(e, e + 3); plant.place(x, z, seed).decompose(P, Q, S); const c = plant.tint(seed), sh = plant.SHAPE[plant.kind(seed)]; T.push(x, z, (seed * 1.7) % (Math.PI * 2), S.x, S.y, plant.kind(seed), c.r, c.g, c.b, sh.r * 1.45, sh.h * 1.08); } // place() and tint() of trees.js
+    const things = []; for (let e = 0; e < r.posts.rec.length; e += 5) { const p = r.posts.rec.slice(e, e + 5); if (![5, 9, 8.6].some((h) => Math.abs(p[3] - h) < .01)) things.push(...p); } // posts.rs itself plants trees (5 m), lamps (9 m) and wire poles (8.6 m)
+    for (const [x, z] of r.signs) things.push(x + X, z + Z, .04, 3.2, 4); // names of the streets
     // what is felt and what stands there by itself, so that a place can be stood on before it is drawn
-    await send(`land/${k}`, box({ x: X, z: Z }, [new Float32Array(walls), r.roads.rec, many('lamp'), many('mast'), many('post'), new Float32Array(T), lawn]));
+    await send(`land/${k}`, box({ x: X, z: Z }, [new Float32Array(walls), r.roads.rec, many('lamp'), many('mast'), many('post'), new Float32Array(T), lawn, new Float32Array(things)]));
     await send(`tile/${k}`, box({ meshes, dress, wires: arrays.push(wires) - 1 }, arrays));
     console.log(k, meshes.length, 'meshes,', T.length / 11, 'trees,', layers.most, 'ground steps');
   }

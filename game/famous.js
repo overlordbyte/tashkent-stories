@@ -9,7 +9,8 @@ import { SHEET, FONTS, MARKS } from './letters.js';
 const PL = 20 + SURF.plaster, CO = 20 + SURF.concrete, RO = 20 + SURF.roof, BI = 20 + SURF.bitumen, PA = 20 + SURF.paving;
 
 // ---------- letters: seven free fonts in one picture (letters.js); the ink takes the colour of the points, everything else is a hole
-const spot = (font, c) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
+const LIKE = { 'ʼ': '’', "'": '’', '‘': 'ʻ', '`': 'ʻ', '–': '-', '—': '-', '“': '«', '”': '»', '"': '»' }; // marks the letter sheet has under another code
+const spot = (font, c0, c = LIKE[c0] || c0) => FONTS[font][c] || FONTS[0][c] || FONTS[5][c] || FONTS[0]['-'];
 /** Width of a line, capitals one high */
 export const textWidth = (s, font = 0) => { let w = 0; for (const c of s) w += c === ' ' ? 9 : spot(font, c)[4]; return w / SHEET.cap; };
 
@@ -34,9 +35,10 @@ export function createFamous({ rgb, cap }) {
     if (fin) lathe(b, x, z, [[0.14, y + h - 0.2], [0.1, y + h + r * 0.18], [0.34, y + h + r * 0.22 + 0.2], [0.06, y + h + r * 0.24 + 0.6], [0, y + h + r * 0.3 + 1.1]], 6, rgb('#c99b3a'));
   };
 
-  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later */
-  function famous(walls, letters, d, seed, rec) {
-    const b = walls, rings = d.r.map(ring); if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
+  /** walls: the tile's walls of this square; letters: its signs; rec(wall): balconies and pipes later; stop(x, z, x, z, height): a line nobody walks or drives through */
+  function famous(walls, letters, d, seed, rec, stop) {
+    const M = (d.ma || 0) * 32, b = M ? Object.assign(Object.create(walls), { add: (x, y, z, nx, ny, nz, c, u, v, l) => walls.add(x, y, z, nx, ny, nz, c, u, v, l + M) }) : walls, rings = d.r.map(ring); // M: what the walls are made of (look.js)
+    if (area2(rings[0]) < 0) rings[0].reverse(); for (let i = 1; i < rings.length; i++) if (area2(rings[i]) > 0) rings[i].reverse();
     const H = d.h, f = Math.max(1, d.f || Math.round(H / 3.4)), wall = rgb(d.w || '#e3d8c3'), trim = rgb(d.a || '#efe9dc'), lay = d.st === 4 && d.w ? 18 : d.st ?? 5, gr = d.g || 0, fh = H / f, X = d.x || [], roofC = rgb(d.rc || '#9b958b');
     const E = d.e || [rings[0][0][0], rings[0][0][1], 1, 0, 10], [ex, ez, tx, tz, EL] = E, ox = tz, oz = -tx; // the way out of the front
     const at = (u, y, v) => [ex + tx * u + ox * v, y, ez + tz * u + oz * v]; // u along the front to the right as the ring runs, v out of it
@@ -64,7 +66,7 @@ export function createFamous({ rgb, cap }) {
     const column = (u, v, y0, y1, r, c, seg = 8) => { const [x, , z] = at(u, 0, v); box(u - r * 1.35, u + r * 1.35, y0, y0 + r * 0.9, v - r * 1.35, v + r * 1.35, c, PL, null, 'k'); lathe(b, x, z, [[r, y0 + r * 0.9], [r * 0.86, y1 - r * 1.6], [r * 1.05, y1 - r * 1.1], [r * 1.5, y1]], seg, c); };
 
     // ---------- body
-    const r0 = rings[0];
+    const r0 = rings[0], heart = () => { let A = 0, x = 0, z = 0; for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], k = p[0] * q[1] - q[0] * p[1]; A += k; x += (p[0] + q[0]) * k; z += (p[1] + q[1]) * k; } return [x / 3 / A, z / 3 / A]; };
     for (const r of rings) skin(r, 0, H, f, lay, wall, gr, true);
     const para = d.ro !== 'hip' && d.ro !== 'none' && H > 4.5, parH = para ? (d.pa ?? 0.8) : 0;
     if (parH) for (const r of rings) { skin(r, H, H + parH, 1, d.pl ?? PL, trim, 0); const q = r.slice().reverse(); skin(q, H, H + parH, 1, PL, trim, 0); }
@@ -75,6 +77,14 @@ export function createFamous({ rgb, cap }) {
     if (d.co !== 0 && H > 4) { const k = d.co || 0.35; for (const r of rings.slice(0, 1)) { ledge(r, H - 0.45, H, k, trim); if (d.co) ledge(r, H - 0.9, H - 0.45, k * 0.5, trim, PL, true); } }
     if (d.pt !== 0) for (const r of rings.slice(0, 1)) ledge(r, 0, 0.55, 0.12, rgb(d.pc || '#8f877a'), CO, false);
 
+    if (d.dp) for (let i = 0; i < r0.length; i++) { // real piers on the lines between the bays of the picture: how far out
+      const p = r0[i], q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(L / 3.2); if (n < 1 || n > 70) continue; const X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L, w = 0.27, o = d.dp, y1 = H - (d.co ? 0.9 : 0.45);
+      for (let j = r0.length > 8 ? 1 : 0; j <= n; j++) { const c = Math.min(L - w, Math.max(w, (L * j) / n)), P = (a, y, t) => [p[0] + X0 * (c + a) + Z0 * t, y, p[1] + Z0 * (c + a) - X0 * t]; face(b, [P(-w, 0, o), P(-w, y1, o), P(w, y1, o), P(w, 0, o)], wall, PL); face(b, [P(w, 0, o), P(w, y1, o), P(w, y1, 0), P(w, 0, 0)], wall, PL); face(b, [P(-w, 0, 0), P(-w, y1, 0), P(-w, y1, o), P(-w, 0, o)], wall, PL); }
+    }
+
+    const fence = (u0, u1, v0, v1, h) => { if (!stop) return; const q = [at(u0, 0, v0), at(u1, 0, v0), at(u1, 0, v1), at(u0, 0, v1)]; q.forEach((p, i) => { const e = q[(i + 1) % 4]; stop(p[0], p[2], e[0], e[2], h); }); };
+    for (const [n, u = 0, v = 0, W = 0, D = 0, y0 = 0, y1 = 0] of X) if (n === 'mass' && y0 < 0.6 && y1 > 0.8 && v + D / 2 > 0.4) fence(u - W / 2, u + W / 2, Math.max(v - D / 2, -0.5), v + D / 2, y1); else if (n === 'bed') fence(u - (W || 8) / 2, u + (W || 8) / 2, v - (D || 3) / 2, v + (D || 3) / 2, 0.8); else if (n === 'fountain') { const r = (W || 4) * 0.86; fence(u - r, u + r, v - r, v + r, 1.4); }
+
     // ---------- extra parts
     let signY = null, signV = 0.12, signW = null, high = H + parH;
     for (const [n, ...v] of X) {
@@ -83,6 +93,16 @@ export function createFamous({ rgb, cap }) {
       } else if (n === 'bands') { const [o = 0.45, t = 0.35, first = 1, c = d.a || '#efe9dc'] = v; for (let i = first; i < f; i++) ledge(r0, i * fh - t / 2, i * fh + t / 2, o, rgb(c)); // slabs between the floors
       } else if (n === 'upper') { // smaller storeys on the roof: part of the outline, metres, floors, layer
         const [k = 0.6, hh = 4, fl = 1, l = lay] = v, cx = r0.reduce((s, p) => s + p[0], 0) / r0.length, cz = r0.reduce((s, p) => s + p[1], 0) / r0.length, q = r0.map((p) => [cx + (p[0] - cx) * k, cz + (p[1] - cz) * k]); skin(q, H, H + hh, fl, l, wall, 0); cap(b, [q], H + hh, roofC, BI); ledge(q, H + hh - 0.4, H + hh, 0.3, trim);
+      } else if (n === 'shell') { // a slanting or bulging skin round the whole house, as on a stadium: from, to, size of the outline below and above (1 = the outline), layer, colour, bulge
+        const [y0 = 0, y1 = H, k0 = 1, k1 = 1, l0 = PL, c = d.w || '#e3d8c3', bulge = 0] = v, l = l0 === 4 ? 18 : l0, C = rgb(c), [cx, cz] = heart(), m = bulge ? 4 : 1, at_ = (p, j) => { const t = j / m, k = k0 + (k1 - k0) * t + bulge * Math.sin(t * Math.PI); return [cx + (p[0] - cx) * k, y0 + (y1 - y0) * t, cz + (p[1] - cz) * k]; }; let run = 0;
+        for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], u0 = run / 12.8; run += Math.hypot(q[0] - p[0], q[1] - p[1]); for (let j = 0; j < m; j++) { const h = [j, j + 1].map((a) => ((y1 - y0) * a) / m / 12.4); face(b, [at_(p, j), at_(p, j + 1), at_(q, j + 1), at_(q, j)], C, l, [[u0, h[0]], [u0, h[1]], [run / 12.8, h[1]], [run / 12.8, h[0]]]); } }
+        if (y0 > 2 && k0 > 1) for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length], a = at_(p, 0), e = at_(q, 0); face(b, [[p[0], y0, p[1]], a, e, [q[0], y0, q[1]]], C, PL); }
+      } else if (n === 'vault') { // low curved roof over the whole house: rise, colour, foot, size of the outline, layer
+        const [rise = 4, c = d.rc || '#9b958b', y = H, k = 1, l = RO] = v, [cx, cz] = heart(), C = rgb(c), m = 6, at_ = (p, j) => { const a = (j / m) * Math.PI / 2, q = k * Math.cos(a); return [cx + (p[0] - cx) * q, y + rise * Math.sin(a), cz + (p[1] - cz) * q]; };
+        for (let i = 0; i < r0.length; i++) for (let j = 0; j < m; j++) { const p = r0[i], q = r0[(i + 1) % r0.length]; face(b, j < m - 1 ? [at_(p, j), at_(p, j + 1), at_(q, j + 1), at_(q, j)] : [at_(p, j), at_(p, m), at_(q, j)], C, l); }
+      } else if (n === 'round') { // round tower, bay or porch: middle u, v, radius, from, to, layer, colour
+        const [u = 0, w = 0, r = 5, y0 = 0, y1 = H, l0 = 4, c = '#6f93ad'] = v, l = l0 === 4 ? 18 : l0, [x, , z] = at(u, 0, w), m = r > 6 ? 24 : 16, k = Math.max(4, Math.round((2 * Math.PI * r) / 3.2)) / 4, h4 = Math.max(1, Math.round((y1 - y0) / 3.3)) / 4, q = []; for (let i = 0; i < m; i++) { const a = -(i / m) * Math.PI * 2; q.push([x + Math.cos(a) * r, z + Math.sin(a) * r]); } if (area2(q) < 0) q.reverse();
+        for (let i = 0; i < m; i++) { const p = q[i], e = q[(i + 1) % m]; face(b, [[p[0], y0, p[1]], [p[0], y1, p[1]], [e[0], y1, e[1]], [e[0], y0, e[1]]], rgb(c), l, [[(k * i) / m, 0], [(k * i) / m, h4], [(k * (i + 1)) / m, h4], [(k * (i + 1)) / m, 0]]); } cap(b, [q], y1, roofC, BI); if (y1 - y0 > 2) ledge(q, y1 - 0.35, y1, 0.2, trim);
       } else if (n === 'columns' || n === 'portico') { // a row of columns under a beam before the front: number, width, depth, height, gable height, radius
         const [k = 6, W0 = EL * 0.5, D = 4, hh = Math.min(H - 0.3, 9), gable = 0, r = Math.max(0.28, hh * 0.045)] = v, W = Math.min(W0, EL + 2), c = trim; for (let i = 0; i < k; i++) column(-W / 2 + r * 2 + (W - r * 4) * (k > 1 ? i / (k - 1) : 0.5), D - r * 2, 0.45, hh - 1.1, r, c, hh > 7 ? 10 : 8);
         box(-W / 2 - 0.3, W / 2 + 0.3, hh - 1.1, hh, 0, D + 0.2, c, PL); box(-W / 2 - 0.55, W / 2 + 0.55, hh, hh + 0.3, 0, D + 0.45, c, PL); for (let i = 0; i < 3; i++) box(-W / 2 - 0.6, W / 2 + 0.6, i * 0.15, i * 0.15 + 0.15, 0, D + 1.2 - i * 0.35, rgb('#b9b4aa'), PA);
@@ -109,6 +129,26 @@ export function createFamous({ rgb, cap }) {
         const [st = 1.6, dp = 0.6, c = d.a || '#efe9dc', y0 = fh, y1 = H] = v, k = Math.min(60, Math.round(EL / st)); for (let i = 0; i <= k; i++) { const u = -EL / 2 + (EL * i) / k; box(u - 0.08, u + 0.08, y0, y1, 0, dp, rgb(c), PL, null, 'tb'); }
       } else if (n === 'mosaic') { // a coloured panel on the front: middle, width, from, to, colours
         const [u = 0, W = 6, y0 = 2, y1 = H - 1, c = '#3b7fa3', c2 = '#d9a441'] = v, k = Math.max(2, Math.round(W / 1.2)), m = Math.max(2, Math.round((y1 - y0) / 1.2)); if (k * m < 120) for (let i = 0; i < k; i++) for (let j = 0; j < m; j++) { const q = (i * 7 + j * 5 + i * j) % 5; box(u - W / 2 + (W * i) / k, u - W / 2 + (W * (i + 1)) / k, y0 + ((y1 - y0) * j) / m, y0 + ((y1 - y0) * (j + 1)) / m, 0, 0.06, rgb(q < 2 ? c : q < 4 ? c2 : '#e9e2d2'), PL, null, 'stb'); }
+      } else if (n === 'lattice') { // panjara that stands before the glass: middle u ('all': on every long wall), width, from, to, how far out, mesh, bar, colour, 1: upright squares instead of slanting ones
+        const [u = 0, W1 = 20, y0 = 1, y1 = H - 1, z = 0.5, m = 1.2, g = 0.14, c = d.a || '#efe9dc', sq = 0] = v, C = rgb(c), h = y1 - y0;
+        const walls_ = u === 'all' ? r0.map((p, i) => { const q = r0[(i + 1) % r0.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), X0 = (q[0] - p[0]) / L, Z0 = (q[1] - p[1]) / L; return [L, 0, (a, y, o) => [p[0] + X0 * a + Z0 * o, y, p[1] + Z0 * a - X0 * o]]; }).filter((w) => w[0] > 12) : [[W1, u - W1 / 2, at]];
+        for (const [W, x0, at] of walls_) { const G = [[x0, y0], [x0, y1], [x0 + W, y1], [x0 + W, y0]]; face(b, G.map(([a, y]) => at(a, y, 0.06)), rgb('#6f8696'), 18, G.map(([a, y]) => [(a - x0) / 12.8, y / 12.4]));
+        const bar = (a, y, e, q) => { const dx = e - a, dy = q - y, l = Math.hypot(dx, dy); if (l < 0.3) return; const px = -dy / l * g / 2, py = dx / l * g / 2, P = (t, k, o) => at(a + dx * t + px * k, y + dy * t + py * k, z + o); face(b, [P(0, -1, 0), P(0, 1, 0), P(1, 1, 0), P(1, -1, 0)], C, PL); face(b, [P(0, -1, -0.16), P(0, -1, 0), P(1, -1, 0), P(1, -1, -0.16)], C.map((k) => k * 0.8 | 0), PL); face(b, [P(1, 1, -0.16), P(1, 1, 0), P(0, 1, 0), P(0, 1, -0.16)], C, PL); };
+        if (sq) { for (let k = 0; k <= Math.round(W / m); k++) bar(x0 + k * W / Math.round(W / m), y0, x0 + k * W / Math.round(W / m), y1); for (let k = 0; k <= Math.round(h / m); k++) bar(x0, y0 + k * h / Math.round(h / m), x0 + W, y0 + k * h / Math.round(h / m)); }
+        else for (let t = -h + m; t < W; t += m) { const a = Math.max(0, t), e = Math.min(W, t + h); bar(x0 + a, y0 + a - t, x0 + e, y0 + e - t); bar(x0 + W - a, y0 + a - t, x0 + W - e, y0 + e - t); } }
+      } else if (n === 'ribs') { // upright ribs on the front and both sides of a block: middle u, width, from, to, v of the front, depth of the block, step, how far out, rib, colour
+        const [u = 0, W = 20, y0 = 0, y1 = H, z = 0, D = 0, st = 1.6, o = 0.5, w = 0.22, c = d.a || '#efe9dc'] = v, C = rgb(c), k = Math.round(W / st), e = Math.round(D / st), h = w / 2; for (let i = 0; i <= k; i++) { const a = u - W / 2 + i * W / k; box(a - h, a + h, y0, y1, z, z + o, C); }
+        for (let i = 1; i <= e; i++) { const t = z - i * D / e; box(u - W / 2 - o, u - W / 2, y0, y1, t - h, t + h, C); box(u + W / 2, u + W / 2 + o, y0, y1, t - h, t + h, C); }
+      } else if (n === 'stairs') { // a flight down from a terrace: middle u, width, height, v of the edge of the terrace, colour
+        const [u = 0, W = 10, y = 1.4, z = 3, c = '#b9b3a8'] = v, k = Math.max(1, Math.round(y / 0.16) - 1); for (let i = 0; i < k; i++) box(u - W / 2, u + W / 2, 0, y * (k - i) / (k + 1), z + i * 0.32, z + (i + 1) * 0.32, rgb(c), CO);
+      } else if (n === 'bed') { // flower bed: u, v, width, depth
+        const [u = 0, z = 12, W = 8, D = 3] = v, k = (Math.round(u) & 1) === 0, S = rgb('#b9b1a4'); box(u - W / 2, u + W / 2, 0, 0.38, z - D / 2, z + D / 2, S, PL); box(u - W / 2 + 0.25, u + W / 2 - 0.25, 0.3, 0.5, z - D / 2 + 0.25, z + D / 2 - 0.25, rgb('#5c7a3c'), 22);
+        for (const [q, c] of [[-0.24, k ? '#c8323c' : '#e2b53a'], [0, '#efe7e2'], [0.24, k ? '#d8743a' : '#a8406f']]) box(u - W / 2 + 0.5, u + W / 2 - 0.5, 0.45, 0.68, z + q * D - 0.22, z + q * D + 0.22, rgb(c), 22);
+      } else if (n === 'flags') { // flags of the country on white poles: u, v, how many, metres between them
+        const [u = 0, z = 10, k = 3, g = 2.2, h = 9] = v; for (let i = 0; i < k; i++) { const a = u + (i - (k - 1) / 2) * g, [x, , w] = at(a, 0, z); lathe(b, x, w, [[0.07, 0], [0.045, h]], 5, rgb('#e8e8e6'), PL); [['#1eb53a', 0, 0.42], ['#ffffff', 0.45, 0.87], ['#0099b5', 0.9, 1.32]].forEach(([c, y0, y1]) => box(a + 0.05, a + 2, h - 1.42 + y0, h - 1.42 + y1, z - 0.015, z + 0.015, rgb(c), PL, null, 'k')); }
+      } else if (n === 'fountain') { // u, v, radius
+        const [u = 0, z = 14, r = 4] = v, [x, , w] = at(u, 0, z), S = rgb('#c4bcae'); lathe(b, x, w, [[r, 0], [r, 0.55], [r - 0.35, 0.55], [r - 0.35, 0.3]], 24, S, PL); lathe(b, x, w, [[r - 0.35, 0.34], [0, 0.35]], 24, rgb('#6fa3b0'), PL); lathe(b, x, w, [[0.5, 0.3], [0.28, 1.1], [1.3, 1.45], [1.3, 1.55], [0, 1.5]], 16, S, PL);
+        for (let i = 0; i < 9; i++) { const a = i * 0.7854, q = i < 8 ? r * 0.55 : 0; lathe(b, x + Math.cos(a) * q, w + Math.sin(a) * q, [[0.05, i < 8 ? 0.35 : 1.5], [0.09, i < 8 ? 1.5 : 3.2], [0, i < 8 ? 1.75 : 3.7]], 4, rgb('#eef6f8'), PL); }
       } else if (n === 'mast') { const [u = 0, w = -EL * 0.1, h = 12, y = H] = v, [x, , z] = at(u, 0, w); lathe(b, x, z, [[0.35, y], [0.05, y + h]], 5, rgb('#c3c7c9'), PL);
       } else if (n === 'arches') { // arcade on the ground floor: number, width, height, depth
         const [k = 5, W = EL * 0.8, hh = 4.5, D = 2.5] = v, st = W / k; for (let i = 0; i < k; i++) { const u = -W / 2 + st * (i + 0.5), a = st * 0.38, y1 = hh - a - 0.5, L = [[-a, 0]]; for (let j = 0; j <= 6; j++) L.push([-a * Math.cos(j * Math.PI / 6), y1 + a * Math.sin(j * Math.PI / 6)]); L.push([a, 0]); for (let j = 1; j < 7; j++) { const [p, q] = [L[j], L[j + 1]]; face(b, [at(u + p[0], p[1], D), at(u + p[0], hh, D), at(u + q[0], hh, D), at(u + q[0], q[1], D)], trim, PL); face(b, [at(u + p[0], p[1], D), at(u + q[0], q[1], D), at(u + q[0], q[1], D - 0.6), at(u + p[0], p[1], D - 0.6)], trim, PL); } box(u - st / 2, u - a, 0, hh, D - 0.6, D, trim, PL, null, 'tb'); box(u + a, u + st / 2, 0, hh, D - 0.6, D, trim, PL, null, 'tb'); } box(-W / 2 - 0.2, W / 2 + 0.2, hh, hh + 0.5, 0, D + 0.25, trim, PL);
@@ -119,7 +159,12 @@ export function createFamous({ rgb, cap }) {
     if (letters && d.n?.length) {
       const roof = d.sy === 'roof', k = Math.min(d.sz || (H > 9 ? 1.1 : 0.75), 3), n = d.n.length;
       const y = roof ? high + 0.5 : typeof d.sy === 'number' ? d.sy : signY !== null ? signY : gr && f > 1 ? fh + 0.15 : Math.max(2.6, H - 1 - k * (n * 1.35 + 0.3));
-      sign(b, letters, E, { ...d, y, sz: k, v: roof ? 0.3 : d.v ?? (signY !== null ? signV : 0.06), sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
+      let out = roof ? 0.3 : d.v ?? (signY !== null ? signV : y + k * (n * 1.35 + 0.3) > H - 0.3 ? 0.62 : 0.06);
+      if (typeof d.sy === 'number') { // no block or glass sheet that begins beside the name may swallow it
+        const w = Math.min(Math.max(...d.n.map((l) => textWidth(l, d.fo || 0))) * k, d.sw || 40) / 2, u = -(d.u || 0), top = y + k * (n * 1.35 + 0.3), first = out;
+        for (const [t, a = 0, q = 0, W = 0, D = 0, y0 = 0, y1 = 0] of d.x || []) if (t === 'mass' && Math.abs(a - u) < W / 2 + w && y0 < top - 0.1 && y1 > y + 0.1) { const f = q + D / 2 + 0.09; if (f > out && f < first + 2.2) out = f; }
+      }
+      sign(b, letters, E, { ...d, y, sz: k, v: out, sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
     }
   }
   /** A sign on a wall. E: middle of the wall, way along it, length. o: n lines, fo font, sc ink, sb board (none: letters on the wall), m mark before the name, sz height of capitals, y foot, u along the wall, v before it, sw most width, bw, bh least size of the board */

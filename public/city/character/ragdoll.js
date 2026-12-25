@@ -36,7 +36,7 @@ export class Ragdoll {
   // core: how long the back stays straight; brace: 1 puts the hands out against the ground and keeps the head off it; clutch: where a hand goes ('torso', 'head' ...)
   start(P, headPos, vel, muscle = null) {
     this.m = { legs: [0, 0], core: 0, brace: 0, clutch: null, ...muscle }; this.stance = {}; for (const s of ['L', 'R']) this.stance[s] = P[this.rig.idx['thigh' + s]].distanceTo(P[this.rig.idx['foot' + s]]);
-    for (const j of J) { const q = this.p[j]; q.x.copy(j === 'head' ? headPos : P[this.rig.idx[BONE[j]]]); q.o.copy(q.x).addScaledVector(vel(j, q.x), -1 / 240); q.hitV = 0; }
+    for (const j of J) { const q = this.p[j]; q.x.copy(j === 'head' ? headPos : P[this.rig.idx[BONE[j]]]); q.o.copy(q.x).addScaledVector(vel(j, q.x), -1 / 240); q.hitV = 0; q.seen = [P[0].x, P[0].z]; }
     this.active = true; this.acc = this.still = this.time = 0; this.impacts = [];
   }
   step(dt, cars) {
@@ -45,7 +45,8 @@ export class Ragdoll {
     for (const q of this.list) { q.g = this.city?.heightAt?.(q.x.x, q.x.z, q.x.y) ?? 0; }
     let first = true; this.tense(dt);
     while (this.acc >= h) { this.acc -= h; const back = this.acc; // cars are given at the end of the frame
-      for (const q of this.list) { D.copy(q.x).sub(q.o).multiplyScalar(0.9994); q.o.copy(q.x); q.x.add(D); q.x.y -= g; }
+      const M = (this._mean ??= new this.T.Vector3()).set(0, 0, 0), jerk = this.time > 0.6 ? 4.5 * h : 1e9; for (const q of this.list) M.add(q.x).sub(q.o); M.multiplyScalar(1 / this.list.length); // once the blow is over, a limb caught in an odd bend straightens without a jerk
+      for (const q of this.list) { D.copy(q.x).sub(q.o).sub(M); const l = D.length(); if (l > jerk) D.multiplyScalar(jerk / l); D.add(M).multiplyScalar(0.9994); q.o.copy(q.x); q.x.add(D); q.x.y -= g; }
       this.act(h);
       for (let it = 0; it < 6; it++) { this.solve(D); if (it % 2) this.hinges(); }
       for (const q of this.list) this.touch(q, h, cars, back, first);
@@ -76,6 +77,11 @@ export class Ragdoll {
     const p = this.p, D = (this._a ??= new this.T.Vector3()), go = (q, by, at, k, damp) => { D.copy(at).sub(q.x); const l = D.length(); if (l > 0.35) D.multiplyScalar(0.35 / l); D.multiplyScalar(k); q.x.add(D); q.o.addScaledVector(D, damp); const r = q.w ? by.w / q.w : 0; by.x.addScaledVector(D, -r); by.o.addScaledVector(D, -r * damp); };
     for (const s of ['L', 'R']) { const q = this.pull?.[s]; if (q?.k > 0) go(p['ha' + s], p['sh' + s], q.at, q.k, 0.75); }
     if (this.neck) go(p.head, p.neck, (this._h ??= new this.T.Vector3()).copy(p.neck.x).add(this.neck.at), this.neck.k, 0.8);
+    // nobody stays on their knees with the face on the ground: without strength the hips tip over to a side, and the knees slide away from under them
+    const low = (p.hipL.x.y + p.hipR.x.y) / 2 - p.mid.g; if (this.time > 0.5 && !this.m.brace && low > 0.2 && p.neck.x.y - p.neck.g < 0.6) {
+      let x = p.hipL.x.x - p.hipR.x.x, z = p.hipL.x.z - p.hipR.x.z; const l = Math.hypot(x, z) || 1; x /= l; z /= l; const e = (a) => p.hipL.x[a] + p.hipR.x[a] - (p.knL.x[a] + p.knR.x[a] + p.foL.x[a] + p.foR.x[a]) / 2; if (e('x') * x + e('z') * z < 0) { x = -x; z = -z; }
+      const t = Math.min(1, Math.max(0, (low - 0.2) / 0.08)), k = t * t * (3 - 2 * t) * Math.min(3, 1 + this.time * 0.7) * h * h; for (const j of ['hipL', 'hipR', 'mid']) { p[j].x.x += x * 6 * k; p[j].x.z += z * 6 * k; }
+      for (const s of ['L', 'R']) { const bx = p['kn' + s].x.x - p.neck.x.x, bz = p['kn' + s].x.z - p.neck.x.z, b = Math.hypot(bx, bz) || 1; for (const j of ['kn', 'fo']) { p[j + s].x.x += bx / b * 9 * k; p[j + s].x.z += bz / b * 9 * k; } } }
     // a body lying on the ground is not a ball: what little is left of the swing dies out
     for (const q of this.list) if (q.x.y - q.r - q.g < 0.03) { const e = 0.012; q.o.x += (q.x.x - q.o.x) * e; q.o.z += (q.x.z - q.o.z) * e; }
   }
@@ -97,6 +103,7 @@ export class Ragdoll {
     const gap = q.x.y - q.r - q.g;
     if (gap < 0) { const vn = (q.o.y - q.x.y) / h; if (vn > q.hitV) q.hitV = vn; if (vn > 3) this.impacts.push({ j: q.j, v: vn, pos: q.x.clone(), kind: 'ground' });
       q.x.y -= gap; const tx = q.x.x - q.o.x, tz = q.x.z - q.o.z, t = Math.hypot(tx, tz) || 1e-9, f = Math.min(1, (0.75 * (-gap) + 0.00006) / t); q.x.x -= tx * f; q.x.z -= tz * f; q.o.y = q.x.y - Math.min(0, 0) - (vn > 1.5 ? -vn * h * -0.12 : 0); }
+    if (first && this.city?.crosses) { if (this.city.crosses(q.seen, [q.x.x, q.x.z], q.x.y)) { q.x.x = q.o.x = q.seen[0]; q.x.z = q.o.z = q.seen[1]; } /* too fast for the wall */ q.seen[0] = q.x.x; q.seen[1] = q.x.z; }
     if (first && this.city?.collide) { const c = this.city.collide(q.x.x, q.x.z, q.r, q.x.y); if (c) { const vx = (q.x.x - q.o.x) / h, vz = (q.x.z - q.o.z) / h, vn = -(vx * c.nx + vz * c.nz); if (vn > 3) this.impacts.push({ j: q.j, v: vn, pos: q.x.clone(), kind: 'wall' }); q.x.x = c.x; q.x.z = c.z; const k = Math.max(0, vn) * h * 1.15; q.o.x = q.x.x - (vx * h + c.nx * k) * 0.8; q.o.z = q.x.z - (vz * h + c.nz * k) * 0.8; } }
     for (const c of cars) {
       const cx = c.position.x - c.vel.x * back, cz = c.position.z - c.vel.z * back, s = Math.sin(c.heading), k = Math.cos(c.heading);
@@ -131,7 +138,7 @@ export class Ragdoll {
     const limb = (s, r, m, e, U, L, E, base, axis, relax) => {
       const a = sub(x, m, r).normalize(), b = sub(x, e, m).normalize(), a0 = sub(rest, m, r).normalize(), b0 = sub(rest, e, m).normalize(), ax0 = axis.clone().addScaledVector(a0, -axis.dot(a0)).normalize();
       let q = new T.Quaternion().setFromUnitVectors(a0.clone().applyQuaternion(base), a).multiply(base); const hinge = new T.Vector3().crossVectors(a, b), bend = hinge.length();
-      if (bend > 0.05) { hinge.normalize(); const cur = ax0.clone().applyQuaternion(q); const sg = cur.dot(hinge) < -0.3 ? 0 : 1; const w = sg * Math.min(1, (bend - 0.05) / 0.3); const q2 = new T.Quaternion().setFromUnitVectors(cur, hinge).multiply(q); q = q.clone().slerp(q2, w); q = new T.Quaternion().setFromUnitVectors(a0.clone().applyQuaternion(q), a).multiply(q); }
+      if (bend > 0.05) { hinge.normalize(); const cur = ax0.clone().applyQuaternion(q); const e = Math.min(1, Math.max(0, (cur.dot(hinge) + 0.6) / 0.8)), w = e * e * (3 - 2 * e) * Math.min(1, (bend - 0.05) / 0.3); /* little by little, or the foot would flip over */ const q2 = new T.Quaternion().setFromUnitVectors(cur, hinge).multiply(q); q = q.clone().slerp(q2, w); q = new T.Quaternion().setFromUnitVectors(a0.clone().applyQuaternion(q), a).multiply(q); }
       set(idx[U + s], q); const ql = new T.Quaternion().setFromUnitVectors(b0.clone().applyQuaternion(q), b).multiply(q); set(idx[L + s], ql); set(idx[E + s], ql.clone().multiply(relax));
     };
     const I = new T.Quaternion(), pt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.45);

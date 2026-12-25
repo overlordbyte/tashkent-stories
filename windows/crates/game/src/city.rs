@@ -42,10 +42,10 @@ impl Model {
 #[derive(Default)]
 pub struct Pile { places: Vec<[f32; 3]>, normals: Vec<u8>, colours: Vec<u8>, uv: Vec<f32>, index: Vec<u32> }
 impl Pile {
-    pub fn put(&mut self, m: &Model, at: [f32; 2], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
+    pub fn put(&mut self, m: &Model, at: [f32; 3], turn: f32, scale: Vec3, colour: [u8; 3], uv: impl Fn([f32; 2]) -> [f32; 2]) {
         let start = self.places.len() as u32;
         let (s, c) = turn.sin_cos();
-        for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, p[1] * scale.y, at[1] - x * s + z * c]); }
+        for p in &m.places { let (x, z) = (p[0] * scale.x, p[2] * scale.z); self.places.push([at[0] + x * c + z * s, at[1] + p[1] * scale.y, at[2] - x * s + z * c]); }
         for n in m.normals.as_chunks::<4>().0 {
             let (x, z) = (n[0] as i8 as f32, n[2] as i8 as f32);
             self.normals.extend([(x * c + z * s).clamp(-127.0, 127.0) as i8 as u8, n[1], (z * c - x * s).clamp(-127.0, 127.0) as i8 as u8, 0]);
@@ -64,18 +64,23 @@ impl Tree {
 fn tint(t: &[f32; 11]) -> [u8; 3] { [t[6], t[7], t[8]].map(|v| (v / 1.3 * 255.0).clamp(1.0, 255.0) as u8) }
 /// Models of lamps, tall lamps and wire poles, and their colour
 pub const ROWS: [(&str, [u8; 3]); 3] = [("model/lamp", [116, 121, 123]), ("model/mast", [116, 121, 123]), ("model/post", [70, 65, 55])];
-/// Lamps or poles that are one mesh: place in the tile and turn of each. `first`: the number of the first one among the posts of the city
+/// Lamps or poles that are one mesh: place in the tile, turn and height of the street of each. `first`: the number of the first one among the posts of the city
 #[derive(Component)]
-pub struct Row { pub kind: usize, pub first: u32, pub items: Vec<[f32; 3]> }
+pub struct Row { pub kind: usize, pub first: u32, pub items: Vec<[f32; 4]> }
+
+/// A mesh of signs, boards, benches and so on, whose pieces can be broken off
+#[derive(Component)]
+pub struct Furniture { /// these are the names of the streets
+    pub names: bool }
 
 /// Trees of one square: all as full models when close, otherwise all as pictures in one mesh
 struct Grove { far: (Mesh, Aabb), trees: Vec<Tree> }
 
 /// What is felt of a tile and what stands on it: the part that a car needs before it can stand there
-struct Land { at: Vec3, block: Block, lawn: Vec<u8>, /// street lamps: place, turn, and 1 for the tall ones with two arms
-    lamps: Vec<[f32; 4]>,
+struct Land { at: Vec3, block: Block, lawn: Vec<u8>, /// street lamps: place, turn, 1 for the tall ones with two arms, height of the street
+    lamps: Vec<[f32; 5]>,
     /// lamps and poles of one square: which model, the number of the first one, places
-    rows: Vec<(usize, u32, Vec<[f32; 3]>)>,
+    rows: Vec<(usize, u32, Vec<[f32; 4]>)>,
     /// trees of one square: the number of the first one, and what tiles.js tells of each
     trees: Vec<(u32, Vec<[f32; 11]>)> }
 #[derive(Deserialize)]
@@ -85,19 +90,20 @@ impl Land {
     fn open(name: &str, n: usize) -> Land {
         let p = Parts::<Where>::open(&format!("land/{name}"));
         let at = Vec3::new(p.head.x, 0.0, p.head.z);
-        let list = |i: usize| p.floats(i).as_chunks::<3>().0.to_vec();
+        let list = |i: usize| p.floats(i).as_chunks::<4>().0.to_vec();
         let mut posts = Vec::new();
         let mut rows = Vec::new();
         for kind in 0..3 { for items in squares(&list(2 + kind), 300.0) {
             rows.push((kind, shared::city::first(n) + posts.len() as u32, items.clone()));
-            posts.extend(items.iter().map(|l| crate::posts::pole(kind, at.x + l[0], at.z + l[1])));
+            posts.extend(items.iter().map(|l| crate::posts::pole(kind, at.x + l[0], at.z + l[1], l[3])));
         } }
         let trees = squares(p.floats(5).as_chunks::<11>().0, GROVE).into_iter().map(|cell| {
             let first = shared::city::first(n) + posts.len() as u32;
             posts.extend(cell.iter().map(|t| crate::posts::tree(&Tree::of(t), at)));
             (first, cell)
         }).collect();
-        let lamps = (0..2).flat_map(|k| list(2 + k).into_iter().map(move |l| [l[0] + at.x, l[1] + at.z, l[2], k as f32])).collect();
+        let lamps = (0..2).flat_map(|k| list(2 + k).into_iter().map(move |l| [l[0] + at.x, l[1] + at.z, l[2], k as f32, l[3]])).collect();
+        posts.extend(p.floats(7).as_chunks().0.iter().map(crate::posts::thing));
         Land { at, block: Block::new(&p.floats(0), &p.floats(1), &posts), lawn: p.bytes(6).to_vec(), lamps, rows, trees }
     }
 }
@@ -132,11 +138,11 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
     let at = land.at;
     let p = Parts::<Tile>::open(&format!("tile/{name}"));
     let t = &p.head;
-    let parts = t.meshes.iter().map(|m| { let mut s = p.town(m.at); if !["walls", "deck", "street", "tea"].contains(&m.mat.as_str()) { holes.cut(&mut s, [at.x, at.z]); } let (mesh, b) = s.mesh(); (m.mat.clone(), m.far, mesh, b) }).collect();
+    let parts = t.meshes.iter().map(|m| { let mut s = p.town(m.at); if !["walls", "deck", "street", "tea"].contains(&m.mat.as_str()) { holes.cut(&mut s, [at.x, at.z]); } let (mut mesh, b) = s.mesh(); if m.mat == "street" || m.mat == "names" { mesh.asset_usage |= bevy::asset::RenderAssetUsages::MAIN_WORLD; } (m.mat.clone(), m.far, mesh, b) }).collect();
     let names = t.meshes.iter().any(|m| m.mat == "names").then(|| crate::look::picture(&pak::read(&format!("names/{name}.webp"))));
     let street = land.rows.iter().map(|(kind, first, items)| {
         let mut o = Pile::default();
-        for l in items { o.put(&molds.rows[*kind], [l[0], l[1]], l[2], Vec3::ONE, ROWS[*kind].1, |uv| uv); }
+        for l in items { o.put(&molds.rows[*kind], [l[0], l[3], l[1]], l[2], Vec3::ONE, ROWS[*kind].1, |uv| uv); }
         (o.mesh(), Row { kind: *kind, first: *first, items: items.clone() })
     }).collect();
     let w: Vec<[f32; 3]> = p.floats(t.wires).as_chunks().0.to_vec();
@@ -146,7 +152,7 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
     });
     let groves = land.trees.iter().map(|(first, cell)| {
         let mut far = Pile::default();
-        for t in cell { let k = t[5]; far.put(&molds.card, [t[0], t[1]], t[2], Vec3::new(t[3] * t[9], t[4] * t[10], t[3] * t[9]), tint(t), |uv| [(uv[0] + k) * 0.25, uv[1]]); }
+        for t in cell { let k = t[5]; far.put(&molds.card, [t[0], 0.0, t[1]], t[2], Vec3::new(t[3] * t[9], t[4] * t[10], t[3] * t[9]), tint(t), |uv| [(uv[0] + k) * 0.25, uv[1]]); }
         (Grove { far: far.mesh(), trees: cell.iter().map(Tree::of).collect() }, *first)
     }).collect();
     let dress = t.dress.iter().enumerate().map(|(i, d)| (format!("dress/{name}/{i}"), Vec3::new(at.x + d[0], 0.0, at.z + d[1]), d[2])).collect();
@@ -157,8 +163,8 @@ fn open(name: &str, n: usize, holes: &Holes, molds: &Molds) -> Opened {
 
 /// The ground, streets and walls near the player as the cars feel them, and the names of the streets
 #[derive(Resource)]
-pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps by tile: place, turn, and 1 for the tall ones with two arms
-    pub lamps: HashMap<usize, Vec<[f32; 4]>>, /// where grass grows, by tile: a bit for each of 600 x 600 squares
+pub struct Town { pub city: shared::city::City, pub names: Vec<String>, pub metro: shared::metro::Metro, /// street lamps by tile: place, turn, 1 for the tall ones with two arms, height of the street
+    pub lamps: HashMap<usize, Vec<[f32; 5]>>, /// where grass grows, by tile: a bit for each of 600 x 600 squares
     lawns: HashMap<(i32, i32), Vec<u8>>, tiles: Vec<Site> }
 /// A tile of the city: its name and its corner; `n` of it is its block among `Town::city`
 struct Site { name: String, at: Vec2 }
@@ -370,12 +376,12 @@ fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, 
         let mut e = commands.spawn((Mesh3d(meshes.add(w.mesh)), w.aabb, Transform::from_translation(w.at), range(far, &w.aabb, *quality), Far(far)));
         if let State::Here { all, waits } = &mut states[w.tile] { all.push(e.id()); *waits -= 1; }
         match w.what {
-            What::Names(m) => { e.insert((MeshMaterial3d(m), NotShadowCaster)); }
+            What::Names(m) => { e.insert((MeshMaterial3d(m), NotShadowCaster, Furniture { names: true })); }
             What::Part(mat, _) => match mat.as_str() {
                 "walls" => { e.insert(MeshMaterial3d::<CityMaterial>(look.walls.clone())); }
                 "plate" => { e.insert((MeshMaterial3d(look.plate.clone()), NotShadowCaster)); }
                 "tea" => { e.insert(MeshMaterial3d(look.tea.clone())); }
-                "street" => { e.insert(MeshMaterial3d(look.street.clone())); }
+                "street" => { e.insert((MeshMaterial3d(look.street.clone()), Furniture { names: false })); }
                 "deck" => { e.insert(MeshMaterial3d(look.deck.clone())); }
                 _ => { e.insert((MeshMaterial3d(look.ground.clone()), NotShadowCaster)); }
             },
@@ -514,6 +520,8 @@ pub fn ground() -> (shared::city::City, Vec<[f64; 2]>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::lanes::{Network, Way};
+    use shared::physics::{Car, car};
 
     /// Every tile opens, is felt where it lies, and nothing in it is out of proportion: cargo test every_tile -- --nocapture tells how long each takes
     #[test]
@@ -563,5 +571,70 @@ mod tests {
         let part = |n: [usize; 3], k: usize| n[k] as f64 / n[0] as f64;
         println!("edges {:?}, elsewhere {:?}", sums[0], sums[1]);
         assert!(sums[0][0] > 1000 && (1..3).all(|k| part(sums[0], k) < part(sums[1], k) * 1.5 + 0.005 && part(sums[1], k) < 0.05), "{sums:?}");
+    }
+
+    /// A Cobalt drives along every lane that climbs a bridge and on for 150 m: it stays at the height of the lane, never sticks and hits nothing
+    #[test]
+    #[ignore = "needs assets/city.pak and half a minute; cargo test --release bridges_can_be_driven -- --ignored --nocapture"]
+    fn bridges_can_be_driven() {
+        let (city, _, _) = ground();
+        let mut net = Network::default();
+        for (i, j) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] { net.add([i, j], &crate::pak::read(&format!("nav/{i}_{j}.json")), city.low, city.high).unwrap(); }
+        let spec = &car("cobalt").spec;
+        let (mut drives, mut bad) = (0, Vec::new());
+        for e in 0..net.edges.len() {
+            for dir in [1, -1] {
+                if dir < 0 && net.edges[e].one_way { continue; }
+                let mut lane = net.lane(e, dir, 0);
+                if lane.line.points.iter().all(|p| p[2] < 0.3) { continue; }
+                let mut ways = vec![Way::Lane(lane.clone())];
+                let mut more = 150.0;
+                while more > 0.0 {
+                    let Some((n, d, _)) = net.options(&lane).into_iter().filter(|o| o.2.abs() < 1.2).min_by(|a, b| a.2.abs().total_cmp(&b.2.abs())) else { break };
+                    let next = net.lane(n, d, 0);
+                    ways.push(Way::Turn(net.turn(&lane, &next, None)));
+                    ways.push(Way::Lane(next.clone()));
+                    more -= next.line.length;
+                    lane = next;
+                }
+                let s = ways[0].line().at(0.0);
+                let mut c = Car::new(&city, spec, s.x, s.z, s.dx.atan2(s.dz));
+                c.reset(&city, s.x, s.z, s.dx.atan2(s.dz), s.h + 0.3);
+                c.launch(8.0);
+                let (mut k, mut slow, mut last, mut t) = (0, 0.0, 8.0, 0.0);
+                let fault = loop {
+                    let line = ways[k].line();
+                    let (at, _, off) = line.project(c.p[0], c.p[2]);
+                    if at > line.length - 0.3 { k += 1; if k == ways.len() { break None; } continue; }
+                    let (mut to, mut n) = (at + 4.0 + c.speed().max(0.0) * 0.45, k);
+                    while to > ways[n].line().length && n + 1 < ways.len() { to -= ways[n].line().length; n += 1; }
+                    let aim = ways[n].line().at(to);
+                    let mut top = 60.0f64 / 3.6;
+                    let (mut from, mut reach) = (at, 35.0);
+                    for w in &ways[k..] { // the bends ahead
+                        let l = w.line();
+                        for (s, cap) in l.s.iter().zip(&l.cap) { if *s > from && *s < from + reach { top = top.min((cap * cap + 6.0 * (s - from).max(0.0) + 6.0 * (35.0 - reach)).sqrt()); } }
+                        reach -= l.length - from;
+                        from = 0.0;
+                        if reach <= 0.0 { break; }
+                    }
+                    let a = shared::lanes::wrap((aim.x - c.p[0]).atan2(aim.z - c.p[2]) - c.heading());
+                    let v = c.speed();
+                    c.step(&city, 1.0 / 60.0, &shared::physics::Controls { throttle: if v < top { 0.7 } else { 0.0 }, brake: if v > top + 1.0 { 0.6 } else { 0.0 }, steer: (a * 2.2).clamp(-1.0, 1.0), handbrake: 0.0 });
+                    t += 1.0 / 60.0;
+                    let h = line.at(at).h;
+                    if (c.origin()[1] - h).abs() > 1.2 { break Some(format!("height {:.1} instead of {h:.1}", c.origin()[1])); }
+                    if off > 6.0 { break Some("left the lane".into()); }
+                    if (last - c.speed()).abs() > 1.6 { break Some(format!("hit something, {:.0} km/h", last * 3.6)); }
+                    last = c.speed();
+                    slow = if v < 1.0 { slow + 1.0 / 60.0 } else { 0.0 };
+                    if slow > 2.0 || t > 90.0 { break Some("stuck".into()); }
+                };
+                drives += 1;
+                if let Some(f) = fault { bad.push(format!("{} {dir} at {:.0}, {:.0}: {f}", net.edges[e].id, c.p[0], c.p[2])); }
+            }
+        }
+        println!("{drives} drives, {} with a fault\n{}", bad.len(), bad.join("\n"));
+        assert!(drives > 20 && bad.len() * 20 < drives);
     }
 }
