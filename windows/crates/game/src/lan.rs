@@ -156,7 +156,7 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
         p.remote = true;
         let b: &mut Body = &mut p.body;
         let s = &g.state;
-        if let Some(t) = &mut b.tablet { t.write = (s.note > 0).then(|| (s.note - 1) as f32 / 250.0); }
+        b.noted(s.note, (Vec3::from_array(s.place).as_dvec3(), s.heading));
         let speed = Vec3::from_array(s.speed);
         let t = (g.at.elapsed().as_secs_f32() + ping / 2000.0).min(AHEAD);
         let place = (Vec3::from_array(s.place) + speed.with_y(0.0) * t).as_dvec3();
@@ -201,13 +201,13 @@ fn lead(time: Res<Time>, net: Res<Net>, town: Res<Town>, moves: Res<Moves>, ride
     }
 }
 
-fn paces(look: u8, player: bool) -> Paces { if player { HERO } else if look == *people::looks::OFFICER { people::body::OFFICER } else { STREET } }
+fn paces(look: u8, player: bool) -> Paces { if player { HERO } else if look == *people::looks::OFFICER || people::looks::medic(look) { people::body::OFFICER } else { STREET } }
 
-fn state_of(p: &Person, note: u8, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> PersonState {
+fn state_of(p: &Person, rides: &Query<(Entity, &Ride, Option<&Mine>)>) -> PersonState {
     let b = &p.body;
     PersonState {
         place: b.place.as_vec3().to_array(), speed: b.velocity.with_y(if b.grounded { 0.0 } else { b.up_speed }).to_array(), heading: b.heading, mode: b.mode as u8, look: p.look, alive: b.alive, grounded: b.grounded,
-        seat: b.seat.and_then(|s| rides.get(s.car).ok().map(|r| (r.1.key, s.n))), note,
+        seat: b.seat.and_then(|s| rides.get(s.car).ok().map(|r| (r.1.key, s.n))), note: b.note(),
     }
 }
 
@@ -221,7 +221,7 @@ fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, p
         let mut near: Vec<_> = own.iter().filter(|(e, .., m)| !m || me.drives == Some(*e)).map(|(e, r, m, _)| (if me.drives == Some(e) { -1.0 } else { r.vehicle.place.distance_squared(p.body.place) }, r, m)).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let vehicles = crafts.iter().flat_map(|c| c.told()).chain(near.iter().map(|(_, r, m)| r.told(m.number, m.was))).take(MAX_VEHICLES).collect();
-        c.send(&PlayerState { person: state_of(p, police.stars, &rides), vehicles });
+        c.send(&PlayerState { person: PersonState { note: police.stars, ..state_of(p, &rides) }, vehicles });
         if p.body.place.y < -3.0 { c.send_ride(metro::told(&aboard, me.hero, p.body.heading)); }
     }
     if due(traffic_sent, 25.0) {
@@ -231,7 +231,7 @@ fn send(mut net: ResMut<Net>, aboard: Res<metro::Aboard>, me: Option<Res<Me>>, p
     }
     if due(crowd_sent, 20.0) {
         *crowd_sent = Some(Instant::now());
-        let list: Vec<_> = officers.iter().map(|(o, p)| (o.number, state_of(p, p.body.tablet.as_ref().and_then(|t| t.write).map_or(0, |w| 1 + (w * 250.0) as u8), &rides))).chain(folk.iter().map(|(n, p)| (n.0, state_of(p, 0, &rides)))).chain(crowd.iter().map(|(n, p)| (n.number, state_of(p, 0, &rides)))).take(MAX_CROWD).collect();
+        let list: Vec<_> = officers.iter().map(|(o, p)| (o.number, state_of(p, &rides))).chain(folk.iter().map(|(n, p)| (n.0, state_of(p, &rides)))).chain(crowd.iter().map(|(n, p)| (n.number, state_of(p, &rides)))).take(MAX_CROWD).collect();
         c.send_crowd(&list);
     }
 }

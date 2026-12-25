@@ -249,7 +249,8 @@ impl Chase {
         let mut d = if want > 4.0 { 1.4 } else { 0.4 };
         while d < want {
             let q = focus - forward * d;
-            if q.y - ground < 2.5 && town.city.collide(q.x as f64, q.z as f64, r, ground.max(0.0) as f64).is_some() { free = (d - 0.1).max(0.3); break; }
+            let up = q.y - ground;
+            if up < 2.5 && town.city.collide(q.x as f64, q.z as f64, r, ground.max(0.0) as f64).is_some() || want < 9.0 && !self.in_car && town.city.trunk(q.x as f64, q.z as f64, 0.12, up as f64) { free = (d - 0.1).max(0.3); break; }
             d += 0.25;
         }
         self.reach = if free < self.reach { free } else { self.reach + (free - self.reach) * k };

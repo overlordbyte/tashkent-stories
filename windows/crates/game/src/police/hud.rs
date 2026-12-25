@@ -2,7 +2,7 @@
 
 use super::Police;
 use crate::car::Paused;
-use crate::ui::{Cover, Face, Mode, font};
+use crate::ui::{Cover, Face, Mode, PILL, font};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -35,20 +35,20 @@ fn setup(mut commands: Commands, face: Res<Face>, mut images: ResMut<Assets<Imag
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.04, 0.12, 0.85) };
     let star = images.add(star());
     // under the money; the middle belongs to the missions and the metro
-    let right = |top: f32| Node { position_type: PositionType::Absolute, right: px(36), top: px(top), max_width: px(430), justify_content: JustifyContent::End, column_gap: px(3), ..default() };
+    let right = |top: f32| Node { position_type: PositionType::Absolute, right: px(36), top: px(top), max_width: px(430), padding: UiRect::axes(px(8), px(3)), border_radius: BorderRadius::all(px(6)), justify_content: JustifyContent::End, column_gap: px(3), ..default() };
     let wide = |top: Val| Node { position_type: PositionType::Absolute, width: percent(100), top, justify_content: JustifyContent::Center, column_gap: px(5), ..default() };
     let end = TextLayout::justify(Justify::End);
     let middle = TextLayout::justify(Justify::Center);
     commands.spawn((Part::Dark, Visibility::Hidden, GlobalZIndex(4), BackgroundColor(Color::NONE), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
     commands.spawn((Part::Root, Visibility::Hidden, GlobalZIndex(6), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|p| {
-        p.spawn(right(84.0)).with_children(|p| for i in 0..5 {
+        p.spawn((right(80.0), Part::Star(0), Visibility::Hidden, BackgroundColor(PILL))).with_children(|p| for i in 0..5 {
             // a dark copy a little larger lies underneath
             p.spawn((Part::Star(i), Visibility::Hidden, ImageNode::new(star.clone()).with_color(Color::srgba(0.04, 0.08, 0.18, 0.6)), Node { width: px(34), height: px(34), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
                 p.spawn((Part::Star(i + 10), Visibility::Inherited, ImageNode::new(star.clone()), Node { width: px(26), height: px(26), ..default() }));
             });
         });
-        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, end, right(122.0)));
-        p.spawn((Part::Say, Text::new(""), font(&face, 20.0), shadow, end, right(148.0)));
+        p.spawn((Part::Under, Text::new(""), font(&face, 16.0), shadow, end, BackgroundColor(PILL), right(124.0)));
+        p.spawn((Part::Say, Text::new(""), font(&face, 18.0), shadow, end, BackgroundColor(PILL), right(156.0)));
         p.spawn((Part::Title, Text::new(""), font(&face, 64.0), shadow, middle, wide(percent(36))));
         p.spawn((Part::Note, Text::new(""), font(&face, 22.0), shadow, middle, wide(percent(52))));
     });
@@ -62,7 +62,8 @@ fn show(time: Res<Time<Real>>, mode: Res<State<Mode>>, (paused, cover): (Res<Pau
     let bust = police.bust.as_ref();
     let seen = |yes: bool, v: &mut Mut<Visibility>| { let to = if yes { Visibility::Inherited } else { Visibility::Hidden }; if **v != to { **v = to; } };
     let set = |s: &str, t: Option<Mut<Text>>| if let Some(mut t) = t && t.0 != s { t.0 = s.into(); };
-    for (part, mut v, text, image, ground, mut node) in &mut parts {
+    for (part, mut v, text, image, mut ground, mut node) in &mut parts {
+        if let (Part::Under | Part::Say, Some(t), Some(g)) = (part, &text, &mut ground) { let to = if t.0.is_empty() { Color::NONE } else { PILL }; if g.0 != to { g.0 = to; } }
         match part {
             Part::Root => seen(on, &mut v),
             Part::Dark => {

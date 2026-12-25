@@ -18,11 +18,18 @@ fn cell(x: f64, z: f64) -> (i32, i32) { ((x / CELL).floor() as i32, (z / CELL).f
 pub enum Snag { Tree, Post, Wire }
 impl Aloft {
     /// `lamps`: place first; `lines`: two points each; `trees`: place, width, height
-    pub fn add(&mut self, lamps: &[[f32; 4]], lines: &[[f32; 3]], trees: impl Iterator<Item = [f32; 4]>) {
+    pub fn add(&mut self, lamps: &[[f32; 5]], lines: &[[f32; 3]], trees: impl Iterator<Item = [f32; 4]>) {
         for l in lamps { self.posts.entry(cell(l[0] as f64, l[1] as f64)).or_default().push([l[0], l[1]]); }
         for w in lines.as_chunks::<2>().0 { self.wires.entry(cell((w[0][0] + w[1][0]) as f64 / 2.0, (w[0][2] + w[1][2]) as f64 / 2.0)).or_default().push(*w); }
         for t in trees { self.trees.entry(cell(t[0] as f64, t[1] as f64)).or_default().push([t[0], t[1], t[2] * 0.5, t[3]]); }
     }
+    /// A tile goes: its corner and its side
+    pub fn clear(&mut self, x: f64, z: f64, side: f64) {
+        let ((i, j), n) = (cell(x + 1.0, z + 1.0), (side / CELL) as i32);
+        for k in (i..i + n).flat_map(|a| (j..j + n).map(move |b| (a, b))) { self.trees.remove(&k); self.posts.remove(&k); self.wires.remove(&k); }
+    }
+    /// How many trees stand within about so many metres
+    pub fn trees(&self, x: f64, z: f64, r: f64) -> usize { let n = (r / CELL).round() as i32; let (i, j) = cell(x, z); (i - n..=i + n).flat_map(|a| (j - n..=j + n).map(move |b| (a, b))).filter_map(|k| self.trees.get(&k)).map(Vec::len).sum() }
     /// What a ball touches
     pub fn touches(&self, [x, y, z]: V3, r: f64) -> Option<(Snag, V3)> {
         let (i, j) = cell(x, z);

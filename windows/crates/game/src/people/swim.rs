@@ -16,8 +16,9 @@ pub struct Swim { /// depth of the water around the legs, whether it is deep or 
     pub pack: bool, /// how far it is open, 0 to 1
     pub chute: f32, /// a hand has just gone in, or somebody fell in: how hard, 0 to 1
     pub splash: Option<f32>, /// moved by another game
-    pub told: bool, phase: f32, lying: f32, tired: bool, bank: f32 }
-impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, phase: 0.0, lying: 0.0, tired: false, bank: 0.0 } } }
+    pub told: bool, /// seconds left of the change from the last pose, and how long it takes
+    mix: (f32, f32), phase: f32, lying: f32, tired: bool, bank: f32 }
+impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, mix: (0.0, 1.0), phase: 0.0, lying: 0.0, tired: false, bank: 0.0 } } }
 
 /// A hand or a foot: where it is from its shoulder or hip, and which way the elbow or knee points, both in the body's own directions (left, head, chest)
 type Limb = (Vec3, Vec3);
@@ -37,14 +38,14 @@ impl Body {
         matches!(self.mode, Mode::Swim | Mode::Glide)
     }
     fn begin(&mut self, m: Mode, soft: f32) {
-        (self.snap, self.mix, self.seat, self.up, self.jump_t, self.door, self.act) = (self.pose.clone(), (soft, soft), None, None, -1.0, 0.0, None);
+        (self.snap, self.swim.mix, self.seat, self.up, self.leap, self.door, self.act) = (self.pose.clone(), (soft, soft), None, None, None, 0.0, None);
         (self.drop, self.drop_v, self.plant, self.leg_yaw, self.lean) = (0.0, 0.0, [PLANT; 2], 0.0, Vec2::ZERO);
         if m == Mode::Swim { self.grounded = true; }
         self.set(m);
     }
     fn on_feet(&mut self) {
-        (self.snap, self.mix) = (self.pose.clone(), (0.5, 0.5));
-        (self.grounded, self.up_speed, self.rest, self.a, self.air, self.dir, self.swim.chute) = (true, 0.0, true, 0.0, 0.0, self.heading, 0.0);
+        (self.fresh, self.shown) = (0.2, [self.pose.clone(), self.pose.clone()]);
+        (self.grounded, self.up_speed, self.dir, self.swim.chute) = (true, 0.0, self.heading, 0.0);
         self.set(Mode::Walk);
     }
     /// A seat of a boat or a helicopter
@@ -129,7 +130,7 @@ impl Body {
 
     /// Softens the change from one kind of moving to the other
     fn settle(&mut self, dt: f32) {
-        if self.mix.0 > 0.0 { self.mix.0 -= dt; self.pose.blend(&self.snap, ss(0.0, 1.0, self.mix.0 / self.mix.1)); }
+        if self.swim.mix.0 > 0.0 { self.swim.mix.0 -= dt; self.pose.blend(&self.snap, ss(0.0, 1.0, self.swim.mix.0 / self.swim.mix.1)); }
         self.rig.work_out(&self.pose, &mut self.shape);
     }
 

@@ -177,6 +177,19 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
     if abs(n.y) < 0.5 { p = vec2(w.x + w.z, w.y); d = vec4(dx.x + dx.z, dx.y, dy.x + dy.z, dy.y); }
     let far = smoothstep(150.0, 500.0, dist);
     var o: Skin; o.colour = tint;
+    if layer == 3 && tint.g > tint.r * 1.4 { // sand is never green: this is a pond or a canal
+        let t = globals.time; let lod = clamp(log2(dist * 0.05), 0.0, 7.0);
+        let a = p * 0.11 + t * vec2(0.02, 0.013); let b = p * 0.047 - t * vec2(0.011, 0.017); let e = 0.02;
+        let h = textureSampleLevel(noise_t, smooth_s, a, lod).r + textureSampleLevel(noise_t, smooth_s, b, lod).r;
+        let hx = textureSampleLevel(noise_t, smooth_s, a + vec2(e, 0.0), lod).r + textureSampleLevel(noise_t, smooth_s, b + vec2(e, 0.0), lod).r - h;
+        let hz = textureSampleLevel(noise_t, smooth_s, a + vec2(0.0, e), lod).r + textureSampleLevel(noise_t, smooth_s, b + vec2(0.0, e), lod).r - h;
+        o.normal = normalize(vec3(-hx * 0.4, 1.0, -hz * 0.4) + vec3(0.0, look.sun_dir.w * 0.3, 0.0));
+        // seen from above the green depth, at a slant the sky and what stands on the shore
+        o.colour = tint * (0.55 + 0.5 * textureSampleLevel(noise_t, smooth_s, p * 0.006, 0.0).r); o.rough = 0.07 + 0.1 * far;
+        let rv = reflect(normalize(w - view.world_position), o.normal); let fr = 0.03 + 0.97 * pow(1.0 - clamp(-dot(normalize(w - view.world_position), o.normal), 0.0, 1.0), 5.0);
+        o.glow = mix(look.low.rgb, look.top.rgb, clamp(rv.y * 1.6, 0.0, 1.0)) * fr * 0.35 * (1.0 - look.sun.w * 0.8);
+        return o;
+    }
     var c = surf_colour(l, p, d, far);
     let n1 = noi(p, d, vec2(0.037)); let n2 = noi(p, d, vec2(0.0061));
     if bare { // open ground between the drawn areas: soil with grass in patches
@@ -315,7 +328,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if lights.n_directional_lights > 0u {
         let z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4(w, 1.0));
         if (lights.directional_lights[0].flags & 1u) != 0u { shade = fetch_directional_shadow(0u, in.world_position, n, z, in.position.xy); }
-        light = lights.directional_lights[0].color.rgb * max(dot(n, lights.directional_lights[0].direction_to_light), 0.0) * shade / 3.14159;
+        // a crown lets light through and throws it about: its own shadow is never black, and a leaf glows when the sun is behind it
+        let sun = lights.directional_lights[0].color.rgb / 3.14159; let d = dot(n, lights.directional_lights[0].direction_to_light);
+        light = sun * (max(d, 0.0) * (0.22 + 0.78 * shade) + vec3(0.9, 1.0, 0.55) * (0.34 * max(-d, 0.0) + 0.05) * (0.3 + 0.7 * shade));
     }
 @if(ENVIRONMENT_MAP) {
     var sky = vec3(0.0);

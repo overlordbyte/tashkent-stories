@@ -35,7 +35,8 @@ pub enum Mode { #[default] Loading, Menu, Joining, Playing }
 pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub look: u8, pub address: String, pub quality: Level, /// per cent of the window; 0 chooses by itself
     pub scale: u32, pub full_screen: bool, pub sync: bool, pub volume: u32, /// blood is shown
-    pub blood: bool, /// speed of the mouse and of the stick, per cent; aiming multiplies both
+    pub blood: bool, /// people in the street swear
+    pub swear: bool, /// speed of the mouse and of the stick, per cent; aiming multiplies both
     pub mouse: u32, pub aim: u32, pub pad: u32, /// up and down change places
     pub invert: bool, /// degrees from top to bottom
     pub fov: u32, /// shares of the total volume
@@ -44,7 +45,7 @@ pub struct Settings { pub name: String, pub colour: u8, /// which character
     pub middle: bool, /// the car radio: its loudness within the volume, and the station it is tuned to
     pub radio: u32, pub station: u8 }
 impl Default for Settings {
-    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
+    fn default() -> Self { Settings { name: "O‘yinchi".into(), colour: 0, look: 0, address: String::new(), quality: Level::Medium, scale: 0, full_screen: true, sync: false, volume: 80, blood: true, swear: true, mouse: 100, aim: 100, pad: 100, invert: false, fov: 58, effects: 100, engines: 100, hud: 100, middle: true, radio: 80, station: 0 } }
 }
 /// The player's own folder: %APPDATA% on Windows
 pub fn folder() -> Option<PathBuf> {
@@ -120,7 +121,7 @@ enum Page { Main, Cars, Settings, Missions, Report, Update, Controls, Credits }
 enum Field { Name, Address }
 
 #[derive(Component, Clone, PartialEq, Debug)]
-enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Map, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Bench, Update, Fetch, Stop, Controls, Credits }
+enum Act { Alone, Host, Join(SocketAddr), JoinTyped, Cars, Car(String), Look, Edit(Field), Settings, Missions, Back, Resume, Map, Leave, Quit, Quality, Scale, Full, Sync, Invert, Middle, Station, Slide(Knob), Blood, Swear, Bench, Update, Fetch, Stop, Controls, Credits }
 
 #[derive(Resource)]
 pub struct Menu { page: Page, edit: Option<Field>, note: String, fresh: bool, found: Vec<Found>, finder: Option<Finder>, since: f32, news: News, told: bool,
@@ -181,7 +182,7 @@ pub const DIM: Color = Color::srgba(1.0, 1.0, 1.0, 0.62);
 pub const PILL: Color = Color::srgba(0.03, 0.045, 0.07, 0.58);
 pub const SOFT: Color = Color::srgba(1.0, 1.0, 1.0, 0.84);
 pub fn pill() -> Node { Node { padding: UiRect::axes(px(12), px(6)), border_radius: BorderRadius::all(px(6)), ..default() } }
-const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
+const CREDITS: &str = "Xarita: © OpenStreetMap hissadorlari (ODbL), Overture Maps Foundation, Microsoft ML Buildings. Mashinalar: Chevrolet Cobalt LTZ, uzb_rx7; Daewoo Tico, Jamshidbek; Daewoo Nexia 2, Q.SARDOR; Ônibus elétrico Torino BYD, lael.eugenio (Sketchfab), CC BY 4.0; teleminora: Tashkent Tower 2.0, nuraliblender (Sketchfab), CC BY 4.0; qolganlari o‘yin uchun chizilgan. Odamlar: Microsoft Rocketbox (MIT). Teksturalar: Poly Haven (CC0). Shriftlar: Golos Text, Oswald, Unbounded (OFL).";
 
 pub fn short(name: &str) -> String { name.replace(['ʻ', 'ʼ'], "‘") }
 fn about(k: &shared::physics::Entry) -> String { if k.top > 0.0 { format!("{}, eng yuqori tezlik {:.0} km/soat", k.r#type, k.top) } else { k.r#type.clone() } }
@@ -195,6 +196,8 @@ impl Plugin for UiPlugin {
             .add_systems(PreUpdate, device.after(bevy::input::InputSystems))
             .add_systems(Startup, (setup, hud_setup).chain())
             .add_systems(Update, (loading.run_if(in_state(Mode::Loading)), typing, keys, touch, hover, steer, clicks, news, search, joining.run_if(in_state(Mode::Joining)), link.run_if(in_state(Mode::Playing)), draw, light, roll).chain())
+            .add_systems(OnEnter(Mode::Playing), curtain)
+            .add_systems(Update, lift)
             .add_systems(Update, (window, cursor, hud, tags, edges));
     }
 }
@@ -229,7 +232,7 @@ fn edges(settings: Res<Settings>, w: Query<&Window, With<PrimaryWindow>>, scale:
     for (e, mut n) in &mut all { match *e { Edge::Left(x) => { let to = px(x + aside); if n.left != to { n.left = to; } } Edge::Right(x) => { let to = px(x + aside); if n.right != to { n.right = to; } } } }
 }
 
-fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
+fn loading(mut looks: ResMut<Looks>, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
     let ready = loading.done() && painted.0 && looks.begun();
     for mut b in &mut bar { b.width = percent(loading.share() * 85.0 + if ready { (*calm * 20.0).min(15.0) } else { 0.0 }); }
     // the first pictures are drawn behind this screen, so that every shader is ready before the player sees the city
@@ -237,11 +240,38 @@ fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loadin
     if ready { *waited += time.delta_secs().min(0.5); }
     if ready && (warm.waiting() == 0 || *waited > 60.0) { *calm += time.delta_secs().min(0.1); } else { *calm = 0.0; }
     if *calm < 0.75 { return; }
-    for e in &root { commands.entity(e).despawn(); }
-    next.set(Mode::Menu);
+    next.set(Mode::Menu); // `lift` takes the screen away
     crate::trouble::shown();
     let [was, now] = crate::bc::saved();
     info!("pictures so far: {} MB, {} MB as they are kept", was >> 20, now >> 20);
+}
+
+/// Before the first picture of a game a dark screen, until everything around the player is there
+fn curtain(mut commands: Commands, face: Res<Face>, root: Query<Entity, With<LoadingRoot>>) {
+    if !root.is_empty() { return; }
+    commands.spawn((LoadingRoot, GlobalZIndex(50), BackgroundColor(Color::srgb(0.02, 0.03, 0.05)), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(px(64)), row_gap: px(14), ..default() }))
+        .with_children(|p| { p.spawn((Text::new("Tashkent Stories"), font(&face, 64.0))); p.spawn((Text::new("Ko‘chaga chiqyapmiz"), font(&face, 20.0), TextColor(DIM))); });
+}
+/// The dark screen goes when what stood before the camera for the shaders is gone, and in a game when the streets, the
+/// vehicles and their shaders are ready and the player stands where they begin
+fn lift(mut commands: Commands, mode: Res<State<Mode>>, time: Res<Time<Real>>, start: Option<Res<Start>>, bench: Res<Bench>, loading: Res<Loading>, town: Res<Town>, warm: Res<Warm>, me: Option<Res<Me>>, eye: Res<crate::city::Eye>, cars: Query<(Entity, &Ride, &crate::garage::Shown)>, root: Query<Entity, With<LoadingRoot>>, mut calm: Local<u32>, mut waited: Local<f32>, mut was: Local<Mode>) {
+    if *was != *mode.get() { (*was, *calm, *waited) = (*mode.get(), 0, 0.0); }
+    if root.is_empty() || *was == Mode::Loading { return; }
+    *waited += time.delta_secs().min(2.0);
+    let ready = match *was {
+        Mode::Playing => {
+            // the own car first; the others may take a little longer
+            let bare = me.is_some_and(|m| cars.get(m.own).is_ok_and(|c| !c.2.dressed)) || *waited < 5.0 && cars.iter().any(|(_, r, s)| !s.dressed && r.vehicle.place.as_vec3().distance(eye.0) < 50.0);
+            let (shaders, streets) = (warm.waiting(), loading.ready(&town, eye.0.xz(), 150.0));
+            debug!("dark for {:.1} s: vehicle missing {bare}, {shaders} shaders, streets {streets}", *waited);
+            !bare && shaders == 0 && streets || *waited > 12.0
+        }
+        _ => start.is_none() || bench.on,
+    };
+    *calm = if ready { *calm + 1 } else { 0 };
+    if *calm < 4 { return; }
+    if *was == Mode::Playing { info!("the street is shown after {:.1} s", *waited); }
+    for e in &root { commands.entity(e).despawn(); }
 }
 
 fn typing(mut events: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut settings: ResMut<Settings>, mode: Res<State<Mode>>, mut keys: ResMut<ButtonInput<KeyCode>>) {
@@ -335,7 +365,7 @@ struct Game<'w, 's> {
     paused: ResMut<'w, Paused>,
     next: ResMut<'w, NextState<Mode>>,
     me: Option<Res<'w, Me>>,
-    town: Res<'w, Town>,
+    town: ResMut<'w, Town>,
     garage: ResMut<'w, Garage>,
     save: ResMut<'w, Save>,
     trial: ResMut<'w, Trial>,
@@ -357,6 +387,7 @@ impl Game<'_, '_> {
         // every player gets a street corner of their own around the square
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
         let [x, z] = self.at.0.or_else(|| self.save.shops.start()).unwrap_or([a.sin() * r, a.cos() * r]);
+        self.town.need(x, z);
         self.clear();
         let look = self.settings.look.min(*FOLK as u8 - 1);
         let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);
@@ -449,6 +480,7 @@ fn clicks(mut g: Game, buttons: Query<(&Touch, &Act), Changed<Touch>>, mut bench
             Act::Station => { g.settings.station = crate::radio::next(g.settings.station, false); g.settings.save(); }
             Act::Slide(k) => g.menu.drag = Some((*k, false)),
             Act::Blood => { g.settings.blood = !g.settings.blood; g.settings.save(); }
+            Act::Swear => { g.settings.swear = !g.settings.swear; g.settings.save(); }
             Act::Bench => { bench.begin(); g.menu.go(Page::Main); }
         }
     }
@@ -596,6 +628,7 @@ fn draw(mut commands: Commands, mode: Res<State<Mode>>, mut menu: ResMut<Menu>, 
                             slider(p, Knob::Hud, "Yozuvlar o‘lchami");
                             button(p, Act::Middle, "Yozuvlar ekran o‘rtasida (16:9)", yes(settings.middle), false);
                             button(p, Act::Blood, "Qon", yes(settings.blood), false);
+                            button(p, Act::Swear, "So‘kinish", yes(settings.swear), false);
                             if !playing { button(p, Act::Bench, "Tezlikni o‘lchash", Some("1,5 daqiqa".into()), false); }
                         });
                         p.spawn(half()).with_children(|p| {

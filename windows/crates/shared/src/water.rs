@@ -2,7 +2,7 @@
 //! it slopes down from the bank, so that one can wade in and out everywhere, and the middle of anything wider than about 4 m is deep enough to swim.
 //! The surface is always at height 0. Where a street crosses at ground level there is ground.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 /// Side of a block in points; the points are a metre apart
 const SIDE: i32 = 32;
@@ -15,36 +15,15 @@ const MOST: u16 = 250;
 
 fn block(x: i32, z: i32) -> ((i32, i32), usize) { ((x.div_euclid(SIDE), z.div_euclid(SIDE)), (z.rem_euclid(SIDE) * SIDE + x.rem_euclid(SIDE)) as usize) }
 
-/// Points of one tile that are under water
-#[derive(Default, Clone)]
-pub struct Wet(pub Vec<[i32; 2]>);
-impl Wet {
-    /// `at`: corner of the tile, `dry`: streets and the like that lie over the water
-    pub fn of(places: &[[f32; 3]], index: &[u32], at: [f32; 2], dry: impl Fn(f32, f32) -> bool) -> Wet {
-        let mut seen = HashSet::new();
-        for t in index.as_chunks::<3>().0 {
-            let [a, b, c] = t.map(|i| { let p = places[i as usize]; [p[0] + at[0], p[2] + at[1]] });
-            let (x0, x1) = (a[0].min(b[0]).min(c[0]).floor() as i32, a[0].max(b[0]).max(c[0]).ceil() as i32);
-            let (z0, z1) = (a[1].min(b[1]).min(c[1]).floor() as i32, a[1].max(b[1]).max(c[1]).ceil() as i32);
-            let side = |p: [f32; 2], q: [f32; 2], x: f32, z: f32| (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
-            for z in z0..=z1 { for x in x0..=x1 {
-                let (fx, fz) = (x as f32, z as f32);
-                let s = [side(a, b, fx, fz), side(b, c, fx, fz), side(c, a, fx, fz)];
-                if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) { seen.insert([x, z]); }
-            } }
-        }
-        Wet(seen.into_iter().filter(|p| !dry(p[0] as f32, p[1] as f32)).collect())
-    }
-}
-
 #[derive(Default)]
 pub struct Water { /// tenths of a metre to the bank, 0 on land
     blocks: HashMap<(i32, i32), Box<[u8; (SIDE * SIDE) as usize]>> }
 
 impl Water {
-    pub fn new(wet: impl IntoIterator<Item = Wet>) -> Water {
+    /// Rows of points under water, three numbers each: z, x of the first one and of the last one. `pack-page.js` finds them, without what streets at ground level cover
+    pub fn new(rows: impl IntoIterator<Item = [f32; 3]>) -> Water {
         let mut w = Water::default();
-        for p in wet.into_iter().flat_map(|w| w.0) { let (b, i) = block(p[0], p[1]); w.blocks.entry(b).or_insert_with(|| Box::new([0; (SIDE * SIDE) as usize]))[i] = 255; }
+        for p in rows.into_iter().map(|r| r.map(|v| v as i32)).flat_map(|[z, a, e]| (a..=e).map(move |x| [x, z])) { let (b, i) = block(p[0], p[1]); w.blocks.entry(b).or_insert_with(|| Box::new([0; (SIDE * SIDE) as usize]))[i] = 255; }
         // from the bank inwards; steps along and across cost 10 and 14
         let mut next: VecDeque<([i32; 2], u16)> = VecDeque::new();
         for (b, d) in &w.blocks { for i in 0..SIDE * SIDE { if d[i as usize] == 0 { continue; } let p = [b.0 * SIDE + i % SIDE, b.1 * SIDE + i / SIDE]; if AROUND[..4].iter().any(|s| w.get(p[0] + s.0, p[1] + s.1) == 0) { next.push_back((p, 5)); } } }
@@ -95,8 +74,7 @@ mod tests {
     use super::*;
     /// A canal of 20 m by 100 m with a street across it
     pub fn canal() -> Water {
-        let p = [[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 0.0, 100.0], [0.0, 0.0, 100.0]];
-        Water::new([Wet::of(&p, &[0, 1, 2, 0, 2, 3], [-10.0, 0.0], |_, z| (z - 70.0).abs() < 6.0)])
+        Water::new((0..=100).filter(|z| (z - 70i32).abs() >= 6).map(|z| [z as f32, -10.0, 10.0]))
     }
     #[test]
     fn depth_grows_from_the_bank() {

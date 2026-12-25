@@ -65,7 +65,7 @@ pub fn read(look: u8, a: &Attire) -> Raw {
         }
         if a.glasses > 0 && let Some(f) = &face { glasses(&mut extra, f, a.glasses); }
         if !extra.index.is_empty() { parts.push(extra.part()); }
-        if who.police { parts.push(looks::gear()); }
+        if who.police || who.medic { parts.push(looks::gear(&format!("person/{}.gear", who.id))); }
         parts
     }).collect();
     Raw { joints, lods }

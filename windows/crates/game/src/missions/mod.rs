@@ -51,8 +51,8 @@ pub struct Ways(pub Arc<Nav>);
 fn begin(mut commands: Commands, town: Res<Town>) {
     let c = &town.city;
     let nav = Nav::new(include_bytes!("../../../../../public/city/missions/roads.bin"), c.low.map(|v| v + 8.0), c.high.map(|v| v - 8.0));
-    commands.insert_resource(minimap::Streets::draw(&nav, c.low, c.high));
     let nav = Arc::new(nav);
+    commands.insert_resource(minimap::Streets::new(nav.clone()));
     commands.insert_resource(Ways(nav.clone()));
     commands.insert_resource(Missions { story: Arc::new(Story::new(c.low, c.high)), nav, ..default() });
 }
@@ -435,8 +435,10 @@ impl Missions {
     fn back(&mut self, s: &mut Stage, save: &Save, now: Now, show: &mut Show, id: &str) {
         for o in std::mem::take(&mut self.leaving) { match o { Off::Person(a, _) => s.dismiss(a), Off::Car(d, _) => s.scrap(d) } }
         let Some(m) = self.story.missions.iter().find(|m| m.id == id).cloned() else { self.retry = None; show.fade = false; return };
+        let [x, z] = self.place(&m.at);
+        s.town.need(x, z);
         self.givers(s, save, now, show);
-        if !self.posts.iter().any(|p| p.mission.id == id) { let [x, z] = self.place(&m.at); self.posts.push(Post { kerb: s.kerb(&self.nav, x, z), mission: m, spot: None, actor: None, mark: None }); }
+        if !self.posts.iter().any(|p| p.mission.id == id) { self.posts.push(Post { kerb: s.kerb(&self.nav, x, z), mission: m, spot: None, actor: None, mark: None }); }
         let k = self.posts.iter().find(|p| p.mission.id == id).unwrap().kerb;
         let own = s.me.as_ref().map(|me| me.own);
         let Stage { rides, people, town, .. } = s;

@@ -55,7 +55,7 @@ impl Plan {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Plan>().add_systems(Update, command.run_if(resource_exists::<Me>).in_set(People::Think)).add_systems(Update, (after, aftermath).chain().run_if(resource_exists::<Me>).in_set(People::After).after(People::Move));
+    app.init_resource::<Plan>().add_systems(Update, command.run_if(resource_exists::<Me>).in_set(People::Think)).add_systems(Update, (after, aftermath, freed).chain().run_if(resource_exists::<Me>).in_set(People::After).after(People::Move));
 }
 
 /// Puts the player on the street beside their car
@@ -202,6 +202,21 @@ fn aftermath(time: Res<Time>, town: Res<Town>, mut me: ResMut<Me>, mut told: Mes
     let spot = spot.unwrap_or_else(|| { let [x, z, _] = town.city.place_on_road(at.x, at.z).unwrap_or([at.x, at.z, 0.0]); DVec3::new(x, 0.0, z) });
     p.body.stand(spot, 0.0);
     me.dead = 0.0;
+}
+
+/// Whoever has got into a building all the same is put in front of it
+fn freed(time: Res<Time>, town: Res<Town>, me: Res<Me>, mut next: Local<f32>, mut people: Query<&mut Person>) {
+    use shared::physics::World as _;
+    *next += time.delta_secs();
+    if *next < 0.7 { return; }
+    *next = 0.0;
+    let Ok(mut p) = people.get_mut(me.hero) else { return };
+    let at = p.body.place;
+    if !p.body.free() || p.body.pinned || at.y.abs() > 2.0 || !town.city.inside(at.x, at.z) { return; }
+    let Some([x, z]) = town.city.way_out(at.x, at.z) else { return };
+    info!("was inside a building at {:.1}, {:.1}, now at {x:.1}, {z:.1}", at.x, at.z);
+    let heading = (x - at.x).atan2(z - at.z) as f32;
+    p.body.moved(DVec3::new(x, town.city.height_at(x, z, 0.5), z), heading);
 }
 
 /// For trying things out: the people of the street stand in front of the player

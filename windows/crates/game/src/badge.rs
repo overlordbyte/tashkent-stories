@@ -3,7 +3,7 @@
 use crate::car::{KINDS, Paused, Ride};
 use crate::missions::hud::Show;
 use crate::people::{Person, body, hero::Me};
-use crate::ui::{Cover, Face, Mode, font, short};
+use crate::ui::{Cover, Face, Mode, PILL, font, pill, short};
 use crate::view::Bench;
 use bevy::prelude::*;
 
@@ -17,7 +17,7 @@ impl Plugin for BadgePlugin {
 
 fn setup(mut commands: Commands, face: Res<Face>) {
     commands.spawn((Badge, Visibility::Hidden, GlobalZIndex(5), Text::new(""), font(&face, 24.0), TextLayout::justify(Justify::Right),
-        TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.7) }, Node { position_type: PositionType::Absolute, right: px(36), bottom: px(136), ..default() }));
+        TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.7) }, BackgroundColor(PILL), Node { position_type: PositionType::Absolute, right: px(24), bottom: px(136), ..pill() }));
 }
 
 fn step(mode: Res<State<Mode>>, paused: Res<Paused>, cover: Res<Cover>, bench: Res<Bench>, show: Res<Show>, me: Option<Res<Me>>, people: Query<&Person>, rides: Query<&Ride>, mut badge: Single<(&mut Text, &mut Visibility), With<Badge>>) {

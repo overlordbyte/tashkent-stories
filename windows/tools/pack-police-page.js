@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Motion, Rig } from '/public/city/character/rig.js';
 import { dressOfficer, makeTablet } from '/public/city/police/uniform.js';
 import { HEIGHT } from '/public/city/character/roster.js';
-import { box, send } from './pack-box.js';
+import { send } from './pack-box.js';
+import { worn } from './pack-worn.js';
 
 const base = '/public/city/character/', webp = (c, q = 0.9) => new Promise((ok) => c.toBlob(ok, 'image/webp', q));
 window.pack = async () => {
@@ -17,25 +18,9 @@ window.pack = async () => {
     await send(`cloth.${lod}`, await webp(cloth));
     if (lod) continue;
     // what he wears, in the space of a person of 1.78 m who stands on the ground, each point on one bone
-    const own = new THREE.Matrix4().compose(rig.holder.position, rig.holder.quaternion, rig.holder.scale), sk = rig.meshes[0].skeleton, bones = [], colours = [], P = [], N = [], C = [], B = [], I = [], v = new THREE.Vector3();
-    for (const h of items) {
-      const bone = h.parent, name = rig.motion.names[rig.map.get(bone)], M = own.clone().multiply(sk.boneInverses[sk.bones.indexOf(bone)].clone().invert());
-      if (!bones.includes(name)) bones.push(name);
-      const visit = (o, m) => {
-        if (o.matrixAutoUpdate) o.updateMatrix();
-        m = m.clone().multiply(o.matrix);
-        if (o.isMesh) {
-          const c = o.material.color.getHex(THREE.LinearSRGBColorSpace), A = o.geometry.attributes, from = P.length / 3, turn = new THREE.Matrix3().getNormalMatrix(m), key = [o.material.color.r, o.material.color.g, o.material.color.b, o.material.roughness, o.material.metalness].join();
-          let k = colours.findIndex((q) => q.key === key); if (k < 0) { k = colours.length; colours.push({ key, c, value: key.split(',').map(Number) }); }
-          for (let i = 0; i < A.position.count; i++) { v.fromBufferAttribute(A.position, i).applyMatrix4(m); P.push(v.x, v.y, v.z); v.fromBufferAttribute(A.normal, i).applyMatrix3(turn).normalize(); N.push(v.x * 127, v.y * 127, v.z * 127, 0); C.push(k); B.push(bones.indexOf(name)); }
-          const ix = o.geometry.index?.array ?? [...Array(A.position.count).keys()]; for (const i of ix) I.push(from + i);
-        }
-        for (const q of o.children) visit(q, m);
-      };
-      visit(h, M);
-    }
-    console.log(`the uniform: ${P.length / 3} points, ${I.length / 3} triangles on ${bones}`);
-    await send('person/ppx.gear', box({ bones, colours: colours.map((c) => c.value) }, [new Float32Array(P), new Int8Array(N), new Uint8Array(C), new Uint8Array(B), new Uint16Array(I)]));
+    const { data, points, triangles, bones } = worn(rig, items);
+    console.log(`the uniform: ${points} points, ${triangles} triangles on ${bones}`);
+    await send('person/ppx.gear', data);
   }
   // the form on the tablet as it fills in: thirteen pictures of 384 x 256, four in a row
   const t = makeTablet(THREE), screen = t.children.find((o) => o.material.map).material.map.image, all = document.createElement('canvas'); all.width = 1536; all.height = 1024;

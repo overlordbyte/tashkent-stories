@@ -13,7 +13,7 @@ type Folk<'w, 's> = Query<'w, 's, (Entity, &'static mut Person, Option<&'static 
 
 /// Everything that is needed to put cars and officers on the stage
 #[derive(SystemParam)]
-pub(super) struct Depot<'w, 's> { commands: Commands<'w, 's>, town: Res<'w, Town>, numbers: ResMut<'w, Numbers>, moves: Res<'w, Moves>, looks: ResMut<'w, Looks>, ways: Option<Res<'w, Ways>>, save: ResMut<'w, Save>, show: ResMut<'w, Show>, props: Res<'w, Props>, chase: ResMut<'w, Chase>, camera: Query<'w, 's, (&'static Frustum, &'static GlobalTransform), With<Camera3d>> }
+pub(super) struct Depot<'w, 's> { commands: Commands<'w, 's>, town: Res<'w, Town>, numbers: ResMut<'w, Numbers>, moves: Res<'w, Moves>, looks: ResMut<'w, Looks>, ways: Option<Res<'w, Ways>>, save: ResMut<'w, Save>, show: ResMut<'w, Show>, props: Res<'w, Props>, chase: ResMut<'w, Chase>, camera: Query<'w, 's, (&'static Frustum, &'static GlobalTransform), With<Camera3d>>, claimed: Query<'w, 's, (), With<Claimed>> }
 
 impl Depot<'_, '_> {
     fn nav(&self) -> Option<&Nav> { self.ways.as_ref().map(|w| &*w.0) }
@@ -78,7 +78,7 @@ impl Depot<'_, '_> {
 }
 
 /// Along a way, a little ahead, `side` metres to the right of its middle
-fn along(path: &impl Path, s: f64, side: f64, speed: f32) -> ([f64; 2], f32) {
+pub(crate) fn along(path: &impl Path, s: f64, side: f64, speed: f32) -> ([f64; 2], f32) {
     let v = speed.abs() as f64;
     let [x, z, h] = path.point(s + 5.0 + v * 0.55);
     ([x - h.cos() * side, z + h.sin() * side], bend_speed(path, s, v, 9.0) as f32)
@@ -458,18 +458,22 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
             on_foot += 1;
             (u.man, u.rider, u.out, u.home, u.grab, u.by, u.door) = (u.rider, None, false, 0.0, 0.0, 0.0, 0.0);
         }
-        let Some((_, mut q, Some(mut o), _)) = u.man.and_then(|m| people.get_mut(m).ok()) else { u.man = None; u.out = false; return true };
+        let Some((_, mut q, Some(mut o), _)) = u.man.and_then(|m| people.get_mut(m).ok()) else {
+            if u.gone > 0.0 { depot.commands.entity(u.car).remove::<(Beat, Robot)>().insert(Borrowed); return false; } // the ambulance took him away
+            u.man = None; u.out = false; return true
+        };
         let (q, man) = (&mut *q, u.man.unwrap());
         let gone = |p: &mut Unit, depot: &mut Depot| { depot.commands.entity(man).try_despawn(); (p.man, p.out) = (None, false); };
         q.want = Want::default();
         if !q.body.alive {
             u.gone += dt;
             write(q, None);
-            if u.gone < 20.0 || depot.on_screen(q.body.place) { return true; }
+            if u.gone < 20.0 || depot.on_screen(q.body.place) || depot.claimed.contains(man) { return true; }
             depot.commands.entity(man).try_despawn();
             depot.commands.entity(u.car).try_despawn();
             return false;
         }
+        u.gone = 0.0;
         if !u.out {
             match q.body.mode { Mode::Seat => { if u.job == Job::Block { u.job = Job::Chase; } q.body.leave(ride); } Mode::Exit => {} _ => u.out = true }
             return true;
@@ -543,8 +547,8 @@ pub(super) fn officers(time: Res<Time>, me: Option<Res<Me>>, mut p: ResMut<Polic
         write(q, None);
         s.t += dt;
         let (d, seen) = (gap(q.body.place, t.at), depot.on_screen(q.body.place));
-        if !q.body.alive { s.gone += dt; }
-        if s.gone > 20.0 && !seen || d > 60.0 && !seen || d > 160.0 || p.stars == 0 && p.bust.is_none() && s.t > 8.0 && !seen { depot.commands.entity(s.man).try_despawn(); return false; }
+        s.gone = if q.body.alive { 0.0 } else { s.gone + dt };
+        if !depot.claimed.contains(s.man) && (s.gone > 20.0 && !seen || d > 60.0 && !seen || d > 160.0 || p.stars == 0 && p.bust.is_none() && s.t > 8.0 && !seen) { depot.commands.entity(s.man).try_despawn(); return false; }
         // after another player who took it, as long as there is hope; their game counts the stars
         if let Some(at) = thief {
             if q.body.alive && q.body.mode == Mode::Walk && s.t < 14.0 { o.follow(dt, q, at, Pace::Sprint, 2.0, None, Some(at + DVec3::Y * 1.4), &cars, &depot.town); }

@@ -12,7 +12,9 @@ use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use shared::nav::Nav;
+use std::sync::Arc;
 
 const SIDE: f32 = 210.0;
 const BOTTOM: f32 = 92.0;
@@ -31,21 +33,27 @@ struct Numbers { /// middle x and z, which way is up, metres from the middle to 
 struct MapMaterial { #[uniform(0)] n: Numbers, #[texture(1)] #[sampler(2)] streets: Handle<Image> }
 impl UiMaterial for MapMaterial { fn fragment_shader() -> ShaderRef { "embedded://toshkent/missions/minimap.wesl".into() } }
 
-/// All streets as one picture, brighter where they are larger
+/// The streets within `SPAN` metres round the player as one picture, brighter where they are larger. It is drawn anew on another thread long before the player comes to its edge
 #[derive(Resource)]
-pub struct Streets { picture: Option<Image>, town: Vec4 }
+pub struct Streets { nav: Arc<Nav>, middle: Vec2, task: Option<Task<Image>> }
+const POINTS: usize = 2048;
+const SPAN: f64 = 3072.0;
 impl Streets {
-    pub fn draw(nav: &Nav, low: [f64; 2], high: [f64; 2]) -> Streets {
-        const N: usize = 4096;
-        let size = (high[0] - low[0]).max(high[1] - low[1]);
-        let k = N as f64 / size;
+    pub fn new(nav: Arc<Nav>) -> Streets { Streets { nav, middle: Vec2::INFINITY, task: None } }
+    fn town(&self) -> Vec4 { let s = SPAN as f32; Vec4::new(self.middle.x - s / 2.0, self.middle.y - s / 2.0, s, s) }
+    fn draw(nav: &Nav, middle: Vec2) -> Image {
+        const N: usize = POINTS;
+        let low = [middle.x as f64 - SPAN / 2.0, middle.y as f64 - SPAN / 2.0];
+        let k = N as f64 / SPAN;
         let mut data = vec![0u8; N * N];
         for (line, width, rank) in nav.streets() {
+            if (0..2).any(|k| line.iter().all(|p| p[k] < low[k] - 30.0) || line.iter().all(|p| p[k] > low[k] + SPAN + 30.0)) { continue; }
             let (r, shade) = ((width / 2.0 * k).max(1.0) as f32, [0.0, 0.0, 120.0, 165.0, 190.0, 215.0, 235.0, 235.0][rank as usize]);
             for w in line.windows(2) {
                 let p = |q: [f64; 2]| Vec2::new(((q[0] - low[0]) * k) as f32, ((q[1] - low[1]) * k) as f32);
                 let (a, b) = (p(w[0]), p(w[1]));
                 let (lo, hi) = ((a.min(b) - r - 1.0).max(Vec2::ZERO), (a.max(b) + r + 1.0).min(Vec2::splat(N as f32 - 1.0)));
+                if hi.x < lo.x || hi.y < lo.y { continue; }
                 for y in lo.y as usize..=hi.y as usize { for x in lo.x as usize..=hi.x as usize {
                     let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                     let u = ((q - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
@@ -57,7 +65,7 @@ impl Streets {
         }
         let mut picture = Image::new(Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::R8Unorm, RenderAssetUsages::RENDER_WORLD);
         picture.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, ..default() });
-        Streets { picture: Some(picture), town: Vec4::new(low[0] as f32, low[1] as f32, size as f32, size as f32) }
+        picture
     }
 }
 
@@ -68,17 +76,17 @@ pub struct MapPlugin;
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "minimap.wesl");
-        app.add_plugins(UiMaterialPlugin::<MapMaterial>::default()).add_systems(Update, (put.run_if(resource_exists_and_changed::<Streets>), step.after(crate::people::People::After)));
+        app.add_plugins(UiMaterialPlugin::<MapMaterial>::default()).add_systems(Update, (put.run_if(resource_added::<Streets>), step.after(crate::people::People::After)));
     }
 }
 
-fn put(mut commands: Commands, mut streets: ResMut<Streets>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<MapMaterial>>) {
-    let Some(p) = streets.picture.take() else { return };
-    let n = Numbers { view: Vec4::ONE, town: streets.town, me: Vec4::ZERO, route: [Vec4::ZERO; ROUTE], blips: [Vec4::ZERO; BLIPS], paint: [Vec4::ZERO; BLIPS] };
+fn put(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<MapMaterial>>) {
+    let p = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0], TextureFormat::R8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let n = Numbers { view: Vec4::ONE, town: Vec4::ONE, me: Vec4::ZERO, route: [Vec4::ZERO; ROUTE], blips: [Vec4::ZERO; BLIPS], paint: [Vec4::ZERO; BLIPS] };
     commands.spawn((Here, crate::ui::Edge::Left(36.0), Visibility::Hidden, GlobalZIndex(5), MaterialNode(materials.add(MapMaterial { n, streets: images.add(p) })), Node { position_type: PositionType::Absolute, left: px(36), bottom: px(BOTTOM), width: px(SIDE), height: px(SIDE), ..default() }));
 }
 
-fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, (cover, visit): (Res<crate::ui::Cover>, Res<crate::tuning::Visit>), show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<(&Person, &Guest)>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {
+fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res<Bench>, (cover, visit, mut streets, mut images): (Res<crate::ui::Cover>, Res<crate::tuning::Visit>, ResMut<Streets>, ResMut<Assets<Image>>), show: Res<Show>, me: Option<Res<Me>>, chase: Res<Chase>, people: Query<&Person>, guests: Query<(&Person, &Guest)>, rides: Query<&Ride>, marks: Query<&Mark>, mut here: Query<(&MaterialNode<MapMaterial>, &mut Visibility), With<Here>>, mut materials: ResMut<Assets<MapMaterial>>, mut wide: Local<f32>) {
     let Ok((node, mut seen)) = here.single_mut() else { return };
     let hero = me.as_ref().and_then(|m| people.get(m.hero).ok());
     let on = *mode.get() == Mode::Playing && !paused.0 && !bench.on && !cover.0 && show.talk.is_none() && !show.below && hero.is_some();
@@ -90,6 +98,12 @@ fn step(time: Res<Time>, mode: Res<State<Mode>>, paused: Res<Paused>, bench: Res
     let to = if car.is_some() { 170.0 + (speed * 5.0).min(170.0) } else { 110.0 };
     if *wide == 0.0 { *wide = to; }
     *wide += (to - *wide) * (time.delta_secs() * 1.5).min(1.0);
+    if let Some(p) = streets.task.as_mut().and_then(|t| block_on(poll_once(t))) { m.streets = images.add(p); m.n.town = streets.town(); streets.task = None; }
+    if streets.task.is_none() && !(at.distance(streets.middle) < 850.0) {
+        streets.middle = at;
+        let nav = streets.nav.clone();
+        streets.task = Some(AsyncComputeTaskPool::get().spawn(async move { Streets::draw(&nav, at) }));
+    }
     let up = chase.yaw();
     let n = &mut m.n;
     n.view = Vec4::new(at.x, at.y, up, *wide);

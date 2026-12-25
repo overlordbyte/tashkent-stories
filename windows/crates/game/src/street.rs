@@ -315,9 +315,7 @@ fn listen(street: Res<Street>, time: Res<Time>, day: Res<Day>, mode: Res<State<M
     *wait -= time.delta_secs();
     if *wait < 0.0 { // the surroundings change slowly
         *wait = 0.25;
-        let (i, j) = ((p.x / 40.0).floor() as i32, (p.z / 40.0).floor() as i32);
-        let n: u32 = (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i + a, j + b))).filter_map(|k| town.trees.get(&k)).map(|n| *n as u32).sum();
-        *trees = (n as f32 / 30.0).min(1.0);
+        *trees = (town.air.trees(p.x as f64, p.z as f64, 60.0) as f32 / 30.0).min(1.0);
         *roof = (town.city.height_at(p.x as f64, p.z as f64, 40.0) as f32 > p.y + 1.0) as u8 as f32;
     }
     let under = if p.y < metro::GARAGE as f32 { 1.0 } else { metro::depth(p.y) };

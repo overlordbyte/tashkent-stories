@@ -247,7 +247,14 @@ impl Things<'_, '_> {
     }
 }
 
-fn draw(mut commands: Commands, screen: Res<State<crate::ui::Mode>>, time: Res<Time>, town: Res<Town>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, camera: Query<&Transform, (With<Camera3d>, Without<Layer>, Without<Light>)>,
+/// The light of the hour on smoke and dust, which have no shader of their own for it: 1 at noon
+fn hour(l: &crate::day::Light) -> Vec3 {
+    let of = |l: &crate::day::Light| (l.low * 0.5 + l.top * 0.5 + l.sun * 0.12) * l.exp * l.bright;
+    let noon = of(&crate::day::Light::at(12.0, 0.0, 0.0)).element_sum() / 3.0;
+    (of(l) / noon).clamp(Vec3::splat(0.03), Vec3::ONE)
+}
+
+fn draw(mut commands: Commands, day: Res<crate::day::Day>, screen: Res<State<crate::ui::Mode>>, time: Res<Time>, town: Res<Town>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, camera: Query<&Transform, (With<Camera3d>, Without<Layer>, Without<Light>)>,
     mut layers: Query<(&Layer, &Mesh3d, &mut Transform, &mut Visibility)>, mut light: Query<(&mut PointLight, &mut Transform, &mut Visibility), (With<Light>, Without<Layer>)>, mut others: Query<&mut Transform, (Without<Layer>, Without<Light>, Without<Camera3d>)>) {
     let Ok(cam) = camera.single() else { return };
     if *screen.get() == crate::ui::Mode::Loading { return; } // the empty layers are seen, so that their shaders are ready
@@ -275,7 +282,7 @@ fn draw(mut commands: Commands, screen: Res<State<crate::ui::Mode>>, time: Res<T
     fx.brass.retain(|b| b.left > 0.0 || { commands.entity(b.e).try_despawn(); false });
 
     // ---- air and glow
-    let (mut air, mut glow) = (Quads::default(), Quads::default());
+    let (mut air, mut glow, light_now) = (Quads::default(), Quads::default(), hour(&day.light));
     for b in &mut fx.bits {
         b.t += dt;
         let (u, k) = ((b.t / b.life).min(1.0), (-b.drag * dt).exp());
@@ -286,7 +293,7 @@ fn draw(mut commands: Commands, screen: Res<State<crate::ui::Mode>>, time: Res<T
         let s = (b.s0 + (b.s1 - b.s0) * u.sqrt()) / 2.0;
         let a = b.a * (1.0 - u).powf(b.fade) * (u * 14.0 + 0.35).min(1.0) * if b.turn == 0.0 { 1.0 } else { ((b.p.distance(eye) - s) / 2.5).clamp(0.0, 1.0) }; // nobody looks out of a cloud
         let q = if b.glow { &mut glow } else { &mut air };
-        let c = if b.cools { b.c * Vec3::new(1.0, 1.0 - 0.6 * u, 1.0) } else { b.c };
+        let c = if b.cools { b.c * Vec3::new(1.0, 1.0 - 0.6 * u, 1.0) } else if b.glow { b.c } else { b.c * light_now };
         if b.turn == 0.0 { q.flat(b.p - eye, right * s, up * s, Vec3::Y, cell(b.cell), c.extend(a)); continue; }
         let (k, l) = (b.turn + b.spin * b.t).sin_cos();
         q.flat(b.p - eye, (right * l + up * k) * s, (up * l - right * k) * s, Vec3::Y, cell(b.cell), c.extend(a));

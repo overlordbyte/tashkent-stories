@@ -4,17 +4,24 @@
 
 use crate::arms::fx::Fx;
 use crate::car::{Driving, Mine, Ride};
-use crate::city::{Eye, GroveHere, Model, Pile, ROWS, Row, Town, Tree, TreeModels};
+use crate::city::{Eye, Furniture, GroveHere, Model, Pile, ROWS, Row, Town, Tree, TreeModels};
 use crate::damage::{Bang, Noises, Trouble};
 use crate::look::Look;
 use crate::people::People;
-use bevy::mesh::MeshTag;
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
+use bevy::mesh::{Indices, MeshTag, VertexAttributeValues};
 use bevy::prelude::*;
 use shared::physics::{Post, World as _};
 use std::f32::consts::FRAC_PI_2;
 
-/// A lamp, a tall lamp of the median or a wire pole as something to drive into
-pub fn pole(kind: usize, x: f32, z: f32) -> Post { Post { x: x as f64, z: z as f64, r: [0.13, 0.16, 0.15][kind], h: 8.5, kind: 3 } }
+/// A lamp, a tall lamp of the median or a wire pole as something to drive into. The wire poles stand fast: their wires could not follow them. Those on bridges stand behind the parapet: no height, so that
+/// nobody hits them from below
+pub fn pole(kind: usize, x: f32, z: f32, y: f32) -> Post { Post { x: x as f64, z: z as f64, r: [0.13, 0.16, 0.15][kind], h: if y > 0.3 { -1.0 } else { 8.5 }, kind: [3, 3, 0][kind] } }
+/// Height by which the poles with the names of the streets are known
+const NAMES: f64 = 3.2f32 as f64;
+/// A sign, a bench, a bollard and so on, as `furnish()` in street.js writes them: x, z, radius, height, kind
+pub fn thing(t: &[f32; 5]) -> Post { Post { x: t[0] as f64, z: t[1] as f64, r: t[2] as f64, h: t[3] as f64, kind: t[4] as u8 } }
 /// Trunks after SHAPE in trees.js, as thick as they are half a metre above the ground. The thinner ones can be broken
 pub fn tree(t: &Tree, tile: Vec3) -> Post {
     let r = [0.34, 0.2, 0.2, 0.16][t.kind] * 1.15 * t.scale.x as f64;
@@ -25,6 +32,10 @@ pub fn light(at: Vec3, big: bool) -> Post { Post { x: at.x as f64, z: at.z as f6
 /// The pole and the lamps of a traffic light, with the number of its post
 #[derive(Component)]
 pub struct Lights(pub u32);
+
+/// The place in the mesh of a square from which a sign or a bench was broken off
+#[derive(Component)]
+struct Gap { mesh: Handle<Mesh>, was: Vec<(u32, [f32; 3])> }
 
 /// On its way to the ground or lying there. `from`: where it stood, `way`: where it falls, `lean`: how far it can lean, `slid`: how far the foot has gone
 #[derive(Component)]
@@ -41,7 +52,7 @@ impl Plugin for PostsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>| {
             let rows = ROWS.map(|r| Model::open(r.0));
-            let one = std::array::from_fn(|k| { let mut p = Pile::default(); p.put(&rows[k], [0.0; 2], 0.0, Vec3::ONE, ROWS[k].1, |uv| uv); meshes.add(p.mesh().0) });
+            let one = std::array::from_fn(|k| { let mut p = Pile::default(); p.put(&rows[k], [0.0; 3], 0.0, Vec3::ONE, ROWS[k].1, |uv| uv); meshes.add(p.mesh().0) });
             commands.insert_resource(Pieces { rows, one });
         }).add_systems(Update, (ram, fell, fall).chain().after(Driving).in_set(People::After));
     }
@@ -90,7 +101,7 @@ fn inside(town: &Town, r: &Ride, out: &mut Vec<Broken>) {
 }
 
 fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Pieces>, models: Res<TreeModels>, mut town: ResMut<Town>, mut fx: ResMut<Fx>, mut noises: ResMut<Noises>, mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Ride, Option<&mut Mine>)>, rows: Query<(&Row, &Mesh3d, &Transform)>, groves: Query<(&GroveHere, &Transform)>, mut poles: Query<(Entity, &Lights, &mut Visibility, &Transform, &Mesh3d, &MeshMaterial3d<crate::look::Solid>, Has<crate::traffic::Head>)>) {
+    mut cars: Query<(&Ride, Option<&mut Mine>)>, rows: Query<(&Row, &Mesh3d, &Transform)>, furniture: Query<(&Mesh3d, &Aabb, &Transform, &Furniture, &MeshMaterial3d<crate::look::Solid>)>, groves: Query<(&GroveHere, &Transform)>, mut poles: Query<(Entity, &Lights, &mut Visibility, &Transform, &Mesh3d, &MeshMaterial3d<crate::look::Solid>, Has<crate::traffic::Head>)>) {
     let mut broken = Vec::new();
     for (ride, mine) in &mut cars {
         if let Some(mut m) = mine {
@@ -112,7 +123,7 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
         let holds = |first: u32, n: usize| b.id >= first && b.id < first + n as u32;
         if let Some((row, mesh, at)) = rows.iter().find(|r| holds(r.0.first, r.0.items.len())) {
             let l = row.items[(b.id - row.first) as usize];
-            start.from = Transform::from_translation(at.translation + Vec3::new(l[0], 0.0, l[1])).with_rotation(Quat::from_rotation_y(l[2]));
+            start.from = Transform::from_translation(at.translation + Vec3::new(l[0], l[3], l[1])).with_rotation(Quat::from_rotation_y(l[2]));
             let _ = meshes.insert(&mesh.0, row_of(&pieces, row, &town));
             commands.spawn((Mesh3d(pieces.one[row.kind].clone()), MeshMaterial3d(look.metal.clone()), start.from, start));
         } else if let Some((g, at)) = groves.iter().find(|g| holds(g.0.first, g.0.trees.len())) {
@@ -123,6 +134,20 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
             // it comes to rest on its crown
             (start.lean, start.soft, start.turn, start.slide) = (1.38, true, start.turn * 0.6, start.slide * 0.35);
             commands.spawn((Mesh3d(models.0[0][t.kind].clone()), MeshMaterial3d(look.leaf.clone()), MeshTag::new(t.tint), start.from, start));
+        } else if p.kind > 3 {
+            start.from = Transform::from_translation(foot);
+            // a bench or a bin only tips over
+            if p.kind == 6 { (start.turn, start.slide) = (start.turn * 0.8, start.slide * 0.6); }
+            for (mesh, aabb, at, f, paint) in &furniture {
+                if f.names != (p.h == NAMES) { continue; }
+                let (q, half) = (foot - at.translation, Vec3::from(aabb.half_extents) + 1.0);
+                if (q - Vec3::from(aabb.center)).with_y(0.0).abs().cmpgt(half).any() { continue; }
+                let Some(mut m) = meshes.get_mut(&mesh.0) else { continue };
+                let Some((piece, was)) = break_off(&mut m, q, &p) else { continue };
+                drop(m);
+                let piece = meshes.add(piece);
+                commands.spawn((Mesh3d(piece), paint.clone(), start.from, Fallen { ..start }, Gap { mesh: mesh.0.clone(), was }));
+            }
         } else {
             for (_, _, mut seen, at, mesh, skin, head) in poles.iter_mut().filter(|l| l.1.0 == b.id) {
                 *seen = Visibility::Hidden;
@@ -143,24 +168,44 @@ fn fell(mut commands: Commands, eye: Res<Eye>, look: Res<Look>, pieces: Res<Piec
     }
 }
 
+/// Takes everything that stands at one place out of a mesh: the piece, seen from its foot, and what is needed to put it back
+fn break_off(m: &mut Mesh, foot: Vec3, p: &Post) -> Option<(Mesh, Vec<(u32, [f32; 3])>)> {
+    let reach = if p.kind == 5 { 2.2 } else if p.h == NAMES { 1.15 } else { (p.r as f32 + 0.35).max(0.5) };
+    let index: Vec<usize> = m.indices()?.iter().collect();
+    let VertexAttributeValues::Float32x3(places) = m.attribute(Mesh::ATTRIBUTE_POSITION)? else { return None };
+    let holds: Vec<bool> = places.iter().map(|q| (q[0] - foot.x).hypot(q[2] - foot.z) < reach && q[1] > -1.0 && q[1] < p.h as f32 + 1.5).collect();
+    let mut o = m.clone();
+    o.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    o.insert_indices(Indices::U32(index.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|i| holds[*i])).flatten().map(|i| *i as u32).collect()));
+    let was: Vec<_> = places.iter().zip(&holds).zip(0..).filter(|q| *q.0.1).map(|((q, _), i)| (i, *q)).collect();
+    if was.is_empty() { return None; }
+    for q in o.attribute_mut(Mesh::ATTRIBUTE_POSITION).and_then(floats)? { *q = [q[0] - foot.x, q[1], q[2] - foot.z]; }
+    let places = m.attribute_mut(Mesh::ATTRIBUTE_POSITION).and_then(floats)?;
+    // below the ground, all in one point
+    for (i, _) in &was { places[*i as usize] = [foot.x, -5.0, foot.z]; }
+    Some((o, was))
+}
+fn floats(v: &mut VertexAttributeValues) -> Option<&mut Vec<[f32; 3]>> { if let VertexAttributeValues::Float32x3(v) = v { Some(v) } else { None } }
+
 /// Lamps of one row without those that lie
 fn row_of(pieces: &Pieces, row: &Row, town: &Town) -> Mesh {
     let mut o = Pile::default();
     for (l, id) in row.items.iter().zip(row.first..) {
         // a mesh must not be empty: one that lies is there as a point below the ground
-        if town.city.stands(id) { o.put(&pieces.rows[row.kind], [l[0], l[1]], l[2], Vec3::ONE, ROWS[row.kind].1, |uv| uv); } else if row.items.len() == 1 { o.put(&pieces.rows[row.kind], [l[0], l[1]], l[2], Vec3::ZERO, [0; 3], |uv| uv); }
+        if town.city.stands(id) { o.put(&pieces.rows[row.kind], [l[0], l[3], l[1]], l[2], Vec3::ONE, ROWS[row.kind].1, |uv| uv); } else if row.items.len() == 1 { o.put(&pieces.rows[row.kind], [l[0], l[3], l[1]], l[2], Vec3::ZERO, [0; 3], |uv| uv); }
     }
     o.mesh().0
 }
 
-fn fall(mut commands: Commands, time: Res<Time>, eye: Res<Eye>, pieces: Res<Pieces>, mut town: ResMut<Town>, mut noises: ResMut<Noises>, mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, mut all: Query<(Entity, &mut Fallen, &mut Transform)>,
+fn fall(mut commands: Commands, time: Res<Time>, eye: Res<Eye>, pieces: Res<Pieces>, mut town: ResMut<Town>, mut noises: ResMut<Noises>, mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, mut all: Query<(Entity, &mut Fallen, &mut Transform, Option<&Gap>)>,
     rows: Query<(&Row, &Mesh3d)>, groves: Query<&GroveHere>, mut poles: Query<(&Lights, &mut Visibility)>) {
     let dt = time.delta_secs().min(0.05);
-    for (e, mut f, mut at) in &mut all {
+    for (e, mut f, mut at, gap) in &mut all {
         f.age += dt;
         if f.age > 45.0 && f.from.translation.distance_squared(eye.0) > 280.0 * 280.0 { // nobody sees how it gets up
             let id = f.id;
             town.city.stand(id);
+            if let Some(g) = gap && let Some(mut m) = meshes.get_mut(&g.mesh) && let Some(places) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION).and_then(floats) { for (i, q) in &g.was { places[*i as usize] = *q; } }
             commands.entity(e).despawn();
             if let Some((row, mesh)) = rows.iter().find(|r| id >= r.0.first && id < r.0.first + r.0.items.len() as u32) { let _ = meshes.insert(&mesh.0, row_of(&pieces, row, &town)); }
             if let Some(g) = groves.iter().find(|g| id >= g.first && id < g.first + g.trees.len() as u32) { for e in g.near.iter().skip((id - g.first) as usize * 2).take(2) { commands.entity(*e).insert(Visibility::Inherited); } }

@@ -10,6 +10,7 @@ mod fall;
 pub mod hero;
 pub mod looks;
 pub mod motion;
+pub mod matching;
 mod moves;
 pub mod rig;
 pub mod tablet;
@@ -60,6 +61,10 @@ fn forget(mut world: DeferredWorld, on: HookContext) {
     for j in joints { commands.entity(j).despawn(); }
 }
 
+/// Medics are on their way to this person: nobody else takes them off the street
+#[derive(Component)]
+pub struct Claimed;
+
 /// Something that a person did or that was done to them, in the last step
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Happened { pub who: Entity, pub at: Vec3, pub what: Event }
@@ -90,9 +95,10 @@ impl Plugin for PeoplePlugin {
 pub fn spawn(commands: &mut Commands, moves: &Moves, model: Arc<Model>, look: u8, size: f32, paces: Paces, seed: u32, place: DVec3, heading: f32) -> Entity {
     let woman = WHO[look as usize % WHO.len()].woman();
     let rig = Rig::new(&moves.0.motion, &model.joints, size);
-    let walks = &moves.0.walks[woman as usize];
+    let walks = &moves.0.ways.walks[woman as usize];
     let walk = (paces.0[1] < 4.0).then(|| walks[Dice::new(seed).below(walks.len())]);
     let mut body = Body::new(&moves.0, rig, woman, walk, paces, seed);
+    if looks::medic(look) { body.care = Some(Box::default()); }
     if look == *looks::OFFICER { body.tablet = Some(Box::new(tablet::Tablet::new(&body.rig))); }
     body.stand(place, heading);
     let joints: Vec<Entity> = (0..motion::N).map(|_| commands.spawn(GlobalTransform::default()).id()).collect();
@@ -143,7 +149,7 @@ fn show(mut people: Query<(&Person, &mut Transform)>, mut joints: Query<&mut Glo
 /// The driver's door follows the hand of whoever opens it
 fn doors(people: Query<&Person>, mut cars: Query<(Entity, &mut Shown)>) {
     for (e, mut s) in &mut cars {
-        let to = people.iter().filter(|p| p.body.seat.is_some_and(|s| s.car == e && s.n == 0)).map(|p| p.body.door).fold(0.0, f32::max);
+        let to = people.iter().filter(|p| p.body.seat.is_some_and(|s| s.car == e) && p.body.by == 0).map(|p| p.body.door).fold(0.0, f32::max);
         if s.door != to { s.door = to; }
     }
 }
@@ -204,15 +210,285 @@ pub mod tests {
     }
     const DT: f32 = 1.0 / 60.0;
 
+    fn library() -> &'static (Rig, Arc<Library>) {
+        static ONE: std::sync::OnceLock<(Rig, Arc<Library>)> = std::sync::OnceLock::new();
+        ONE.get_or_init(|| { let motion = motion::load(); let rig = Rig::new(&motion, &motion.rest, 1.0); let lib = Arc::new(Library::new(motion, &rig)); (rig, lib) })
+    }
     pub fn somebody() -> Body {
-        let motion = motion::load();
-        let rig = Rig::new(&motion, &motion.rest, 1.0);
-        let lib = Arc::new(Library::new(motion, &rig));
-        let mut b = Body::new(&lib, rig, false, None, HERO, 5);
+        let (rig, lib) = library();
+        let mut b = Body::new(lib, rig.clone(), false, None, HERO, 5);
         b.stand(DVec3::ZERO, 0.0);
         b
     }
     fn whole(b: &Body) { for (p, d) in b.shape.p.iter().zip(&b.shape.d) { assert!(p.is_finite() && p.length() < 6.0 && (d.length() - 1.0).abs() < 1e-3, "{p} {d} in {:?}", b.mode); } }
+
+    /// Every joint sixty times a second, for looking at the movement: cargo test dump -- --ignored
+    #[test] #[ignore]
+    fn deaths() {
+        for (what, pace, go) in [("standing", Pace::Walk, 0.0), ("walking", Pace::Walk, 1.0), ("running", Pace::Run, 1.0), ("sprinting", Pace::Sprint, 1.0)] {
+            let mut high = 0; let mut list = String::new();
+            for n in 0..16 {
+                let mut b = somebody();
+                for _ in 0..(90 + n * 7) { b.step(DT, &Want { go: Vec2::Y * go, pace, ..default() }, &Flat, &[], None); }
+                let a = n as f32 * 0.3927;
+                b.hurt(1000.0, Vec3::new(a.sin(), 0.0, a.cos()));
+                for _ in 0..60 * 6 { b.step(DT, &default(), &Flat, &[], None); }
+                let h = b.joint(0).y; let c = b.joint(3).y;
+                if h > 0.3 || c > 0.4 { high += 1; }
+                list += &format!(" {:.2}/{:.2}", h, c);
+            }
+            println!("RES {what}: {high} of 16 rest with hips over 0.30 m or chest over 0.40 m | hips/chest:{list}");
+        }
+        let k = &KINDS[0];
+        for n in 0..12 {
+            let mut b = somebody();
+            let a = n as f64 * 0.5236;
+            let vehicle = Vehicle { place: DVec3::ZERO, heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+            let ride = Ride::test(vehicle, 0);
+            b.stand(DVec3::new(a.sin() * 3.6, 0.0, a.cos() * 3.6), 0.0);
+            if !b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride) { println!("RES enter from {n}: refused"); continue; }
+            let (mut was, mut vel, mut pop, mut at, mut t) = (b.joint(5), DVec3::ZERO, 0.0f64, 0.0, 0.0f32);
+            while b.mode != Mode::Seat && t < 6.0 { let m = b.mode; b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); let v = b.joint(5) - was; let j = (v - vel).length(); if j > pop && t > 0.0 { pop = j; at = t; if j > 0.05 { println!("RES   head jumps {:.0} cm at {t:.2} s, {m:?} to {:?}", j * 100.0, b.mode); } } was = b.joint(5); vel = v; t += DT; }
+            println!("RES enter from {:.0} deg: in after {t:.2} s, biggest head jump {:.0} cm at {at:.2}", a.to_degrees(), pop * 100.0);
+        }
+    }
+
+    /// Gestures follow each other without a jerk, and one that is over starts anew
+    #[test]
+    fn gestures_follow_each_other() {
+        let mut b = somebody();
+        let lib = library().1.clone();
+        let (mut was, mut speed, mut most) = ([DVec3::ZERO; motion::N], [DVec3::ZERO; motion::N], 0.0f64);
+        for i in 0..3000 {
+            if b.act_left() < 0.3 { let list = &lib.acts[0].says[i / 1000]; b.act = Some(list[(i / 97) % list.len()]); }
+            b.step(DT, &default(), &Flat, &[], None);
+            whole(&b);
+            for j in 0..motion::N { let p = b.joint(j); let v = p - was[j]; if i > 2 { most = most.max((v - speed[j]).length()); } (was[j], speed[j]) = (p, v); }
+        }
+        assert!(most < 0.06, "a joint jumps {most} m");
+    }
+
+    /// Trees, lamps and streets are not in a building
+    #[test]
+    fn the_city_is_outside() {
+        let (city, things, _) = crate::city::ground();
+        let t = std::time::Instant::now();
+        let wrong: Vec<_> = things.iter().step_by(things.len() / 1500).filter(|p| city.inside(p[0], p[1])).collect();
+        println!("RES {} of 1500 trees and lamps are in buildings, {:?} each, {:?}", wrong.len(), t.elapsed() / 1500, &wrong[..wrong.len().min(8)]);
+        assert!(wrong.len() < 15);
+        let out = wrong.iter().filter(|p| city.way_out(p[0], p[1]).is_some()).count();
+        assert_eq!(out, wrong.len());
+    }
+
+    /// What sixty walking people cost a picture
+    #[test] #[ignore]
+    fn cost() {
+        let t = std::time::Instant::now();
+        let mut all: Vec<Body> = (0..60).map(|i| { let (rig, lib) = library(); let mut b = Body::new(lib, rig.clone(), i % 2 == 1, Some(lib.ways.walks[i % 2][i % 3]), body::STREET, i as u32); b.stand(DVec3::new(i as f64 * 3.0, 0.0, 0.0), i as f32); b.near = i < 20; b }).collect();
+        println!("RES sixty bodies made in {:?}", t.elapsed());
+        for (what, go) in [("standing", Vec2::ZERO), ("walking", Vec2::Y)] {
+            let (mut all_t, mut worst) = (0.0f32, 0.0f32);
+            for f in 0..600 {
+                let t = std::time::Instant::now();
+                for (i, b) in all.iter_mut().enumerate() { let a = (f / 90 + i) as f32; let go = if go == Vec2::ZERO { go } else { Vec2::new(a.sin(), a.cos()) }; b.step(DT, &Want { go, pace: Pace::Walk, ..default() }, &Flat, &[], None); b.events.clear(); }
+                let e = t.elapsed().as_secs_f32() * 1000.0; all_t += e; worst = worst.max(e);
+            }
+            println!("RES {what}: {:.2} ms a picture for sixty, worst {worst:.2}", all_t / 600.0);
+        }
+        println!("RES {:?} takes and moments", all[0].lib_size());
+    }
+
+    #[test] #[ignore]
+    fn dump() {
+        use std::io::Write;
+        let mut f = std::fs::File::create(std::env::var("TG_MOTION").unwrap_or("motion.txt".into())).unwrap();
+        writeln!(f, "parent {}", motion::load().parent.iter().map(|p| if *p == motion::NO_PARENT { -1 } else { *p as i64 }.to_string()).collect::<Vec<_>>().join(" ")).unwrap();
+        let k = &KINDS[0];
+        let w = |x: f32, y: f32, pace| Want { go: Vec2::new(x, y), pace, ..default() };
+        let mut rec = |name: &str, b: &mut Body, secs: f32, want: Want, cars: &[Vehicle], ride: Option<&Ride>| {
+            for i in 0..(secs / DT) as usize {
+                let mut q = want; q.jump = want.jump && i == 0;
+                b.step(DT, &q, &Flat, cars, ride);
+                b.events.clear();
+                write!(f, "{name} {:?}{} {:.4} {:.4} {:.4} {:.4} {:.4}", b.mode, b.what(), b.place.x, b.place.y, b.place.z, b.heading, b.speed).unwrap();
+                for j in 0..motion::N { let p = b.joint(j); write!(f, " {:.4} {:.4} {:.4}", p.x, p.y, p.z).unwrap(); }
+                writeln!(f).unwrap();
+            }
+        };
+        let mut b = somebody();
+        rec("idle", &mut b, 4.0, default(), &[], None);
+        rec("walk", &mut b, 3.0, w(0.0, 1.0, Pace::Walk), &[], None);
+        rec("run", &mut b, 3.0, w(0.0, 1.0, Pace::Run), &[], None);
+        rec("sprint", &mut b, 3.0, w(0.0, 1.0, Pace::Sprint), &[], None);
+        rec("stop", &mut b, 2.0, default(), &[], None);
+        rec("walk2", &mut b, 2.0, w(0.0, 1.0, Pace::Walk), &[], None);
+        rec("turn180walk", &mut b, 2.0, w(0.0, -1.0, Pace::Walk), &[], None);
+        rec("run2", &mut b, 2.0, w(0.0, -1.0, Pace::Run), &[], None);
+        rec("turn180run", &mut b, 2.0, w(0.0, 1.0, Pace::Run), &[], None);
+        rec("turn90run", &mut b, 2.0, w(1.0, 0.0, Pace::Run), &[], None);
+        rec("sprint2", &mut b, 2.0, w(1.0, 0.0, Pace::Sprint), &[], None);
+        rec("turn180sprint", &mut b, 2.0, w(-1.0, 0.0, Pace::Sprint), &[], None);
+        rec("jumprun", &mut b, 1.5, Want { jump: true, ..w(-1.0, 0.0, Pace::Run) }, &[], None);
+        rec("stop2", &mut b, 1.5, default(), &[], None);
+        rec("jumpstand", &mut b, 1.5, Want { jump: true, ..default() }, &[], None);
+        b.stand(DVec3::ZERO, 0.0);
+        rec("idle3", &mut b, 0.5, default(), &[], None);
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let ride = Ride::test(vehicle, 0);
+        b.stand(ride.vehicle.outside(k.cabin.door(0) * 1.4), 0.0);
+        b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride);
+        rec("enter", &mut b, 2.2, default(), &[vehicle], Some(&ride));
+        b.leave(&ride);
+        rec("leave", &mut b, 2.0, default(), &[vehicle], Some(&ride));
+        b.stand(DVec3::ZERO, 0.0);
+        rec("idle4", &mut b, 0.5, default(), &[], None);
+        b.knock(Vec3::new(3.0, 1.0, 2.0));
+        rec("knock", &mut b, 7.0, default(), &[], None);
+        b.hurt(1000.0, Vec3::X);
+        rec("die", &mut b, 3.0, default(), &[], None);
+    }
+
+    /// A street that climbs three metres in ten, forever
+    struct Hill;
+    impl Ground for Hill {
+        fn height_at(&self, _: f64, z: f64, _: f64) -> f64 { z * 0.3 }
+        fn collide(&self, _: f64, _: f64, _: f64, _: f64) -> Option<Hit> { None }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+
+    /// Moving behind a pistol and on a slope: how far the hands go in a frame, how high the lower toe is and how much it slides
+    #[test]
+    fn behind_a_weapon_and_uphill() {
+        fn go(name: &str, b: &mut Body, x: f32, z: f32, pace: Pace, aim: bool, secs: f32, land: &(dyn Ground + Sync)) -> (f32, f32, f32) {
+            let toes = [0, 1].map(|s| motion::bone::side(motion::bone::TOE, s));
+            let hands = [0, 1].map(|s| motion::bone::side(motion::bone::HAND, s));
+            if let Some(h) = &mut b.hold { h.aiming = aim; h.target = b.place + if name == "close" { DVec3::new(0.6, 1.2, 1.0) } else { DVec3::new(0.0, 1.4, 20.0) }; }
+            let want = Want { go: Vec2::new(x, z), pace, face: aim.then_some(0.0), ..default() };
+            let (mut most, mut second, mut high, mut slides) = (0.0f32, 0.0f32, f32::MIN, vec![]);
+            let mut last: Option<([Vec3; 2], [DVec3; 2])> = None;
+            let mut was = [0.0f32; 2];
+            for i in 0..(secs / DT) as usize {
+                b.step(DT, &want, land, &[], None);
+                b.events.clear();
+                whole(b);
+                let h = hands.map(|k| (b.joint(k) - b.place).as_vec3());
+                let t = toes.map(|k| b.joint(k));
+                let over = |p: DVec3| (p.y - land.height_at(p.x, p.z, 0.0)) as f32;
+                if let Some((h0, t0)) = last {
+                    for s in 0..2 { let v = h[s].distance(h0[s]); most = most.max(v); if i > 1 { second = second.max(v - was[s]); } was[s] = v; }
+                    let low = if over(t[0]) < over(t[1]) { 0 } else { 1 };
+                    high = high.max(over(t[low]));
+                    slides.push((t[low] - t0[low]).with_y(0.0).length() as f32 / DT);
+                }
+                last = Some((h, t));
+            }
+            slides.sort_by(f32::total_cmp);
+            let slide = slides[slides.len() * 3 / 4];
+            println!("{name:10} {:?} v {:.1} hand most {:.0} cm, gains {:.0} cm a frame; lower toe up to {:.1} cm, slides p50 {:.2} p75 {slide:.2} m/s", b.what(), b.speed, most * 100.0, second * 100.0, high * 100.0, slides[slides.len() / 2]);
+            (second, high, slide)
+        }
+        for woman in [false, true] {
+            let (rig, lib) = library();
+            let mut b = Body::new(lib, rig.clone(), woman, None, HERO, 5);
+            b.stand(DVec3::ZERO, 0.0);
+            let mut h = crate::arms::hold::Hold::new(rig);
+            h.take(crate::arms::kinds::ARMS.iter().position(|a| a.grip == Some(crate::arms::kinds::Grip::Pistol)).unwrap() as u8);
+            b.hold = Some(Box::new(h));
+            go("idle", &mut b, 0.0, 0.0, Pace::Run, false, 1.5, &Flat);
+            for (name, x, z, aim) in [("raise", 0.0, 0.0, true), ("close", 0.0, 0.0, true), ("far", 0.0, 0.0, true), ("lower", 0.0, 0.0, false), ("run", 0.0, 1.0, false), ("run aim", 0.0, 1.0, true), ("run lower", 0.0, 1.0, false)] {
+                let (gain, ..) = go(name, &mut b, x, z, Pace::Run, aim, 0.8, &Flat);
+                assert!(gain < 0.08, "{name}: hands start with a jerk");
+            }
+            for (name, x, z) in [("side", 1.0, 0.0), ("diagonal", 0.7, 0.7), ("back", 0.0, -1.0), ("ahead", 0.0, 1.0)] {
+                go(name, &mut b, x, z, Pace::Run, true, 1.0, &Flat);
+                let (_, high, slide) = go(name, &mut b, x, z, Pace::Run, true, 3.0, &Flat);
+                assert!(slide < 0.1 && high < 0.1, "{name}: no foot on the ground");
+            }
+            b.hold = None;
+            for (name, z) in [("uphill", 1.0), ("downhill", -1.0)] {
+                b.stand(DVec3::ZERO, 0.0);
+                go(name, &mut b, 0.0, z, Pace::Walk, false, 1.0, &Hill);
+                go(name, &mut b, 0.0, z, Pace::Walk, false, 3.0, &Hill);
+            }
+        }
+    }
+
+    /// A wall along the driver's side of a car, and one on the other side as well if wanted
+    struct Alley(f64, f64);
+    impl Ground for Alley {
+        fn height_at(&self, _: f64, _: f64, _: f64) -> f64 { 0.0 }
+        fn collide(&self, x: f64, z: f64, r: f64, _: f64) -> Option<Hit> {
+            for w in [self.0, self.1] { let d = x - w; if d.abs() < r { let n = if d < 0.0 { -1.0 } else { 1.0 }; return Some(Hit { x: w + r * n, z, nx: n, nz: 0.0 }); } }
+            None
+        }
+        fn crosses(&self, a: [f64; 2], b: [f64; 2], _: f64) -> bool { [self.0, self.1].iter().any(|w| (a[0] < *w) != (b[0] < *w)) }
+        fn surface_at(&self, _: f64, _: f64, _: f64) -> Surface { Surface::Asphalt }
+    }
+    #[test]
+    fn never_out_into_a_wall() {
+        let k = &KINDS[0];
+        let w = k.cabin.size.x as f64 / 2.0;
+        let vehicle = Vehicle { place: DVec3::ZERO, heading: 0.0, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let ride = Ride::test(vehicle, 0);
+        let seat = Seat { car: Entity::PLACEHOLDER, n: 0 };
+        for (city, side) in [(Alley(w + 0.15, 99.0), -1.0), (Alley(99.0, -w - 0.15), 1.0), (Alley(w + 0.15, -w - 0.15), 0.0)] {
+            let mut b = somebody();
+            b.sit(seat);
+            b.step(DT, &default(), &city, &[vehicle], Some(&ride));
+            assert!(b.leave(&ride));
+            let mut jump = 0.0f64;
+            let mut was = b.joint(5);
+            for _ in 0..180 { b.step(DT, &default(), &city, &[vehicle], Some(&ride)); whole(&b); jump = jump.max(b.joint(5).distance(was)); was = b.joint(5); }
+            if side == 0.0 { assert_eq!(b.mode, Mode::Seat); continue; }
+            assert!(b.mode == Mode::Walk && b.place.x * side > w && b.place.x < city.0 && b.place.x > city.1.min(-w - 9.0), "{side} {}", b.place);
+            assert!(jump < 0.1, "{jump}");
+            // and in again
+            assert!(b.enter(seat, &ride));
+            for _ in 0..240 { b.step(DT, &default(), &city, &[vehicle], Some(&ride)); whole(&b); }
+            assert!(b.mode == Mode::Seat && b.joint(0).x > 0.0, "{:?} {}", b.mode, b.joint(0));
+        }
+    }
+
+    #[test]
+    fn a_medic_kneels_and_carries() {
+        let mut b = somebody();
+        b.care = Some(default());
+        b.care.as_mut().unwrap().case = true;
+        let mut run = |b: &mut Body, task, secs: f32| { b.care.as_mut().unwrap().task = task; for _ in 0..(secs / DT) as i32 { b.step(DT, &Want::default(), &Flat, &[], None); whole(b); } };
+        run(&mut b, body::Task::None, 1.0);
+        assert!(b.shape.p[motion::bone::HIPS].y > 0.8);
+        for task in [body::Task::Tend, body::Task::Press] {
+            run(&mut b, task, 3.0);
+            let (hips, hand, case) = (b.shape.p[motion::bone::HIPS], b.shape.p[motion::bone::side(motion::bone::HAND, 1)], b.care.as_ref().unwrap().at);
+            assert!((0.3..0.6).contains(&hips.y), "kneels: {hips}");
+            assert!(hand.y < 0.45 && hand.z > 0.3, "the hand is on the patient: {hand}");
+            assert!(case.y < 0.4, "the case stands on the ground: {case}");
+        }
+        run(&mut b, body::Task::None, 2.0);
+        assert!(b.shape.p[motion::bone::HIPS].y > 0.8, "up again");
+        // what a friend's game is told about them says the same
+        let mut c = somebody();
+        c.care = Some(default());
+        b.care.as_mut().unwrap().task = body::Task::Push;
+        c.noted(b.note(), (DVec3::ZERO, 0.0));
+        assert!(c.care.as_ref().is_some_and(|c| c.task == body::Task::Push && c.case));
+    }
+
+    #[test]
+    fn the_dead_go_on_the_stretcher_and_the_hurt_get_up() {
+        let fallen = |ball: f32| { let mut b = somebody(); b.waits = true; b.wound(ball, Vec3::X); b.knock(Vec3::new(2.4, 0.6, 0.5)); for _ in 0..240 { b.step(DT, &Want::default(), &Flat, &[], None); } b };
+        let mut b = fallen(200.0);
+        assert!(!b.alive);
+        b.bed = Some(body::Bed::new(DVec3::new(2.0, 0.0, 1.0), 1.0));
+        for _ in 0..150 { b.step(DT, &Want::default(), &Flat, &[], None); whole(&b); }
+        for i in [motion::bone::HIPS, motion::bone::HEAD, motion::bone::FOOT] { let y = b.shape.p[i].y; assert!((0.65..1.1).contains(&y), "lies on the mattress: {i} at {y}"); }
+        assert!(b.place.distance(DVec3::new(2.0, 0.0, 1.0)) < 0.01);
+        let mut b = fallen(82.0);
+        assert!(b.alive && matches!(b.mode, body::Mode::Fall), "waits for help: {:?}", b.mode);
+        b.revive(55.0, &Flat);
+        for _ in 0..600 { b.step(DT, &Want::default(), &Flat, &[], None); whole(&b); }
+        assert!(b.alive && b.health > 50.0 && matches!(b.mode, body::Mode::Walk), "on the feet: {:?}", b.mode);
+    }
 
     #[test]
     fn walks_runs_and_jumps() {
@@ -261,6 +537,7 @@ pub mod tests {
             // the head is under the roof, the hands of the driver are on the wheel
             let head = b.shape.p[motion::bone::HEAD];
             assert!(head.y < k.cabin.size.z - 0.12 && head.x.abs() < 0.55 && head.x.signum() == k.cabin.side(n), "{head}");
+            for _ in 0..24 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); } // from the door to the wheel
             if n == 0 { for s in 0..2 { let h = b.shape.p[motion::bone::side(motion::bone::HAND, s)]; assert!(h.distance(k.cabin.wheel) < 0.32, "{h}"); } }
             assert!(b.leave(&ride));
             let mut t = 0.0;

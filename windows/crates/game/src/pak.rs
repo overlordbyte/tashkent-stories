@@ -10,25 +10,30 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::LazyLock;
 
-static FILES: [&[u8]; 6] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/cars.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/arms.pak")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metro.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/police.pak"))];
+static FILES: [&[u8]; 7] = [include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/city.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/cars.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/people.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/arms.pak")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metro.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/police.pak")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/medics.pak"))];
 
 /// name -> which file, where it starts there, its packed length, its real length
-static INDEX: LazyLock<HashMap<String, (&'static [u8], usize, usize)>> = LazyLock::new(|| {
+static INDEX: LazyLock<HashMap<String, (&'static [u8], usize, usize, bool)>> = LazyLock::new(|| {
     FILES.iter().flat_map(|file| {
-        assert!(&file[..4] == b"TSH1", "a pack is damaged: run tools/pack.mjs again");
+        let zstd = &file[..4] == b"TSH2"; // the city, which is opened while the game goes on
+        assert!(zstd || &file[..4] == b"TSH1", "a pack is damaged: run tools/pack.mjs again");
         let n = u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize;
         let list: HashMap<String, (usize, usize, usize)> = serde_json::from_slice(&file[8..8 + n]).expect("index of the pack");
-        list.into_iter().map(move |(name, (at, packed, len))| (name, (&file[8 + n + at..], packed, len)))
+        list.into_iter().map(move |(name, (at, packed, len))| (name, (&file[8 + n + at..], packed, len, zstd)))
     }).collect()
 });
 
+/// The names of parts that begin so
+pub fn names(start: &str) -> Vec<&'static str> { INDEX.keys().map(String::as_str).filter(|n| n.starts_with(start)).collect() }
+
 /// One part of the packs. They are inside the program, so a missing part is a mistake in the build, not in the player's computer.
 pub fn read(name: &str) -> Vec<u8> {
-    let &(data, packed, len) = INDEX.get(name).unwrap_or_else(|| panic!("{name} is not in the packs"));
+    let &(data, packed, len, zstd) = INDEX.get(name).unwrap_or_else(|| panic!("{name} is not in the packs"));
     let b = &data[..packed];
     if packed == len && (name.ends_with(".jpg") || name.ends_with(".webp")) { return b.to_vec(); }
     let mut out = Vec::with_capacity(len);
+    if zstd { ruzstd::decoding::StreamingDecoder::new(b).unwrap_or_else(|e| panic!("{name}: {e}")).read_to_end(&mut out).unwrap_or_else(|e| panic!("{name}: {e}")); return out; }
     flate2::read::DeflateDecoder::new(b).read_to_end(&mut out).unwrap_or_else(|e| panic!("{name}: {e}"));
     out
 }
@@ -62,8 +67,13 @@ impl<H> Parts<H> {
     pub fn mesh(&self, at: usize) -> (Mesh, Aabb) { self.shape(at).mesh() }
     /// The same as numbers that can still be changed
     pub fn shape(&self, at: usize) -> Shape {
-        Shape { places: unpack_places(self.bytes(at)), normals: self.bytes(at + 1).as_chunks().0.to_vec(), colours: self.bytes(at + 2).as_chunks().0.to_vec(), uv: self.floats(at + 3).as_chunks().0.to_vec(), index: unpack_index(self.bytes(at + 4)) }
+        Shape { places: unpack_places(self.bytes(at)), ..self.rest(at) }
     }
+    fn rest(&self, at: usize) -> Shape {
+        Shape { places: Vec::new(), normals: self.bytes(at + 1).as_chunks().0.to_vec(), colours: self.bytes(at + 2).as_chunks().0.to_vec(), uv: self.floats(at + 3).as_chunks().0.to_vec(), index: unpack_index(self.bytes(at + 4)) }
+    }
+    /// A mesh of the city, whose places are kept coarser (`packTown` in pack-box.js)
+    pub fn town(&self, at: usize) -> Shape { Shape { places: unpack_town(self.bytes(at)), ..self.rest(at) } }
     /// The same for the models of trees and lamps, whose places and index are plain
     pub fn model(&self) -> (Mesh, Aabb) {
         let index = bytemuck::pod_collect_to_vec::<u8, u16>(self.bytes(4)).into_iter().map(u32::from).collect();
@@ -92,6 +102,38 @@ fn unpack_places(b: &[u8]) -> Vec<[f32; 3]> {
     }
     out
 }
+/// How many points back the three lie whose fourth corner a point is; in the order of pack-box.js
+static CORNERS: LazyLock<Vec<[usize; 3]>> = LazyLock::new(|| (3..=24usize).flat_map(|s| (1..=8).flat_map(move |a| (a + 1..=8).filter_map(move |b| { let c = s.checked_sub(a + b)?; ((1..=8).contains(&c) && c != a && c != b).then_some([a, b, c]) }))).collect());
+const BACK: usize = 80;
+/// Places as `packTown` in pack-box.js writes them. Along the ground a step is 2 mm
+fn unpack_town(b: &[u8]) -> Vec<[f32; 3]> {
+    let [up, n, near, new] = [0, 1, 2, 3].map(|i| u32::from_le_bytes(b[i * 4..][..4].try_into().unwrap()) as usize);
+    let step = [1.0 / 500.0, 1.0 / up as f64, 1.0 / 500.0];
+    let (kinds, b) = b[16..].split_at(n);
+    let (mut off, b) = (b[..near].iter(), &b[near..]);
+    let mut rest = [0, 1, 2].map(|c| planes(&b[c * new * 4..][..new * 4]));
+    // the last points that were not again an earlier one
+    let (mut last, mut l) = ([[0i32; 3]; 128], 0usize);
+    kinds.iter().map(|k| {
+        let k = *k as usize;
+        let ago = |last: &[[i32; 3]; 128], q: usize| last[l.wrapping_sub(q) & 127];
+        let p = if (1..=BACK).contains(&k) { ago(&last, k) } else {
+            let p = if k == 0 {
+                let was = if l == 0 { [0; 3] } else { ago(&last, 1) };
+                std::array::from_fn(|c| { let u = rest[c].next().expect("a point"); was[c] + ((u >> 1) as i32 ^ -((u & 1) as i32)) })
+            } else {
+                let [a, b, c] = CORNERS[k - 1 - BACK].map(|q| ago(&last, q));
+                let o = *off.next().expect("an offset") as i32;
+                let o = [o / 25 - 2, o / 5 % 5 - 2, o % 5 - 2];
+                std::array::from_fn(|i| a[i] + b[i] - c[i] + o[i])
+            };
+            last[l & 127] = p;
+            l += 1;
+            p
+        };
+        std::array::from_fn(|c| (p[c] as f64 * step[c]) as f32)
+    }).collect()
+}
 fn unpack_index(b: &[u8]) -> Vec<u32> {
     let mut top = 0u32;
     planes(b).map(|u| { let i = top.wrapping_sub(u); if i == top { top += 1; } i }).collect()
@@ -105,6 +147,20 @@ pub fn bounds(places: &[[f32; 3]]) -> Aabb {
     let (mut a, mut b) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for p in places { a = a.min((*p).into()); b = b.max((*p).into()); }
     Aabb::from_min_max(a, b)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Points written by hand as pack-box.js would: a new one, three more, the fourth corner, the first again
+    #[test]
+    fn corners_follow_from_the_others() {
+        assert_eq!(super::CORNERS.len(), 168);
+        let k = super::CORNERS.iter().position(|c| *c == [1, 3, 2]).unwrap();
+        let mut b: Vec<u8> = [4000u32, 5, 1, 3].iter().flat_map(|v| v.to_le_bytes()).collect();
+        b.extend([0, 0, 0, 81 + k as u8, 4, 62]);
+        for axis in [[1000u32, 1000, 0], [0, 0, 8000], [0, 0, 0]] { for k in 0..4 { b.extend(axis.map(|v| (v >> (8 * k)) as u8)); } }
+        assert_eq!(super::unpack_town(&b), [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 0.0, 0.0]]);
+    }
 }
 
 pub fn build(places: Vec<[f32; 3]>, normals: &[u8], colors: &[u8], uv: Vec<f32>, index: Vec<u32>) -> (Mesh, Aabb) {

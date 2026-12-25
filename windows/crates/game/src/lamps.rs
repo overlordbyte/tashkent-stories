@@ -26,14 +26,14 @@ const HIGH: f32 = 9.3;
 const POWER: f32 = 46.0;
 const REACH: f32 = 30.0;
 
-/// Where the light comes from: a lamp has its head over the road, a tall one has two on each side
-fn heads(l: &[f32; 4]) -> impl Iterator<Item = [f32; 2]> {
-    let ((s, c), [x, z, _, two]) = (l[2].sin_cos(), *l);
+/// Where the light comes from (x, z, height of the street): a lamp has its head over the road, a tall one has two on each side
+fn heads(l: &[f32; 5]) -> impl Iterator<Item = [f32; 3]> {
+    let ((s, c), [x, z, _, two, y]) = (l[2].sin_cos(), *l);
     let arms: &[f32] = if two > 0.0 { &[1.9, -1.9] } else { &[2.3] };
-    arms.iter().map(move |a| [x + a * c, z - a * s])
+    arms.iter().map(move |a| [x + a * c, z - a * s, y])
 }
 
-fn paint(lamps: &[[f32; 4]], power: f32) -> Vec<u8> {
+fn paint(lamps: &[[f32; 5]], power: f32) -> Vec<u8> {
     let mut sum = vec![0f32; SIDE * SIDE];
     let n = (REACH / POINT) as i32;
     for h in lamps.iter().flat_map(heads) {
@@ -56,14 +56,17 @@ fn picture(data: Vec<u8>) -> Image {
 
 /// The picture is painted anew on another thread when the player has gone far enough, or the lamps grow brighter
 #[derive(Default)]
-struct Painted { at: Vec2, power: f32, task: Option<Task<Vec<u8>>> }
+struct Painted { at: Vec2, power: f32, /// how many lamps are in it
+    lamps: usize, task: Option<Task<Vec<u8>>> }
 fn map(day: Res<Day>, eye: Res<Eye>, town: Option<Res<Town>>, loading: Option<Res<Loading>>, mut images: ResMut<Assets<Image>>, mut p: Local<Painted>) {
     if let Some(t) = &mut p.task { if let Some(d) = block_on(poll_once(t)) { let _ = images.insert(&MAP, picture(d)); p.task = None; } return; }
     let (Some(town), true) = (town, loading.is_some_and(|l| l.done())) else { return };
     let (at, power) = (eye.0.xz(), day.lamps);
-    if power == p.power && (power == 0.0 || at.distance(p.at) < 90.0) || (power - p.power).abs() < 0.03 && power != 0.0 && power != 1.0 && at.distance(p.at) < 90.0 { return; }
-    (p.at, p.power) = (at, power);
-    let near: Vec<_> = town.lamps.iter().filter(|l| Vec2::new(l[0], l[1]).distance(at) < 985.0 && power > 0.0).copied().collect();
+    let close = at.distance(p.at) < 90.0;
+    if power == p.power && (power == 0.0 || close) && !town.is_changed() || (power - p.power).abs() < 0.03 && power != 0.0 && power != 1.0 && close { return; }
+    let near: Vec<_> = town.lamps.values().flatten().filter(|l| Vec2::new(l[0], l[1]).distance(at) < 985.0 && power > 0.0).copied().collect();
+    if power == p.power && close && near.len() == p.lamps { return; } // a tile came or went, but far from here
+    (p.at, p.power, p.lamps) = (at, power, near.len());
     p.task = Some(AsyncComputeTaskPool::get().spawn(async move { paint(&near, power) }));
 }
 
@@ -116,16 +119,18 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
     for _ in 0..5 { commands.spawn((Beam, SpotLight { color: Color::srgb(1.0, 0.95, 0.86), intensity: 0.0, range: 62.0, radius: 0.1, shadow_maps_enabled: false, inner_angle: 0.16, outer_angle: 0.62, ..default() }, Transform::default())); }
 }
 
-/// The lamps of the city in squares of 600 m
-fn hang(mut commands: Commands, day: Res<Day>, town: Res<Town>, shine: Res<Shine>, loading: Res<Loading>, mut meshes: ResMut<Assets<Mesh>>, mut done: Local<bool>) {
-    if *done || !loading.done() { return; }
-    *done = true;
+/// The lamps of each tile in squares of 600 m; they come and go with it
+fn hang(mut commands: Commands, day: Res<Day>, town: Res<Town>, shine: Res<Shine>, mut meshes: ResMut<Assets<Mesh>>, mut here: Local<std::collections::HashMap<usize, Vec<Entity>>>) {
+    if !town.is_changed() { return; }
+    here.retain(|tile, all| { let stay = town.lamps.contains_key(tile); if !stay { for e in all { commands.entity(*e).despawn(); } } stay });
+    let Some((tile, lamps)) = town.lamps.iter().find(|t| !here.contains_key(t.0)) else { return };
+    let all = here.entry(*tile).or_default();
     let mut cells: std::collections::HashMap<(i32, i32), Points> = Default::default();
-    for l in &town.lamps { for h in heads(l) { cells.entry(((h[0] / 600.0).floor() as i32, (h[1] / 600.0).floor() as i32)).or_default().put(Vec3::new(h[0], HIGH - 0.05, h[1]), WARM, 0.95); } }
+    for l in lamps { for h in heads(l) { cells.entry(((h[0] / 600.0).floor() as i32, (h[1] / 600.0).floor() as i32)).or_default().put(Vec3::new(h[0], h[2] + HIGH - 0.05, h[1]), WARM, 0.95); } }
     for p in cells.into_values() {
         let b = crate::pak::bounds(&p.places);
         let aabb = Aabb { half_extents: b.half_extents + bevy::math::Vec3A::splat(2.0), ..b };
-        commands.spawn((Night, Mesh3d(meshes.add(p.mesh())), aabb, MeshMaterial3d(shine.street.clone()), Transform::default(), if day.lamps > 0.0 { Visibility::Inherited } else { Visibility::Hidden }, NotShadowCaster, NotShadowReceiver, VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 2400.0) }));
+        all.push(commands.spawn((Night, Mesh3d(meshes.add(p.mesh())), aabb, MeshMaterial3d(shine.street.clone()), Transform::default(), if day.lamps > 0.0 { Visibility::Inherited } else { Visibility::Hidden }, NotShadowCaster, NotShadowReceiver, VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 2400.0) })).id());
     }
 }
 
@@ -190,7 +195,7 @@ mod tests {
     use super::*;
     #[test]
     fn light_lies_under_the_head_of_a_lamp() {
-        let p = paint(&[[-100.0, 50.0, 0.0, 0.0]], 1.0);
+        let p = paint(&[[-100.0, 50.0, 0.0, 0.0, 0.0]], 1.0);
         let at = |x: f32, z: f32| p[((z / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize * SIDE + ((x / POINT).floor() as i32).rem_euclid(SIDE as i32) as usize];
         assert!(at(-97.7, 50.0) > 150 && at(-97.7, 62.0) < at(-97.7, 50.0) && at(-60.0, 50.0) == 0);
     }

@@ -12,11 +12,16 @@ static CAN: AtomicBool = AtomicBool::new(false);
 static SAVED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
 /// Asked once, before the first picture is read
-pub fn ask(device: Option<&RenderDevice>) {
-    let can = device.is_some_and(|d| d.features().contains(WgpuFeatures::TEXTURE_COMPRESSION_BC)) && std::env::var_os("NO_BC").is_none();
+pub fn ask(device: Option<&RenderDevice>, card: Option<&bevy::render::renderer::RenderAdapterInfo>) {
+    let can = device.is_some_and(|d| d.features().contains(WgpuFeatures::TEXTURE_COMPRESSION_BC)) && std::env::var_os("NO_BC").is_none()
+        && card.is_none_or(|c| format!("{:?}", c.device_type) != "Cpu"); // a processor that draws unpacks them at every look, which takes several times as long
     CAN.store(can, Ordering::Relaxed);
     info!("pictures are pressed: {can}");
 }
+/// The game goes on: from now on nobody takes all of the processor
+pub fn calm() { CALM.store(true, Ordering::Relaxed); }
+static CALM: AtomicBool = AtomicBool::new(false);
+pub fn threads() -> usize { if CALM.load(Ordering::Relaxed) { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()) } }
 pub fn saved() -> [usize; 2] { [0, 1].map(|i| SAVED[i].load(Ordering::Relaxed)) }
 
 type Block = [[f32; 4]; 16];

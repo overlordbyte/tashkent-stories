@@ -220,6 +220,10 @@ impl Mine {
         self.car.v = self.car.dir([0.0, 0.0, v]);
         for w in &mut self.car.wheels { w.omega = v / self.car.spec.wheel_radius; }
     }
+    /// The hardest blow of the last step, m/s
+    pub fn blow(&self) -> f32 { self.blow }
+    /// Touched that vehicle in the last moment; only one of the two remembers it
+    pub fn met(&self, e: Entity) -> bool { self.touched.contains_key(&e) }
     /// Works on a physics body that takes over from what was seen of a vehicle
     pub fn from_ride(number: u16, town: &Town, r: &Ride) -> Mine {
         let v = &r.vehicle;
@@ -353,7 +357,7 @@ fn controls(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamep
     for (e, mut m, r, robot) in &mut cars {
         let driven = me.drives == Some(e);
         let v = m.car.speed();
-        m.horn = driven && horn && !away && !KINDS[r.kind as usize].entry.police(); // there H is the siren (police/mod.rs)
+        m.horn = driven && horn && !away && !KINDS[r.kind as usize].entry.rescue(); // there H is the siren (police/mod.rs, medics/mod.rs)
         m.controls = if let (false, Some(robot)) = (driven, robot) { robot.0 } else if !driven { if r.driver().is_some() { PARKED } else { Controls { brake: if v.abs() > 0.5 { 0.4 } else { 0.0 }, ..PARKED } } }
             else if away || me.leaving || me.hold || me.caught { Controls { brake: if v > 0.5 { if me.leaving { 1.0 } else { 0.6 } } else { 0.0 }, throttle: if v < -0.5 && me.leaving { 1.0 } else { 0.0 }, handbrake: (v.abs() < 2.0) as u8 as f64, ..default() } } else { c };
         // a car on its roof is set right after a moment

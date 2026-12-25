@@ -18,7 +18,9 @@ mod tracks;
 mod traffic;
 mod lan;
 mod look;
+mod medics;
 mod metro;
+mod minds;
 mod missions;
 mod pak;
 mod people;
@@ -61,18 +63,21 @@ use std::num::NonZero;
 /// --mission NAME (begins with it: issiq-non, nahorgi-osh, ...), --play (missions play themselves),
 /// --place 0..22 (at the door of this place with plenty of money that is not saved; 0,buy buys by itself, 7,rob robs, 0,stand waits outside),
 /// --job taxi or courier (works by itself; also with what goes wrong half way with each order: taxi,cancel,leave,end  courier,die  courier,foot), --phone "2:t 3:down 4:enter 9:note,uy" (keys from second .. on, see phone::Trial),
-/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --cruise 70 (the car drives round the city by itself, up to so many km/h)
+/// --folk box, ram, hunt, tail or gun (picks quarrels with people by itself, minds/trial.rs),
+/// --walk "0:0,1,1 3:use 9:jump" (from second: right, ahead, pace 0..2; or a key), --character N, --stars 5,2 (after so many seconds so many stars), --heli auto, land, jump, crash, boat or an own plan like 0/"4:1,0,0,0 20:use" (gets in and flies by itself, see craft::Trial; the number says which one), --swim (into the nearest water and across it by itself), --medics 5 (after so many seconds people nearby fall down hurt and dead, and the ambulance comes; 5,steal 5,shoot 5,ambush: the player takes the van, shoots the doctor, or the driver on the way), --cruise 70 (the car drives round the city by itself, up to so many km/h)
 fn main() {
     let tries = std::env::args().skip_while(|a| a != "--tries").nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
     trouble::begin(tries);
     let mut settings = ui::Settings::read();
-    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None);
+    let (mut start, mut size, mut auto, mut bench, mut stats, mut side, mut post, mut at, mut fleet, mut plan, mut drill, mut tour, mut stars, mut cruise, mut help) = (None, None, None, false, false, None, Vec::new(), None, None, people::hero::Plan::default(), arms::Drill::default(), metro::Tour::default(), None, None, None);
     let (mut hour, mut trial, mut shop) = ((None, None), missions::Trial::default(), tuning::Trial::default());
+    let mut trick = medics::Trick::None;
     let mut dial = radio::Tuner::default();
     let mut chart = atlas::Trial::default();
     let mut ring = phone::Trial::default();
     let mut place = (None, places::Drill::None);
     let (mut swim, mut air) = (false, craft::Trial::default());
+    let mut folk = String::new();
     let mut args = std::env::args().skip(1);
     let mut hurt = damage::Trouble::default();
     while let Some(a) = args.next() {
@@ -94,6 +99,7 @@ fn main() {
             "--at" => at = value().split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])),
             "--walk" => plan = people::hero::Plan::read(&value()),
             "--fight" => drill = arms::Drill::read(&value()),
+            "--folk" => folk = value(),
             "--tour" => tour.plan = <[i32; 3]>::try_from(value().split(',').filter_map(|v| v.parse().ok()).collect::<Vec<i32>>()).ok(),
             "--character" => settings.look = value().parse().unwrap_or(0),
             "--hurt" => hurt = damage::Trouble::read(&value()),
@@ -109,6 +115,7 @@ fn main() {
             "--phone" => ring.script(&value()),
             "--tries" => { value(); }
             "--stars" => stars = value().split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
+            "--medics" => { let v = value(); let (t, what) = v.split_once(',').unwrap_or((&v, "")); help = t.parse().ok(); trick = match what { "steal" => medics::Trick::Steal, "shoot" => medics::Trick::Shoot, "ambush" => medics::Trick::Ambush, _ => medics::Trick::None }; }
             "--cruise" => cruise = value().parse().ok(),
             "--swim" => swim = true,
             "--heli" | "--boat" => air = craft::Trial::read(&value()),
@@ -131,14 +138,14 @@ fn main() {
     let mut app = App::new();
     // something that is gone already is worth a line in the log, not the end of the game
     app.set_error_handler(bevy::ecs::error::warn);
-    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,toshkent::police=debug,toshkent::water=debug,bevy_render::renderer=info,wgpu=error,naga=warn,symphonia_bundle_mp3=error".into(), custom_layer: trouble::journal, ..default() })
+    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(LogPlugin { filter: "warn,toshkent=info,toshkent::police=debug,toshkent::medics=debug,toshkent::water=debug,bevy_render::renderer=info,wgpu=error,naga=warn,symphonia_bundle_mp3=error".into(), custom_layer: trouble::journal, ..default() })
         .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(trouble::drawing())), ..default() }))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, police::PolicePlugin, view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin, street::plugin, water::WaterPlugin, craft::CraftPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin, atlas::AtlasPlugin, phone::PhonePlugin, places::PlacesPlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -153,11 +160,13 @@ fn main() {
     app.insert_resource(plan);
     app.insert_resource(hurt);
     app.insert_resource(drill);
+    app.insert_resource(minds::trial::Trial(folk));
     app.insert_resource(tour);
     app.insert_resource(trial);
     app.insert_resource(ring);
     app.insert_resource(shop);
     app.world_mut().resource_mut::<police::Police>().trial = stars;
+    { let mut m = app.world_mut().resource_mut::<medics::Medics>(); (m.trial, m.trick, m.film) = (help, trick, help.is_some()); }
     if let Some(kmh) = cruise { app.insert_resource(police::Tour::new(kmh)); }
     app.insert_resource(dial);
     app.insert_resource(chart);
@@ -166,6 +175,7 @@ fn main() {
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);
     shade::plugin(&mut app);
+    minds::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

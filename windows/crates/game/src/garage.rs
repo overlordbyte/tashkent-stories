@@ -375,17 +375,19 @@ impl Bar {
         Bar { base: meshes.add(Cuboid::new(1.06, 0.045, 0.2)), half: meshes.add(Cuboid::new(0.46, 0.085, 0.17)), flare: meshes.add(Rectangle::new(1.0, 1.0)), dark: store.add(solid(StandardMaterial { base_color: Color::srgb_u8(0x15, 0x18, 0x1c), perceptual_roughness: 0.5, ..default() })), lamp, glow }
     }
     /// The two lamps and the shine round them
-    fn fit(&self, commands: &mut Commands, car: Entity) -> [Entity; 4] {
+    fn fit(&self, commands: &mut Commands, car: Entity, ambulance: bool) -> [Entity; 4] {
         let near = VisibilityRange::abrupt(0.0, 260.0);
-        let at = |x: f32, y: f32, z: f32| Transform::from_xyz(x, 1.545 + y, -0.22 + z);
-        commands.spawn((Mesh3d(self.base.clone()), MeshMaterial3d(self.dark.clone()), at(0.0, -0.06, 0.0), near.clone(), ChildOf(car)));
-        let lamps = [0, 1].map(|i| commands.spawn((Mesh3d(self.half.clone()), MeshMaterial3d(self.lamp[i][0].clone()), at(i as f32 * 0.53 - 0.265, 0.0, 0.0), near.clone(), ChildOf(car))).id());
-        let flares = [0, 1].map(|i| commands.spawn((Mesh3d(self.flare.clone()), MeshMaterial3d(self.glow[i].clone()), at(i as f32 * 0.53 - 0.265, 0.0, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(car))).id());
+        // the ambulance has a bar of its own; the lamps are put over its two red ends (tezyordam.json, beacon)
+        let (mid, size) = if ambulance { (Vec3::new(0.466, 2.562, 0.66), Vec3::new(1.17, 1.42, 1.8)) } else { (Vec3::new(0.265, 1.545, -0.22), Vec3::ONE) };
+        let at = |x: f32, y: f32, z: f32| Transform::from_xyz(x * mid.x, mid.y + y, mid.z + z).with_scale(size);
+        if !ambulance { commands.spawn((Mesh3d(self.base.clone()), MeshMaterial3d(self.dark.clone()), at(0.0, -0.06, 0.0), near.clone(), ChildOf(car))); }
+        let lamps = [0, 1].map(|i| commands.spawn((Mesh3d(self.half.clone()), MeshMaterial3d(self.lamp[if ambulance { 0 } else { i }][0].clone()), at(i as f32 * 2.0 - 1.0, 0.0, 0.0), near.clone(), ChildOf(car))).id());
+        let flares = [0, 1].map(|i| commands.spawn((Mesh3d(self.flare.clone()), MeshMaterial3d(self.glow[if ambulance { 0 } else { i }].clone()), at(i as f32 * 2.0 - 1.0, 0.0, 0.0).with_scale(Vec3::ONE), Visibility::Hidden, NotShadowCaster, ChildOf(car))).id());
         [lamps[0], lamps[1], flares[0], flares[1]]
     }
 }
 
-/// Two quick red flashes, then two quick blue ones
+/// Two quick red flashes, then two quick blue ones; on an ambulance both are red
 pub fn beacons(time: Res<Time>, garage: Res<Garage>, camera: Query<&Transform, (With<Camera3d>, Without<Shown>)>, mut cars: Query<(&Ride, &mut Shown)>, mut lamps: Query<&mut MeshMaterial3d<Solid>>, mut flares: Query<(&mut Transform, &mut Visibility), (Without<Shown>, Without<Camera3d>)>) {
     let Ok(camera) = camera.single() else { return };
     let p = (time.elapsed_secs() * 2.1) % 1.0;
@@ -398,7 +400,7 @@ pub fn beacons(time: Res<Time>, garage: Res<Garage>, camera: Query<&Transform, (
         s.flash = now as u8;
         for i in 0..2 {
             let on = now == i + 1;
-            if let Ok(mut m) = lamps.get_mut(bar[i]) { m.0 = garage.bar.lamp[i][on as usize].clone(); }
+            if let Ok(mut m) = lamps.get_mut(bar[i]) { m.0 = garage.bar.lamp[if KINDS[r.kind as usize].entry.ambulance() { 0 } else { i }][on as usize].clone(); }
             if let Ok((_, mut v)) = flares.get_mut(bar[2 + i]) { *v = if on { Visibility::Inherited } else { Visibility::Hidden }; }
         }
     }
@@ -625,7 +627,7 @@ pub fn dress(mut commands: Commands, mut garage: ResMut<Garage>, mut store: ResM
         let mut part = |at: Vec3| commands.spawn((Transform::from_translation(at), Visibility::default(), ChildOf(e))).id();
         s.wheels = (0..4 + kind.entry.axles.len() * 2).map(|_| part(Vec3::ZERO)).collect();
         s.hinged = model.hinge.iter().map(|h| (part(*h), *h)).collect();
-        let bar = kind.entry.police().then(|| garage.bar.fit(&mut commands, e));
+        let bar = kind.entry.rescue().then(|| garage.bar.fit(&mut commands, e, kind.entry.ambulance()));
         s.dressed = true;
         s.bar = bar;
         let s = &mut *s;

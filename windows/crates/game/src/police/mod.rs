@@ -17,7 +17,7 @@ use crate::lan::{Guest, Net, Remote};
 use crate::look::{Solid, solid};
 use crate::arms::Violence;
 use crate::missions::{Ways, hud::Show, save::{Save, som}};
-use crate::people::{self, Dice, Moves, People, Person, body::{self, Mode, Pace, Seat, Want}, hero::Me, looks::{Looks, OFFICER}, pavement, theft::Stolen};
+use crate::people::{self, Dice, Moves, People, Person, Claimed, body::{self, Mode, Pace, Seat, Want}, hero::Me, looks::{Looks, OFFICER}, pavement, theft::Stolen};
 use crate::traffic::{Borrowed, Streets};
 use crate::view::Chase;
 use bevy::camera::primitives::{Frustum, Sphere as Ball};
@@ -31,7 +31,8 @@ use shared::physics::{Controls, World as _};
 use shared::pursuit::{Chaser, Trail};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
-use walk::{flat, gap};
+pub(crate) use beat::along;
+pub(crate) use walk::{flat, gap};
 
 /// Patrols for each number of stars
 const UNITS: [usize; 6] = [1, 1, 2, 3, 4, 5];
@@ -46,10 +47,10 @@ const FAST: f32 = 90.0 / 3.6;
 /// Officers on foot at the same time
 const ON_FOOT: usize = 2;
 
-fn wrap(a: f32) -> f32 { a.sin().atan2(a.cos()) }
-fn ahead(h: f32) -> DVec3 { DVec3::new(h.sin() as f64, 0.0, h.cos() as f64) }
+pub(crate) fn wrap(a: f32) -> f32 { a.sin().atan2(a.cos()) }
+pub(crate) fn ahead(h: f32) -> DVec3 { DVec3::new(h.sin() as f64, 0.0, h.cos() as f64) }
 /// To the left of somebody who looks that way
-fn left(h: f32) -> DVec3 { DVec3::new(h.cos() as f64, 0.0, -h.sin() as f64) }
+pub(crate) fn left(h: f32) -> DVec3 { DVec3::new(h.cos() as f64, 0.0, -h.sin() as f64) }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Job { Patrol, Chase, Block, Leave }
@@ -176,7 +177,7 @@ impl Target {
 }
 
 /// What the player has done in this step
-fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>>, mut p: ResMut<Police>, mut streets: ResMut<Streets>, rides: Query<(Entity, &Ride, Option<&Mine>, Has<Remote>)>, people: Query<(Entity, &Person)>, officers: Query<(), With<Officer>>) {
+fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>>, mut p: ResMut<Police>, mut streets: ResMut<Streets>, rides: Query<(Entity, &Ride, Option<&Mine>, Has<Remote>)>, people: Query<(Entity, &Person)>) {
     let p = &mut *p;
     let Some(me) = me else { return };
     let dt = time.delta_secs();
@@ -187,7 +188,7 @@ fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>
     for v in fights.read().filter(|v| v.by == me.hero) { *hurt.entry(v.to).or_default() |= v.dead; }
     for (to, dead) in hurt {
         let Some(e) = to else { p.crime(0.15, 1, "O‘q ovozi eshitildi, politsiya yo‘lda"); continue };
-        let cop = officers.contains(e) || people.get(e).is_ok_and(|q| q.1.look == *OFFICER);
+        let cop = people.get(e).is_ok_and(|q| q.1.look == *OFFICER);
         if cop { // whoever is hit lets go, and the others keep back for a moment
             for u in &mut p.units { u.grab = if u.man == Some(e) { -2.5 } else { u.grab.min(0.0) - 1.0 }; }
             for s in &mut p.strays { s.grab = if s.man == e { -2.5 } else { s.grab.min(0.0) - 1.0 }; }
@@ -201,7 +202,7 @@ fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>
         if e == me.hero { continue; }
         here.insert(e);
         let down = !b.alive || b.mode == Mode::Fall;
-        let cop = officers.contains(e) || q.look == *OFFICER;
+        let cop = q.look == *OFFICER;
         match p.fallen.get(&e).copied() {
             None if down => {
                 let by = own.is_some_and(|(_, r, ..)| { let v = &r.vehicle; let d = v.inside(b.chest()) - Vec3::Z * v.mid; let fast = v.speed.length().max(p.was.get(&me.drives.unwrap()).map_or(0.0, |s| s.length())); fast > 8.0 / 3.6 && d.x.abs() < v.size.x / 2.0 + 1.3 && d.z.abs() < v.size.y / 2.0 + 1.6 + fast * dt });

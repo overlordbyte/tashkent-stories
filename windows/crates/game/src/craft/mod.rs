@@ -9,7 +9,6 @@ mod model;
 mod places;
 mod sound;
 
-pub use shared::craft::Aloft;
 
 use crate::arms::fx::Fx;
 use crate::arms::trace::child;
