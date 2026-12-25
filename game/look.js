@@ -62,7 +62,7 @@ export function createLook({ THREE, base, q, noise, uni }) {
     let r = 0, g = 0, b = 0, k = 0; for (let i = 0; i < a.length; i += 4 * 37) { r += lin(a[i]); g += lin(a[i + 1]); b += lin(a[i + 2]); k++; } mean[l].set(r / k, g / k, b / k);
     if (q.relief) sN.image.data.set(px(await image(`${base}tex/${nm}_n.jpg`), 512), l * 512 * 512 * 4);
   })).then(() => { sC.needsUpdate = sN.needsUpdate = true; });
-  const U = { sC: { value: sC }, sN: { value: sN }, sMean: { value: mean }, sM: { value: METRES }, noi: { value: noise }, time: uni.time, night: uni.night, sunDir: uni.sunDir, sunCol: uni.sunCol, wet: uni.wet };
+  const U = { sC: { value: sC }, sN: { value: sN }, sMean: { value: mean }, sM: { value: METRES }, noi: { value: noise }, time: uni.time, night: uni.night, sunDir: uni.sunDir, sunCol: uni.sunCol, wet: uni.wet, rings: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, ringN: { value: 0 } }; // rings on the water: x, z, age, strength; city/craft/splash.js fills them
   const GLSL = `precision highp sampler2DArray; uniform sampler2DArray sC, sN; uniform vec3 sMean[${names.length}]; uniform float sM[${names.length}]; uniform sampler2D noi; uniform float time, night; uniform vec3 sunDir, sunCol;
     float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     vec3 surfC(int l, vec2 p){ // colour relative to the average; a second, turned copy hides the repeats
@@ -207,10 +207,13 @@ export function createLook({ THREE, base, q, noise, uni }) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, depthWrite: false, roughness: 1, metalness: 0, ...opt }); mat.userData.order = order; if (order < 4) Object.assign(mat, { stencilWrite: true, stencilFunc: THREE.GreaterEqualStencilFunc, stencilRef: Math.round(order * 2) + 1, stencilZPass: THREE.ReplaceStencilOp }); // drawn from the top layer down: a pixel painted by a higher layer is skipped
     const water = order === 2, all = !!opt.color;
     return patch(mat, 'flat' + water + all, (s) => swap(s, 'vertexShader', all ? [['#include <common>', '#include <common>\nvarying vec3 vT, vWp, vWn;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvT = vec3(0., 0., 3.); vWp = (modelMatrix * vec4(position, 1.)).xyz; vWn = normal;']] : VERT), (s) => swap(s, 'fragmentShader', [
-      ['#include <common>', `#include <common>\n${GLSL}\nvarying vec3 vT, vWp, vWn; float gR; vec3 gN; float gMir = 0.; uniform float wet;`],
+      ['#include <common>', `#include <common>\n${GLSL}\nvarying vec3 vT, vWp, vWn; float gR; vec3 gN; float gMir = 0.; uniform float wet;${water ? ' uniform vec4 rings[16]; uniform int ringN;' : ''}`],
       ['#include <map_fragment>', water ? `
         vec2 w = vWp.xz; vec2 r1 = texture2D(noi, w * .11 + time * vec2(.02, .013)).rg, r2 = texture2D(noi, w * .047 - time * vec2(.011, .017)).rg, e = vec2(texture2D(noi, w * .11 + vec2(.02, 0.) + time * vec2(.02, .013)).r - r1.r + texture2D(noi, w * .047 + vec2(.02, 0.) - time * vec2(.011, .017)).r - r2.r, texture2D(noi, w * .11 + vec2(0., .02) + time * vec2(.02, .013)).r - r1.r + texture2D(noi, w * .047 + vec2(0., .02) - time * vec2(.011, .017)).r - r2.r);
-        gN = normalize(vec3(-e.x * .5, 1., -e.y * .5)); gR = .07;` : `
+        vec2 rt = vec2(0.); float foam = 0.; if (ringN > 0 && vFogDepth < 180.) { for (int i = 0; i < ringN; i++) { vec4 r = rings[i]; vec2 d = w - r.xy; float l = length(d), at = .25 + r.z * 1.25; if (l > at + 1.) continue;
+          float fade = r.w * exp(-r.z * 1.1), band = exp(-pow((l - at) * 3.2, 2.)); rt += d / max(l, .05) * sin((l - at) * 11.) * band * fade * .42; foam += fade * (exp(-pow((l - at * .7) * 2.2, 2.)) * .5 + exp(-l * l * 1.5) * exp(-r.z * 1.6)) * smoothstep(.35, 1., r.w); }
+          foam = clamp(foam * (.55 + .9 * h21(floor(w * 23.))), 0., .85); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .68, .66), foam); }
+        gN = normalize(vec3(-e.x * .5 - rt.x, 1., -e.y * .5 - rt.y)); gR = mix(.07, .8, foam);` : `
         int l = int(max(0., vT.z) + .5); vec2 p = vWp.xz; vec3 c = surfC(l, p); float n1 = texture2D(noi, p * .037).r, n2 = texture2D(noi, p * .0061).r, far = smoothstep(150., 500., vFogDepth);
         if (abs(vWn.y) < .5) c = surfC(l, vec2(vWp.x + vWp.z, vWp.y));
         ${all ? 'float gm = smoothstep(.38, .52, texture2D(noi, p * .021).r * .7 + texture2D(noi, p * .11).r * .3); if (gm > .01) { c = mix(c, surfC(2, p), gm); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .135, .05), gm * .9); if (gm > .5) l = 2; }' : ''}

@@ -1,5 +1,6 @@
 // One map tile turned into numbers: points, colours, places of lamps and trees, walls to bump into.
 // Nothing here touches the page or the graphics card, so it runs in a worker (tile-worker.js); city.js makes the meshes.
+import { wetRows } from './water.js';
 import { SURF } from './look.js';
 import { corners } from './signs.js';
 import { createPlanting } from './trees.js';
@@ -365,7 +366,8 @@ export function createTiles({ T: THREE, q, TS, names, canvas, head: HEAD }) {
     const G = new Grid(G1, 5), stand = (x, z, r, h, k) => G.put(x, z, x, z, 3, [x, z, r, h, k]); // what a car can hit: [x, z, radius, height, kind], see city.posts()
     for (const p of posts) stand(...p); for (const p of L.slice(0, L.length - pairs.length)) if (!p[3]) stand(p[0] + X, p[1] + Z, 0.17, 9, 3); for (const p of masts) stand(p[0] + X, p[1] + Z, 0.2, 9, 3); posts.length = 0;
     for (const b of blocks.values()) for (const [x, z, s] of b.trees) { const r = planting.thick(s); stand(x + X, z + Z, r, 5, r < 0.19 ? 1 : 0); } for (const [x, z] of wood) stand(x + X, z + Z, 0.15, 8.6, 0);
-    return { out, posts: G.data(), walls: t.walls.data(), roads: t.roads.data(), near: boxed(t.rec), trees: t.trees, lamps, signs, green };
+    const ponds = d.a.filter((a) => a[0] === 6).map((a) => a.slice(1).map(ring)), wet = ponds.length ? wetRows(ponds, t.roads.list.flat(), X, Z) : null; // see water.js
+    return { out, wet, posts: G.data(), walls: t.walls.data(), roads: t.roads.data(), near: boxed(t.rec), trees: t.trees, lamps, signs, green };
   }
   /** balconies, pipes and signs of one square of walls (tile.near): [what, shop signs], each as in `out` or undefined */
   const wall = createWalls(rgb);
