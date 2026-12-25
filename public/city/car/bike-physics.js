@@ -150,7 +150,7 @@ export class BikePhysics extends CarPhysics {
       w.ride = rad; w.px = qx; w.py = qy; w.pz = qz; w.nx = nx; w.ny = ny; w.nz = nz;
       const I = s.wheel.inertia + (i === dA && !L ? .12 : 0); w.omega += ((i === dA ? axle : 0) - Fx * re) / I * h;
       const slipR = (w.omega * re - vx) / Math.max(avx, 1); if (this.brake > .05 && avx > 1.8) w.abs = slipR < -.10 * share ? Math.max(.1, w.abs - h * 16) : Math.min(1, w.abs + h * 5); else w.abs = 1; // a rider who does not lock the front
-      let tb = this.brake * Math.min(share * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront), on ? bite(i, i ? .5 : .7) : 1e4) * w.abs + (i ? this.handbrake * share * share * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * sf.rolling + soft * .05) * load * re + w.drag * 40;
+      let tb = this.brake * Math.min(share * s.brakeTorque * (i ? 1 - s.brakeFront : s.brakeFront), on ? bite(i, i ? .5 : .7) : 1e4) * w.abs + (i ? this.handbrake * share * share * s.handbrakeTorque : 0); if (this.hold) tb += 160; tb += coast * 26 + (this.park > 0 ? 70 : 0); tb += (s.rolling * (L ? .6 + .4 * sf.rolling : sf.rolling) + soft * .05) * load * re + w.drag * 40;
       const stop = tb / I * h; w.omega = Math.abs(w.omega) <= stop ? 0 : w.omega - Math.sign(w.omega) * stop; w.angle = (w.angle + w.omega * h) % (Math.PI * 2);
     }
     this.absActive = false; this.grounded = grounded * 2; this.landed = grounded && this.airTime >= .25 && this.airTime < 4 ? 0 : this.landed + h; this.airTime = grounded ? 0 : this.airTime + h;

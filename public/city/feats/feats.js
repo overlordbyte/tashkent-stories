@@ -118,7 +118,7 @@ export async function create({ THREE: T, game, base }) {
       if ((beat -= dt) > 0) return; const d = 0.25 - beat; beat = 0.25; for (let i = 0; i < ramps.length; i++) ramps[i].visible = Math.hypot(ramps[i].position.x - p.x, ramps[i].position.z - p.z) < 500; toast(d); if (match) return;
       seek(p); police(d); if ((keepT += d) > 20) flush(); if ((seenAt += d) > 2) { seenAt = 0; look(); give(); }
     },
-    onTake(c) { if (!c || had.has(c)) return; had.add(c); if (!c.owned && !c.remote && !game.modes?.match && !M()?.active && c.position.distanceTo(game.player.position) < 12) count('stolen'); },
+    onTake(c) { if (!c || c.pedal || had.has(c)) return; had.add(c); if (!c.owned && !c.remote && !game.modes?.match && !M()?.active && c.position.distanceTo(game.player.position) < 12) count('stolen'); },
     onReset() { last.on = leap.on = down.on = false; },
     drawMini(g, x, y, k) { if (!game.modes?.match) minis(g, x, y, k, marks); }, drawMap(g, x, y) { if (!game.modes?.match) pins(g, x, y, marks); },
     dispose() { flush(); ac.abort(); for (const m of ramps) scene.remove(m); scene.remove(piyola); plank.dispose(); piyola.geometry.dispose(); wood.dispose(); gold.dispose(); tab?.remove(); box.remove(); css.remove(); sound.dispose(); if (game.feats === me) game.feats = null; },
