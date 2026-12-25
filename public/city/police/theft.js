@@ -16,7 +16,7 @@ export function createTheft({ game, units, men, crime, arrest, onScreen, state }
     for (const u of units) { const e = gap(u.car.position, h.position); if (e < d && !u.car.wrecked && !u.car.burning && !u.car.flipped && (!u.man || !/exit|enter|toCar/.test(u.man.mode)) && h.canEnter(u.car)) { d = e; best = u; } }
     return best && !game.cars.some((c) => c !== best.car && !c.bus && !c.two && gap(c.position, h.position) < d && h.canEnter(c)) ? best : null; }
   function take(u, driver) {
-    const c = u.car, i = units.indexOf(u), out = driver || u.man; u.held = u.man = u.rider = null; if (i >= 0) units.splice(i, 1);
+    const c = u.car, i = units.indexOf(u), corpse = u.man && !u.man.alive && u.man.car === c ? u.man : null, out = driver || (corpse ? null : u.man); if (corpse) { corpse.object.visible = false; men.push(corpse); } /* a dead one makes room */ u.held = u.man = u.rider = null; if (i >= 0) units.splice(i, 1);
     Object.assign(c, { locked: false, stolen: true, wail: c.siren, siren: false, blocked: false }); if (u.plate) c.plate = u.plate; c.physics.enginePower = 1; for (const o of c.fine || []) o.visible = true; cars.push(c); if (out) strays.push({ m: out, t: 0, grab: 0, gone: 0 });
     if (!cars.includes(game.car)) before = game.car; game.take(c); crime(driver ? 3 : 2, driver ? 3 : 2, driver ? 'Politsiyachini tushirib, mashinasini oʻgʻirladingiz' : 'Politsiya mashinasini oʻgʻirladingiz'); hintT = 6; }
   // caught: the police car is taken back, the player's own one stands ready
@@ -37,7 +37,7 @@ export function createTheft({ game, units, men, crime, arrest, onScreen, state }
     if (m.mode === 'getup') for (const k of ['legL', 'legR']) m.injury[k] = Math.min(m.injury[k], 0.12); if (m.mode !== 'move') { m.step(dt, {}); return true; }
     if ((d > 60 && !seen) || d > 160 || (!stars && !bust && q.t > 8 && !seen)) return false; if (!stars || bust || !h?.alive || d > 90) { m.step(dt, {}); return true; }
     const inCar = !!h.car && h.mode !== 'toCar', s = pl.heading, w = (pl.size?.width || 1.7) / 2 + 0.75, goal = inCar ? { x: pl.position.x + Math.cos(s) * w, z: pl.position.z - Math.sin(s) * w } : pl.position, r = m.follow(dt, goal, 'sprint', inCar ? 0.35 : 1.2, d < 3 ? Math.atan2(pl.position.x - m.position.x, pl.position.z - m.position.z) : null);
-    if (r < (inCar ? 1.1 : 1.85) && q.t > 7 && Math.abs(pl.speed || 0) < 1.6 && !units.some((u) => u.held)) { if ((q.grab += dt) > (inCar ? 1.1 : 0.6)) arrest(); } else q.grab = 0; return true; }
+    if (r < (inCar ? 1.1 : 1.85) && q.t > 7 && Math.abs(pl.speed || 0) < 1.6 && !units.some((u) => u.held)) { if ((q.grab += dt) > (inCar ? 1.1 : 0.6)) arrest(); } else q.grab = Math.min(0, q.grab + dt); return true; }
 
   function step(dt, night) {
     for (let i = strays.length - 1; i >= 0; i--) if (!stray(strays[i], dt)) { const [q] = strays.splice(i, 1); q.m.object.visible = false; men.push(q.m); }
@@ -46,6 +46,6 @@ export function createTheft({ game, units, men, crime, arrest, onScreen, state }
       // left behind somewhere: its memory is given back
       if (k !== game.car && game.hero?.car !== k && (gap(k.position, game.player.position) > 260 || !game.cars.includes(k)) && !onScreen(k.position.x, k.position.z)) { cars.splice(i, 1); k.siren = false; game.shed(k); } } }
 
-  return { cars, confiscate, get men() { return strays.map((q) => q.m).filter((m) => m.object.visible); }, carjack, onUse, useHint, hold, step,
+  return { cars, strays, confiscate, get men() { return strays.map((q) => q.m).filter((m) => m.object.visible); }, carjack, onUse, useHint, hold, step,
     dispose() { window.removeEventListener('keydown', key); button.remove(); for (const q of strays) q.m.dispose(); strays.length = 0; cars.length = 0; } }; // the cars themselves belong to the game by now
 }

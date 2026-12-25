@@ -4,6 +4,7 @@
 
 mod arms;
 mod badge;
+mod bc;
 mod car;
 mod city;
 mod crumple;
@@ -12,6 +13,7 @@ mod foley;
 mod day;
 mod lamps;
 mod garage;
+mod tracks;
 mod traffic;
 mod lan;
 mod look;
@@ -24,6 +26,8 @@ mod rain;
 mod plate;
 mod police;
 mod radio;
+mod shade;
+mod posts;
 mod sound;
 mod speaker;
 mod synth;
@@ -116,7 +120,7 @@ fn main() {
         .insert_resource(look::Quality(settings.quality))
         .insert_resource(car::Auto(auto, 0.0))
         .insert_resource(settings)
-        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin)));
+        .add_plugins((warm::WarmPlugin, (day::DayPlugin, lamps::LampsPlugin, rain::RainPlugin), look::LookPlugin, city::CityPlugin, (car::CarPlugin, damage::DamagePlugin, tracks::TracksPlugin, posts::PostsPlugin), lan::LanPlugin, people::PeoplePlugin, arms::ArmsPlugin, metro::MetroPlugin, (police::PolicePlugin, medics::MedicsPlugin), view::ViewPlugin, ui::UiPlugin, (sound::SoundPlugin, foley::FoleyPlugin, radio::RadioPlugin), missions::MissionsPlugin, (tuning::TuningPlugin, badge::BadgePlugin)));
     // a long picture slows the game down for a moment instead of making it jump
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(std::time::Duration::from_millis(100));
     app.insert_resource(trouble::drawing_errors());
@@ -139,6 +143,7 @@ fn main() {
     // the keys are let go by themselves when the window loses the keyboard, the mouse buttons are not
     app.add_systems(PreUpdate, (|mut lost: MessageReader<bevy::input::keyboard::KeyboardFocusLost>, mut mouse: ResMut<ButtonInput<MouseButton>>| if lost.read().count() > 0 { mouse.release_all(); }).after(bevy::input::InputSystems));
     traffic::plugin(&mut app);
+    shade::plugin(&mut app);
     app.insert_resource(if bench { update::Update::default() } else { update::Update::start() });
     { let mut c = app.world_mut().resource_mut::<view::Chase>(); (c.fixed, c.post) = (side, post); }
     if bench { let mut b = app.world_mut().resource_mut::<view::Bench>(); b.quit = true; b.begin(); }

@@ -352,9 +352,10 @@ fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res
 /// Metres at which poles, and the painted lines before them, are drawn
 const POSTS: f32 = 330.0;
 #[derive(Resource)]
-struct Posts { poles: [Handle<Mesh>; 2], pole: Handle<Skin>, lamps: [Handle<Mesh>; 3], glow: [Handle<Skin>; 3], bar: Handle<Mesh>, paint: Handle<Skin>, at: Vec3, here: HashMap<(usize, i8, usize), Vec<Entity>> }
+struct Posts { poles: [Handle<Mesh>; 2], pole: Handle<Skin>, lamps: [Handle<Mesh>; 3], glow: [Handle<Skin>; 3], bar: Handle<Mesh>, paint: Handle<Skin>, at: Vec3, here: HashMap<(usize, i8, usize), Vec<Entity>>, /// their numbers among the posts of the city
+    planted: HashMap<(usize, i8, usize), u32> }
 #[derive(Component)]
-struct Head { light: Light, group: usize, shows: usize }
+pub struct Head { light: Light, group: usize, shows: usize }
 
 /// Built facing +Z, towards the drivers; the arm reaches over the road, to +X, as the pole stands on the drivers' right
 fn lamps_made(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut store: ResMut<Assets<Skin>>) {
@@ -380,11 +381,11 @@ fn lamps_made(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut stor
     commands.insert_resource(Posts {
         poles: [meshes.add(small), meshes.add(tall)], pole: store.add(solid(StandardMaterial { perceptual_roughness: 0.55, metallic: 0.2, ..default() })), lamps, glow,
         bar: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)), paint: store.add(solid(StandardMaterial { base_color: Color::srgb_u8(0xe9, 0xe6, 0xde), perceptual_roughness: 0.9, ..default() })),
-        at: Vec3::splat(1e9), here: HashMap::new(),
+        at: Vec3::splat(1e9), here: HashMap::new(), planted: HashMap::new(),
     });
 }
 
-fn posts(mut commands: Commands, eye: Res<Eye>, mut streets: ResMut<Streets>, mut posts: ResMut<Posts>) {
+fn posts(mut commands: Commands, eye: Res<Eye>, mut streets: ResMut<Streets>, mut posts: ResMut<Posts>, mut town: ResMut<Town>) {
     let posts = &mut *posts;
     if eye.0.distance(posts.at) < 40.0 { return; }
     posts.at = eye.0;
@@ -408,10 +409,12 @@ fn posts(mut commands: Commands, eye: Res<Eye>, mut streets: ResMut<Streets>, mu
                 let spot = |r: f64, up: f64, on: f64| Vec3::new((o.x + right[0] * r + o.dx * on) as f32, (o.h + up) as f32, (o.z + right[1] * r + o.dz * on) as f32);
                 let turn = Quat::from_rotation_y((-o.dx).atan2(-o.dz) as f32);
                 let at = Transform::from_translation(spot(edge, 0.0, 0.8)).with_rotation(turn);
+                let id = *posts.planted.entry((e, dir, k)).or_insert_with(|| town.city.plant(&[crate::posts::light(at.translation, big)]));
                 let far = |m: f32| VisibilityRange::abrupt(0.0, m);
-                let mut made = vec![commands.spawn((Mesh3d(posts.poles[big as usize].clone()), MeshMaterial3d(posts.pole.clone()), at, far(260.0))).id()];
+                let up = if town.city.stands(id) { Visibility::Inherited } else { Visibility::Hidden };
+                let mut made = vec![commands.spawn((crate::posts::Lights(id), up, Mesh3d(posts.poles[big as usize].clone()), MeshMaterial3d(posts.pole.clone()), at, far(260.0))).id()];
                 for (ax, y) in [(0.0, 3.0), (4.7, 5.9)].into_iter().take(1 + big as usize) {
-                    made.push(commands.spawn((Head { light: q.light, group: q.group, shows: 9 }, Mesh3d(posts.lamps[0].clone()), MeshMaterial3d(posts.glow[0].clone()), at * Transform::from_xyz(ax, y, 0.0), NotShadowCaster, far(POSTS))).id());
+                    made.push(commands.spawn((crate::posts::Lights(id), up, Head { light: q.light, group: q.group, shows: 9 }, Mesh3d(posts.lamps[0].clone()), MeshMaterial3d(posts.glow[0].clone()), at * Transform::from_xyz(ax, y, 0.0), NotShadowCaster, far(POSTS))).id());
                 }
                 let wide = span.all - if l.one_way { 0.8 } else { 0.4 };
                 made.push(commands.spawn((Mesh3d(posts.bar.clone()), MeshMaterial3d(posts.paint.clone()), Transform::from_translation(spot(edge - 0.75 - span.all / 2.0, 0.018, 0.0)).with_rotation(turn).with_scale(Vec3::new(wide as f32, 1.0, 0.4)), NotShadowCaster, far(140.0))).id());

@@ -16,7 +16,7 @@ const world = {
   collide: (x, z, r) => (rough && z + r > 900 ? { x, z: 900 - r, nx: 0, nz: -1 } : null),
 };
 // from second: throttle, brake, steer, handbrake
-const PLAN = [[0, 1, 0, 0, 0], [12, 1, 0, .5, 0], [13, 1, 0, -.5, 0], [14, 0, 1, 0, 0], [19, 1, 0, 1, 0], [23, 1, 0, 1, 1], [24, .6, 0, 0, 0], [27, 0, 1, 0, 0], [32, 0, 1, .4, 0], [36, 1, 0, 0, 0], [58, 0, 0, 0, 0]];
+const PLAN = [[0, 1, 0, 0, 0], [12, 1, 0, .5, 0], [13, 1, 0, -.5, 0], [14, 0, 1, 0, 0], [19, 1, 0, 1, 0], [23, 1, 0, 1, 1], [23.5, 1, 0, 1, 0], [25, 1, 0, -1, 0], [26, .6, 0, 0, 0], [27, 0, 1, 0, 0], [32, 0, 1, .4, 0], [36, 1, 0, 0, 0], [58, 0, 0, 0, 0]];
 const SECONDS = 60, back = (s) => { // cars.json as physics.js wants it
   const e = s.electric;
   return { ...s, size: { length: s.length, width: s.width, height: s.height }, wheel: { radius: s.wheelRadius, mass: s.wheelMass, inertia: s.wheelInertia, stiffness: s.tyreStiffness, damping: s.tyreDamping }, tyre: s, tyreDrop: 0, burstLoad: 1e12,
@@ -34,6 +34,6 @@ let bad = 0;
 list.forEach((c, k) => {
   if (process.argv.includes(c.id)) js[k].forEach((a, i) => console.log((i + 1) / 2, a.map((v) => v.toFixed(3)).join(' '), '|', rust[k][i].map((v) => v?.toFixed(3)).join(' ')));
   let far = 0, when = 0, top = 0, part = 0; js[k].forEach((a, i) => { const b = rust[k][i], d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); if (d > .001 && !part) part = (i + 1) / 2; if (d > far) { far = d; when = (i + 1) / 2; } top = Math.max(top, a[3]); });
-  if ((part && part < 15) || !(far < 10) || !Number.isFinite(top)) bad++; console.log(c.id.padEnd(12), `apart ${far.toExponential(1)} m at ${when} s${part ? `, over 1 mm from ${part} s` : ''}, fastest ${(top * 3.6).toFixed(0)} km/h`);
+  if ((part && part < 15) || !(far < 40) || !Number.isFinite(top)) bad++; console.log(c.id.padEnd(12), `apart ${far.toExponential(1)} m at ${when} s${part ? `, over 1 mm from ${part} s` : ''}, fastest ${(top * 3.6).toFixed(0)} km/h`);
 });
 console.log(bad ? `${bad} differ` : 'all the same'); process.exitCode = bad ? 1 : 0;

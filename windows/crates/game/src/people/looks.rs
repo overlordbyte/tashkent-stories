@@ -181,6 +181,7 @@ pub(super) fn picture(file: &[u8], gamma: bool) -> Image {
     im.data = Some(data);
     im.texture_descriptor.mip_level_count = mips;
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 4, address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, ..ImageSamplerDescriptor::linear() });
+    crate::bc::press(&mut im, 1, false);
     im
 }
 
