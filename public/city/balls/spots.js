@@ -2,10 +2,10 @@
 /** The painted ground: half its width, and from where to where it goes in front of the gate or the post */
 export const COURT = { gate: [4.2, -1.5, 12.6], hoop: [5, -1.2, 11.2] };
 export const SPOTS = [
-  ['gate', 'Paxtakor hovlisi', -2189, -601, 3.1416],
+  ['gate', 'Olmazor koʻchasi hovlisi', -2189, -601, 3.1416],
   ['gate', 'Skver ortidagi hovli', 160, -144, 2.3562],
   ['gate', 'Nukus koʻchasi hovlisi', 844, 1232, 5.4978],
-  ['hoop', 'Paxtakor-79 maydonchasi', -2045, -537, 0.7854],
+  ['hoop', 'Botir Zokirov koʻchasi maydonchasi', -2045, -537, 0.7854],
   ['hoop', 'Amir Temur koʻchasi maydonchasi', -48, 144, 3.927],
   ['hoop', 'Moshtabib hovlisi', 764, 1240, 1.5708],
 ].map(([kind, name, x, z, heading], i) => ({ i, kind, name, x, z, heading }));
