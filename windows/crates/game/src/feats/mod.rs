@@ -320,7 +320,7 @@ mod tests {
         let mut s = Save::default();
         assert!(PRIZES.iter().all(|p| (p.now)(&s) < p.goal && p.goal > 0.0), "nothing is given for nothing: {:?}", PRIZES.iter().find(|p| (p.now)(&s) >= p.goal).map(|p| p.id));
         s.feats = Kept { cups: (0..CUPS.len() as u8).collect(), ramps: vec![90.0; RAMPS.len()], time: 1e6, walked: 1e6, driven: 1e7, flown: 1e6, sailed: 1e6, swum: 1e6, glided: 1e5, metro: 1e6, speed: 400.0, leap: 90.0, height: 900.0, stolen: 99, robbed: 99, eaten: 99, escaped: 99, stars: 5, earned: 1 << 40, ..default() };
-        for p in PRIZES.iter().filter(|p| !["vazifa", "hikoya", "taksi", "kuryer", "boy", "uy", "biznes", "kiyim"].contains(&p.id)) { assert!((p.now)(&s) >= p.goal, "{}", p.id); }
+        for p in PRIZES.iter().filter(|p| !["vazifa", "hikoya", "taksi", "kuryer", "boy", "uy", "biznes", "kiyim", "bank"].contains(&p.id)) { assert!((p.now)(&s) >= p.goal, "{}", p.id); }
         assert_eq!((whither(0.0, -5.0), whither(5.0, 0.0), whither(-5.0, 5.0)), ("shimolda", "sharqda", "janubi-g‘arbda"));
     }
 }

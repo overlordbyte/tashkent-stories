@@ -23,7 +23,7 @@ pub const GUESTS: [One; 5] = [("m2", -7.5, -9.7, PI), ("f1", -3.4, -9.75, PI), (
 /// Two officers come in by the door
 pub const ENTRY: [[f64; 2]; 2] = [[-0.7, -1.2], [0.7, -1.2]];
 /// Somebody who walks from one part to another goes through these
-pub const WAY: [[f64; 2]; 5] = [[2.4, -9.6], [6.6, -11.2], [7.0, -14.6], [7.0, -18.6], [7.0, -20.4]];
+pub const WAY: [[f64; 2]; 5] = [[4.6, -9.6], [6.6, -11.2], [7.0, -14.6], [7.0, -18.6], [7.0, -20.4]];
 
 /// The walls that keep people out of the house and its columns, as the city keeps them
 pub fn walls() -> Vec<f32> {
