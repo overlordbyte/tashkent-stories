@@ -43,5 +43,7 @@ fn step(world: &mut World, mut pictures: Local<u32>, mut since: Local<Option<Ins
         info!("the loading screen is seen after {:.1} s and {} pictures", begun.elapsed().as_secs_f32(), *pictures);
         world.insert_resource(FallbackErrorHandler(warn));
         *pictures = u32::MAX;
+        world.run_schedule(Main);
+        info!("everything is read after {:.1} s", begun.elapsed().as_secs_f32());
     }
 }
