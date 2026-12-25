@@ -130,7 +130,12 @@ export function createFamous({ rgb, cap }) {
     if (letters && d.n?.length) {
       const roof = d.sy === 'roof', k = Math.min(d.sz || (H > 9 ? 1.1 : 0.75), 3), n = d.n.length;
       const y = roof ? high + 0.5 : typeof d.sy === 'number' ? d.sy : signY !== null ? signY : gr && f > 1 ? fh + 0.15 : Math.max(2.6, H - 1 - k * (n * 1.35 + 0.3));
-      sign(b, letters, E, { ...d, y, sz: k, v: roof ? 0.3 : d.v ?? (signY !== null ? signV : y + k * (n * 1.35 + 0.3) > H - 0.3 ? 0.62 : 0.06), sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
+      let out = roof ? 0.3 : d.v ?? (signY !== null ? signV : y + k * (n * 1.35 + 0.3) > H - 0.3 ? 0.62 : 0.06);
+      if (typeof d.sy === 'number') { // no block or glass sheet that begins beside the name may swallow it
+        const w = Math.min(Math.max(...d.n.map((l) => textWidth(l, d.fo || 0))) * k, d.sw || 40) / 2, u = -(d.u || 0), top = y + k * (n * 1.35 + 0.3), first = out;
+        for (const [t, a = 0, q = 0, W = 0, D = 0, y0 = 0, y1 = 0] of d.x || []) if (t === 'mass' && Math.abs(a - u) < W / 2 + w && y0 < top - 0.1 && y1 > y + 0.1) { const f = q + D / 2 + 0.09; if (f > out && f < first + 2.2) out = f; }
+      }
+      sign(b, letters, E, { ...d, y, sz: k, v: out, sw: d.sw || Math.min(signW ?? EL * 0.86, 40), post: roof ? H : null });
     }
   }
   /** A sign on a wall. E: middle of the wall, way along it, length. o: n lines, fo font, sc ink, sb board (none: letters on the wall), m mark before the name, sz height of capitals, y foot, u along the wall, v before it, sw most width, bw, bh least size of the board */
