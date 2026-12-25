@@ -63,5 +63,9 @@ export const REWARDS = {
   "yutuq": {
     "first": 5000000,
     "repeat": 5000000
+  },
+  "toplar": {
+    "first": 20000,
+    "repeat": 20000
   }
 };
