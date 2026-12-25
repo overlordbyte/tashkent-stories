@@ -197,7 +197,7 @@ pub fn fronts(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut A
     let roll = p.new(look(StandardMaterial { base_color_texture: Some(door), metallic: 0.4, perceptual_roughness: 0.5, ..plain() }), false);
     let sign = p.new(look(StandardMaterial { base_color_texture: Some(board.clone()), emissive: LinearRgba::gray(0.55 * EXPOSURE), emissive_texture: Some(board), perceptual_roughness: 0.6, ..plain() }), false);
     let lamp = p.new(look(StandardMaterial { base_color: rgb(0xffe2ad), unlit: true, ..plain() }), false);
-    let pad = p.new(look(StandardMaterial { base_color: rgb(0x4d4d4e), perceptual_roughness: 0.95, depth_bias: 40.0, ..plain() }), false);
+    let pad = p.new(look(StandardMaterial { base_color: rgb(0x5c5b59), perceptual_roughness: 0.95, depth_bias: 40.0, ..plain() }), false);
     for (z, turn) in [(0.0, 0.0), (-d, PI)] { p.wall(wall, w, h, [0.0, h / 2.0 - 0.15, z], turn); }
     for s in [-1.0, 1.0] { p.wall(flank, d, h, [s * w / 2.0, h / 2.0 - 0.15, -d / 2.0], s * PI / 2.0); }
     p.cube(grey, [w + 0.3, 0.22, d + 0.3], [0.0, h - 0.08, -d / 2.0], 0.0);
