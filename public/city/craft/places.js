@@ -1,8 +1,8 @@
 // Where the helicopters and boats wait: the same places as in the Windows game (craft/places.rs), found there by a search for free ground and free water.
 export const PADS = [{ name: 'Vertolyot: markaz', x: -12, z: 92, heading: 0.4 }, { name: 'Vertolyot: Anhor boʻyi', x: -460, z: -2612, heading: 2.2 }, { name: 'Vertolyot: Gʻarb', x: -2377, z: -528, heading: -1.2 }];
 /** Runways of the two airfields of the city, where its map has nothing but open ground: middle, the way it points, length and width, numbers seen by who comes in along it and against it; `stand`: so far along from the middle a plane waits, ready to take off */
-const field = (name, x, z, heading, stand, look = 1) => ({ name, x, z, heading, long: 2400, wide: 40, numbers: ['08', '26'], stand: { x: x + Math.sin(heading) * stand, z: z + Math.cos(heading) * stand, heading: look > 0 ? heading : heading - Math.PI } });
-export const FIELDS = [field('Samolyot: aeroport', -151, 6109, 1.7148, -900), field('Samolyot: Tuzel', 9691, -207, 1.7148, -600)];
+const field = (name, x, z, heading, long, stand, numbers) => ({ name, x, z, heading, long, wide: 40, numbers, stand: { x: x + Math.sin(heading) * stand, z: z + Math.cos(heading) * stand, heading } });
+export const FIELDS = [field('Samolyot: aeroport', -151, 6109, 1.7148, 2400, -900, ['08', '26']), field('Samolyot: Tuzel', 9592, -193, -1.4268, 1500, -680, ['26', '08'])];
 /** A jetty: a point just off the bank, and the way to the land. deck: its planks for city.decks; berth: where the boat lies and which way it looks, out onto the water */
 const pier = (name, at, [a, b]) => { const out = (far, side) => [at[0] - a * far - b * side, at[1] - b * far + a * side], d = out(1.6, 0), s = out(4.4, 1.95); return { name, x: at[0], z: at[1], deck: { x: d[0], z: d[1], ax: a, az: b, long: 3, wide: 0.75, y: 0.3 }, berth: { x: s[0], z: s[1], heading: Math.atan2(-a, -b) } }; };
 export const PIERS = [pier('Qayiq: Anhor', [-538, -2589], [-0.862, -0.507]), pier('Qayiq: koʻl', [-2613, -579], [-0.282, -0.959])];
