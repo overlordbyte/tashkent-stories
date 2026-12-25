@@ -86,7 +86,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   };
   const bigC = document.createElement('canvas'), v = { x: 2500, z: 1500, s: 0 };
   const VIEWS = ['Orqadan', 'Uzoqdan', 'Kapotdan', 'Haydovchi koʻzi bilan']; // what `drive` means
-  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
+  const KEYS_CAR = [['W A S D', 'haydash'], ['Boʻshliq', 'qoʻl tormozi'], ['F', 'tushish'], ['Q', 'radio'], ['H', 'signal'], ['R', 'yoʻlga qaytarish']], KEYS_FOOT = [['W A S D', 'yurish'], ['Shift', 'tez yugurish'], ['Boʻshliq', 'sakrash'], ['F', 'mashinaga oʻtirish'], ['1-6', 'qurol'], ['Sichqoncha', 'atrofga qarash, urish, otish'], ['B', 'xaltadagi somsani yeyish']], KEYS_ALL = [['M', 'xarita'], ['V', 'koʻrinish'], ['E', 'gaplashish'], ['X', 'missiyani toʻxtatish'], ['T', 'telefon'], ['Enter', 'hammaga yozish'], ['Z', 'kim onlayn'], ['Esc', 'menyu']];
   const keyRows = (list) => list.map(([k, t]) => `<b>${k}</b><span>${t}</span>`).join('');
   function paintBig() {
     const dpr = Math.min(devicePixelRatio || 1, 2), W = bigC.clientWidth, H = bigC.clientHeight; if (!W) return; bigC.width = W * dpr; bigC.height = H * dpr;
@@ -297,7 +297,7 @@ export function startGame({ THREE, root, base = './', GLTFLoader = null, clone =
   }
   function tick(now) {
     if (dead) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000) || 0.016), raw = now - last; last = now;
-    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2) city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
+    if (mode === 'intro') { if (target) { intro.x = target.x; intro.z = target.z; } if (warm !== 2 || turns >= LOOKS) /* the place may have changed late: a saved home */ city.update(intro.x, intro.z, document.hidden ? 400 : warm < 2 ? 30 : 14, cam);
       const a = still ? 2.5 : 2.5 + now * 0.00004; cam.position.set(intro.x + Math.cos(a) * 400, 150, intro.z + Math.sin(a) * 400); cam.lookAt(intro.x, 40, intro.z);
       // Nothing is drawn until the city stands: that loads faster. Then everything slow happens here, before the player drives:
       // shaders, pictures to the graphics card, and the first look in every direction.

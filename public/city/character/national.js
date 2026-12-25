@@ -139,6 +139,7 @@ export function dress(T, { rig, meshes, wear, key = null, seed = Math.random() }
   return out;
 }
 export const patterns = { ikatMap, robeMap };
+export { read, put }; // for other things that are made to measure (places/attire.js)
 
 /** Draws every pattern ahead of time (while the game loads), so that nobody stops the picture by putting on a doppi. */
 export function drawPatterns(T) { for (const k in DOPPI) doppiMap(T, k); IKAT.forEach((_, k) => ikatMap(T, k)); STRIPE.forEach((_, k) => robeMap(T, k)); }
