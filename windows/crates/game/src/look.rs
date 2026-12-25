@@ -344,7 +344,7 @@ fn stack(layers: Vec<Vec<u8>>, w: u32, h: u32, gamma: bool, shrink: u32, array: 
         address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default()
     });
-    bc::press(&mut im, std::thread::available_parallelism().map_or(4, |n| n.get()), two);
+    bc::press(&mut im, bc::threads(), two);
     im
 }
 

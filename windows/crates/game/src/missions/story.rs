@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn missions_fit_the_city() {
-        for r in [2960.0, 5960.0] {
+        for r in [2960.0, 5960.0, 7460.0] {
             let s = Story::new([-r; 2], [r; 2]);
             assert_eq!(s.missions.len(), 7);
             let inside = |n: &str| { let p = s.places.get(n).unwrap_or_else(|| panic!("no place {n}")); assert!(p.iter().all(|v| v.abs() < r), "{n} is outside {r}"); };

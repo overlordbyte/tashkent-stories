@@ -17,6 +17,10 @@ pub fn ask(device: Option<&RenderDevice>) {
     CAN.store(can, Ordering::Relaxed);
     info!("pictures are pressed: {can}");
 }
+/// The game goes on: from now on nobody takes all of the processor
+pub fn calm() { CALM.store(true, Ordering::Relaxed); }
+static CALM: AtomicBool = AtomicBool::new(false);
+pub fn threads() -> usize { if CALM.load(Ordering::Relaxed) { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()) } }
 pub fn saved() -> [usize; 2] { [0, 1].map(|i| SAVED[i].load(Ordering::Relaxed)) }
 
 type Block = [[f32; 4]; 16];

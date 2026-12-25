@@ -334,7 +334,7 @@ struct Game<'w, 's> {
     paused: ResMut<'w, Paused>,
     next: ResMut<'w, NextState<Mode>>,
     me: Option<Res<'w, Me>>,
-    town: Res<'w, Town>,
+    town: ResMut<'w, Town>,
     garage: ResMut<'w, Garage>,
     save: ResMut<'w, Save>,
     trial: ResMut<'w, Trial>,
@@ -355,6 +355,7 @@ impl Game<'_, '_> {
         // every player gets a street corner of their own around the square
         let (a, r) = (n as f64 * 2.4 + 0.5, if n == 0 { 60.0 } else { 70.0 + n as f64 * 16.0 });
         let [x, z] = self.at.0.unwrap_or([a.sin() * r, a.cos() * r]);
+        self.town.need(x, z);
         self.clear();
         let look = self.settings.look.min(*FOLK as u8 - 1);
         let model = self.looks.now(look, &mut self.meshes, &mut self.images, &mut self.store, &mut self.binds);

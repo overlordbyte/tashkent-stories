@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn a_throw_lands_where_it_is_aimed() {
-        let town = Town { city: shared::city::City::new([-200.0; 2], [200.0; 2]), names: Vec::new(), metro: Default::default(), lamps: Vec::new() };
+        let town = Town::new(shared::city::City::new([-200.0; 2], [200.0; 2]));
         for to in [Vec3::new(4.0, 0.0, 3.0), Vec3::new(-12.0, 0.0, 9.0), Vec3::new(0.0, 0.0, 28.0)] {
             let from = Vec3::Y * 1.7;
             let end = *path(from, aim(from, to), &town, &[]).last().unwrap();

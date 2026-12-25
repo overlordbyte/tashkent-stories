@@ -627,9 +627,9 @@ mod tests {
     }
     fn city() -> Network {
         let mut net = Network::default();
-        for i in [-1, 0] { for j in [-1, 0] {
+        for i in -2..2 { for j in -2..2 {
             let b = std::fs::read(format!("{}/../../../public/city/traffic/nav/{i}_{j}.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
-            net.add([i, j], &b, [-3000.0; 2], [3000.0; 2]).unwrap();
+            net.add([i, j], &b, [-7460.0; 2], [7460.0; 2]).unwrap();
         } }
         net
     }
@@ -637,7 +637,7 @@ mod tests {
     /// Ten minutes in four places of the city: everybody drives, nobody runs into anybody or over red
     #[test]
     fn drives_through_the_city() {
-        for (n, centre) in [[0.0, -300.0], [900.0, 700.0], [-1500.0, 400.0], [600.0, -1700.0]].into_iter().enumerate() {
+        for (n, centre) in [[0.0, -300.0], [900.0, 700.0], [-1500.0, 400.0], [600.0, -1700.0], [-3740.0, -1650.0]].into_iter().enumerate() {
             let mut t = Traffic::new(city(), 5 + n as u32);
             let (mut touching, mut red, mut most, mut km, mut slow, mut samples, mut waits) = (0, 0, 0, 0.0, 0, 0, 0.0f64);
             let mut before: HashMap<u32, Option<(usize, f64, usize)>> = HashMap::new();

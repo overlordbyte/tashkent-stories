@@ -243,7 +243,7 @@ mod tests {
     use super::*;
     use shared::physics::World as _;
 
-    fn all() -> Metro { open([-3000.0; 2], [3000.0; 2]) }
+    fn all() -> Metro { open([-7460.0; 2], [7460.0; 2]) }
 
     /// The same trains at the same time as on the site
     #[test]
@@ -266,10 +266,10 @@ mod tests {
     #[test]
     fn every_stairway_leads_to_its_platform() {
         let m = all();
-        let city = shared::city::City::new([-3000.0; 2], [3000.0; 2]);
+        let city = shared::city::City::new([-7460.0; 2], [7460.0; 2]);
         let g = shared::metro::Ground { city: &city, metro: &m };
         println!("{} stations open", m.stations.iter().filter(|s| s.open).count());
-        assert_eq!(m.stations.iter().filter(|s| s.open).count(), 17);
+        assert_eq!(m.stations.iter().filter(|s| s.open).count(), 31);
         for (i, s) in m.stations.iter().enumerate().filter(|s| s.1.open) {
             for e in 0..s.exits.len() {
                 let way = tour::way_down(&m, i, e);

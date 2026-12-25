@@ -62,7 +62,7 @@ const part = (geo, mat, far, matrix) => {
 };
 
 /** A picture as three.js hands it to the graphics card: upside down */
-const picture = (image) => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = image.width; c.height = image.height; g.scale(1, -1); g.drawImage(image, 0, -image.height); return new Promise((ok) => c.toBlob(ok, 'image/webp', 0.93)); };
+const picture = (image, q = 0.93) => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = image.width; c.height = image.height; g.scale(1, -1); g.drawImage(image, 0, -image.height); return new Promise((ok) => c.toBlob(ok, 'image/webp', q)); };
 
 /** What is written in the city. One picture for all: the boards of the choyxonas and the letters on buildings. And one for each tile: its street names, as signs.js letters them */
 class Plates {
@@ -77,7 +77,7 @@ class Plates {
       g.fillStyle = '#e9edf0'; g.fillRect(x, y, w, h); g.fillStyle = '#12418f'; g.fillRect(x + 3, y + 3, w - 6, h - 6); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
       let px = 29; do g.font = `600 ${px}px "Golos Text", sans-serif`; while (g.measureText(name).width > w - 18 && (px -= 1) > 12); g.fillText(name, x + w / 2, y + h / 2 + 1, w - 18);
       this.at.set(name, [x / this.W, 1 - (y + h) / this.H, (x + w) / this.W, 1 - y / this.H]); });
-    return picture(c);
+    return picture(c, 0.8);
   }
   slot(name) { return this.at.get(name); }
   /** The names on buildings (famous.js) use the letters at the foot of this picture; everything round a letter is a hole */
@@ -94,8 +94,8 @@ class Plates {
   }
 }
 
-/** `share` of `shares`: which of the tiles this page draws; the first one also sends what all tiles need */
-window.pack = async ({ reach, share, shares }) => {
+/** `reach`: how many tiles from the middle; `fine`: how many of them with balconies and pipes. `share` of `shares`: which of the tiles this page draws; the first one also sends what all tiles need */
+window.pack = async ({ reach, fine, share, shares }) => {
   const send = (name, bytes) => (share && !/^(tile|land|dress|names)\//.test(name) ? null : post(name, bytes));
   const q = { ...QUALITY.high, fac: 1024, tex: 512, radius: 2000 }, meta = await json('meta.json'), models = await json('models.json');
   const canvas = (n, draw) => { const c = document.createElement('canvas'); c.width = c.height = n; draw(c.getContext('2d', { willReadFrequently: true }), n); return c; };
@@ -132,7 +132,7 @@ window.pack = async ({ reach, share, shares }) => {
 
   // models that stand by themselves (the TV tower): a mesh and, where it has one, a picture for each of their materials
   const alone = []; for (const m of models.filter((m) => m.landmark)) { const { scene: o } = await new GLTFLoader().loadAsync(base + m.url), id = m.id, parts = []; o.position.set(m.x, m.y || 0, m.z); o.rotation.y = ((m.rot || 0) * Math.PI) / 180; o.scale.setScalar(m.scale || 1); o.updateMatrixWorld(true); const all = []; o.traverse((q) => { if (q.isMesh) all.push(q); });
-    for (const [i, q] of all.entries()) { const g = q.geometry.clone().applyMatrix4(q.matrixWorld), a = q.material; for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n); const P = new Float32Array(g.attributes.position.array); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); if (g.attributes.position.count > 65535) throw new Error('too many points in ' + id);
+    for (const [i, q] of all.entries()) { const g = q.geometry.clone().applyMatrix4(q.matrixWorld), a = q.material; for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n); const a0 = g.attributes.position, P = new Float32Array(a0.count * 3); for (let k = 0; k < a0.count; k++) for (let c = 0; c < 3; c++) P[k * 3 + c] = a0.getComponent(k, c); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); if (g.attributes.position.count > 65535) throw new Error('too many points in ' + id);
       const p = { colour: a.color.toArray(), rough: a.roughness, metal: a.metalness, glow: a.emissive.toArray().map((v) => v * a.emissiveIntensity), pictures: [!!a.map, !!a.emissiveMap] }; parts.push(p); await send(`alone/${id}/${i}`, box({}, model(g)));
       for (const [n, t] of [['c', a.map], ['e', a.emissiveMap]]) if (t) { const c = document.createElement('canvas'); c.width = t.image.width; c.height = t.image.height; c.getContext('2d').drawImage(t.image, 0, 0); await send(`alone/${id}/${i}_${n}.webp`, await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.93))); } }
     alone.push({ id, x: m.x, z: m.z, parts, solid: (m.solid || []).map(([dx, dz, w]) => { const t = ((m.rot || 0) * Math.PI) / 180; return [m.x + dx * Math.cos(t) + dz * Math.sin(t), m.z - dx * Math.sin(t) + dz * Math.cos(t), w]; }) }); }
@@ -153,13 +153,13 @@ window.pack = async ({ reach, share, shares }) => {
     const by = (n) => r.out.filter((o) => o.kind === 'mesh' && o.mat === n), layers = new Layers(); for (const n of ['area', 'water', 'road', 'mark']) for (const o of by(n)) layers.put(o);
     for (const o of r.out) if (o.kind === 'mesh') put(o.mat === 'letters' ? plates.names(o) : o);
     if (r.signs.length) { await send(`names/${k}.webp`, await plates.letter(r.signs)); put(plates.mesh(r.signs)); }
-    const walls = [...r.walls.rec]; for (const s of tea) if (Math.floor(s.x / meta.ts) === i && Math.floor(s.z / meta.ts) === j) { // as teaWalls() in city.js
+    const walls = [...r.walls.rec]; if (walls.length % 6) throw new Error('a wall is no longer six numbers'); for (const s of tea) if (Math.floor(s.x / meta.ts) === i && Math.floor(s.z / meta.ts) === j) { // as teaWalls() in city.js
       const at = new THREE.Matrix4().makeRotationY(s.heading).setPosition(s.x - X, 0, s.z - Z), to = (x, z) => [s.x + x * Math.cos(s.heading) + z * Math.sin(s.heading), s.z - x * Math.sin(s.heading) + z * Math.cos(s.heading)];
       put(part(house.geometry, 'tea', 260, at)); put(part(name.geometry, 'plate', 260, at.clone().multiply(new THREE.Matrix4().makeTranslation(...name.position.toArray()))));
-      for (const [x, z, a, b, h] of [[0, 0, SORI.half, SORI.half, SORI.top], [0, 0, ...SORI.table], ...milliy.solids]) { const p = [to(x - a, z - b), to(x + a, z - b), to(x + a, z + b), to(x - a, z + b)]; p.forEach((e, n) => walls.push(...e, ...p[(n + 1) % 4], h)); }
+      for (const [x, z, a, b, h] of [[0, 0, SORI.half, SORI.half, SORI.top], [0, 0, ...SORI.table], ...milliy.solids]) { const p = [to(x - a, z - b), to(x + a, z - b), to(x + a, z + b), to(x - a, z + b)]; p.forEach((e, n) => walls.push(...e, ...p[(n + 1) % 4], h, 0)); }
     }
     const lawn = new Uint8Array(r.green.length / 8); r.green.forEach((v, n) => { if (v) lawn[n >> 3] |= 1 << (n & 7); }); // where tufts of grass grow: 600 x 600 squares
-    const dress = [], sent = []; for (const cell of Object.values(r.near)) { const [w, shop] = make.dress(cell); if (!w && !shop) continue; const both = [w, shop].map((o) => (o ? [...split(o, 2)][0].arrays : [])), b = (w || shop).parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({ walls: !!w, sign: !!shop }, both.flat()))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
+    const dress = [], sent = []; if (Math.max(Math.abs(i + 0.5), Math.abs(j + 0.5)) < fine) for (const cell of Object.values(r.near)) { const [w, shop] = make.dress(cell); if (!w && !shop) continue; const both = [w, shop].map((o) => (o ? [...split(o, 2)][0].arrays : [])), b = (w || shop).parts[0].ball; sent.push(send(`dress/${k}/${dress.length}`, box({ walls: !!w, sign: !!shop }, both.flat()))); dress.push([b[0], b[2], b[3]]); if (sent.length > 40) await Promise.all(sent.splice(0)); } // balconies and pipes: each square by itself, loaded only when the player is near
     await Promise.all(sent);
     const many = (what) => { const a = []; for (const o of r.out) if (o.kind === 'many' && o.what === what) for (let n = 0; n < o.matrix.length; n += 16) a.push(o.matrix[n + 12], o.matrix[n + 14], Math.atan2(o.matrix[n + 8], o.matrix[n])); return new Float32Array(a); };
     const wire = r.out.filter((o) => o.kind === 'wire').map((o) => o.p), wires = new Float32Array(wire.reduce((a, b) => a + b.length, 0)); { let o = 0; for (const w of wire) { wires.set(w, o); o += w.length; } }

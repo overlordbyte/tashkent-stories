@@ -15,7 +15,8 @@ pub struct Road {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Wall { a: [f32; 2], b: [f32; 2], h: f32 }
+struct Wall { a: [f32; 2], b: [f32; 2], h: f32, /// a wall that hangs in the air begins here: the edge of a bridge, the railing on it. 0: it stands on the ground
+    low: f32 }
 
 /// Things sorted into squares, so that only those close by are looked at
 struct Grid { size: f32, cells: HashMap<(i32, i32), Vec<u32>>, /// the squares from the first to the last one that hold something
@@ -41,16 +42,16 @@ impl Grid {
 pub struct Block { walls: Vec<Wall>, roads: Vec<Road>, wall_grid: Grid, road_grid: Grid, /// trees, lamps, signs and so on, and which of them lie on the ground
     posts: Vec<Post>, down: Vec<bool>, post_grid: Grid }
 impl Block {
-    /// `walls`: 5 numbers each (ends, height); `roads`: 10 numbers each, as `tiles.js` writes them
+    /// `walls`: 6 numbers each (ends, height, where it begins); `roads`: 10 numbers each, as `tiles.js` writes them
     pub fn new(walls: &[f32], roads: &[f32], posts: &[Post]) -> Block {
         let mut b = Block { walls: Vec::new(), roads: Vec::new(), wall_grid: Grid::new(30.0), road_grid: Grid::new(60.0), posts: Vec::new(), down: Vec::new(), post_grid: Grid::new(12.0) };
-        b.add(walls, roads);
+        b.add(walls.as_chunks().0.iter().copied(), roads);
         b.plant(posts);
         b
     }
-    fn add(&mut self, walls: &[f32], roads: &[f32]) {
-        for w in walls.chunks_exact(5) {
-            let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4] };
+    fn add(&mut self, walls: impl Iterator<Item = [f32; 6]>, roads: &[f32]) {
+        for w in walls {
+            let wall = Wall { a: [w[0], w[1]], b: [w[2], w[3]], h: w[4], low: w[5] };
             self.wall_grid.put(wall.a, wall.b, 3.0, self.walls.len() as u32);
             self.walls.push(wall);
         }
@@ -102,8 +103,8 @@ impl City {
     fn here(&self) -> impl Iterator<Item = &Block> { self.blocks.iter().flatten() }
     fn stays(&mut self) -> &mut Block { self.blocks[0].as_mut().unwrap() }
 
-    /// Walls and roads that stay, as numbers like those of a block
-    pub fn add(&mut self, walls: &[f32], roads: &[f32]) { self.stays().add(walls, roads); }
+    /// Walls and roads that stay. `walls`: 5 numbers each (ends, height), all from the ground up; `roads` as in a block
+    pub fn add(&mut self, walls: &[f32], roads: &[f32]) { self.stays().add(walls.as_chunks::<5>().0.iter().map(|w| [w[0], w[1], w[2], w[3], w[4], 0.0]), roads); }
     /// Posts that stay: the number of the first one
     pub fn plant(&mut self, posts: &[Post]) -> u32 { self.stays().plant(posts) }
 
@@ -224,7 +225,7 @@ impl World for City {
             let (sx, sz) = (px, pz);
             for (b, i) in self.here().flat_map(|b| b.wall_grid.at(sx, sz).iter().map(move |i| (b, *i))) {
                 let w = &b.walls[i as usize];
-                if (w.h as f64) < y + 0.3 || y > 2.5 { continue; }
+                if (w.h as f64) < y + 0.3 || if w.low > 0.0 { w.low as f64 > y + 1.5 } else { y > 2.5 } { continue; }
                 let (_, nx, nz) = nearest(px, pz, w.a, w.b);
                 let d = nx.hypot(nz);
                 if d >= r || d < 1e-6 { continue; }
@@ -275,7 +276,7 @@ mod tests {
         let post = Post { x: 5.0, z: 5.0, r: 0.2, h: 8.0, kind: 1 };
         let count = |c: &City| { let mut n = 0; c.posts(5.0, 5.0, 1.0, &mut |_, _| n += 1); n };
         for _ in 0..2 {
-            c.put(7, Block::new(&[-50.0, 30.0, 50.0, 30.0, 9.0], &[0.0, -40.0, 0.0, 90.0, -40.0, 0.0, 8.0, 3.0, 0.0, 0.0], &[post]));
+            c.put(7, Block::new(&[-50.0, 30.0, 50.0, 30.0, 9.0, 0.0], &[0.0, -40.0, 0.0, 90.0, -40.0, 0.0, 8.0, 3.0, 0.0, 0.0], &[post]));
             let id = first(7);
             assert_eq!((c.has(7), count(&c), c.counts()), (true, 1, (2, 3)));
             assert!(c.stands(id) && c.fell(id) && !c.fell(id) && count(&c) == 0);
@@ -285,6 +286,14 @@ mod tests {
             assert!(c.collide(0.0, 29.5, 1.0, 0.0).is_none() && c.surface_at(50.0, -40.0, 0.0) == Surface::Grass);
             assert!(c.collide(0.0, 19.5, 1.0, 0.0).is_some(), "the rest stays");
         }
+    }
+
+    #[test]
+    fn railings_hold_on_the_bridge_only() {
+        let mut c = City::new([-500.0; 2], [500.0; 2]);
+        c.put(1, Block::new(&[-50.0, 0.0, 50.0, 0.0, 6.8, 5.5], &[], &[]));
+        assert!(c.collide(0.0, 0.5, 1.0, 6.0).is_some());
+        assert!(c.collide(0.0, 0.5, 1.0, 0.0).is_none(), "the street below the bridge is free");
     }
 
     #[test]

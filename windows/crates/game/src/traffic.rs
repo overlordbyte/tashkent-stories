@@ -57,9 +57,13 @@ pub fn plugin(app: &mut App) {
 fn open(mut commands: Commands, town: Res<Town>) {
     let mut net = Network::default();
     let (low, high) = (town.city.low, town.city.high);
-    for i in [-1, 0] { for j in [-1, 0] {
-        if let Err(e) = net.add([i, j], &pak::read(&format!("nav/{i}_{j}.json")), low.map(|v| v + 25.0), high.map(|v| v - 25.0)) { error!("the lanes {i} {j} cannot be read: {e}"); }
-    } }
+    let mut squares: Vec<([i32; 2], &str)> = pak::names("nav/").into_iter().filter_map(|n| { let (i, j) = n.strip_prefix("nav/")?.strip_suffix(".json")?.split_once('_')?; Some(([i.parse().ok()?, j.parse().ok()?], n)) }).collect();
+    squares.sort_unstable(); // the same numbers for the same roads in every game
+    for ([i, j], name) in squares {
+        let (x, z) = (i as f64 * 6000.0, j as f64 * 6000.0);
+        if x > high[0] || x + 6000.0 < low[0] || z > high[1] || z + 6000.0 < low[1] { continue; }
+        if let Err(e) = net.add([i, j], &pak::read(name), low.map(|v| v + 25.0), high.map(|v| v - 25.0)) { error!("the lanes {i} {j} cannot be read: {e}"); }
+    }
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, jolts: Vec::new(), taken: HashSet::new(), on: true });
 }

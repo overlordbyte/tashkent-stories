@@ -35,7 +35,12 @@ export async function draw(file, argument, keep = (_, b) => b, many) {
 
 const stays = (name) => /\.(jpg|webp)$/.test(name), zstd = promisify(zstdCompress);
 /** Presses one part of the city: a fifth smaller than deflate, and quicker to open */
-export const press = async (name, b) => ({ z: stays(name) ? b : await zstd(b, { params: { [constants.ZSTD_c_compressionLevel]: 19 } }), len: b.length });
+export const press = async (name, b) => {
+  if (stays(name)) return { z: b, len: b.length };
+  while (busy >= 4) await new Promise((ok) => wait.push(ok)); busy++; // each at work takes much memory
+  try { return { z: await zstd(b, { pledgedSrcSize: b.length, params: { [constants.ZSTD_c_compressionLevel]: 19 } }), len: b.length }; } finally { busy--; wait.shift()?.(); }
+};
+let busy = 0; const wait = [];
 
 /** Writes the blobs behind an index into one file; pictures stay as they are, the rest is made smaller (TSH1: deflate; TSH2: zstd, by `press`) */
 export async function save(out, blobs) {
