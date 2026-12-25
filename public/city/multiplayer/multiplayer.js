@@ -124,7 +124,10 @@ export async function create({ THREE, GLTFLoader, clone, game, base }) {
   function spread() {
     const car = game.car, city = game.city, list = taken(); if (!car?.reset) return false;
     const h = car.heading, S = Math.sin(h), C = Math.cos(h), x0 = car.position.x, z0 = car.position.z; if (wayFree(list, x0, z0, h)) return false;
-    const room = (x, z, h) => { const s = Math.sin(h), c = Math.cos(h); return [-1.6, 0, 1.6].every((d) => !city.collide(x + s * d, z + c * d, 1.1)) && !city.collide(...beside(x, z, s, c), 0.4) && game.cars.every((o) => o === car || o.remote || (Math.hypot(o.position.x - x, o.position.z - z) > 4.5 && (o.traffic || !inWay(x, z, h, o.position.x, o.position.z, 2.3, 24)))); }; // nor behind something parked
+    // trees and posts, which collide() leaves out: none under the car, on the way to its door or close ahead of it
+    const bare = (x, z, s, c) => ![-1, 6].flatMap((d) => city.posts?.(x + s * d, z + c * d, 5) || []).some((o) => { const dx = o.x - x, dz = o.z - z, a = dx * s + dz * c, l = dx * c - dz * s, r = o.radius; return (a > -3 - r && a < 10 && Math.abs(l) < 1.3 + r) || (a > -3.5 - r && a < 2 + r && l < 0 && l > -3 - r); });
+    const door = (x, z, s, c) => [-2.6, -1.6, -0.6, 0.4].every((a) => !city.collide(x - c * 2 + s * a, z + s * 2 + c * a, 0.5));
+    const room = (x, z, h) => { const s = Math.sin(h), c = Math.cos(h); return bare(x, z, s, c) && door(x, z, s, c) && [-1.6, 0, 1.6].every((d) => !city.collide(x + s * d, z + c * d, 1.1)) && !city.collide(...beside(x, z, s, c), 0.4) && game.cars.every((o) => o === car || o.remote || (Math.hypot(o.position.x - x, o.position.z - z) > 4.5 && (o.traffic || !inWay(x, z, h, o.position.x, o.position.z, 2.3, 24)))); }; // nor behind something parked
     const spots = []; // along the street, in the lane where a car is put, the lane next to it, and at the kerb
     for (let d = -160; d <= 160; d += 8) {
       const r = city.nearestRoad(x0 + S * d, z0 + C * d, 1); if (!r || r.dist > 12) continue; const s = Math.sin(r.heading), c = Math.cos(r.heading), road = city.roadAt(r.x, r.z), half = road ? road.width / 2 - road.dist : 0;
