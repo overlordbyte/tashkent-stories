@@ -164,7 +164,7 @@ export async function create({ THREE: T, game, base }) {
       const h = game.hero; if (!h) return; swim.attach(h, true); hintT -= dt;
       if (mine && (h.mode !== 'craft' || !h.alive)) { const k = mine; leave(); if (h.mode === 'craft') h.swim.quit(h.position.clone(), k.vel, false); } // moved by somebody else: arrested, brought elsewhere, dead (then the camera is respawn.js)
       fly(dt); if (mine) seatOf(mine); else if (h.mode === 'move' && h.grounded) solid(h.position);
-      sinking = sea.cars(dt); if (h.car && sinking > FLOATS * 1.8 && game.driving) h.hurt(9 * dt, 'torso', t1.set(0, 1, 0), false); // no air left in the cabin
+      sinking = sea.cars(dt); if (sinking > 0 && h.car?.pedal && h.mode === 'seat') { h.exit(); sinking = 0; } /* nothing holds a rider on a bicycle that sinks */ if (h.car && sinking > FLOATS * 1.8 && game.driving) h.hurt(9 * dt, 'torso', t1.set(0, 1, 0), false); // no air left in the cabin
       if (h.swim.splash > 0) sea.splash(h.position.x + Math.sin(h.heading) * 0.4, h.position.z + Math.cos(h.heading) * 0.4, h.swim.splash);
       for (const p of game.crowd?.list || []) if (p.c.swim) { if (p.c.swim.splash > 0) { sea.splash(p.c.position.x, p.c.position.z, p.c.swim.splash); p.c.swim.splash = 0; } } else if (p.ok && p.c.position.y < -0.6 && !p.c.child) swim.attach(p.c);
       hear.step(dt); sea.step(dt); if ((slow += dt) > 0.1) { slow = 0; signs(); }
