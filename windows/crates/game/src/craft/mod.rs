@@ -313,7 +313,7 @@ fn fly(time: Res<Time>, town: Res<Town>, keys: Res<ButtonInput<KeyCode>>, button
             let y = g.pressed(GamepadButton::LeftTrigger) as i8 - g.pressed(GamepadButton::RightTrigger) as i8;
             if y != 0 { stick.yaw = y as f64; }
         }
-        if trial.on.is_some() { stick = trial.now; }
+        if !trial.plan.is_empty() { stick = trial.now; } // an empty plan only gets in: "0/"
     }
     let sky = (&town.city, &town.air);
     for n in 0..c.list.len() {
