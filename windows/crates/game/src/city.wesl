@@ -315,7 +315,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if lights.n_directional_lights > 0u {
         let z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4(w, 1.0));
         if (lights.directional_lights[0].flags & 1u) != 0u { shade = fetch_directional_shadow(0u, in.world_position, n, z, in.position.xy); }
-        light = lights.directional_lights[0].color.rgb * max(dot(n, lights.directional_lights[0].direction_to_light), 0.0) * shade / 3.14159;
+        // a crown lets light through and throws it about: its own shadow is never black, and a leaf glows when the sun is behind it
+        let sun = lights.directional_lights[0].color.rgb / 3.14159; let d = dot(n, lights.directional_lights[0].direction_to_light);
+        light = sun * (max(d, 0.0) * (0.22 + 0.78 * shade) + vec3(0.9, 1.0, 0.55) * (0.34 * max(-d, 0.0) + 0.05) * (0.3 + 0.7 * shade));
     }
 @if(ENVIRONMENT_MAP) {
     var sky = vec3(0.0);

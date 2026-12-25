@@ -54,7 +54,7 @@ enum Stage { #[default] Street, /// the screen grows dark
     Closing(usize), Inside, Leaving(Option<String>) }
 
 #[derive(Resource, Default)]
-pub struct Visit { stage: Stage, dark: f32, door: Option<usize>, say: Option<(&'static str, f32)>, open: Option<Open>, ring: Option<(Entity, usize)>, look: f32 }
+pub struct Visit { stage: Stage, dark: f32, wait: f32, door: Option<usize>, say: Option<(&'static str, f32)>, open: Option<Open>, ring: Option<(Entity, usize)>, look: f32 }
 impl Visit {
     /// The shutter goes up or down
     pub fn moves(&self) -> bool { matches!(self.stage, Stage::Closing(_) | Stage::Leaving(_)) }
@@ -130,7 +130,9 @@ fn step(time: Res<Time<Real>>, mode: Res<State<Mode>>, paused: Res<Paused>, miss
     }
     match v.stage.clone() {
         Stage::Street => {
-            v.dark = (v.dark - dt / 0.35).max(0.0);
+            // back in the street it stays dark until the car has its body
+            let bare = v.dark >= 1.0 && v.wait < 3.0 && me.as_ref().is_some_and(|m| dressed.get(m.own).is_ok_and(|d| !d.dressed));
+            if bare { v.wait += dt; } else { (v.dark, v.wait) = ((v.dark - dt / 0.35).max(0.0), 0.0); }
             v.door = None;
             if let (Some(me), Some(hero)) = (&me, hero) && !paused.0 && alive { v.street(me, hero, &mut s, &mut h, missions.as_deref()); }
         }
@@ -180,7 +182,9 @@ impl Visit {
             s.trial.garage = None;
             if !s.trial.seated { self.stage = Stage::Closing(i); return; }
             let [x, z, turn] = ALL[i].pad();
-            if let Ok((_, _, Some(mut m))) = s.rides.get_mut(me.own) { m.car.reset(&s.town.city, x, z, turn, 1.0); b.sit(Seat { car: me.own, n: 0 }); }
+            if let Ok((_, r, Some(mut m))) = s.rides.get_mut(me.own) {
+                let [x, z, turn] = if r.cabin.size.y < LONG { [x, z, turn] } else { s.town.city.place_on_road(x, z).unwrap_or([x, z, turn]) };
+                m.car.reset(&s.town.city, x, z, turn, 1.0); b.sit(Seat { car: me.own, n: 0 }); }
             return;
         }
         let ride = me.drives.and_then(|e| s.rides.get(e).ok()).filter(|_| b.mode == Moving::Seat);

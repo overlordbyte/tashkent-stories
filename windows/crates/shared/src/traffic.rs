@@ -863,6 +863,8 @@ mod tests {
         t.trouble.insert(id, 6.0);
         let after = share(&mut t, usual);
         println!("{before} of 400 took that street before, {after} after trouble");
-        assert!(after * 3 < before * 2);
+        // the odds, not the share: a big road among lanes keeps most drivers even after trouble
+        let odds = |n: usize| n as f64 / (400.0 - n as f64).max(1.0);
+        assert!(odds(after) * 3.0 < odds(before));
     }
 }

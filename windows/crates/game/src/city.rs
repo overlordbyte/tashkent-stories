@@ -204,6 +204,8 @@ impl Loading {
     pub fn share(&self) -> f32 { self.share }
     /// All that is seen at the beginning is there. It stays so while the city comes and goes around the player
     pub fn done(&self) -> bool { self.begun }
+    /// Everything that stands within `r` metres of a point can be seen
+    pub fn ready(&self, town: &Town, p: Vec2, r: f32) -> bool { town.tiles.iter().zip(&self.states).all(|(t, s)| t.away(p) > r || matches!(s, State::Here { waits: 0, .. })) }
 }
 
 /// Meshes that wait for their turn to be sent to the graphics card

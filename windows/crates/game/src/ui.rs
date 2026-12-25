@@ -195,6 +195,8 @@ impl Plugin for UiPlugin {
             .add_systems(PreUpdate, device.after(bevy::input::InputSystems))
             .add_systems(Startup, (setup, hud_setup).chain())
             .add_systems(Update, (loading.run_if(in_state(Mode::Loading)), typing, keys, touch, hover, steer, clicks, news, search, joining.run_if(in_state(Mode::Joining)), link.run_if(in_state(Mode::Playing)), draw, light, roll).chain())
+            .add_systems(OnEnter(Mode::Playing), curtain)
+            .add_systems(Update, lift)
             .add_systems(Update, (window, cursor, hud, tags, edges));
     }
 }
@@ -229,7 +231,7 @@ fn edges(settings: Res<Settings>, w: Query<&Window, With<PrimaryWindow>>, scale:
     for (e, mut n) in &mut all { match *e { Edge::Left(x) => { let to = px(x + aside); if n.left != to { n.left = to; } } Edge::Right(x) => { let to = px(x + aside); if n.right != to { n.right = to; } } } }
 }
 
-fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, root: Query<Entity, With<LoadingRoot>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
+fn loading(mut looks: ResMut<Looks>, loading: Res<Loading>, painted: Res<Painted>, warm: Res<Warm>, time: Res<Time<Real>>, mut bar: Query<&mut Node, With<Bar>>, mut next: ResMut<NextState<Mode>>, mut calm: Local<f32>, mut waited: Local<f32>) {
     let ready = loading.done() && painted.0 && looks.begun();
     for mut b in &mut bar { b.width = percent(loading.share() * 85.0 + if ready { (*calm * 20.0).min(15.0) } else { 0.0 }); }
     // the first pictures are drawn behind this screen, so that every shader is ready before the player sees the city
@@ -237,11 +239,38 @@ fn loading(mut commands: Commands, mut looks: ResMut<Looks>, loading: Res<Loadin
     if ready { *waited += time.delta_secs().min(0.5); }
     if ready && (warm.waiting() == 0 || *waited > 60.0) { *calm += time.delta_secs().min(0.1); } else { *calm = 0.0; }
     if *calm < 0.75 { return; }
-    for e in &root { commands.entity(e).despawn(); }
-    next.set(Mode::Menu);
+    next.set(Mode::Menu); // `lift` takes the screen away
     crate::trouble::shown();
     let [was, now] = crate::bc::saved();
     info!("pictures so far: {} MB, {} MB as they are kept", was >> 20, now >> 20);
+}
+
+/// Before the first picture of a game a dark screen, until everything around the player is there
+fn curtain(mut commands: Commands, face: Res<Face>, root: Query<Entity, With<LoadingRoot>>) {
+    if !root.is_empty() { return; }
+    commands.spawn((LoadingRoot, GlobalZIndex(50), BackgroundColor(Color::srgb(0.02, 0.03, 0.05)), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::all(px(64)), row_gap: px(14), ..default() }))
+        .with_children(|p| { p.spawn((Text::new("Tashkent Stories"), font(&face, 64.0))); p.spawn((Text::new("Ko‘chaga chiqyapmiz"), font(&face, 20.0), TextColor(DIM))); });
+}
+/// The dark screen goes when what stood before the camera for the shaders is gone, and in a game when the streets, the
+/// vehicles and their shaders are ready and the player stands where they begin
+fn lift(mut commands: Commands, mode: Res<State<Mode>>, time: Res<Time<Real>>, start: Option<Res<Start>>, bench: Res<Bench>, loading: Res<Loading>, town: Res<Town>, warm: Res<Warm>, me: Option<Res<Me>>, eye: Res<crate::city::Eye>, cars: Query<(Entity, &Ride, &crate::garage::Shown)>, root: Query<Entity, With<LoadingRoot>>, mut calm: Local<u32>, mut waited: Local<f32>, mut was: Local<Mode>) {
+    if *was != *mode.get() { (*was, *calm, *waited) = (*mode.get(), 0, 0.0); }
+    if root.is_empty() || *was == Mode::Loading { return; }
+    *waited += time.delta_secs().min(2.0);
+    let ready = match *was {
+        Mode::Playing => {
+            // the own car first; the others may take a little longer
+            let bare = me.is_some_and(|m| cars.get(m.own).is_ok_and(|c| !c.2.dressed)) || *waited < 5.0 && cars.iter().any(|(_, r, s)| !s.dressed && r.vehicle.place.as_vec3().distance(eye.0) < 50.0);
+            let (shaders, streets) = (warm.waiting(), loading.ready(&town, eye.0.xz(), 150.0));
+            debug!("dark for {:.1} s: vehicle missing {bare}, {shaders} shaders, streets {streets}", *waited);
+            !bare && shaders == 0 && streets || *waited > 12.0
+        }
+        _ => start.is_none() || bench.on,
+    };
+    *calm = if ready { *calm + 1 } else { 0 };
+    if *calm < 4 { return; }
+    if *was == Mode::Playing { info!("the street is shown after {:.1} s", *waited); }
+    for e in &root { commands.entity(e).despawn(); }
 }
 
 fn typing(mut events: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut settings: ResMut<Settings>, mode: Res<State<Mode>>, mut keys: ResMut<ButtonInput<KeyCode>>) {

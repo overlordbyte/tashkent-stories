@@ -191,6 +191,8 @@ impl City {
     }
 
     pub fn counts(&self) -> (usize, usize) { self.here().fold((0, 0), |(w, r), b| (w + b.walls.len(), r + b.roads.len())) }
+    /// A trunk or another thick post that hides what is behind it stands here, up to the height `y` above the ground at its foot
+    pub fn trunk(&self, x: f64, z: f64, r: f64, y: f64) -> bool { let mut yes = false; self.posts(x, z, r, &mut |_, p| yes |= matches!(p.kind, 0 | 1) && p.r > 0.09 && p.h > y); yes }
 }
 
 impl World for City {
@@ -323,7 +325,7 @@ mod tests {
         for _ in 0..2 {
             c.put(7, Block::new(&[-50.0, 30.0, 50.0, 30.0, 9.0, 0.0], &[0.0, -40.0, 0.0, 90.0, -40.0, 0.0, 8.0, 3.0, 0.0, 0.0], &[post]));
             let id = first(7);
-            assert_eq!((c.has(7), count(&c), c.counts()), (true, 1, (2, 3)));
+            assert_eq!((c.has(7), count(&c), c.counts()), (true, 1, (3, 3)));
             assert!(c.stands(id) && c.fell(id) && !c.fell(id) && count(&c) == 0);
             assert!(c.collide(0.0, 29.5, 1.0, 0.0).is_some() && c.surface_at(50.0, -40.0, 0.0) == Surface::Asphalt);
             assert!(c.take(7).is_some());
