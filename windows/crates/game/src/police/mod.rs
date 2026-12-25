@@ -237,7 +237,7 @@ fn hear(time: Res<Time>, mut fights: MessageReader<Violence>, me: Option<Res<Me>
             if along > 0.0 && l.before {
                 l.before = false;
                 let beside = (nose - l.at - l.way * along).with_y(0.0).length();
-                if red && beside < 9.0 && v.speed.length() > 2.0 && p.watched() { p.crime(0.4, 1, "Qizil chiroqdan o‘tdingiz, patrul ko‘rdi"); }
+                if red && r.pedals().is_none() && beside < 9.0 && v.speed.length() > 2.0 && p.watched() { p.crime(0.4, 1, "Qizil chiroqdan o‘tdingiz, patrul ko‘rdi"); }
             } else if along <= 0.0 { l.before = true; }
         }
         p.line_t -= dt;

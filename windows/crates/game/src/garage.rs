@@ -260,7 +260,7 @@ fn gather(e: &Entry, apart: bool) -> (Vec<Lod<Heap>>, Raw, Vec<[Vec3; PARTS]>, [
         for n in j["nodes"].as_array().expect("nodes") {
             let Some(mesh) = n["mesh"].as_u64() else { continue };
             let (scale, at) = (vec(&n["scale"], 1.0), vec(&n["translation"], 0.0));
-            let part = match n["name"].as_str() { Some("wheel" | "wheelF") => WHEEL, Some("wheelR") => REAR, Some("doorFL") => DOOR, Some("steer" | "fork") => STEER, Some("bonnet") if apart => LIDS, Some("boot") if apart => LIDS + 1, Some("bumpF") if apart => LIDS + 2, Some("bumpR") if apart => LIDS + 3, _ => BODY };
+            let part = match n["name"].as_str() { Some("wheel" | "wheelF") => WHEEL, Some("wheelR") => REAR, Some("doorFL" | "crank") => DOOR, Some("steer" | "fork") => STEER, Some("bonnet") if apart => LIDS, Some("boot") if apart => LIDS + 1, Some("bumpF") if apart => LIDS + 2, Some("bumpR") if apart => LIDS + 3, _ => BODY };
             let part = if lod == 2 && part == STEER && e.spec.bike.is_none() || lod == 2 && part == DOOR { BODY } else { part };
             for p in j["meshes"][mesh as usize]["primitives"].as_array().expect("primitives") {
                 let m = p["material"].as_u64().unwrap() as usize;
@@ -311,7 +311,7 @@ fn gather(e: &Entry, apart: bool) -> (Vec<Lod<Heap>>, Raw, Vec<[Vec3; PARTS]>, [
         if apart { for h in parts.iter_mut().flat_map(|p| p.values_mut()) { h.give.resize(h.p.len(), 255); } }
         let middle = |k: usize| (around[k].0 + around[k].1) / 2.0;
         let steer = if e.fit.is_some() || e.spec.bike.is_some() { Vec3::new(e.wheel.x as f32, e.wheel.y as f32, e.wheel.z as f32) } else if steering.0.x < 1e9 { middle(STEER) } else { Vec3::ZERO };
-        let door = if around[DOOR].0.x < 1e9 { Vec3::new(around[DOOR].0.x + 0.12, 0.0, around[DOOR].1.z) } else { Vec3::ZERO };
+        let door = if let Some(l) = e.spec.bike.as_ref().and_then(|b| b.legs.as_ref()) { Vec3::from_array(l.at.map(|v| v as f32)) } else if around[DOOR].0.x < 1e9 { Vec3::new(around[DOOR].0.x + 0.12, 0.0, around[DOOR].1.z) } else { Vec3::ZERO };
         let axles = [middle(WHEEL), middle(REAR)];
         let off: [Vec3; PARTS] = std::array::from_fn(|k| match k { DOOR => door, STEER => steer, WHEEL..LIDS => axles[(k - WHEEL) % 2], _ => Vec3::ZERO });
         for (r, all) in rubber.iter().enumerate().filter(|r| !r.1.is_empty()) { // as `tyre` in look.js

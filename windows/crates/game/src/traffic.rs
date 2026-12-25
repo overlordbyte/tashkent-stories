@@ -42,7 +42,10 @@ pub struct Borrowed;
 #[derive(Resource)]
 pub struct Streets { pub traffic: Traffic, stage: HashMap<u32, Entity>, rows: HashMap<usize, Vec<Spot>>, used: HashSet<u32>, look: f32, /// blows to vehicles that have no physics yet: which, N s, where
     pub jolts: Vec<(Entity, Vec3, Vec3)>, /// what other games say was taken from the kerb
-    pub taken: HashSet<Key>, pub on: bool }
+    pub taken: HashSet<Key>, pub on: bool, /// bicycles in parks and yards
+    yards: Vec<Yard> }
+/// Somewhere near `at` waits a bicycle: `free` as for `Spot`
+struct Yard { at: [f64; 2], turn: f64, free: Option<Option<[f64; 4]>>, here: Option<Entity>, used: bool }
 /// One place at the kerb. `at` is None while it has not been looked at; `free` whether a car can stand there
 struct Spot { gid: u32, kind: u8, colour: u8, lane: Arc<Lane>, s: f64, side: f64, turn: f64, at: [f64; 2], free: Option<Option<[f64; 4]>>, here: Option<Entity> }
 
@@ -71,7 +74,7 @@ fn lanes(low: [f64; 2], high: [f64; 2]) -> Network {
 fn open(mut commands: Commands, town: Res<Town>) {
     let net = lanes(town.city.low, town.city.high);
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
-    commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, jolts: Vec::new(), taken: HashSet::new(), on: true });
+    commands.insert_resource(Streets { traffic: Traffic::new(net, seed), stage: HashMap::new(), rows: HashMap::new(), used: HashSet::new(), look: 0.0, jolts: Vec::new(), taken: HashSet::new(), on: true, yards: yards() });
 }
 
 fn body(who: Who, r: &Ride) -> Solid {
@@ -321,11 +324,48 @@ fn look(net: &Network, city: &shared::city::City, p: &Spot) -> Option<[f64; 4]> 
     (1..12).any(|i| { let d = i as f64 * 4.0; city.collide(x + rx * d, z + rz * d, 2.2, 0.5).is_some() }).then_some([x, y, z, o.dx.atan2(o.dz) + p.turn])
 }
 
+/// The places of velo.json, which the browser game has too
+fn yards() -> Vec<Yard> {
+    let all: Vec<[f64; 2]> = serde_json::from_str(include_str!("../../shared/src/velo.json")).expect("velo.json");
+    all.into_iter().enumerate().map(|(i, at)| Yard { at, turn: i as f64 * 2.4 % std::f64::consts::TAU, free: None, here: None, used: false }).collect()
+}
+/// The first free spot around a place, wherever people walk: off the road, out of the water, clear of walls and trees
+fn yard(city: &shared::city::City, at: [f64; 2], turn: f64) -> Option<[f64; 4]> {
+    use shared::physics::World as _;
+    (0..20).flat_map(|k| { let (r, n) = (k as f64 * 2.2, ((k as f64 * 3.5) as i32).max(1)); (0..n).map(move |i| { let a = turn + i as f64 * std::f64::consts::TAU / n as f64; [at[0] + a.sin() * r, at[1] + a.cos() * r] }) }).find_map(|[x, z]| {
+        let y = city.height_at(x, z, 1.0);
+        let road = city.road_at(x, z, y).is_some_and(|(r, d)| d < r.width as f64 / 2.0 + 1.2);
+        (y.abs() < 0.6 && !road && city.depth_at(x, z, y) <= 0.0 && city.collide(x, z, 1.3, y).is_none()).then_some([x, y, z, turn])
+    })
+}
+/// Bicycles come and go like the cars at the kerb
+fn wheels(commands: &mut Commands, city: &shared::city::City, garage: &mut Garage, s: &mut Streets, x: f64, z: f64, parked: &Query<Entity, With<Parked>>) {
+    const PAINTS: [u8; 6] = [7, 3, 4, 6, 5, 2]; // of `car::COLOURS`
+    let kind = car::kind("chigirtka");
+    for (i, p) in s.yards.iter_mut().enumerate() {
+        let d = (p.at[0] - x).hypot(p.at[1] - z);
+        let key = Key { owner: KERB, number: 0xE000 + i as u16 };
+        if d > SEE + 60.0 { if let Some(e) = p.here.take() { commands.entity(e).try_despawn(); } p.used = false; continue; }
+        if let Some(e) = p.here { if !parked.contains(e) { (p.here, p.used) = (None, true); } else if s.taken.contains(&key) { commands.entity(e).despawn(); p.here = None; } continue; }
+        if p.used || d > SEE || s.taken.contains(&key) { continue; }
+        let Yard { at, turn, .. } = *p;
+        let Some([x, y, z, h]) = *p.free.get_or_insert_with(|| yard(city, at, turn)) else { continue };
+        garage.get(kind);
+        let mut r = Ride::at(key, kind, PAINTS[i * 5 % 6], i as u32, Vec3::new(x as f32, y as f32, z as f32), Quat::from_rotation_y(h as f32) * Quat::from_rotation_z(-0.17));
+        r.steer = 0.3;
+        debug!("a bicycle waits at {x:.0}, {z:.0}");
+        let e = car::show(commands, r);
+        commands.entity(e).insert(Parked);
+        p.here = Some(e);
+    }
+}
+
 fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res<Me>>, eye: Res<Eye>, quality: Res<Quality>, mut streets: ResMut<Streets>, mut garage: ResMut<Garage>, parked: Query<Entity, With<Parked>>, passing: Query<Entity, With<Passing>>, borrowed: Query<(Entity, &Ride), (With<Borrowed>, With<Mine>)>) {
     let s = &mut *streets;
     if me.is_none() || !s.on {
         for e in parked.iter().chain(&passing) { commands.entity(e).despawn(); }
         (s.rows, s.used, s.stage) = default();
+        for y in &mut s.yards { (y.here, y.used) = (None, false); }
         s.traffic.clear();
         return;
     }
@@ -334,6 +374,7 @@ fn kerb(mut commands: Commands, time: Res<Time>, town: Res<Town>, me: Option<Res
     s.look = 0.2;
     for (e, r) in &borrowed { if r.people.iter().all(Option::is_none) && r.vehicle.place.as_vec3().distance(eye.0) > 260.0 { commands.entity(e).despawn(); } }
     let (x, z) = (eye.0.x as f64, eye.0.z as f64);
+    wheels(&mut commands, &town.city, &mut garage, s, x, z, &parked);
     let Streets { traffic, rows, used, taken, .. } = s;
     let net = &mut traffic.net;
     for e in net.around(x, z, SEE).collect::<Vec<_>>() { if !rows.contains_key(&e) { let mut all = row(net, e, 1); if !net.edges[e].one_way { all.extend(row(net, e, -1)); } rows.insert(e, all); } }
@@ -470,5 +511,14 @@ mod tests {
         bikes.sort_by(|a, b| a.0.total_cmp(&b.0));
         println!("{cars} cars, {} motorcycles, the nearest {:.0?}", bikes.len(), &bikes[..bikes.len().min(6)]);
         assert!(bikes.len() * 30 > cars && bikes.len() * 6 < cars && bikes[0].0 < 400.0);
+    }
+    /// Nearly every place of the list has room for a bicycle, the first one close to where the game starts
+    #[test]
+    fn bicycles_wait_in_parks_and_yards() {
+        let (city, ..) = crate::city::ground();
+        let all: Vec<_> = yards().iter().map(|p| yard(&city, p.at, p.turn)).collect();
+        let n = all.iter().flatten().count();
+        println!("{n} of {}, the first at {:.1?}", all.len(), all[0]);
+        assert!(all.len() > 200 && n * 10 > all.len() * 9 && all[0].is_some());
     }
 }

@@ -742,6 +742,7 @@ const KEYS: [&[Group]; 2] = [&[
     ("Samolyot", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "burilish"), ("Pastga va yuqoriga", "Chap stik", "tumshuqni ko‘tarish va tushirish")]),
 ], &[
     ("Mashinada", &[("W va S", "RT va LT", "gaz va tormoz"), ("A va D", "Chap stik", "rul"), ("Bo‘sh joy", "A", "qo‘l tormozi"), ("H", "L3", "signal"), ("Q", "D-pad yuqoriga", "radio stansiyasi"), ("V yoki C", "View", "kamera: orqadan, uzoqdan, kapotdan, haydovchi ko‘zidan"), ("R ni bosib turish", "D-pad pastni bosib turish", "yo‘lga qaytish"), ("F", "Y", "tushish"), ("1 – 6, Q", "", "faqat to‘pponcha kabi kalta qurol")]),
+    ("Velosipedda", &[("W va S", "RT va LT", "pedal va tormoz"), ("Shift", "RT oxirigacha", "tez haydash, kuch tugaydi"), ("Bo‘sh joy", "A", "keskin tormoz"), ("H", "L3", "qo‘ng‘iroq")]),
     ("Missiya", &[("E", "D-pad o‘ng", "gaplashish va harakat"), ("X", "B", "suhbatni o‘tkazib yuborish"), ("X ni bosib turish", "D-pad chapni bosib turish", "missiyani to‘xtatish")]),
     ("Do‘stlar bilan", &[("N", "", "mikrofonni yoqish va o‘chirish"), ("B", "View", "Seyf: do‘kon"), ("E ni bosib turish", "D-pad o‘ngni bosib turish", "zaryad, do‘stni turg‘izish"), ("7 va 8", "", "dori va choy ichish"), ("Tab", "", "jadval")]),
     ("Do‘kon, uy, biznes", &[("E", "D-pad o‘ng", "eshigi oldida: kirish"), ("G", "", "xaltadagi somsani yeyish")]),

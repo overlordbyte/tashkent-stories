@@ -606,6 +606,49 @@ pub mod tests {
         }
     }
 
+    /// The feet stay on the pedals while they turn, sitting and in a sprint, which tires; standing, the left foot is on the road
+    #[test]
+    fn pedals_a_bicycle() {
+        use motion::bone::{FOOT, HEAD, side};
+        let kind = crate::car::kind("chigirtka");
+        let k = &KINDS[kind as usize];
+        let l = k.cabin.bike.unwrap().legs.as_ref().unwrap();
+        let vehicle = Vehicle { place: DVec3::new(-3.0, 0.0, 1.0), heading: 0.4, speed: Vec3::ZERO, size: k.cabin.size, mid: k.cabin.mid };
+        let (mut b, mut ride) = (somebody(), Ride::test(vehicle, kind));
+        b.stand(ride.vehicle.outside(k.cabin.door(0) * 2.2), 0.0);
+        assert!(b.enter(Seat { car: Entity::PLACEHOLDER, n: 0 }, &ride));
+        for _ in 0..240 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); }
+        assert!(b.mode == Mode::Seat && b.joint(side(FOOT, 0)).y < 0.14, "{:?} {}", b.mode, b.joint(side(FOOT, 0)));
+        let mut heads = [0.0f32; 2];
+        for (i, load) in [0.2, 1.0].into_iter().enumerate() {
+            ride.load = load;
+            ride.vehicle.speed = Quat::from_rotation_y(0.4) * Vec3::Z * 7.0;
+            for n in 0..240 {
+                ride.crank = (ride.crank + 0.14) % TAU;
+                b.step(DT, &default(), &Flat, &[vehicle], Some(&ride));
+                whole(&b);
+                if n < 90 { continue; }
+                heads[i] += b.joint(HEAD).y as f32 / 150.0;
+                for (s, m) in [(0, 1.0f32), (1, -1.0)] {
+                    let foot = ride.turn.inverse() * (b.joint(side(FOOT, s)) - ride.vehicle.place).as_vec3();
+                    let pedal = Vec3::new(m * l.x as f32, l.at[1] as f32 - m * l.arm as f32 * ride.crank.sin(), l.at[2] as f32 + m * l.arm as f32 * ride.crank.cos());
+                    assert!(foot.distance(pedal) < 0.20 && foot.y > pedal.y, "foot {s} at {:.2}: {foot} {pedal}", ride.crank);
+                }
+            }
+        }
+        println!("head at {heads:.2?}, breath {:.2}", b.swim.wind);
+        assert!(heads[1] > heads[0] + 0.05 && b.swim.wind < 0.8 && !b.spent());
+        for _ in 0..60 * 16 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); }
+        assert!(b.spent() && b.pedal_tip().is_some());
+        ride.load = 0.2;
+        for _ in 0..60 * 16 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); }
+        assert!(!b.spent());
+        ride.vehicle.speed = Vec3::ZERO;
+        assert!(b.leave(&ride));
+        for _ in 0..90 { b.step(DT, &default(), &Flat, &[vehicle], Some(&ride)); whole(&b); }
+        assert!(b.mode == Mode::Walk);
+    }
+
     /// One opens the door, drags the driver out and sits down in their place, as theft.rs has it; in a low car as well as in a lorry
     #[test]
     fn drags_a_driver_out_and_drives_off() {

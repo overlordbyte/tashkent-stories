@@ -18,6 +18,12 @@ pub struct Swim { /// depth of the water around the legs, whether it is deep or 
     pub splash: Option<f32>, /// moved by another game
     pub told: bool, /// seconds left of the change from the last pose, and how long it takes
     mix: (f32, f32), phase: f32, lying: f32, tired: bool, bank: f32 }
+impl Swim {
+    /// Too tired to go fast, until some breath has come back
+    pub fn spent(&self) -> bool { self.tired }
+    /// The same breath serves on a bicycle
+    pub fn tire(&mut self, by: f32) { self.wind = (self.wind + by).clamp(0.0, 1.0); if self.wind <= 0.0 { self.tired = true; } else if self.wind > 0.32 { self.tired = false; } }
+}
 impl Default for Swim { fn default() -> Self { Swim { depth: 0.0, wind: 1.0, pack: false, chute: 0.0, splash: None, told: false, mix: (0.0, 1.0), phase: 0.0, lying: 0.0, tired: false, bank: 0.0 } } }
 
 /// A hand or a foot: where it is from its shoulder or hip, and which way the elbow or knee points, both in the body's own directions (left, head, chest)

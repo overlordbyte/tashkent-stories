@@ -12,7 +12,8 @@ const LIFT: f32 = 1.4;
 pub struct Saddle { /// seconds of lifting it so far
     lift: f32, picked: bool, /// whoever moves the machine has to set it up now
     asks: bool, /// 1 while the left foot stands on the road
-    prop: f32 }
+    prop: f32, /// a bicycle: how hard its rider pedals and stands up for it, 0 to 1, and for how long they have ridden
+    pub work: f32, rise: f32, rode: f32 }
 
 /// A smooth way through some places, `t` 0 to 1
 fn bend(p: &[Vec3], t: f32) -> Vec3 {
@@ -25,6 +26,13 @@ fn bend(p: &[Vec3], t: f32) -> Vec3 {
 }
 
 impl Body {
+    /// Too tired to sprint on a bicycle
+    pub fn spent(&self) -> bool { self.swim.spent() }
+    /// What to tell whoever rides a bicycle
+    pub fn pedal_tip(&self) -> Option<&'static str> {
+        if self.swim.spent() { Some("Charchadingiz, sekinroq haydang") } else if (0.01..7.0).contains(&self.saddle.rode) { Some("W: pedal, Shift: tez haydash, Bo‘sh joy: keskin tormoz, H: qo‘ng‘iroq") } else { None }
+    }
+
     /// The machine lies on the road and the hands have hold of it: true once
     pub fn picks_up(&mut self) -> bool { std::mem::take(&mut self.saddle.asks) }
     /// Off the seat for so long already that the machine is on its own
@@ -104,9 +112,19 @@ impl Body {
     /// `u`: 0 beside it on the left, 1 in the saddle. The body leaves the upright and takes on the lean of the machine as it sits down
     fn ridden(&mut self, dt: f32, r: &Ride, bike: &Bike, u: f32) {
         let (k, seat) = (self.rig.scale, r.cabin.seats[0]);
-        let s = Vec3::new(seat.x, seat.y + 0.105 * k, seat.z + 0.02);
+        let mut s = Vec3::new(seat.x, seat.y + 0.105 * k, seat.z + 0.02);
+        let legs = bike.legs.as_ref();
+        if legs.is_some() { // sprinting tires, and is done standing on the pedals
+            let hard = if self.mode == Mode::Seat && self.alive { ((r.load - 0.2) / 0.8).max(0.0) } else { 0.0 };
+            self.saddle.work = if self.mode == Mode::Seat { r.load } else { 0.0 };
+            self.saddle.rode = if self.mode == Mode::Seat { self.saddle.rode + dt } else { 0.0 };
+            self.swim.tire(if hard > 0.05 { -hard / 16.7 } else { 0.025 } * dt);
+            let rise = self.saddle.rise + (hard * (1.0 - self.saddle.prop) - self.saddle.rise) * (dt * 3.0).min(1.0);
+            self.saddle.rise = rise;
+            s += Vec3::new(0.035 * r.crank.sin(), 0.10, 0.15) * rise;
+        }
         let v = r.vehicle.speed.length();
-        let (up, tuck) = (ss(0.55, 1.0, u), ss(6.0, 30.0, v) * 0.16);
+        let (up, tuck) = (ss(0.55, 1.0, u), if legs.is_some() { 0.5 } else { ss(6.0, 30.0, v) * 0.16 });
         let upright = ry(r.vehicle.heading);
         let turn = upright.slerp(r.turn, up);
         self.root = (r.vehicle.place, turn);
@@ -142,14 +160,18 @@ impl Body {
         let stands = (1.0 - (v - 0.5).max(0.0) / 1.6).clamp(0.0, 1.0);
         self.saddle.prop += (stands - self.saddle.prop) * (dt * 9.0).min(1.0);
         let ankle = 0.1 * k;
-        let peg = |side: f32| to * Vec3::new(side * (bike.peg[0] as f32 + 0.03), bike.peg[1] as f32 + ankle * 0.82, bike.peg[2] as f32 - 0.05);
+        // the pedals go round and the feet with them, the toes down where the pedal is low
+        let pedal = |side: f32| legs.map(|l| { let (sin, cos) = r.crank.sin_cos(); Vec3::new(side * l.x as f32, l.at[1] as f32 - side * sin * l.arm as f32, l.at[2] as f32 + side * cos * l.arm as f32) });
+        let peg = |side: f32| to * pedal(side).map_or(Vec3::new(side * (bike.peg[0] as f32 + 0.03), bike.peg[1] as f32 + ankle * 0.82, bike.peg[2] as f32 - 0.05), |p| p + Vec3::new(0.0, ankle * 1.05, -0.11));
+        let toe = |side: f32| pedal(side).map_or(0.1, |p| 0.12 + 0.9 * (0.29 - p.y));
+        let (wide, open, out) = if legs.is_some() { (Vec2::new(0.08, 0.3), 0.08, 0.03) } else { (Vec2::new(0.35, 0.1), 0.5, 0.12) };
         let ground = flat * Vec3::new(lerp(r.cabin.door_x() + 0.1, 0.27, ss(0.0, 0.4, u)), ankle + 0.02 * ss(0.7, 1.0, u), s.z + 0.16);
         let left = peg(1.0).lerp(ground, down) + Vec3::Y * (PI * down).sin() * 0.03;
-        self.foot(0, left, 1.0, Some(flat * Vec3::new(0.35 + 0.1 * down, 0.45, 1.0)));
+        self.foot(0, left, 1.0, Some(flat * Vec3::new(wide.x + wide.y * down, 0.45, 1.0)));
         let over = bend(&[Vec3::new(0.5, ankle, s.z - 0.12), Vec3::new(0.48, 0.42, s.z - 0.5), Vec3::new(0.22, 0.98, s.z - 0.6), Vec3::new(-0.2, 0.95, s.z - 0.42), Vec3::new(-0.34, 0.5, s.z - 0.05), peg(-1.0)], ss(0.16, 0.95, u));
-        self.foot(1, over, 1.0, Some(flat * Vec3::new(-0.5 - 0.5 * (PI * ((u - 0.2) / 0.7).clamp(0.0, 1.0)).sin(), 0.45, 1.0)));
-        self.rig.set(of(FOOT, 0), flat.slerp(to, 1.0 - down) * ry(0.12) * rx(0.1 * (1.0 - down)), &mut self.pose, &mut self.shape);
-        self.rig.set(of(FOOT, 1), to * ry(-0.12) * rx(0.1 + 0.7 * (PI * ((u - 0.16) / 0.8).clamp(0.0, 1.0)).sin()), &mut self.pose, &mut self.shape);
+        self.foot(1, over, 1.0, Some(flat * Vec3::new(-open - 0.5 * (PI * ((u - 0.2) / 0.7).clamp(0.0, 1.0)).sin(), 0.45, 1.0)));
+        self.rig.set(of(FOOT, 0), flat.slerp(to, 1.0 - down) * ry(out) * rx(toe(1.0) * (1.0 - down)), &mut self.pose, &mut self.shape);
+        self.rig.set(of(FOOT, 1), to * ry(-out) * rx(toe(-1.0) + 0.7 * (PI * ((u - 0.16) / 0.8).clamp(0.0, 1.0)).sin()), &mut self.pose, &mut self.shape);
         self.rig.work_out(&self.pose, &mut self.shape);
         // the hands go with the handlebar
         let (head, q) = r.bars(bike);

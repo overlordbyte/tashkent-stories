@@ -454,7 +454,7 @@ impl Car {
             let mut tb = self.brake * (share * s.brake_torque * if i == 1 { 1.0 - s.brake_front } else { s.brake_front }).min(if on { bite(i, if i == 1 { 0.5 } else { 0.7 }) } else { 1e4 }) * w.abs;
             if i == 1 { tb += self.handbrake * share * share * s.handbrake_torque; }
             if self.hold { tb += 160.0; }
-            tb += coast * 26.0 + if b.park > 0.0 { 70.0 } else { 0.0 } + (s.rolling * drag + soft * 0.05) * load * re + w.drag * 40.0;
+            tb += coast * 26.0 + if b.park > 0.0 { 70.0 } else { 0.0 } + (s.rolling * if legs.is_some() { 0.6 + 0.4 * drag } else { drag } + soft * 0.05) * load * re + w.drag * 40.0;
             let stop = tb / inertia * h;
             w.omega = if w.omega.abs() <= stop { 0.0 } else { w.omega - sign(w.omega) * stop };
             w.angle = (w.angle + w.omega * h) % std::f64::consts::TAU;
@@ -470,6 +470,7 @@ impl Car {
             let g = 1.0 - quick;
             hold = (-(2600.0 * (phi - (v2 * k / G).atan() * g) + 420.0 * roll)).clamp(-760.0, 760.0) * g - 26.0 * roll * quick;
         } else if on { hold = (-(260.0 * phi + 70.0 * roll)).clamp(-160.0, 160.0); } // in the air
+        else if legs.is_some() && b.fallen && phi.abs() > 1.9 { hold = -70.0 * phi.signum(); } // a bicycle does not stay on its saddle and bars
         else if !b.rider && !b.fallen && if b.park > 0.0 { phi.abs() < 0.6 } else { av < 1.2 && phi > -0.05 && phi < 0.40 } { hold = (-(6500.0 * (phi - STAND) + 500.0 * roll)).clamp(-900.0, 900.0); }
         // body weight, knees and bars catch a slide or a kerb that the steering alone would lose; only a real blow takes the rider off
         if on && (quick > 0.0 || b.brace > 0.0) && grounded > 0 {
