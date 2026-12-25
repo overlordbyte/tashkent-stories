@@ -77,7 +77,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   const teaFloor = (x, z) => { for (const s of tea) { const dx = x - s.x, dz = z - s.z; if (dx * dx + dz * dz > 40) continue; const c = Math.cos(s.heading), n = Math.sin(s.heading), X = dx * c - dz * n, Z = dx * n + dz * c; if (Math.abs(Z) < SORI.half && Math.abs(X) < SORI.half || Math.abs(Z - 0.2) < SORI.half && Math.abs(X - 3.7) < SORI.half) return SORI.top; } return 0; };
   const places = createLandmarks({ THREE, GLTFLoader, base, parent: root, uni, shadows, radius });
   let version = 0;
-  const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; return t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] === 1; };
+  const green = (x, z) => { const t = tiles.get(Math.floor(x / TS) + '_' + Math.floor(z / TS)); if (!t?.green) return false; const k = 600 / TS; if (t.green[Math.floor((z - t.Z) * k) * 600 + Math.floor((x - t.X) * k)] !== 1) return false; const a = x - t.X, b = z - t.Z; if (a > 14 && b > 14 && a < TS - 14 && b < TS - 14) return true; let ok = true; near(x, z, (r, d) => { if (d < r[6] / 2 + (r[7] > 2 ? 2.8 : 0.9)) ok = false; }); return ok; }; // at the seam the streets of the next tile count too
 
   // ---------- a finished tile becomes meshes, a little in every frame
   const MAT = { area: mArea, water: mWater, road: mRoad, mark: mMark, kerb: mKerb, deck: mDeck, deckLine: mDeckLine, walls: bMat, street: mStreet, letters: mLetters }, MANY = { post: [postGeo, mPole, 1], lamp: [poleGeo, mLamp, 1], mast: [mastGeo, mLamp, 1], bulb: [bulbGeo, mBulb], glow: [glowGeo, mGlow] };
@@ -92,9 +92,24 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
       else if (o.kind === 'trees') { trees.block(o, g); yield o.matrix.byteLength; }
       else if (o.kind === 'wire') { const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.BufferAttribute(o.p, 3)); const m = new THREE.LineSegments(w, mWire); m.matrixAutoUpdate = false; g.add(m); m.matrixWorld.copy(g.matrixWorld); }
     }
-    t.walls = new Grid(G1, 5, r.walls); t.roads = new Grid(G2, 10, r.roads); t.near = r.near; t.trees = r.trees; t.lamps = r.lamps; t.signs = r.signs; t.green = r.green;
+    t.walls = new Grid(G1, 6, r.walls); t.roads = new Grid(G2, 10, r.roads); t.posts = new Grid(G1, 5, r.posts); t.near = r.near; t.trees = r.trees; t.lamps = r.lamps; t.signs = r.signs; t.green = r.green;
     teaWalls(t); t.done = true; version++;
   }
+
+  // ---------- posts, trees and other thin things a car can knock over. collide() does not know them: the car decides.
+  // kind: 0 stands fast, 1 thin tree, 2 traffic light, 3 street lamp, 4 sign, 5 rail, 6 bench or bin
+  const down = new Map(), postId = (p) => Math.round(p.x * 10) + ',' + Math.round(p.z * 10);
+  function posts(x, z, r = 3) { const l = []; eachTile(x, z, (t) => { if (t.posts) for (const p of t.posts.get(x, z)) { const d = Math.hypot(p[0] - x, p[1] - z) - p[2]; if (d < r) { const o = { x: p[0], z: p[1], radius: p[2], height: p[3], kind: p[4], d }; if (!down.has(postId(o))) l.push(o); } } }); return l.sort((a, b) => a.d - b.d); }
+  /** hides the drawn piece of a post; stand() brings it back. A tile that is built again stands whole. */
+  function fell(p) {
+    const id = postId(p); if (down.has(id)) return; const undo = []; down.set(id, undo);
+    for (const t of tiles.values()) { const X = p.x - t.X, Z = p.z - t.Z; if (!t.done || X < -5 || Z < -5 || X > TS + 5 || Z > TS + 5) continue;
+      const seen = new Set(), reach = p.kind === 5 ? 2.2 : Math.max(0.5, p.radius + 0.35); t.group.traverse((o) => {
+        if (o.isInstancedMesh && !o.userData.own) { const a = o.instanceMatrix.array; if (o.material === mGlow) return; for (let i = 0; i < o.count * 16; i += 16) if (Math.abs(a[i + 12] - X) < 0.2 && Math.abs(a[i + 14] - Z) < 0.2) { const y = a[i + 13]; a[i + 13] = -60; o.instanceMatrix.needsUpdate = true; undo.push(() => { a[i + 13] = y; o.instanceMatrix.needsUpdate = true; }); } }
+        else if (o.isMesh && o.material === mStreet && (p.kind > 3)) { const g = o.geometry.attributes.position; if (seen.has(g)) return; seen.add(g); const a = g.array, was = []; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i] - X) < reach && Math.abs(a[i + 2] - Z) < reach && Math.hypot(a[i] - X, a[i + 2] - Z) < reach) { was.push(i, a[i + 1]); a[i + 1] = -60; } if (was.length) { g.needsUpdate = true; undo.push(() => { for (let k = 0; k < was.length; k += 2) a[was[k] + 1] = was[k + 1]; g.needsUpdate = true; }); } }
+      }); }
+  }
+  function stand(p) { const u = down.get(postId(p)); u?.forEach((f) => f()); down.delete(postId(p)); }
 
   // ---------- streaming
   const tiles = new Map(), queue = []; let meta, have, TS = 1500, models = [], px0 = 0, pz0 = 0;
@@ -240,7 +255,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   function collide(x, z, r, y = 0) {
     let X = x, Z = z, hit = null;
     for (let k = 0; k < 2; k++) eachTile(X, Z, (t) => { for (const e of t.walls.get(X, Z)) {
-      if (e[4] < y + 0.3 || y > 2.5) continue; const dx = e[2] - e[0], dz = e[3] - e[1], q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((X - e[0]) * dx + (Z - e[1]) * dz) / q));
+      if (e[4] < y + 0.3 || (e[5] ? e[5] > y + 1.5 : y > 2.5)) continue; const dx = e[2] - e[0], dz = e[3] - e[1], q = dx * dx + dz * dz || 1, u = Math.min(1, Math.max(0, ((X - e[0]) * dx + (Z - e[1]) * dz) / q));
       let nx = X - e[0] - dx * u, nz = Z - e[1] - dz * u; const d = Math.hypot(nx, nz); if (d >= r || d < 1e-6) continue; nx /= d; nz /= d; X += nx * (r - d); Z += nz * (r - d); hit = { x: X, z: Z, nx, nz };
     } });
     if (y < 2.5) for (const m of models) if (m.solid && Math.hypot(m.x - X, m.z - Z) < 80) { // columns of placed models: [dx, dz, radius]
@@ -259,7 +274,7 @@ export function createCity({ THREE, scene, base = './', quality = 'medium', rend
   return {
     /** lighter: shadows only close by, fine things less far; used when the graphics card cannot keep up */
     ease(on) { eased = on ? 0.6 : 1; if (shadows) { const r = q.reach * eased; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); } },
-    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, lonLat: ll, radius,
+    ready, update, setTime, setClock, get hour() { return hour; }, heightAt, roadAt, nearestRoad, green, collide, posts, fell, stand, lonLat: ll, radius,
     get meta() { return meta; },
     get models() { return models; },
     get choyxona() { return tea; },
