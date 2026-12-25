@@ -73,7 +73,7 @@ export function drop(b) {
 }
 /** Points for the hit number `run` in a row: from the third on they count double */
 export const points = (n, run) => FROM[n].pay * (run >= 3 ? 2 : 1);
-export const recordHoop = (level) => 12 + 5 * clamp(level, 0, 6);
+export const recordHoop = (level) => 14 + 6 * clamp(level, 0, 6);
 
 // ---------- money
 export const STAKES = [0, 5_000, 10_000], DAY = 2592, MOST = 50_000;
