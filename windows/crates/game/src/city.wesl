@@ -247,7 +247,8 @@ fn ground(uv: vec2<f32>, layer: i32, tint: vec3<f32>, w: vec3<f32>, n: vec3<f32>
     if wet > 0.01 && n.y > 0.5 { // rain: dark stone, puddles in the hollows, a film of water on the road
         let hard = select(select(0.12, 0.8, l == 1 || l == 4), 1.0, l == 0);
         let pud = smoothstep(0.42, 0.74, textureSampleLevel(noise_t, smp, p * 0.043, clamp(log2(dist * 0.03), 0.0, 6.0)).r * 0.75 + n1 * 0.25) * hard;
-        o.colour *= 1.0 - wet * (0.3 + 0.25 * hard);
+        // earth drinks the rain and turns dark, most of all where nothing grows; by night it must not shine beside the road
+        o.colour *= 1.0 - wet * select(select(0.3 + 0.25 * hard, 0.5, l == 2), 0.66, l == 3);
         o.rough = mix(o.rough, mix(0.5, 0.08, pud), wet * max(hard, 0.25));
         o.normal = normalize(mix(o.normal, n, wet * (0.35 * hard + 0.6 * pud)));
         if look.sun_dir.w > 0.05 && pud > 0.2 && dist < 26.0 { // rings where drops fall

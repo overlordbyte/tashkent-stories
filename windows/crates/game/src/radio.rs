@@ -116,7 +116,7 @@ pub struct RadioPlugin;
 impl Plugin for RadioPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Radio>().init_resource::<Tuner>()
-            .add_systems(Startup, sign.after(crate::ui::setup))
+            .add_systems(Startup, sign)
             .add_systems(Update, listen);
     }
 }

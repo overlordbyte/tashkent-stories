@@ -36,7 +36,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let (mut p, mut n, mut c, mut i) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for k in 0..=N {
         let (s, z) = (k as f32 / N as f32 * TAU).sin_cos();
-        for (y, a) in [(0.0, 0.8f32), (0.35, 0.36), (1.0, 0.0)] { p.push([s, y, z]); n.push([0.0f32, 1.0, 0.0]); c.push([1.0, 1.0, 1.0, a]); }
+        for (y, a) in [(0.0, 0.5f32), (0.3, 0.2), (1.0, 0.0)] { p.push([s, y, z]); n.push([0.0f32, 1.0, 0.0]); c.push([1.0, 1.0, 1.0, a]); }
         if k < N { for y in 0..2 { let a = k * 3 + y; i.extend([a, a + 1, a + 3, a + 1, a + 4, a + 3]); } }
     }
     let ring = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, c).with_inserted_indices(bevy::mesh::Indices::U32(i));

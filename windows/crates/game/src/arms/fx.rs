@@ -251,7 +251,9 @@ impl Things<'_, '_> {
 fn hour(l: &crate::day::Light) -> Vec3 {
     let of = |l: &crate::day::Light| (l.low * 0.5 + l.top * 0.5 + l.sun * 0.12) * l.exp * l.bright;
     let noon = of(&crate::day::Light::at(12.0, 0.0, 0.0)).element_sum() / 3.0;
-    (of(l) / noon).clamp(Vec3::splat(0.03), Vec3::ONE)
+    // mostly its strength: a cloud in the red of the evening would look like a fire
+    let now = of(l) / noon;
+    (now * 0.25 + Vec3::splat(now.element_sum() / 3.0 * 0.75)).clamp(Vec3::splat(0.03), Vec3::ONE)
 }
 
 fn draw(mut commands: Commands, day: Res<crate::day::Day>, screen: Res<State<crate::ui::Mode>>, time: Res<Time>, town: Res<Town>, eye: Res<Eye>, mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, camera: Query<&Transform, (With<Camera3d>, Without<Layer>, Without<Light>)>,

@@ -236,7 +236,8 @@ enum State { #[default] Away, Opening(Task<Opened>), Here { all: Vec<Entity>, wa
 #[derive(Resource)]
 pub struct Loading { states: Vec<State>, queue: VecDeque<Waiting>, holes: Arc<Holes>, molds: Arc<Molds>, /// the water of the whole city, while it is worked out
     bed: Option<Task<Water>>, /// the place where the game begins, until the player is there
-    begin: Option<Vec2>, share: f32, begun: bool }
+    begin: Option<Vec2>, share: f32, begun: bool, /// where the camera was, how fast it goes, and for how long streets close by have been missing
+    seen: Vec2, drift: Vec2, rush: bool, late: f32 }
 impl Loading {
     /// 0 to 1
     pub fn share(&self) -> f32 { self.share }
@@ -296,7 +297,7 @@ pub fn start(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut image
     // open ground under everything
     commands.spawn((Mesh3d(meshes.add(holes.ground(36000.0, 72))), MeshMaterial3d(look.bare.clone()), NotShadowCaster, Transform::default()));
     let molds = Arc::new(Molds { rows: ROWS.map(|r| Model::open(r.0)), card: Model::open("model/tree_far") });
-    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, bed: Some(AsyncComputeTaskPool::get().spawn(async { water() })), begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false });
+    commands.insert_resource(Loading { states: tiles.iter().map(|_| State::Away).collect(), queue: default(), holes, molds, bed: Some(AsyncComputeTaskPool::get().spawn(async { water() })), begin: Some(begin.and_then(|b| b.0).map_or(Vec2::ZERO, |[x, z]| Vec2::new(x as f32, z as f32))), share: 0.0, begun: false, seen: Vec2::ZERO, drift: Vec2::ZERO, rush: false, late: 0.0 });
     for i in 0..meta.landmarks { // the famous buildings
         let (mesh, aabb) = Parts::<()>::open_plain(&format!("landmark/{i}")).model();
         city.domes.extend(dome(&mesh, &aabb));
@@ -332,11 +333,16 @@ const AHEAD: f32 = 350.0;
 const BEHIND: f32 = 800.0;
 
 /// Which tiles come and which go
-fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Option<Res<crate::people::hero::Me>>, people: Query<&crate::people::Person>, groves: Query<&GroveHere>, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>) {
+fn stream(mut commands: Commands, time: Res<Time<Real>>, eye: Res<Eye>, quality: Res<Quality>, me: Option<Res<crate::people::hero::Me>>, people: Query<&crate::people::Person>, groves: Query<&GroveHere>, mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>) {
     let (view, l) = (quality.0.values().view, &mut *loading);
     if me.is_some() { l.begin = None; }
     // the camera can be somewhere else than the player, and what is under the player's feet stays in any case
-    let at = [Some(eye.0.xz()), me.and_then(|m| people.get(m.hero).ok()).map(|p| p.body.place.as_vec3().xz()), l.begin];
+    let here = eye.0.xz();
+    // where the player will be in four seconds is opened too, so that nobody drives faster than the streets come
+    let fast = (here - l.seen) / time.delta_secs().max(0.001);
+    l.seen = here;
+    l.drift = if fast.length() < 250.0 { l.drift.lerp(fast, (time.delta_secs() * 3.0).min(1.0)) } else { Vec2::ZERO };
+    let at = [Some(here), Some(here + l.drift * 4.0), me.and_then(|m| people.get(m.hero).ok()).map(|p| p.body.place.as_vec3().xz()), l.begin];
     let away = |s: &Site| at.iter().flatten().map(|p| s.away(*p)).fold(f32::MAX, f32::min);
     let (mut want, mut all, mut ready, mut busy) = (Vec::new(), 0, 0, 0);
     for (i, s) in town.tiles.iter().enumerate() {
@@ -350,6 +356,10 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
         }
     }
     if !l.begun { l.share = ready as f32 / all.max(1) as f32; l.begun = all > 0 && ready == all && l.queue.is_empty() && l.bed.is_none(); if l.begun { crate::bc::calm(); } }
+    // the ground close by is missing after a leap across the city: then it comes at once, however long the picture takes
+    let bare = town.tiles.iter().zip(&l.states).filter(|(t, s)| t.away(here) < view * 0.5 && !matches!(s, State::Here { waits: 0, .. })).count();
+    l.rush = l.begun && bare > 0;
+    if l.rush { l.late += time.delta_secs(); } else if l.late > 0.0 { info!("streets within {:.0} m were missing for {:.1} s at {:.0} km/h", view * 0.5, l.late, l.drift.length() * 3.6); l.late = 0.0; }
     // two at a time while the game goes on, more if they should be there already
     want.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (d, i) in want {
@@ -382,7 +392,7 @@ fn stream(mut commands: Commands, eye: Res<Eye>, quality: Res<Quality>, me: Opti
 }
 
 fn receive(mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResMut<Dress>, look: Res<Look>, mut images: ResMut<Assets<Image>>, mut store: ResMut<Assets<Solid>>) {
-    let Loading { states, queue, begun, bed, .. } = &mut *loading;
+    let Loading { states, queue, begun, bed, rush, .. } = &mut *loading;
     if let Some(t) = bed && let Some(w) = block_on(poll_once(t)) { info!("water: {} m2", w.area()); town.city.water = w; *bed = None; }
     for (tile, state) in states.iter_mut().enumerate() {
         let State::Opening(t) = state else { continue };
@@ -400,7 +410,7 @@ fn receive(mut loading: ResMut<Loading>, mut town: ResMut<Town>, mut dress: ResM
         for (g, first) in o.groves { queue.push_back(Waiting { tile, mesh: g.far.0, aabb: g.far.1, at, what: What::Far(g.trees, first) }); }
         dress.tiles.insert(tile, o.dress.into_iter().map(|(name, centre, r)| DressCell { name, centre, r, tile: at, here: None, asked: false }).collect());
         *state = State::Here { all: Vec::new(), waits: queue.len() - before };
-        if *begun { break; } // one in a picture is enough
+        if *begun && !*rush { break; } // one in a picture is enough
     }
 }
 
@@ -412,10 +422,10 @@ fn range(far: f32, aabb: &Aabb, quality: Quality) -> VisibilityRange {
 }
 
 fn place(mut commands: Commands, mut loading: ResMut<Loading>, look: Res<Look>, sea: Res<crate::water::Sheet>, quality: Res<Quality>, mut meshes: ResMut<Assets<Mesh>>) {
-    let Loading { states, queue, begun, .. } = &mut *loading;
+    let Loading { states, queue, begun, rush, .. } = &mut *loading;
     let (mut count, mut points) = (0, 0);
     // while the game goes on only as much as nobody notices; behind the loading screen much more
-    let (most, many) = if *begun { (24, 50_000) } else { (400, usize::MAX) };
+    let (most, many) = if *rush { (120, 400_000) } else if *begun { (24, 50_000) } else { (400, usize::MAX) };
     while count < most && points < many && let Some(w) = queue.pop_front() {
         count += 1;
         points += w.mesh.count_vertices();

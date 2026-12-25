@@ -22,7 +22,7 @@ struct Choice(usize);
 #[derive(Resource)]
 struct Pictures(HashMap<&'static str, Handle<Image>>);
 
-pub fn plugin(app: &mut App) { app.add_systems(Startup, setup.after(crate::ui::setup)).add_systems(Update, (draw, choose).chain().after(Apps).after(camera::Shot)); }
+pub fn plugin(app: &mut App) { app.add_systems(Startup, setup).add_systems(Update, (draw, choose).chain().after(Apps).after(camera::Shot)); }
 
 fn picture(w: usize, h: usize, at: impl Fn(Vec2) -> [f32; 4]) -> Image {
     let data = (0..w * h).flat_map(|i| at(Vec2::new((i % w) as f32 + 0.5, (i / w) as f32 + 0.5)).map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)).collect();

@@ -34,7 +34,7 @@ enum Piece { Root, Purse, TipBox, Key, TalkKeys, Money, Plus, Goal, Name, Text, 
 #[derive(Resource)]
 struct Arrows([Handle<Image>; 5]);
 
-pub fn plugin(app: &mut App) { app.add_systems(Startup, setup.after(crate::ui::setup)).add_systems(Update, step.after(crate::people::People::After)); }
+pub fn plugin(app: &mut App) { app.add_systems(Startup, setup).add_systems(Update, step.after(crate::people::People::After)); }
 
 /// The arrows of the browser game, drawn once: lines of four units on a square of 34
 fn arrow(kind: usize) -> Image {

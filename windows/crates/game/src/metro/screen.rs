@@ -29,7 +29,7 @@ struct Trip(Option<(usize, f32, bool)>);
 enum Word { Strip, Panel, Dot, Small, Big, Bar, Dark, DarkBig, DarkSmall, Chart, ChartTitle, ChartNote, Spot(usize), Close }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreUpdate, shut.after(bevy::input::InputSystems)).init_resource::<Chart>().init_resource::<Trip>().add_systems(Startup, setup.after(ui::setup))
+    app.add_systems(PreUpdate, shut.after(bevy::input::InputSystems)).init_resource::<Chart>().init_resource::<Trip>().add_systems(Startup, setup)
         .add_systems(Update, (keys, trip, strip).chain().after(super::here).in_set(crate::people::People::After));
 }
 
